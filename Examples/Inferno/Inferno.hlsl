@@ -1,0 +1,295 @@
+cbuffer Camera : register(b0)
+{
+    float3 Eye; float Time;
+    float3 Forward; float Aspect;
+    float3 Right; float TanHalf;
+    float3 Up; float Padding;
+    float2 Resolution; uint Flags; uint Samples;
+    float Wind, Exposure, HDR, Roll;
+    float3 Sun; float Weather;
+}
+struct Vertex { float3 p; uint material; float3 n; uint tint; };
+StructuredBuffer<Vertex> Mesh : register(t1);
+RaytracingAccelerationStructure Scene : register(t2);
+Texture2D<float4> Field : register(t3);
+Texture2D<float4> Radiance : register(t4);
+StructuredBuffer<float4> SamplesXZ : register(t5);
+SamplerState ClampSampler : register(s1);
+RWTexture2D<float4> BurnOut : register(u0);
+
+float Hash(float3 p)
+{
+    p=frac(p*float3(.1031,.1030,.0973));
+    p+=dot(p,p.yxz+33.33);
+    return frac((p.x+p.y)*p.z);
+}
+float Noise(float3 p)
+{
+    float3 i=floor(p),w=frac(p);
+    w=w*w*(3-2*w);
+    float v=0;
+    [unroll]for(int k=0;k<8;k++)
+    {
+        float3 corner=float3(k&1,(k>>1)&1,k>>2);
+        float3 a=1-abs(w-corner);
+        v+=Hash(i+corner)*a.x*a.y*a.z;
+    }
+    return v;
+}
+float4 Cell(float2 p)
+{
+    p=clamp(p,0,94.9999);
+    uint i=uint(p.y)*96+uint(p.x);
+    float2 f=frac(p);
+    return lerp(lerp(SamplesXZ[i],SamplesXZ[i+1],f.x),lerp(SamplesXZ[i+96],SamplesXZ[i+97],f.x),f.y);
+}
+[numthreads(8,8,1)]
+void DiskCS(uint3 id:SV_DispatchThreadID)
+{
+    BurnOut[id.xy]=Cell((id.xy+.5)*float2(96./512,96./1024)-.5);
+}
+float4 Fetch(float2 xz)
+{
+    return Field.SampleLevel(ClampSampler,xz/96+.5,0)*saturate(48-max(abs(xz.x),abs(xz.y)));
+}
+float Rain(){return smoothstep(34,37,Time)*(1-.64*smoothstep(41,48,Time));}
+float Flash()
+{
+    if(Flags&1)return 0;
+    float v=Time-5;
+    return v<0?0:exp(-v*9)+.56*exp(-abs(v-.17)*35)+.32*exp(-abs(Time-34.5)*14);
+}
+float3 Sky(float3 d)
+{
+    float e=saturate(d.y);
+    float glow=pow(saturate(dot(d,normalize(Sun))),14);
+    float3 sky=lerp(float3(1.6,1.25,.76),float3(.085,.28,.49),sqrt(e));
+    float3 p=d/max(.06,d.y+.12)*2.7-float3(Time*.042*Wind,0,0);
+    float cloud=Noise(p)+.5*Noise(p*2.4)+.25*Noise(p*6)+.12*Noise(p*14);
+    sky=lerp(sky,float3(.19,.26,.31),smoothstep(.69-Weather*.28,1.23,cloud)*.93);
+    return lerp(sky+glow*float3(2,1.43,.65),float3(.33,.47,.57)*cloud,Rain())+Flash()*float3(.42,.75,1.5);
+}
+float Visible(float3 p,float3 d,float limit)
+{
+    RayDesc ray={p,.004,d,limit};
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+    q.TraceRayInline(Scene,0,255,ray);
+    while(q.Proceed()){}
+    return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT ? 0:1;
+}
+float3 Light(float3 d,float2 jitter,out float depth)
+{
+    RayDesc ray={Eye,.035,d,1450};
+    RayQuery<RAY_FLAG_NONE> q;
+    q.TraceRayInline(Scene,0,255,ray);
+    while(q.Proceed()){}
+    depth=1450;
+    if(q.CommittedStatus()!=COMMITTED_TRIANGLE_HIT)return Sky(d);
+    uint index=q.CommittedPrimitiveIndex()*3;
+    Vertex a=Mesh[index],b=Mesh[index+1],c=Mesh[index+2];
+    uint id=a.material;
+    depth=q.CommittedRayT();
+    float3 p=Eye+d*depth;
+    float2 f=q.CommittedTriangleBarycentrics();
+    float3 n=normalize(a.n*(1-f.x-f.y)+b.n*f.x+c.n*f.y);
+    if(dot(n,d)>0)n=-n;
+    float3 base=pow(float3(a.tint>>16&255,a.tint>>8&255,a.tint&255)/255.,2.2);
+    float3 l=normalize(Sun+.019*float3(jitter.x,0,jitter.y));
+    float3 o=p+n*.023;
+    if(id==18)return float3(45,7,.28);
+    float4 fire=Fetch(p.xz);
+    float wet=saturate(((Flags&1)?smoothstep(34,40,Time):fire.w)*Rain());
+    float grain=Noise(p*float3(3,1,3))+.4*Noise(11*p);
+    if(id==0)
+    {
+        float moss=Noise(p*.31)+.27*grain;
+        base=lerp(float3(.128,.069,.031),float3(.19,.246,.055),smoothstep(.41,.88,moss));
+        base=lerp(base,float3(.13,.142,.15),smoothstep(38,55,length(p.xz)));
+        base*=.12+grain*1.31;
+        base=lerp(base,float3(.024,.021,.019)*grain,fire.y);
+        n=normalize(n+float3(grain-.7,0,Noise(p*3)-.5)*.45);
+    }
+    if(id==10)base*=.32+Noise(p*float3(22,.85,22));
+    if(id==11)base*=.77+grain*.65;
+    float occ=1;
+    if(!(Flags&64))occ=Visible(o,l,120);
+    float trans=1;
+    if(!(Flags&2))
+    {
+        float tau=0;
+        [unroll]for(int k=0;k<6;k++)
+        {
+            float3 w=p+l*(k*4+1);
+            tau+=Fetch(w.xz-float2(max(0,w.y)*.36,0)).z;
+        }
+        trans=exp(-tau*.94);
+    }
+    float3 direct=float3(3.5,2.42,1.27)*trans*occ*(1-.87*Rain());
+    float3 ambient=lerp(float3(.17,.23,.3),float3(.54,.74,.9),saturate(.5+.5*n.y))*(.38+.62*trans);
+    float3 diffuse=(ambient+direct*saturate(dot(n,l)))*(1-.41*wet);
+    if(id==11)diffuse+=.53*direct*saturate(-dot(n,l));
+    float proximity=fire.x+.28*(Fetch(p.xz+float2(2,0)).x+Fetch(p.xz-float2(2,0)).x);
+    diffuse+=float3(6,1.1,.11)*proximity*(.58+Noise(p*.82-Time*3));
+    float charGlow=fire.y*(1-fire.w)*smoothstep(.76,.98,grain)*saturate(1.8-p.y*.3)*(1-smoothstep(36,41,Time));
+    float3 col=base*(diffuse+Flash()*float3(1.3,1.7,2.7))+float3(.82,.08,.006)*charGlow;
+    float fresnel=pow(1-saturate(-dot(d,n)),4);
+    col+=wet*(.045+.35*fresnel)*Sky(reflect(d,n))*saturate(n.y);
+    col+=direct*(.04+.36*wet)*pow(saturate(dot(n,normalize(l-d))),32);
+    float haze=1-exp(-depth*(.009+Rain()*.013));
+    return lerp(col,lerp(float3(.38,.428,.45),float3(.36,.49,.59),Rain())*trans,haze);
+}
+
+// Stratified eye-ray integration. The tilted column samples a source nearer
+// the windward edge with height. Local extinction also shadows surface light.
+float3 Plume(float3 d,float depth,float3 surface,float jitter)
+{
+    float3 sum=0;
+    float throughput=1;
+    // Restrict distant free-flight rays to the part crossing the smoke.
+    float3 inv=rcp(lerp(-1,1,step(0,d))*max(abs(d),.000001));
+    float3 a=(float3(-48,-1,-48)-Eye)*inv;
+    float3 b=(float3(59,33,48)-Eye)*inv;
+    float3 lo=min(a,b),hi=max(a,b);
+    float start=max(0,max(lo.x,max(lo.y,lo.z)));
+    float end=min(depth,min(hi.x,min(hi.y,hi.z)));
+    if(start>=end)return surface;
+    float stepLen=(end-start)/48;
+    [loop]for(int i=0;i<48 && throughput>.012;i++)
+    {
+        float3 p=Eye+d*(start+(i+jitter)*stepLen);
+        float h=max(0,p.y);
+        if(h>33||p.y< -1)continue;
+        float2 xz=p.xz-float2(h*.32,0);
+        float4 src=Fetch(xz);
+        if(src.x+src.z<.003)continue;
+        float3 w=p*float3(.57,.31,.57)-float3(Time*.94*Wind,Time*1.75,0);
+        float billow=Noise(w*.46);
+        float detail=Noise(w+billow*2.8);
+        float swirl=.61*billow+.39*detail;
+        // Tall fuel stops at the clearing. The low grass carries a shallow,
+        // short-lived front without supporting a crown-fire column.
+        float forest=smoothstep(-3.8,-.8,p.z+billow*2);
+
+        float smoke=(Flags&2)?0:src.z*forest*smoothstep(.23,.76,swirl)*smoothstep(1,8,h)*(1-smoothstep(14,32,h));
+        float heat=0;
+        if(h<15 && src.x>.004)
+        {
+            float tongue=Noise(w*2.41+detail*3.1);
+            float f=.55*detail+.22*tongue+.23*billow;
+            float lick=Noise(w*5.16+float3(tongue*2,detail*3,0));
+            float profile=lerp(.09,1,forest)*saturate(1.5-h*.096);
+            float localHeight=max(0,p.y-.48*sin(p.x*.19+p.z*.13)-.36*cos(p.z*.43-p.x*.09));
+            float rise=lerp(localHeight*.68,h*.033,forest);
+            heat=src.x*profile*smoothstep(.32,.72,f+.21*(lick-.5)-rise);
+            heat*=smoothstep(3,9,start+(i+jitter)*stepLen)*smoothstep(5,5.86,Time);
+        }
+        float extinction=heat*.91+smoke*.36;
+        float opacity=1-exp(-stepLen*extinction);
+        float3 soot=lerp(float3(.052,.044,.041),float3(.49,.475,.44),smoothstep(.48,.15,swirl)+Rain()*.39);
+        soot+=src.x*float3(1.3,.27,.05)*exp(-h*.13);
+        float3 flame=float3(11,1.1,.026)*heat+float3(5,6,.96)*heat*heat*heat;
+        sum+=throughput*opacity*lerp(soot,flame,saturate(heat*.91/max(.0001,extinction)));
+        throughput*=1-opacity;
+    }
+    return sum+throughput*surface;
+}
+float3 Storm(float3 d,float depth,float2 uv)
+{
+    float3 col=0;
+    if(Time>=5 && Time<5.48 && !(Flags&1) && abs(d.z)>.01)
+    {
+        float t=-Eye.z/d.z;
+        float3 p=Eye+t*d;
+        if(t>.035 && t<depth+.6 && p.y>10.3)
+        {
+            float h=p.y-10.3;
+            float x=p.x+10+.21*h;
+            x+=min(1,h)*((Noise(float3(h*.75,3,9))-.5)*1.6+(Noise(float3(h*4,5,1))-.5)*.67+(Noise(float3(h*15,8,6))-.5)*.18);
+            float bolt=abs(x);
+            float fork=abs(x-max(0,4-h)*1.13);
+            float light=exp(-bolt*28)*24+exp(-bolt*3.1)*3+exp(-bolt*.42);
+            if(h<4)light+=exp(-fork*37)*h*1.6;
+            col+=float3(.46,.68,1)*light*Flash();
+        }
+    }
+    if(!(Flags&4) && Time>34)
+    {
+        [unroll]for(int j=0;j<3;j++)
+        {
+            float2 lane=float2(uv.x-uv.y*.163,uv.y-Time*(1.72+j*.53))*float2(290+j*181,11+j*7);
+            lane.y+=Hash(float3(floor(lane.x),j,8))*31;
+            float2 q=abs(frac(lane)-.5);
+            float streak=saturate(1-q.x*5)*saturate(1-q.y*3.3)*step(.84,Hash(float3(floor(lane),j)));
+            col+=float3(.25,.33,.42)*Rain()*streak;
+        }
+    }
+    return col;
+}
+struct Screen { float4 pos:SV_Position; float2 uv:TEXCOORD0; };
+Screen VS(uint i:SV_VertexID)
+{
+    Screen s;
+    s.uv=float2((i<<1)&2,i&2);
+    s.pos=float4(s.uv*float2(2,-2)+float2(-1,1),0,1);
+    return s;
+}
+float4 BeautyPS(Screen s):SV_Target
+{
+    float3 light=0;
+    float theta=6.283185*Hash(float3(floor(s.pos.xy),1));
+    [loop] for(uint i=0;i<Samples;i++)
+    {
+        float2 sub=Samples==1?0:float2(i==0?-.375:i==1?.125:i==2?.375:-.125,
+                                      i==0?-.125:i==1?-.375:i==2?.125:.375);
+        float2 v=(s.uv+sub/Resolution)*2-1;
+        float3 d=normalize(Forward+TanHalf*(v.x*Aspect*Right-v.y*Up));
+        float f=theta+i*1.5707963;
+        float depth;
+        float3 col=Light(d,float2(cos(f),sin(f)),depth);
+        light+=max(0,Plume(d,depth,col,frac(theta+i*.25))+Storm(d,depth,s.uv));
+    }
+    return float4(min(light/Samples,120),1);
+}
+float3 ST2084(float3 nits)
+{
+    float3 m=pow(saturate(nits/10000),.1593017578125);
+    return pow((.8359375+18.8515625*m)/(1+18.6875*m),78.84375);
+}
+float4 PresentPS(Screen s):SV_Target
+{
+    float2 uv=s.uv;
+    float3 col=Radiance.SampleLevel(ClampSampler,uv,0).rgb;
+    if(!(Flags&128))
+    {
+        float3 glow=0;
+        [unroll]for(uint k=0;k<36;k++)
+        {
+            float angle=k*2.399963;
+            float u=(k+.5)/36;
+            float2 du=float2(cos(angle)/Aspect,sin(angle))*(.001+.042*u*u);
+            float3 lit=Radiance.SampleLevel(ClampSampler,uv+du,0).rgb;
+            glow+=min(6,max(0,lit-.62))*(1-u*.75);
+        }
+        col+=.011*glow;
+        // Diffraction from high-energy sources along the horizontal sensor axis.
+        [unroll] for(int j=1;j<=10;j++)
+        {
+            float2 du=float2(.00032*j*j,0);
+            float3 spikes=Radiance.SampleLevel(ClampSampler,uv+du,0).rgb+
+                          Radiance.SampleLevel(ClampSampler,uv-du,0).rgb;
+            col+=float3(.003,.005,.009)*min(6,max(0,spikes-6))/(1+.2*j);
+        };
+    }
+    float2 e=uv-.5;
+    col*=(.60*Exposure)*(1-.54*dot(e,e));
+    if(HDR!=0)
+    {
+        float3 nits=1000*col/(col+4);
+        if(HDR==2)return float4(nits/80,1);
+        float3 rec2020=mul(float3x3(.627404,.329283,.043313,.069097,.919540,.011363,.016391,.088013,.895596),nits);
+        return float4(ST2084(rec2020),1);
+    }
+    col=col/(1+.09*col);
+    col=col*(2.51*col+.03)/(col*(2.43*col+.59)+.14);
+    return float4(pow(saturate(col),1/2.2)+(Hash(float3(s.pos.xy,9))-.5)/255,1);
+}
