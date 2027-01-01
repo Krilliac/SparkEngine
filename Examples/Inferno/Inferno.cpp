@@ -53,6 +53,8 @@ namespace Inferno
                 o.flags |= 1;
             else if (arg == L"--no-smoke")
                 o.flags |= 2;
+            else if (arg == L"--no-ash")
+                o.flags |= 512;
             else if (arg == L"--no-splash")
                 o.flags |= 256;
             else if (arg == L"--no-rain")
@@ -396,6 +398,16 @@ namespace Inferno
         Mesh a, b;
         FireField field;
         bool burned[2]{};
+        std::vector<float> initialArea;
+        double original=0, residual=0;
+        unsigned charcoal=0, powder=0, airborne=0;
+        float peakCrown=0;
+        auto area=[](const Vertex* tri)
+        {
+            using namespace Alpine;
+            const auto v=Cross(tri[1].p-tri[0].p,tri[2].p-tri[0].p);
+            return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z)*.5f;
+        };
         for (int i = 0; i < 48; i++)
         {
             auto c = Camera(float(i), 1920, 1080, {});
@@ -404,9 +416,27 @@ namespace Inferno
             if (a.size() > MaxVertices || a.size() < 3000 || (i && b.size() != a.size()) ||
                 !std::isfinite(c.forward.x + c.up.y + c.right.z))
                 throw std::runtime_error("Invalid topology or camera");
+            if(!i)initialArea.resize(a.size()/3);
+            for(size_t j=96*96;j<field.size();++j)
+                peakCrown=std::max({peakCrown,field[j].y,field[j].z,field[j].w});
             for (size_t j = 0; j < a.size(); j += 3)
             {
                 const auto mat = a[j].material;
+                if(mat==21 && a[j].p.y>-2)++airborne;
+                if(mat==20)
+                {
+                    if(!i)initialArea[j/3]=area(&a[j]);
+                    const float stage=Alpine::Grove::FuelStage(a[j].tint);
+                    if(stage>.54f && stage<.70f)++charcoal;
+                    if(stage>.70f && stage<.85f)++powder;
+                    // Test the underlying sheet before DXR perforation. The
+                    // burned mesh must retain its area even after losing ash.
+                    if(i==44 && stage>.9f)
+                    {
+                        original+=initialArea[j/3];
+                        residual+=area(&a[j]);
+                    }
+                }
                 if (mat != 11 && mat != 20)
                     continue;
                 auto glow = [&](size_t k) { return mat == 11 ? a[k].tint >> 24 : (a[k].tint >> 28) & 7u; };
@@ -417,12 +447,16 @@ namespace Inferno
             }
             a.swap(b);
         }
+        std::cout<<std::format("Crown char={} ash={} airborne={} peak={:.4f} original_m2={:.3f} retained_m2={:.3f}\n",
+                               charcoal,powder,airborne,peakCrown,original,residual);
+        if(!charcoal || !powder || !airborne || peakCrown<.05f || original<1 || residual<.85*original)
+            throw std::runtime_error("Incomplete crown progression or shrinking pine sheets");
         if (!burned[0] || !burned[1])
             throw std::runtime_error("Missing leaf or needle burn gradient");
         std::cout << "Combustion gradients present on blades and pine sprays, cold before strike and after rain\n";
-        for (UINT flag : {1u, 8u, 16u, 32u})
+        for (UINT flag : {1u, 8u, 16u, 32u, 512u})
         {
-            float t = flag == 32 ? 20.f : 34.f;
+            float t = (flag == 32 || flag == 512) ? 20.f : 34.f;
             BuildMoving(a, field, t, 0);
             BuildMoving(b, field, t, flag);
             if (a.size() != b.size() || !memcmp(a.data(), b.data(), a.size() * sizeof(Vertex)))

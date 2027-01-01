@@ -36,21 +36,30 @@ float Noise(float3 p)
     }
     return v;
 }
-float4 Cell(float2 p)
+float4 Cell(float2 p,uint layer)
 {
     p=clamp(p,0,94.9999);
-    uint i=uint(p.y)*96+uint(p.x);
+    uint i=layer*9216+uint(p.y)*96+uint(p.x);
     float2 f=frac(p);
     return lerp(lerp(SamplesXZ[i],SamplesXZ[i+1],f.x),lerp(SamplesXZ[i+96],SamplesXZ[i+97],f.x),f.y);
 }
 [numthreads(8,8,1)]
 void DiskCS(uint3 id:SV_DispatchThreadID)
 {
-    BurnOut[id.xy]=Cell((id.xy+.5)*float2(96./512,96./1024)-.5);
+    // The lower half stores the forest-floor simulation and the upper
+    // half stores four height bands of foliage emissions.
+    uint layer=id.y/512;
+    BurnOut[id.xy]=Cell((float2(id.x,id.y%512)+.5)*(96./512)-.5,layer);
 }
 float4 Fetch(float2 xz)
 {
-    return Field.SampleLevel(ClampSampler,xz/96+.5,0)*saturate(48-max(abs(xz.x),abs(xz.y)));
+    float2 uv=clamp(xz/96+.5,.5/512,1-.5/512);
+    return Field.SampleLevel(ClampSampler,uv*float2(1,.5),0)*saturate(48-max(abs(xz.x),abs(xz.y)));
+}
+float4 Canopy(float2 xz)
+{
+    float2 uv=clamp(xz/96+.5,.5/512,1-.5/512);
+    return Field.SampleLevel(ClampSampler,uv*float2(1,.5)+float2(0,.5),0)*saturate(48-max(abs(xz.x),abs(xz.y)));
 }
 float Rain(){return smoothstep(34,37,Time)*(1-.64*smoothstep(41,48,Time));}
 float Flash()
@@ -59,13 +68,17 @@ float Flash()
     float v=Time-5;
     return v<0?0:exp(-v*9)+.56*exp(-abs(v-.17)*35)+.32*exp(-abs(Time-34.5)*14);
 }
+#include "Stone.hlsli"
 #include "Needle.hlsli"
 
 // Use the same cutout test for camera rays, shadows and wet reflections.
 // The forest is one BLAS. Force candidate reporting even on opaque geometry.
 bool AcceptSurface(uint index,float2 bary,float distanceToHit)
 {
-    if(Mesh[index*3].material!=20)return true;
+    uint material=Mesh[index*3].material;
+    if(material!=11 && material!=20)return true;
+    if(!KeepFuel(bary,index))return false;
+    if(material!=20)return true;
     return KeepNeedle(bary,index,distanceToHit);
 }
 float Visible(float3 p,float3 d,float limit)
@@ -173,19 +186,13 @@ float3 Light(float3 d,float2 jitter,out float depth)
         base*=lerp(.86,.19+fissure*(.56+grain*.53),closeDetail);
         n=normalize(n+tangent*(grooves-.5)*.62*closeDetail);
     }
-    if(id==19)
-    {
-        float mineral=Noise(p*6.4+grain);
-        base*=.34+.61*grain+.54*mineral;
-        n=normalize(n+float3(mineral-.5,grain-.7,.5-mineral)*.24);
-    }
+    if(id==19)base=Stone(p,n,base,wet,depth);
+    if(id==21)
+        return base*(.52+abs(dot(n,l))*.74)+fire.x*float3(.19,.056,.012);
     float ember=0;
-    if(id==11 || id==20)
+    if(id==11)
     {
         float3 weights=float3(1-f.x-f.y,f);
-        uint3 tints=uint3(a.tint,b.tint,c.tint);
-        float3 hot=id==11?float3(tints>>24)/255.:float3((tints>>28)&7u)/7.;
-        ember=dot(hot,weights);
         base=pow(NeedleRGB(a.tint)*weights.x+NeedleRGB(b.tint)*f.x+NeedleRGB(c.tint)*f.y,2.2);
     }
     if(id==20)base=NeedleTint(a,b,c,f)*(.73+grain*.52);
@@ -195,6 +202,7 @@ float3 Light(float3 d,float2 jitter,out float depth)
         float tip=saturate(.16+.62*Noise(p*1.62)+.22*grain);
         base*=lerp(float3(.61,.74,.69),float3(1.54,1.38,.82),tip)*(.73+grain*.52);
     }
+    if(id==11 || id==20)base=FuelSurface(a,b,c,f,index,base,ember);
     float occ=1;
     if(!(Flags&64))occ=Visible(o,l,120);
     float trans=1;
@@ -281,7 +289,13 @@ float3 Plume(float3 d,float depth,float3 surface,float jitter)
         if(h>33||p.y< -1)continue;
         float2 xz=p.xz-float2(h*.32,0);
         float4 src=Fetch(xz);
-        if(src.x+src.z<.003)continue;
+        // Keep the first tongue attached to the branch. Taller billows
+        // sample the windward cells as the column rolls away from the limb.
+        float4 release=Canopy(p.xz-float2(max(0,h-6)*.19,0));
+        float4 riseFrom=h-float4(.35,3.8,7.6,11.7);
+        float active=saturate(dot(release,saturate(1-abs(riseFrom-.6)*float4(.74,.35,.35,.32))));
+        float plume=saturate(dot(release,smoothstep(-.25,1.6,riseFrom)*exp(-.095*max(0,riseFrom))));
+        if(src.x+src.z+active+plume<.003)continue;
         float3 w=p*float3(.57,.31,.57)-float3(Time*.94*Wind,Time*1.75,0);
         float billow=Noise(w*.46);
         float detail=Noise(w+billow*2.8);
@@ -292,8 +306,10 @@ float3 Plume(float3 d,float depth,float3 surface,float jitter)
         float forest=smoothstep(-3.8,-.8,p.z+billow*2);
 
         float smoke=(Flags&2)?0:src.z*forest*smoothstep(.23,.76,swirl)*smoothstep(1,8,h)*(1-smoothstep(14,32,h));
+        float carbon=(Flags&2)?0:plume*smoothstep(.26,.66,swirl+.19*(eddy-.5))*(1-smoothstep(17,29,h));
+        smoke+=carbon*1.65;
         float heat=0;
-        if(h<15 && src.x>.004)
+        if(h<16 && src.x+active>.004)
         {
             float tongue=Noise(w*float3(3.05,1.68,3.05)+detail*2.64+eddy);
             float f=.55*detail+.22*tongue+.23*billow;
@@ -302,14 +318,19 @@ float3 Plume(float3 d,float depth,float3 surface,float jitter)
             float localHeight=max(0,p.y-.48*sin(p.x*.19+p.z*.13)-.36*cos(p.z*.43-p.x*.09));
             float rise=lerp(localHeight*.68,h*.033,forest);
             heat=src.x*profile*smoothstep(.34,.68,f+.26*(lick-.5)+.09*(eddy-.5)-rise);
+            // Thin flame sheets follow the current release band instead
+            // of obscuring the entire carbonizing crown behind a bright wall.
+            heat=heat*(.85-.42*forest)+.94*active*smoothstep(.38,.70,f+.34*(lick-.5));
             heat*=smoothstep(3,9,start+(i+jitter)*stepLen)*smoothstep(5,5.86,Time);
         }
-        float extinction=heat*.91+smoke*.36;
+        float extinction=heat*.91+smoke*.48;
         float opacity=1-exp(-stepLen*extinction);
         float3 soot=lerp(float3(.052,.044,.041),float3(.49,.475,.44),saturate(1-smoothstep(.21,.55,swirl)+Rain()*.39));
         // Warm scattering on the fire-facing side, cool rim at the top.
         soot+=src.x*float3(1.42,.31,.06)*exp(-h*.13)*(.34+eddy);
         soot+=float3(.27,.23,.19)*smoothstep(9,21,h)*(1-swirl)*(1-Rain());
+        float dense=saturate(carbon*2.6+src.z*.71)*smoothstep(1.4,6,h)*(1-.74*Rain());
+        soot=lerp(soot,float3(.012,.010,.009)*(.53+.94*eddy),dense);
         float3 flame=float3(11,1.1,.026)*heat+float3(5,6,.96)*heat*heat*heat;
         sum+=throughput*opacity*lerp(soot,flame,saturate(heat*.91/max(.0001,extinction)));
         throughput*=1-opacity;

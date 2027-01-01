@@ -1,11 +1,29 @@
-# Inferno / Cloudburst | SparkEngine demo 08
+# Inferno / Cinderwood | SparkEngine demo 08
 
 Start at low volume. The 48-second tour includes lightning and loud thunder.
 Watch the first pine at 5 seconds, the advancing front from above at 17,
 then the tree line from ground level at 25. Rain starts at 34 seconds.
 Look across the charred trunks as the storm recedes.
 
-## Cloudburst edition
+## Cinderwood edition
+
+Follow the struck crown from green through scorch, glowing edges,
+carbonization and pale ash. The branch spans stay intact as local
+fuel burns. A stable mask opens holes in the ash across camera, shadow,
+reflection and rain rays. The ground fire and the crown contribute
+separately to the view. Burning vegetation deposits heat into four
+height bands that drive tongues of flame and dark rising smoke.
+
+Ash flakes use a sample of leaf triangles, with lift, tumble and drift
+parameterized by burn progress. This is a visual model. The soot field
+does not solve the chemistry of combustion. Use --no-ash to hide loose
+flakes, --no-embers for sparks and --no-smoke for smoke and its shadow.
+
+Look for the weathered stone clusters beside the fallen pines in the
+last shot. Their curved surfaces, fractures and scattered chips replace
+the old pointed rock shapes.
+
+## Forest lighting
 
 Look across the understory before the strike. Pine sprays use the same
 needle cutouts for primary rays, shadow rays and reflections. Needles
@@ -42,7 +60,7 @@ The audio is a synchronized mix of effects, not one voice per droplet.
 
 Use Windows x64 with the Microsoft Visual C++ v14 x64 Redistributable,
 DX12, Shader Model 6.5 and DXR 1.1. Launch Inferno.exe
-beside Inferno.hlsl, Fire.hlsl, Needle.hlsli, Weather.hlsli, Rain.hlsli, dxcompiler.dll, dxil.dll and Inferno.wav. Open
+beside Inferno.hlsl, Fire.hlsl, Needle.hlsli, Weather.hlsli, Rain.hlsli, Stone.hlsli, dxcompiler.dll, dxil.dll and Inferno.wav. Open
 index.html in the local package to watch the SDR films on other hardware.
 
 | Keys | Action |

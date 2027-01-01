@@ -4,7 +4,7 @@
 namespace Inferno
 {
     constexpr size_t MaxVertices = 1600000;
-    using FireField = std::array<DirectX::XMFLOAT4, 96*96>;
+    using FireField = std::array<DirectX::XMFLOAT4, 2*96*96>;
     namespace Alpine
     {
         inline float Ground(float x, float z)

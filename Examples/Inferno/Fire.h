@@ -7,7 +7,7 @@ namespace Alpine
     {
         constexpr UINT Side = 96, Cells = Side * Side, Hertz = 8, Last = 48 * Hertz;
         constexpr size_t Samples = size_t(Last + 1) * Cells;
-        static_assert(Cells == FireField{}.size() && sizeof(XMFLOAT4) == 16);
+        static_assert(2 * Cells == FireField{}.size() && sizeof(XMFLOAT4) == 16);
         inline std::vector<XMFLOAT4> history;
 
         // Layout matches FireParams in Fire.hlsl.
