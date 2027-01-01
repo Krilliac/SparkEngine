@@ -53,6 +53,8 @@ namespace Inferno
                 o.flags |= 1;
             else if (arg == L"--no-smoke")
                 o.flags |= 2;
+            else if (arg == L"--no-splash")
+                o.flags |= 256;
             else if (arg == L"--no-rain")
                 o.flags |= 4;
             else if (arg == L"--no-collapse")
@@ -217,7 +219,11 @@ namespace Inferno
     constexpr UINT ConstantCount = sizeof(Constants) / 4;
     ComPtr<ID3D12RootSignature> SceneRoot(ID3D12Device* device)
     {
-        D3D12_ROOT_PARAMETER parameters[7]{};
+        D3D12_ROOT_PARAMETER parameters[9]{};
+        parameters[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+        parameters[7].Descriptor.ShaderRegister = 1;
+        parameters[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        parameters[8].Descriptor.ShaderRegister = 6;
         parameters[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
         parameters[6].Descriptor.ShaderRegister = 5;
         for (UINT i = 1; i <= 2; ++i)
@@ -319,14 +325,18 @@ namespace Inferno
                 throw std::runtime_error("Broken capture pipe");
         }
     };
+    // Match Rain.hlsli. Each lane stores the hit point and a packed normal,
+    // followed by the phase, speed, size and surface classification.
+    constexpr UINT RainSide = 384, RainQuads = 10;
     struct Slot
     {
         UINT number = 0;
         std::unique_ptr<MovieFrame> capture;
-        ComPtr<ID3D12Resource> vertices, field;
+        ComPtr<ID3D12Resource> vertices, field, drops;
         Commands<1> commands;
         Slot(D3D12Device& spark, Texture* target) : commands(spark.GetD3D12Device(), spark.GetDirectQueue())
         {
+            drops = Buffer(spark.GetD3D12Device(), RainSide * RainSide * 32, false);
             field = Buffer(spark.GetD3D12Device(), sizeof(FireField), true);
             vertices = Buffer(spark.GetD3D12Device(), MaxVertices * sizeof(Vertex), true);
             if (target)
@@ -385,6 +395,7 @@ namespace Inferno
         Alpine::LogImpacts();
         Mesh a, b;
         FireField field;
+        bool burned[2]{};
         for (int i = 0; i < 48; i++)
         {
             auto c = Camera(float(i), 1920, 1080, {});
@@ -393,8 +404,22 @@ namespace Inferno
             if (a.size() > MaxVertices || a.size() < 3000 || (i && b.size() != a.size()) ||
                 !std::isfinite(c.forward.x + c.up.y + c.right.z))
                 throw std::runtime_error("Invalid topology or camera");
+            for (size_t j = 0; j < a.size(); j += 3)
+            {
+                const auto mat = a[j].material;
+                if (mat != 11 && mat != 20)
+                    continue;
+                auto glow = [&](size_t k) { return mat == 11 ? a[k].tint >> 24 : (a[k].tint >> 28) & 7u; };
+                if ((i < 5 || i >= 44) && (glow(j) || glow(j+1) || glow(j+2)))
+                    throw std::runtime_error("Vegetation glows outside combustion interval");
+                if (glow(j) != glow(j+1) || glow(j) != glow(j+2))
+                    burned[mat == 20] = true;
+            }
             a.swap(b);
         }
+        if (!burned[0] || !burned[1])
+            throw std::runtime_error("Missing leaf or needle burn gradient");
+        std::cout << "Combustion gradients present on blades and pine sprays, cold before strike and after rain\n";
         for (UINT flag : {1u, 8u, 16u, 32u})
         {
             float t = flag == 32 ? 20.f : 34.f;
@@ -424,6 +449,9 @@ namespace Inferno
             d.pRootSignature = m_root.Get();
             d.CS = {cs.data(), cs.size()};
             Check(device->CreateComputePipelineState(&d, IID_PPV_ARGS(&m_compute)), "Combustion field");
+            cs = Compile(L"RainCS", L"cs_6_5");
+            d.CS = {cs.data(), cs.size()};
+            Check(device->CreateComputePipelineState(&d, IID_PPV_ARGS(&m_rain)), "Rain contacts");
             auto pipeline = [&](LPCWSTR vertex, LPCWSTR pixel, bool display, ComPtr<ID3D12PipelineState>& state)
             {
                 auto vs = Compile(vertex, L"vs_6_5"), ps = Compile(pixel, L"ps_6_5");
@@ -444,6 +472,13 @@ namespace Inferno
                                                    D3D12_BLEND_OP_ADD,
                                                    D3D12_LOGIC_OP_NOOP,
                                                    D3D12_COLOR_WRITE_ENABLE_ALL};
+                if (std::addressof(state) == std::addressof(m_drops))
+                {
+                    auto& blend = desc.BlendState.RenderTarget[0];
+                    blend.BlendEnable = TRUE;
+                    blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+                    blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+                }
                 desc.SampleMask = UINT_MAX;
                 desc.SampleDesc.Count = 1;
                 desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
@@ -457,6 +492,7 @@ namespace Inferno
                 desc.DSVFormat = DXGI_FORMAT_UNKNOWN;
                 Check(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&state)), "Inferno pipeline");
             };
+            pipeline(L"RainVS", L"RainPS", true, m_drops);
             pipeline(L"VS", L"BeautyPS", false, m_land);
             pipeline(L"VS", L"PresentPS", true, m_present);
             std::cout << std::format("Scene samples per output pixel {}\n",
@@ -497,11 +533,24 @@ namespace Inferno
             list->SetPipelineState(m_compute.Get());
             list->SetComputeRootShaderResourceView(6, slot.field->GetGPUVirtualAddress());
             list->Dispatch(64, 128, 1);
+            const bool raining = values.time > 34.f && !(values.flags & 4);
+            const auto dropRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE |
+                                      D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+            if (raining)
+            {
+                list->SetPipelineState(m_rain.Get());
+                list->SetComputeRootShaderResourceView(1, slot.vertices->GetGPUVirtualAddress());
+                list->SetComputeRootShaderResourceView(2, m_trace.top->GetGPUVirtualAddress());
+                list->SetComputeRootUnorderedAccessView(7, slot.drops->GetGPUVirtualAddress());
+                list->Dispatch(RainSide / 8, RainSide / 8, 1);
+            }
+            Transition(list, slot.drops.Get(), uav, dropRead);
             Transition(list, m_images.burnMap.Get(), uav, srv);
             list->SetGraphicsRootSignature(m_root.Get());
             list->SetGraphicsRoot32BitConstants(0, ConstantCount, &values, 0);
             list->SetGraphicsRootShaderResourceView(1, slot.vertices->GetGPUVirtualAddress());
             list->SetGraphicsRootShaderResourceView(2, m_trace.top->GetGPUVirtualAddress());
+            list->SetGraphicsRootShaderResourceView(8, slot.drops->GetGPUVirtualAddress());
             list->SetGraphicsRootDescriptorTable(3, m_images.gpu[0]);
             const D3D12_VIEWPORT viewport{0, 0, values.width, values.height, 0, 1};
             const D3D12_RECT rect{0, 0, LONG(values.width), LONG(values.height)};
@@ -520,6 +569,12 @@ namespace Inferno
             list->OMSetRenderTargets(1, &view, FALSE, nullptr);
             list->SetPipelineState(m_present.Get());
             list->DrawInstanced(3, 1, 0, 0);
+            if (raining)
+            {
+                list->SetPipelineState(m_drops.Get());
+                list->DrawInstanced(RainQuads * 6, RainSide * RainSide, 0, 0);
+            }
+            Transition(list, slot.drops.Get(), dropRead, uav);
             Transition(list, m_images.radiance.Get(), srv, D3D12_RESOURCE_STATE_RENDER_TARGET);
             slot.commands.timer.Mark(list);
             if (slot.capture)
@@ -584,7 +639,7 @@ namespace Inferno
         const Settings& m_options;
 
         ComPtr<ID3D12RootSignature> m_root;
-        ComPtr<ID3D12PipelineState> m_land, m_compute, m_present;
+        ComPtr<ID3D12PipelineState> m_land, m_compute, m_present, m_rain, m_drops;
         Images m_images;
         DXGI_FORMAT m_format{};
         Trace m_trace;

@@ -25,7 +25,8 @@ bool KeepNeedle(float2 bary, uint primitive, float distanceToHit)
 
     // A shadow ray's distanceToHit starts at the receiver. Use distance
     // from the eye to the same anchor for all queries, so the holes agree.
-    float farFade = smoothstep(13, 42, length(root.p - Eye));
+    // Rain probes pass a negative distance to keep contacts independent of the camera.
+    float farFade = distanceToHit < 0 ? 0 : smoothstep(13, 42, length(root.p - Eye));
     float barb = (along - .18 * spread) * (31 + 12 * seed) + 5 * seed;
     float fringe = 1 - abs(2 * frac(barb) - 1);
     reach += lerp(.17 * fringe, .085, farFade);
@@ -44,7 +45,7 @@ float3 NeedleTint(Vertex a, Vertex b, Vertex c, float2 bary)
 {
     float3 w = float3(1 - bary.x - bary.y, bary);
     float3 rgb = NeedleRGB(a.tint) * w.x + NeedleRGB(b.tint) * w.y + NeedleRGB(c.tint) * w.z;
-    uint3 growth = (uint3(a.tint, b.tint, c.tint) >> 24) & 127u;
-    float tip = dot(float3(growth), w) / 127.;
+    uint3 growth = (uint3(a.tint, b.tint, c.tint) >> 24) & 15u;
+    float tip = dot(float3(growth), w) / 15.;
     return pow(rgb, 2.2) * lerp(float3(.61,.74,.69), float3(1.54,1.38,.82), tip);
 }

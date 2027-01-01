@@ -1,11 +1,11 @@
-# Inferno / Wildwood | SparkEngine demo 08
+# Inferno / Cloudburst | SparkEngine demo 08
 
 Start at low volume. The 48-second tour includes lightning and loud thunder.
 Watch the first pine at 5 seconds, the advancing front from above at 17,
 then the tree line from ground level at 25. Rain starts at 34 seconds.
 Look across the charred trunks as the storm recedes.
 
-## Wildwood edition
+## Cloudburst edition
 
 Look across the understory before the strike. Pine sprays use the same
 needle cutouts for primary rays, shadow rays and reflections. Needles
@@ -23,11 +23,26 @@ the first hillside contact for their stereo pan and propagation delay.
 The rain layer includes leaf impacts and steam from isolated hot spots.
 The same 48 kHz stereo track accompanies the film and the live tour.
 
+## Rain contacts
+
+RainCS casts a wind-slanted ray per active lane through the current DXR
+scene. The 384 by 384 lanes span 96 metres. The first accepted surface,
+including the pine cutouts, stops each sequence of drops. The same hit
+position and clock drive falling streaks, ballistic beads and spreading
+waves in wet ground depressions. The viewer compares each fragment with
+the nearest opaque depth before blending. After the initial collision,
+secondary spray uses local surface clearance and gravity.
+
+This is a sampled rain field. It recomputes moving contacts each frame
+so arbitrary seeks are reproducible. Fast-moving branches can change
+a lane's receiver during a splash. Puddles are shaded surface films.
+The audio is a synchronized mix of effects, not one voice per droplet.
+
 ## Explore the valley
 
 Use Windows x64 with the Microsoft Visual C++ v14 x64 Redistributable,
 DX12, Shader Model 6.5 and DXR 1.1. Launch Inferno.exe
-beside Inferno.hlsl, Fire.hlsl, Needle.hlsli, Weather.hlsli, dxcompiler.dll, dxil.dll and Inferno.wav. Open
+beside Inferno.hlsl, Fire.hlsl, Needle.hlsli, Weather.hlsli, Rain.hlsli, dxcompiler.dll, dxil.dll and Inferno.wav. Open
 index.html in the local package to watch the SDR films on other hardware.
 
 | Keys | Action |
@@ -70,7 +85,9 @@ speed of 343 m/s. The mix stays fixed during free flight.
 Run --check-scene on hardware to compare the production history with
 reversed wind, wetter ground, reduced fuel, absent lightning and absent
 rain. The printed offsets use the lightning strike as the origin.
---no-rain hides only the streaks. The dry control in --check-scene
+--no-rain hides falling drops, rebound spray and impact waves.
+--no-splash keeps falling drops while disabling spray and waves.
+Both switches retain wet surfaces and the storm on the fire grid. The dry control in --check-scene
 disables the water source in the simulation itself.
 
 ## Build and inspect

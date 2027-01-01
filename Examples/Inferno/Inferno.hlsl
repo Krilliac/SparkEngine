@@ -98,19 +98,8 @@ float2 Duff(float2 p,float seed)
     return h<.74?float2(twig,0):float2(0,stone);
 }
 
-// A drop is confined to its cell. Fade the expanding wave before it
-// reaches the boundary so the surface normal stays continuous.
-float2 Ripples(float2 xz)
-{
-    float2 cell=floor(xz);
-    float seed=Hash(float3(cell,13));
-    float age=frac(Time*1.93+seed*37);
-    float2 r=frac(xz)-.5+.23*(float2(seed,Hash(float3(cell,7)))-.5);
-    float radius=length(r);
-    float wave=radius-.38*age;
-    return r/max(.001,radius)*sin(wave*85)*exp(-abs(wave)*24)
-         * (1-smoothstep(.28,.38,radius))*smoothstep(0,.12,age)*(1-age);
-}
+float3 ST2084(float3 nits);
+#include "Rain.hlsli"
 
 float3 Light(float3 d,float2 jitter,out float depth)
 {
@@ -161,14 +150,14 @@ float3 Light(float3 d,float2 jitter,out float depth)
         }
         float ash=smoothstep(.46,.79,litter+.16*grain);
         base=lerp(base,lerp(float3(.012,.009,.008),float3(.092,.088,.085),ash)*grain,fire.y);
-        film=wet*smoothstep(.38,.82,moss)*smoothstep(.89,.99,n.y);
+        film=saturate((.37*wet+Puddle(p))*smoothstep(.84,.98,n.y));
         float2 ripples=0;
         if(film>.01 && closeDetail>0)
-            ripples=Ripples(p.xz*1.67)+Ripples(p.zx*2.39+.5).yx;
+            ripples=ImpactWaves(p);
         float2 slope=float2(grain-.7,Noise(p*3)-.5)*.41;
         slope+=closeDetail*float2(litter-.5,strata-.5)*.19;
         n=normalize(lerp(n,float3(0,1,0),film*.65)+float3(slope.x,0,slope.y)*(1-.88*film)
-                    +float3(ripples.x,0,ripples.y)*.32*closeDetail*film);
+                    +float3(ripples.x,0,ripples.y)*.65*closeDetail*film);
     }
     if(id==10)
     {
@@ -189,6 +178,15 @@ float3 Light(float3 d,float2 jitter,out float depth)
         float mineral=Noise(p*6.4+grain);
         base*=.34+.61*grain+.54*mineral;
         n=normalize(n+float3(mineral-.5,grain-.7,.5-mineral)*.24);
+    }
+    float ember=0;
+    if(id==11 || id==20)
+    {
+        float3 weights=float3(1-f.x-f.y,f);
+        uint3 tints=uint3(a.tint,b.tint,c.tint);
+        float3 hot=id==11?float3(tints>>24)/255.:float3((tints>>28)&7u)/7.;
+        ember=dot(hot,weights);
+        base=pow(NeedleRGB(a.tint)*weights.x+NeedleRGB(b.tint)*f.x+NeedleRGB(c.tint)*f.y,2.2);
     }
     if(id==20)base=NeedleTint(a,b,c,f)*(.73+grain*.52);
     if(id==11)
@@ -227,7 +225,24 @@ float3 Light(float3 d,float2 jitter,out float depth)
     float proximity=fire.x+.28*(Fetch(p.xz+float2(2,0)).x+Fetch(p.xz-float2(2,0)).x);
     diffuse+=float3(6,1.1,.11)*proximity*(.58+Noise(p*.82-Time*3));
     float charGlow=fire.y*(1-fire.w)*smoothstep(.76,.98,grain)*saturate(1.8-p.y*.3)*(1-smoothstep(36,41,Time));
-    float3 col=base*(diffuse+Flash()*float3(1.3,1.7,2.7))+float3(.82,.08,.006)*charGlow;
+    float3 stormLight=0;
+    if(Flash()>.002)
+    {
+        float3 bolt=(Time<30?float3(-10,12,0):float3(50,20,64))-p;
+        float dist=max(.01,length(bolt));
+        float3 dir=bolt/dist;
+        float clear=(Flags&64)?1:Visible(o,dir,max(.005,dist-.35));
+        float energy=Time<30?850/(16+dist*dist):6;
+        stormLight=float3(.61,.86,1.46)*Flash()*(.86+energy*clear*(.21+saturate(dot(dir,n))));
+    }
+    float3 col=base*(diffuse+stormLight)+float3(.82,.08,.006)*charGlow;
+    // A thin incandescent front travels across each leaf and grass blade.
+    if(ember>0)
+    {
+        float flicker=Noise(p*float3(8,3,8)-float3(Time,Time*4,0));
+        float edge=saturate(ember*(.6+flicker));
+        col+=edge*float3(3.8,.39,.018)+edge*edge*float3(2.6,1.42,.14);
+    }
     float fresnel=pow(1-saturate(-dot(d,n)),4);
     if(wet>.001)
     {
@@ -301,7 +316,7 @@ float3 Plume(float3 d,float depth,float3 surface,float jitter)
     }
     return sum+throughput*surface;
 }
-float3 Storm(float3 d,float depth,float2 uv)
+float3 Storm(float3 d,float depth)
 {
     float3 col=0;
     if(Time>=5 && Time<5.48 && !(Flags&1) && abs(d.z)>.01)
@@ -317,18 +332,19 @@ float3 Storm(float3 d,float depth,float2 uv)
             float fork=abs(x-max(0,4-h)*1.13);
             float light=exp(-bolt*28)*24+exp(-bolt*3.1)*3+exp(-bolt*.42);
             if(h<4)light+=exp(-fork*37)*h*1.6;
+            // Each fork thins away from the conducting channel.
+            [unroll]for(int branch=0;branch<5;branch++)
+            {
+                float rise=1.9+branch*1.53;
+                float u=(rise-h)/(.9+.53*branch);
+                if(u>0 && u<1)
+                {
+                    float side=(branch%2==0?-1:1);
+                    float path=x-side*u*(1.2+branch*.56)+u*(Noise(float3(9*h,branch,5))-.5);
+                    light+=exp(-abs(path)*49)*(1-u)*5.8;
+                }
+            }
             col+=float3(.46,.68,1)*light*Flash();
-        }
-    }
-    if(!(Flags&4) && Time>34)
-    {
-        [unroll]for(int j=0;j<3;j++)
-        {
-            float2 lane=float2(uv.x-uv.y*.163,uv.y-Time*(1.72+j*.53))*float2(290+j*181,11+j*7);
-            lane.y+=Hash(float3(floor(lane.x),j,8))*31;
-            float2 q=abs(frac(lane)-.5);
-            float streak=saturate(1-q.x*5)*saturate(1-q.y*3.3)*step(.84,Hash(float3(floor(lane),j)));
-            col+=float3(.25,.33,.42)*Rain()*streak;
         }
     }
     return col;
@@ -344,6 +360,7 @@ Screen VS(uint i:SV_VertexID)
 float4 BeautyPS(Screen s):SV_Target
 {
     float3 light=0;
+    float nearest=1450;
     float theta=6.283185*Hash(float3(floor(s.pos.xy),1));
     [loop] for(uint i=0;i<Samples;i++)
     {
@@ -354,9 +371,10 @@ float4 BeautyPS(Screen s):SV_Target
         float f=theta+i*1.5707963;
         float depth;
         float3 col=Light(d,float2(cos(f),sin(f)),depth);
-        light+=max(0,Plume(d,depth,col,frac(theta+i*.25))+Storm(d,depth,s.uv));
+        nearest=min(nearest,depth);
+        light+=max(0,Plume(d,depth,col,frac(theta+i*.25))+Storm(d,depth));
     }
-    return float4(min(light/Samples,120),1);
+    return float4(min(light/Samples,120),nearest);
 }
 float3 ST2084(float3 nits)
 {

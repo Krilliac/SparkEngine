@@ -113,21 +113,81 @@ def forest():
         scatter(at+.106, .18*voice, -.74*side)
 
 
-def thunder(arrival, pan, gain):
-    # A short, branching shock front followed by a pressure wave. Each
-    # return from the valley grows wider and loses more high frequencies.
-    burst(arrival, pan, 620, 6500, .0008, .037, gain*1.44)
-    burst(arrival, pan, 155, 1180, .002, .12, gain*1.18)
-    burst(arrival+.009, pan*.46, 32, 105, .018, .39, gain*1.12)
-    for lag, side, level in [(.024, -.5, .74), (.062, .66, .62), (.143, -.78, .48),
-                             (.298, .48, .34), (.51, -.59, .29), (.88, .84, .18)]:
-        burst(arrival+lag, side, 117, int(3200/(1+9*lag)), .001+lag*.06, .064+lag*.3, level*gain)
-    s = FRAME[:8*RATE]
-    roll = band(len(s), 29, 95)+.49*band(len(s), 85, 240)
-    roll *= ease(s/.085)*np.exp(-s*.56)*drift(s, .27, .32, 1.24)*drift(s, .069, .65, 1.17)
-    scatter(arrival, .92*gain*roll, drift(s, .84, -.47, .47))
-    for lag, side in [(.63, .72), (1.26, -.83), (2.27, .46), (3.73, -.33)]:
-        burst(arrival+lag, side, 42, 171, .09, .68, gain*.56*np.exp(-lag*.35))
+def strike_wave():
+    # A compression followed by rarefaction. Each pulse has equal positive
+    # and negative area. A fast shock rides on the slower pressure front.
+    s = FRAME[:RATE]
+
+    def pulse(width):
+        x = s/width
+        return x*(2-x)*np.exp(-x)
+
+    front = 1.94*pulse(.00011)+1.62*pulse(.00073)+2.38*pulse(.0038)
+    crack = 1.21*band(len(s), 640, 8650)*np.exp(-s/.023)
+    crack += .96*band(len(s), 160, 1300)*np.exp(-s/.092)
+    body = .94*band(len(s), 31, 119)*ease(s/.014)*np.exp(-s/.26)
+    return (front+crack*ease(s/.0004)+body)*ease((1-s)/.08)
+
+
+def propagate(signal, distance, bounces=0):
+    # Approximate air and rock losses with a causal filter. Keep the
+    # pressure pulse audible on speakers without spending headroom on DC.
+    cutoff = 10300/(1+distance/75)/(1+.86*bounces)
+    return sosfilt(passband(27, cutoff), signal)
+
+
+def ridge_echoes(arrival, source, listener, right, wavefront, gain):
+    # Four scattering sites on the valley rim. Follow broken paths between
+    # the faces, measuring each return's excess path relative to the bolt.
+    ridges = np.array([(-73, -7), (71, 19), (9, -82), (-20, 84)])
+    x, z = ridges.T
+    points = np.column_stack((x, ground(x, z), z))
+    direct = np.linalg.norm(source-listener)
+    for path in [(0, 1, 3, 2, 0), (1, 3, 0, 2), (2, 0, 1, 2, 3), (3, 2, 1, 0)]:
+        previous = source
+        length = 0
+        for bounce, index in enumerate(path, 1):
+            site = points[index]
+            length += np.linalg.norm(previous-site)
+            previous = site
+            path_m = length+np.linalg.norm(site-listener)
+            at = arrival+(path_m-direct)/343
+            side = np.clip(np.dot(site-listener, right)/np.linalg.norm(site-listener), -.89, .89)
+            level = gain*.34*.68**(bounce-1)*np.sqrt(125/path_m)
+            scatter(at, level*propagate(wavefront, path_m, bounce), side)
+            # Diffuse low end follows each discrete reflection.
+            burst(at, side, 38, 98+175//bounce, .053*bounce, .31+.09*bounce, level*.72)
+
+
+def thunder(arrival, pan, gain, source, listener, right):
+    distance = np.linalg.norm(source-listener)
+    # The near bolt has a return stroke at +170 ms in Flash(). The far
+    # flash is a single, longer fork whose branches fan to screen left.
+    if distance < 50:
+        branches = [(0, 0, 1), (.008, -.14, .48), (.023, .32, .71),
+                    (.049, -.38, .49), (.17, .02, .56), (.184, .17, .34)]
+    else:
+        branches = [(0, 0, 1), (.035, -.21, .63), (.081, -.49, .78), (.128, -.57, .45)]
+    wavefront = np.zeros(round(1.2*RATE))
+    for lag, offset, level in branches:
+        stroke = level*strike_wave()
+        start = round(lag*RATE)
+        wavefront[start:start+len(stroke)] += stroke
+        # The return stroke reuses the near channel. Only the extra
+        # travel time along its branches contributes to air loss.
+        extra = lag-.17 if lag >= .17 else lag
+        filtered = propagate(stroke, distance+extra*343)
+        scatter(arrival+lag, gain*filtered, np.clip(pan+offset, -.88, .88))
+    ridge_echoes(arrival, source, listener, right, wavefront, gain)
+
+    # Successively higher lengths of the channel arrive as a rolling
+    # growl. Keep deep pressure close to centre while the upper band moves.
+    s = FRAME[:10*RATE]
+    roll = ease(s/.112)*np.exp(-s/(1.86+.008*distance))*ease((10-s)/1.2)
+    roll *= drift(s, .33, .37, 1.22)*drift(s, .074, .65, 1.18)
+    scatter(arrival, .72*gain*roll*band(len(s), 31, 95), pan*.3)
+    side = np.interp(s, [0, .6, 1.5, 2.8, 4.7, 9], [pan, -.45, .57, -.43, .34, -.15])
+    scatter(arrival, .37*gain*roll*band(len(s), 81, 245), side)
 
 
 def timber(arrival, pan, height, gain, crown):
@@ -167,11 +227,15 @@ def timber(arrival, pan, height, gain, crown):
         burst(arrival+lag, side, 1520, 6400, .0005, .008, .64*level)
 
 
+def ground(x, z):
+    """Match Alpine::Ground for the hillside contacts and the valley rim."""
+    ridge = ease((np.maximum(np.abs(x), np.abs(z))-38)/46)
+    base = .48*np.sin(.19*x+.13*z)+.36*np.cos(.43*z-.09*x)+.11*np.sin(.62*x+.7*z)
+    return base+ridge*(18+7*np.sin(x*.12+z*.06)+4*np.cos(z*.31+x*.25)+2*np.sin(x*.53+z*.29))
+
+
 def contact(x, height):
     """Match Grove::Contact on the three featured sites inside the flat valley domain."""
-    def ground(x, z):
-        return (.48*np.sin(.19*x+.13*z)+.36*np.cos(.43*z-.09*x)+.11*np.sin(.62*x+.7*z))
-
     hinge = ground(x, 0)+.05*height
     east, north = np.cos(-.38), np.sin(-.38)
     limit = np.inf
@@ -209,7 +273,8 @@ def event(t, xyz, thunderclap=False, gain=1, height=None):
     dx, dz = np.array(target)-np.array(eye(t))[[0, 2]]
     pan = np.clip((delta[0]*dz-delta[2]*dx)/(distance*np.hypot(dx, dz)), -.82, .82)
     if thunderclap:
-        thunder(arrival, pan, gain)
+        right = np.array([dz, 0, -dx])/np.hypot(dx, dz)
+        thunder(arrival, pan, gain, np.array(xyz), np.array(eye(t)), right)
     else:
         hit = np.array(contact(xyz[0], height))-eye(t)
         distance = np.linalg.norm(hit)
@@ -251,32 +316,74 @@ def fireline():
             if RNG.random() < .11:
                 burst(at+lag, pan, 265, 1200, .0013, .021, amp*1.54)
 
+    # A low flame moves across dry grass in the two ground-level shots.
+    # Each tuft rustles, then fine stems snap in quick, uneven succession.
+    for begin, end in [(9.2, 15.25), (25.1, 26.98), (28.3, 33.9)]:
+        for at in RNG.uniform(begin, end-.35, round((end-begin)*3)):
+            side = RNG.uniform(-.9, .33)
+            length = RNG.uniform(.12, .34)
+            s = FRAME[:round(length*RATE)]
+            u = s/length
+            level = RNG.uniform(.075, .154)*heat[round((at-5)*RATE)]
+            hiss = band(len(s), 720, 4250)*ease(u*5)*ease((1-u)*1.5)
+            scatter(at, level*hiss*drift(s, .013, .24, 1.3), side+.55*u)
+            for lag in RNG.uniform(.012, length, RNG.integers(7, 17)):
+                burst(at+lag, side+.55*lag/length, 1550, 7100, .00023, .0024, level*RNG.uniform(.5, 2.7))
+
+
+def droplet(at, side, amp, surface):
+    # A leaf flexes under the drop. The shorter, lower thwack of mud
+    # leaves a spray of fine secondary impacts instead of ringing.
+    if surface == "soil":
+        burst(at, side, 210, 940, .0012, .009, .89*amp)
+        burst(at+.0016, side, 870, 4200, .0007, .0043, .78*amp)
+        return
+    burst(at, side, 1700, 7900, .0005, .0034, amp)
+    s = FRAME[:2800]
+    if surface == "leaf":
+        pitch = RNG.uniform(335, 970)
+        phase = 2*np.pi*pitch*s*(1-2.7*s)
+        tap = np.sin(phase)+.38*np.sin(1.65*phase)
+        scatter(at, .82*amp*tap*ease(s/.0008)*np.exp(-s*115), side)
+    else:
+        # The cavity closes after the splash. A trapped bubble at ambient
+        # pressure rings near 3.26 / radius (metres), then glides upward.
+        radius = RNG.uniform(.0015, .0039)
+        phase = 2*np.pi*(3.26/radius)*s*(1+3.1*s)
+        bubble = np.sin(phase)*ease(s/.00065)*np.exp(-s*178)
+        scatter(at+RNG.uniform(.003, .012), amp*bubble, side)
+
 
 def downpour():
     t = FRAME[34*RATE:]
     n = len(t)
-    rain = ease((t-34)/3)*(1-.81*ease((t-40)/7))
+    rain = ease((t-34)/3)*(1-.64*ease((t-41)/7))
+    close = ease((t-39.8)/.42)
     for side in (-.76, .76):
         gust = drift(t, .69, .58, 1.17)*drift(t, .084, .78, 1.19)
-        wash = .104*band(n, 280, 1200)+.077*band(n, 1780, 7400)
-        scatter(34, rain*gust*wash, side)
-    # Drops on broad leaves ring briefly below the bright splash. Clumps
-    # of larger drops shake loose as the last shot descends to the trunks.
-    for _ in range(2500):
+        wash = .097*band(n, 280, 1200)+.061*band(n, 1780, 7400)
+        scatter(34, rain*gust*wash*(1-.38*close), side)
+    # Dense splatter at the squall's peak gives way to distinct, local
+    # contacts once the camera drops beneath the canopy again.
+    for _ in range(2450):
         j = RNG.integers(n)
-        at = t[j]
         side = RNG.uniform(-.94, .94)
-        amp = rain[j]*RNG.uniform(.064, .29)
-        burst(at, side, 1700, 8200, .0005, .0038, amp)
-        if RNG.random() < .28:
-            s = FRAME[:3200]
-            pitch = RNG.uniform(345, 1290)
-            tap = np.sin(2*np.pi*pitch*s*(1-2.7*s))+.47*band(len(s), 390, 2300)
-            scatter(at, amp*tap*ease(s/.001)*np.exp(-s*105), side)
-    for _ in range(38):
-        at, side = RNG.uniform(40.1, 47.2), RNG.uniform(-.85, .85)
-        burst(at, side, 530, 1950, .001, .014, .21)
-        burst(at+RNG.uniform(.033, .15), side, 1260, 5100, .001, .007, .115)
+        amp = rain[j]*RNG.uniform(.055, .243)*(.72+.36*close[j])
+        droplet(t[j], side, amp, "leaf" if RNG.random() < .58 else "soil")
+    for _ in range(47):
+        at = RNG.uniform(37.45, 47.28)
+        side = RNG.uniform(-.81, .81)
+        level = RNG.uniform(.147, .35)*(.53+.47*ease((at-39.8)/.42))
+        droplet(at, side, level, "puddle")
+        if RNG.random() < .44:
+            droplet(at+RNG.uniform(.048, .19), side, .6*level, "soil")
+    # Runoff shaking free of low branches meets the floor below.
+    for _ in range(25):
+        at = RNG.uniform(40.09, 46.86)
+        side = RNG.uniform(-.83, .83)
+        droplet(at, side, .22, "leaf")
+        fall = np.sqrt(2*RNG.uniform(.74, 1.95)/9.81)
+        droplet(at+fall, side*.93, .265, "soil" if RNG.random() < .65 else "puddle")
 
     # Steam escapes in overlapping jets where the rain hits the front,
     # then only isolated hot spots persist under the wet canopy.

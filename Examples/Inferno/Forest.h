@@ -86,8 +86,45 @@ namespace Inferno::Alpine
                    .38f * std::sin(3.71f * t - .88f * x - .33f * z);
         }
 
-        // Needle.hlsli reads the top byte as seven bits of new growth and
-        // one solid-interior bit. Reuse the same attributes at shared edges.
+        // Each thin fuel has a different ignition delay and burn duration.
+        // Age is measured in local consumed-fuel units, so seeking, wind sway
+        // and cooling cannot restore lost tissue. Only glow follows live heat.
+        struct Scorch
+        {
+            float dry, black, spent, glow;
+
+            uint32_t Color(uint32_t fresh) const
+            {
+                if (dry == 0)
+                    return fresh;
+                if (black == 1)
+                    return 0x211c19;
+                return Blend(Blend(fresh, 0xb6742e, dry), 0x211c19, black);
+            }
+
+            uint32_t BladeTint(uint32_t fresh) const
+            {
+                return Color(fresh) | (uint32_t(255 * glow + .5f) << 24);
+            }
+        };
+
+        inline float Radiance(float heat, float moisture)
+        {
+            return Ease((heat - .22f) * 1.62f) * (1 - Ease((moisture - .18f) * 2.5f));
+        }
+
+        inline Scorch Sear(float age, float radiance)
+        {
+            if (age <= -.25f)
+                return {};
+            if (age >= 1)
+                return {1, 1, 1, 0};
+            const float front = Ease(age * 5) * (1 - Ease((age - .28f) * 2.6f));
+            return {Ease((age + .25f) * 4), Ease((age - .08f) * 2.3f), Ease((age - .5f) * 2), radiance * front};
+        }
+
+        // Material 20 reserves bit 31 for the solid interior. Bits 30:28
+        // carry ember intensity and 27:24 carry new growth (Needle.hlsli).
         inline void SprayTriangle(Mesh& out, Vertex a, Vertex b, Vertex tip, bool solid = false)
         {
             if (solid)
@@ -99,15 +136,19 @@ namespace Inferno::Alpine
 
         inline Vertex AlongSpray(Vertex a, Vertex b, float t)
         {
-            const auto growth = std::lerp(float(a.tint >> 24), float(b.tint >> 24), t);
+            auto field = [&](unsigned shift, uint32_t mask)
+            {
+                const float value = std::lerp(float((a.tint >> shift) & mask), float((b.tint >> shift) & mask), t);
+                return uint32_t(value + .5f) << shift;
+            };
             return {a.p + (b.p - a.p) * t, a.material, a.n + (b.n - a.n) * t,
-                    Blend(a.tint, b.tint, t) | (uint32_t(growth + .5f) << 24)};
+                    Blend(a.tint, b.tint, t) | field(24, 15) | field(28, 7)};
         }
 
         // Lower limbs bow under their own weight. The ends of the new shoots
         // turn back up. Keep both halves of each spray on that same bent spine.
-        inline void Bough(const Model& m, const Site& s, unsigned i, unsigned count, float t,
-                          float burn, float heat, float wet, float gust)
+        inline void Bough(const Model& m, const Site& s, unsigned i, unsigned count, float t, float clock,
+                          const DirectX::XMFLOAT4& trunk, float wet, float gust)
         {
             const unsigned k = s.key * 16384 + i * 128;
             const float u = (float(i) + Sample(k) * .88f) / float(count);
@@ -117,29 +158,36 @@ namespace Inferno::Alpine
             const V base = Y * (s.height * (collar - .05f));
             const V dir = Radial(2.39996f * float(i) + Tau * Sample(s.key + 222) + .74f * Sample(k + 1));
             const V across = Cross(Y, dir);
-            const float loss = Ease((burn - .05f - .22f * u - .19f * Sample(k + 2)) * 2.32f);
-            const float live = 1 - loss;
             const float taper = std::lerp(1 - u, std::sqrt(1 - u), .42f + .53f * habit);
             const float span = s.height * (.178f + .069f * habit) * (.092f + taper) *
                                (.69f + .39f * Sample(k + 3)) * (.81f + .19f * Ease(u * 7));
+            // Sample the upright limb's footprint. The hinge rotates around
+            // frame.x, so this anchor stays fixed even during a fall.
+            const V offset = (m.frame.x * dir.x + Cross(m.frame.x, Y) * dir.z) * (.71f * span);
+            const auto field = Fire(s.x + offset.x, s.z + offset.z, clock);
+            const float burn = std::max(.68f * trunk.y, std::lerp(trunk.y, field.y, .74f));
+            const float heat = std::max(.68f * trunk.x, field.x);
+            const float radiance = Radiance(heat, field.w);
+            const float ignition = .081f + .21f * u + .11f * Sample(k + 2);
+            const float loss = Ease((burn - ignition - .11f) * 3.15f);
+            const float live = 1 - loss;
             const float length = span * (1 - loss * (.36f + .52f * Sample(k + 4)));
-            const float breadth = span * (.34f + .22f * Sample(k + 5)) * (.029f + .971f * live);
+            const float breadth = span * (.34f + .22f * Sample(k + 5));
             const float ripple = std::sin(4.6f * t - s.x + float(i)) * (.024f + .067f * heat);
             const float flex = live * (gust * (.041f + .05f * wet) + ripple - .128f * wet);
             const float bend = .46f * u - .24f * Sample(k + 6) - .21f + flex;
             const V elbow = base + (dir * .5f + Y * (.5f * bend - .084f)) * length;
             const V tip = base + (dir + Y * (bend + .11f * u) + across * (.24f * Sample(k + 7) - .12f)) * length;
             const float spruce = Sample(s.key + 226);
-            const uint32_t green = Blend(0x24554d, 0x729838, .55f * spruce + .29f * u + .16f * Sample(k + 8));
-            const float scorch = Ease(heat * .54f + loss * 1.8f);
-            const uint32_t hue = Blend(Blend(green, 0xb36024, scorch), 0x241e1d, loss);
-            const uint32_t flush = Blend(hue, 0xc8d860, live * (.17f + .19f * u) * (1 - scorch));
-            const uint32_t shade = Blend(hue, 0x122f28, live * .46f);
-            auto needle = [&](V p, V n, uint32_t color, float growth)
+            const uint32_t hue = Blend(0x24554d, 0x729838, .55f * spruce + .29f * u + .16f * Sample(k + 8));
+            const uint32_t flush = Blend(hue, 0xc8d860, .17f + .19f * u);
+            const uint32_t shade = Blend(hue, 0x122f28, .46f);
+            auto needle = [&](V p, V n, uint32_t color, float growth, Scorch state)
             {
                 const Frame& f = m.frame;
                 return Vertex{f.Map(p), 20u, Unit(f.x * n.x + f.y * n.y + f.z * n.z),
-                              color | (uint32_t(127 * growth + .5f) << 24)};
+                              state.Color(color) | (uint32_t(15 * growth + .5f) << 24) |
+                                  (uint32_t(7 * state.glow + .5f) << 28)};
             };
             const V spine = Y - dir * bend;
             const Surface wood{Wood, Blend(0x65442a, 0x221b1b, Ease(1.5f * burn))};
@@ -168,24 +216,33 @@ namespace Inferno::Alpine
                 for (int hand : {-1, 1})
                 {
                     const unsigned seed = k + 12 + 16 * unsigned(j) + (hand > 0 ? 8 : 0);
-                    const float width = breadth * (1 - .64f * v) * (.63f + .57f * Sample(seed));
+                    // Fine tips flash first. The thicker ridge chars later,
+                    // leaving a narrow black rib where the fringe was.
+                    const float age = (burn - ignition) * 5.5f - .55f * v - .33f * Sample(seed + 7);
+                    const Scorch fringe = Sear(age, radiance);
+                    const Scorch center = Sear(age - .28f, radiance);
+                    const Scorch stem = Sear(age - .55f, radiance);
+                    const float curl = fringe.dry * (1 - center.spent);
+                    const float width = breadth * (1 - .64f * v) * (.63f + .57f * Sample(seed)) *
+                                        (1 - .65f * fringe.spent - .32f * center.spent);
                     const V wing = across * (float(hand) * width);
-                    const float droop = .41f + .73f * Sample(seed + 1) + .3f * wet;
+                    const float droop = .41f + .73f * Sample(seed + 1) + .3f * wet + .68f * curl;
                     const V hang = Y * (width * droop);
                     const V ridge = root + step * .52f + wing * .43f + Y * (.084f * width);
-                    const V point = end + step * (.09f + .67f * Sample(seed + 2)) + wing - hang * .83f;
+                    const V point = end + step * ((.09f + .67f * Sample(seed + 2)) * (1 - .76f * curl)) +
+                                    wing * (1 - .41f * curl) - hang * .83f;
                     const uint32_t leaf = Blend(hue, flush, .44f * v + .56f * Sample(seed + 3));
                     const V turn = across * (float(hand) * droop);
-                    const Vertex a = needle(root, spine, shade, 0);
-                    const Vertex b = needle(end, spine, shade, 0);
-                    const Vertex mid = needle(ridge, spine + turn * .24f, hue, .35f);
-                    const Vertex head = needle(point, spine + turn, leaf, .93f);
+                    const Vertex a = needle(root, spine, shade, 0, stem);
+                    const Vertex b = needle(end, spine, shade, 0, stem);
+                    const Vertex mid = needle(ridge, spine + turn * .24f, hue, .35f, center);
+                    const Vertex head = needle(point, spine + turn, leaf, .93f, fringe);
                     SprayTriangle(m.out, a, b, mid, true);
                     SprayTriangle(m.out, mid, b, head);
                     if (s.detail > 0)
                     {
                         const V tail = root + step * .34f + wing * .84f - hang * (.68f + .54f * Sample(seed + 4));
-                        const Vertex rear = needle(tail, spine + turn * 1.35f, hue, .72f);
+                        const Vertex rear = needle(tail, spine + turn * 1.35f, hue, .72f, fringe);
                         SprayTriangle(m.out, a, mid, rear);
                         if (s.detail == 2)
                         {
@@ -193,11 +250,12 @@ namespace Inferno::Alpine
                             const V gap = point - tail;
                             const V fork = tail + gap * (.27f + .2f * Sample(seed + 5));
                             SprayTriangle(m.out, mid, AlongSpray(mid, rear, .61f),
-                                          needle(fork - hang * .39f, spine + turn * 1.6f, leaf, .91f));
+                                          needle(fork - hang * .39f, spine + turn * 1.6f, leaf, .91f, fringe));
                             SprayTriangle(m.out, mid, AlongSpray(mid, head, .78f),
-                                          needle(fork + wing * .32f, spine + turn * .78f, flush, 1));
+                                          needle(fork + wing * .32f, spine + turn * .78f, flush, 1, fringe));
                             const V bud = point + step * .57f + hang * (.33f + .54f * Sample(seed + 6));
-                            SprayTriangle(m.out, b, AlongSpray(b, head, .42f), needle(bud, spine + turn * .61f, leaf, 1));
+                            SprayTriangle(m.out, b, AlongSpray(b, head, .42f),
+                                          needle(bud, spine + turn * .61f, leaf, 1, fringe));
                         }
                     }
                 }
@@ -244,7 +302,8 @@ namespace Inferno::Alpine
         inline void Tree(Mesh& out, const Site& s, float t, unsigned flags)
         {
             const V foot{s.x, Ground(s.x, s.z), s.z};
-            const auto fire = Fire(s.x, s.z, flags & 1 ? 0.f : t);
+            const float clock = flags & 1 ? 0.f : t;
+            const auto fire = Fire(s.x, s.z, clock);
             const float fallAt = (flags & 9) || fire.y < .65f ? 1000.f : FallTime(s.x, s.z);
             const float r = s.height * .022f;
             const float stump = s.height * .05f;
@@ -293,7 +352,7 @@ namespace Inferno::Alpine
             const float wet = WaterLoad(t), gust = Gust(s.x, s.z, t);
             const unsigned count = s.detail == 2 ? 100 : s.detail == 1 ? 64 : 44;
             for (unsigned i = 0; i < count; ++i)
-                Bough(crown, s, i, count, t, fire.y, fire.x, wet, gust);
+                Bough(crown, s, i, count, t, clock, fire, wet, gust);
         }
 
         inline void Talus(const Model& m, unsigned k, float t)
@@ -332,42 +391,59 @@ namespace Inferno::Alpine
             }
         }
 
+        // Keep the base edge homogeneous and interpolate to a separately
+        // burning tip. Material 11 uses the entire top byte for glow.
+        inline void Blade(const Model& m, V a, V b, V tip, uint32_t baseTint, uint32_t tipTint)
+        {
+            m.Tri(a, b, tip, {Needles, baseTint});
+            m.out.back().tint = tipTint;
+        }
+
         // Feathered fronds spring from a single crown. The leaflets share
         // their inner edge with the rib so the tips stay attached in gusts.
-        inline void Fern(const Model& m, unsigned k, V p, float h, float live, float wind, float wet)
+        inline void Fern(const Model& m, unsigned k, V p, float h, float age, float radiance, float wind, float wet)
         {
-            const Surface fern{Needles, Blend(0x211c19, 0x81b238, live)};
-            const Surface underside{Needles, Blend(0x2d231c, 0x377132, live)};
             for (unsigned j = 0; j < 6; ++j)
             {
                 const V dir = Radial((float(j) + .81f * Sample(k + j + 31)) * Tau / 6);
                 const V side = Cross(Y, dir);
-                const float size = h * (1.09f + .59f * Sample(k + j + 37));
+                const float exposure = age - .61f * Sample(k + j + 43);
+                const Scorch stem = Sear(exposure - 1.1f, radiance);
+                const float size = h * (1.09f + .59f * Sample(k + j + 37)) * (1 - .86f * stem.spent);
                 V start = p;
                 for (int n = 1; n <= 5; ++n)
                 {
                     const float u = float(n) / 5;
-                    const V arc = dir * u + Y * (2.56f - u * (1.94f + wet * .22f)) + X * (wind * u);
+                    const float local = exposure - .58f * (1 - u);
+                    const Scorch edge = Sear(local, radiance);
+                    const Scorch core = Sear(local - .52f, radiance);
+                    const float curl = edge.dry * (1 - edge.spent);
+                    const float droop = 1.94f + wet * .22f + .36f * core.dry;
+                    const V arc = dir * u + Y * (2.56f - u * droop) + X * (wind * u);
                     const V end = p + arc * (u * size);
                     const V rib = side * (.018f * size);
-                    m.Tri(start - rib, start + rib, end, underside);
-                    const V width = side * (size * (.34f - .28f * u));
-                    const V tip = end + (end - start) * .36f - Y * (.064f * size);
-                    m.Tri(start, end, tip + width, fern);
-                    m.Tri(start, end, tip - width, n % 2 ? fern : underside);
+                    m.Tri(start - rib, start + rib, end, {Needles, core.BladeTint(0x377132)});
+                    const V width = side * (size * (.34f - .28f * u) * (1 - .91f * edge.spent));
+                    const V tip = end + (end - start) * (.36f - .21f * curl) - Y * ((.064f + .13f * curl) * size);
+                    const uint32_t back = n % 2 ? 0x81b238 : 0x377132;
+                    Blade(m, start, end, tip + width, core.BladeTint(0x81b238), edge.BladeTint(0x81b238));
+                    Blade(m, start, end, tip - width, core.BladeTint(back), edge.BladeTint(back));
                     start = end;
                 }
             }
         }
 
-        inline void Flower(const Model& m, unsigned k, V p, float h, float live, float wind, float wet)
+        inline void Flower(const Model& m, unsigned k, V p, float h, float age, float radiance, float wind, float wet)
         {
             constexpr uint32_t colors[] = {0xffbd26, 0xe990f5, 0xfef0bd, 0xab91ff, 0xff7054};
-            const Surface stem{Needles, Blend(0x221d1b, 0x568233, live)};
-            const Surface petal{Needles, Blend(0x2e221b, colors[k % 5], live)};
-            const Surface pollen{Needles, Blend(0x251919, 0xffac1a, live)};
-            const float size = h * (.14f + .087f * Sample(k + 31));
-            const V head = p + (Y * (1.59f - .21f * wet) + X * (.64f * wind)) * h;
+            const Scorch bloom = Sear(age, radiance);
+            const Scorch stalk = Sear(age - .73f, radiance);
+            const Surface stem{Needles, stalk.BladeTint(0x568233)};
+            const Surface petal{Needles, bloom.BladeTint(colors[k % 5])};
+            const Surface pollen{Needles, bloom.BladeTint(0xffac1a)};
+            const float size = h * (.14f + .087f * Sample(k + 31)) * (1 - .89f * bloom.spent);
+            const float height = h * (1 - .89f * stalk.spent);
+            const V head = p + (Y * (1.59f - .21f * wet - .31f * bloom.dry) + X * (.64f * wind)) * height;
             m.Tri(p - Z * .009f, p + Z * .009f, head, stem);
             m.Tri(p - X * .009f, p + X * .009f, head, stem);
             const V facing = Unit(Y + V{wind, 0, -.28f - .7f * Sample(k + 32) - wet});
@@ -378,7 +454,8 @@ namespace Inferno::Alpine
                 const V dir = a * std::cos(theta) + b * std::sin(theta);
                 const V lip = head + dir * (size * .61f);
                 const V width = Cross(facing, dir) * (size * .29f);
-                const V tip = head + (dir * (.83f + .34f * Sample(k + j + 34)) + facing * (.29f - .52f * wet)) * size;
+                const float lift = .29f - .52f * wet - .52f * bloom.dry;
+                const V tip = head + (dir * (.83f + .34f * Sample(k + j + 34)) + facing * lift) * size;
                 m.Quad(head, lip - width, tip, lip + width, petal);
                 m.Tri(head + (dir - Cross(facing, dir) * .58f) * (.25f * size),
                       head + (dir + Cross(facing, dir) * .58f) * (.25f * size), head + facing * (.23f * size), pollen);
@@ -398,36 +475,51 @@ namespace Inferno::Alpine
                 const float z = Sample(k + 1) * 17 - 11;
                 const V p{x, Ground(x, z) - .058f, z};
                 const auto fire = Fire(x, z, clock);
-                const float live = 1 - Ease(fire.y * 1.71f);
+                const float radiance = Radiance(fire.x, fire.w);
                 const float wind = .23f + (.21f + .17f * wet) * Gust(x, z, t);
                 const float patch = .5f + .5f * std::cos(x * .8f + std::sin(z * 1.21f));
-                const float h = .082f + live * (.11f + .22f * patch + .21f * Sample(k + 2));
+                const float h = .192f + .22f * patch + .21f * Sample(k + 2);
                 const uint32_t hue = Blend(0x3d862c, 0xc8b34e, .56f * patch + .44f * Sample(k + 3));
-                const uint32_t straw = Blend(hue, 0xd37927, Ease(fire.x * .53f + (1 - live)));
+                // Straw ignites ahead of greener clumps. Stagger the six
+                // blades and let the hot edge descend into the damp crown.
+                const float ignition = .047f + .089f * Sample(k + 28) + .045f * (1 - patch);
+                const float age = (fire.y - ignition) * 7.4f;
                 for (unsigned j = 0; j < 6; ++j)
                 {
+                    const float local = age - .58f * Sample(k + j + 49);
+                    const Scorch end = Sear(local, radiance);
+                    const Scorch middle = Sear(local - .39f, radiance);
+                    const Scorch root = Sear(local - .78f, radiance);
+                    const float curl = end.dry * (1 - middle.spent);
                     const V dir = Radial((float(j) + Sample(k + j + 4)) * Tau / 6);
                     const V base = p + dir * .056f;
-                    const V width = Cross(Y, dir) * (.011f + .023f * Sample(k + j + 10));
-                    const float height = h * (.67f + .61f * Sample(k + j + 16));
+                    const float breadth = (.011f + .023f * Sample(k + j + 10)) * (1 - .65f * root.spent);
+                    const V width = Cross(Y, dir) * breadth;
+                    const float scale = .67f + .61f * Sample(k + j + 16);
+                    const float loss = .26f * end.spent + .43f * middle.spent + .31f * root.spent;
+                    const float height = std::lerp(h, .082f, loss) * scale;
                     const V lean = dir * .65f + X * wind;
-                    const V tip = base + (lean + Y * (.95f - .21f * wet)) * height;
-                    const uint32_t green = Blend(straw, 0x153b27, Sample(k + j + 22) * .51f);
-                    const Surface blade{Needles, Blend(0x282220, green, live)};
+                    const float lift = .95f - .21f * wet - .36f * curl;
+                    const V tip = base + (lean * (1 - .32f * curl) + Y * lift) * height;
+                    const uint32_t green = Blend(hue, 0x153b27, Sample(k + j + 22) * .51f);
+                    const uint32_t low = root.BladeTint(green);
                     if (j < 2)
                     {
+                        const uint32_t mid = middle.BladeTint(green);
+                        const uint32_t high = end.BladeTint(Blend(green, 0xe8da74, .33f));
                         const V bend = base + (lean * .26f + Y * .68f) * height;
-                        m.Quad(base - width, base + width, bend + width * .62f, bend - width * .62f, blade);
-                        m.Tri(bend - width * .62f, bend + width * .62f, tip,
-                              {Needles, Blend(blade.tint, 0xe8da74, live * .33f)});
+                        const V left = bend - width * .62f, right = bend + width * .62f;
+                        Blade(m, base - width, base + width, right, low, mid);
+                        Blade(m, right, left, base - width, mid, low);
+                        Blade(m, left, right, tip, mid, high);
                     }
                     else
-                        m.Tri(base - width, base + width, tip, blade);
+                        Blade(m, base - width, base + width, tip, low, end.BladeTint(green));
                 }
                 if (i % 32 == 0)
-                    Fern(m, k, p, h, live, wind, wet);
+                    Fern(m, k, p, h, age, radiance, wind, wet);
                 if (i % 16 == 7)
-                    Flower(m, k, p, h, live, wind, wet);
+                    Flower(m, k, p, h, age, radiance, wind, wet);
             }
         }
     } // namespace Grove
