@@ -73,57 +73,136 @@ namespace Inferno::Alpine
             return {pivot, side, up, Cross(side, up)};
         }
 
-        // A drooping woody spine carries pairs of swept, folded sprays. Shrink each
-        // spray onto its own spine as the needles burn off, leaving a distinct snag.
-        inline void Bough(const Model& m, const Site& s, unsigned i, unsigned count, float t,
-                          float burn, float heat)
+        // Rain keeps weighing down the twigs as the squall passes. The two gust
+        // frequencies travel across the stand, with a faster ripple on the tips.
+        inline float WaterLoad(float t)
         {
-            const unsigned k = s.key * 16384 + i * 31;
-            const float u = (float(i) + Sample(k) * .7f) / float(count);
-            const float skirt = .19f + .18f * Sample(s.key + 221);
-            const float collar = std::lerp(skirt, .99f, u);
+            return Ease((t - 34) / 3) * (1 - .64f * Ease((t - 41) / 7));
+        }
+
+        inline float Gust(float x, float z, float t)
+        {
+            return .62f * std::sin(1.84f * t - .46f * x + .29f * z) +
+                   .38f * std::sin(3.71f * t - .88f * x - .33f * z);
+        }
+
+        // Lower limbs bow under their own weight. The ends of the new shoots
+        // turn back up. Keep both halves of each spray on that same bent spine.
+        inline void Bough(const Model& m, const Site& s, unsigned i, unsigned count, float t,
+                          float burn, float heat, float wet, float gust)
+        {
+            const unsigned k = s.key * 16384 + i * 128;
+            const float u = (float(i) + Sample(k) * .88f) / float(count);
+            const float habit = Sample(s.key + 225);
+            const float skirt = .145f + .22f * Sample(s.key + 221);
+            const float collar = std::lerp(skirt, .998f, u);
             const V base = Y * (s.height * (collar - .05f));
-            const V dir = Radial(2.39996f * float(i) + Tau * Sample(s.key + 222) + .47f * Sample(k + 1));
+            const V dir = Radial(2.39996f * float(i) + Tau * Sample(s.key + 222) + .74f * Sample(k + 1));
             const V across = Cross(Y, dir);
-            const float loss = Ease((burn - .08f - .23f * u - .18f * Sample(k + 2)) * 2.2f);
-            const float taper = (1 - .89f * u) * (.77f + .38f * Sample(k + 3));
-            const float span = s.height * (.153f + .061f * Sample(s.key + 225)) * taper;
-            const float length = span * (1 - loss * (.2f + .62f * Sample(k + 4)));
-            const float breadth = span * (.23f + .165f * Sample(k + 5)) * (1 - .957f * loss);
-            const float flutter = std::sin(3.5f * t - s.x + float(i)) * (.023f + .041f * heat);
-            const V axis = (dir + Y * (.4f * u - .43f * Sample(k + 6) - .15f + flutter)) * length;
-            const V tip = base + axis;
-            const uint32_t green = Blend(0x1e493e, 0x719340, Sample(s.key + 226) * .65f + .35f * u);
-            const uint32_t autumn = Blend(green, 0x985325, Ease(heat + loss * 2));
-            const Surface leaf{Needles, Blend(autumn, 0x211c1a, loss)};
-            const Surface shade{Needles, Blend(leaf.tint, 0x0e1d19, .25f + .27f * Sample(k + 7))};
+            const float loss = Ease((burn - .05f - .22f * u - .19f * Sample(k + 2)) * 2.32f);
+            const float live = 1 - loss;
+            const float taper = std::lerp(1 - u, std::sqrt(1 - u), .42f + .53f * habit);
+            const float span = s.height * (.178f + .069f * habit) * (.092f + taper) *
+                               (.69f + .39f * Sample(k + 3)) * (.81f + .19f * Ease(u * 7));
+            const float length = span * (1 - loss * (.36f + .52f * Sample(k + 4)));
+            const float breadth = span * (.34f + .22f * Sample(k + 5)) * (.029f + .971f * live);
+            const float ripple = std::sin(4.6f * t - s.x + float(i)) * (.024f + .067f * heat);
+            const float flex = live * (gust * (.041f + .05f * wet) + ripple - .128f * wet);
+            const float bend = .46f * u - .24f * Sample(k + 6) - .21f + flex;
+            const V elbow = base + (dir * .5f + Y * (.5f * bend - .084f)) * length;
+            const V tip = base + (dir + Y * (bend + .11f * u) + across * (.24f * Sample(k + 7) - .12f)) * length;
+            const float spruce = Sample(s.key + 226);
+            const uint32_t green = Blend(0x24554d, 0x729838, .55f * spruce + .29f * u + .16f * Sample(k + 8));
+            const float scorch = Ease(heat * .54f + loss * 1.8f);
+            const uint32_t hue = Blend(Blend(green, 0xb36024, scorch), 0x241e1d, loss);
+            const uint32_t flush = Blend(hue, 0xc8d860, live * (.17f + .19f * u) * (1 - scorch));
+            const Surface shade{Needles, Blend(hue, 0x122f28, live * .46f)};
+            const Surface wood{Wood, Blend(0x65442a, 0x221b1b, Ease(1.5f * burn))};
             if (s.detail == 2)
             {
-                const float r = .022f * span;
-                m.Tube(base, tip, r, .2f * r, {Wood, Blend(0x65442a, 0x201b1b, burn)}, 3, false);
+                const float r = .023f * span;
+                m.Tube(base, elbow, r, .58f * r, wood, 3, false);
+                m.Tube(elbow, tip, .62f * r, .17f * r, wood, 3, false);
             }
             else if (s.detail == 1)
             {
-                const V rib = Y * (.024f * span);
-                m.Tri(base + rib, base - rib, tip, {Wood, Blend(0x573322, 0x21191b, burn)});
+                const V rib = Y * (.022f * span);
+                m.Tri(base + rib, base - rib, elbow, wood);
+                m.Tri(elbow + rib * .55f, elbow - rib * .55f, tip, wood);
             }
-            const int pairs = s.detail == 2 ? 5 : s.detail == 1 ? 3 : 1;
+
+            const int pairs = s.detail == 2 ? 6 : s.detail == 1 ? 4 : 2;
+            const V inner = (elbow - base) * (2.f / float(pairs));
+            const V outer = (tip - elbow) * (2.f / float(pairs));
             for (int j = 0; j < pairs; ++j)
             {
                 const float v = float(j) / float(pairs);
-                const V root = base + axis * v;
-                const V end = base + axis * ((float(j) + 1) / float(pairs));
+                const V step = j < pairs / 2 ? inner : outer;
+                const V root = j < pairs / 2 ? base + inner * float(j) : elbow + outer * float(j - pairs / 2);
+                const V end = root + step;
                 for (int hand : {-1, 1})
                 {
-                    const unsigned seed = k + 9 + 4 * unsigned(j) + (hand > 0 ? 2 : 0);
-                    const float width = breadth * (1 - .66f * v) * (.65f + .57f * Sample(seed));
-                    const V fringe = (across * float(hand) - Y * (.35f + .81f * Sample(seed + 1))) * width;
-                    const V ridge = root + axis * (.29f / float(pairs)) + fringe * .46f + Y * (width * .38f);
-                    const V point = root + axis * (.71f / float(pairs) + .16f * (1 - v)) + fringe;
-                    m.Tri(root, ridge, end, leaf);
-                    m.Tri(ridge, point, end, shade);
-                    if (s.detail == 2)
-                        m.Tri(ridge, point, root + axis * .055f + fringe * .93f, leaf);
+                    const unsigned seed = k + 12 + 16 * unsigned(j) + (hand > 0 ? 8 : 0);
+                    const float width = breadth * (1 - .64f * v) * (.63f + .57f * Sample(seed));
+                    const V wing = across * (float(hand) * width);
+                    const V hang = Y * (width * (.41f + .73f * Sample(seed + 1) + .3f * wet));
+                    const V ridge = root + step * .52f + wing * .43f + Y * (.084f * width);
+                    const V point = end + step * (.09f + .67f * Sample(seed + 2)) + wing - hang * .83f;
+                    const Surface leaf{Needles, Blend(hue, flush, .44f * v + .56f * Sample(seed + 3))};
+                    m.Tri(root, end, ridge, shade);
+                    m.Tri(ridge, end, point, leaf);
+                    if (s.detail > 0)
+                    {
+                        const V tail = root + step * .34f + wing * .84f - hang * (.68f + .54f * Sample(seed + 4));
+                        m.Tri(root, ridge, tail, {Needles, hue});
+                        if (s.detail == 2)
+                        {
+                            // Split the hanging fringe into tapered, backlit fingers.
+                            const V gap = point - tail;
+                            const V fork = tail + gap * (.27f + .2f * Sample(seed + 5));
+                            m.Tri(ridge, tail + (ridge - tail) * .39f, fork - hang * .39f, leaf);
+                            m.Tri(ridge, point + (ridge - point) * .22f, fork + wing * .32f, {Needles, flush});
+                            m.Tri(end, end + (point - end) * .42f,
+                                  point + step * .57f + hang * (.33f + .54f * Sample(seed + 6)), leaf);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Uneven vertical flutes and broken ridges run all the way around the
+        // leading trunks. The cut face rotates with the log when it breaks free.
+        inline void Trunk(const Model& m, const Site& s, float r, float burn)
+        {
+            constexpr unsigned sides = 22;
+            std::array<V, sides> ring{};
+            for (unsigned i = 0; i < sides; ++i)
+                ring[i] = Radial((float(i) + Sample(s.key + i) * .35f) * Tau / float(sides));
+            const V bottom = Y * -.036f;
+            const V top = Y * (s.height * .95f);
+            const Surface split{Wood, Blend(Cut.tint, 0x573422, burn)};
+            for (unsigned i = 0; i < sides; ++i)
+            {
+                const unsigned next = (i + 1) % sides;
+                auto point = [&](unsigned j, unsigned row)
+                {
+                    const float u = float(row) / 7;
+                    const float grain = (j % 2 ? .92f : 1.f) + .071f * Sample(s.key * 93 + j * 8 + row);
+                    return bottom + (top - bottom) * u + ring[j] * (r * grain * (1 - .915f * u));
+                };
+                m.Tri(bottom, point(i, 0), point(next, 0), split);
+                m.Tri(top, point(next, 7), point(i, 7), split);
+                V a = point(i, 0), b = point(next, 0);
+                for (unsigned row = 1; row <= 7; ++row)
+                {
+                    const unsigned seed = s.key * 53 + i;
+                    const float grain = .64f * Sample(seed) + .36f * Sample(seed * 31 + row);
+                    const uint32_t bark = Blend(0x40271c, 0x9c6941, grain);
+                    const uint32_t ash = Blend(0x161415, 0x49413e, grain * grain);
+                    const V c = point(i, row), d = point(next, row);
+                    m.Quad(a, c, d, b, {Wood, Blend(bark, ash, Ease(burn * 1.54f))});
+                    a = c;
+                    b = d;
                 }
             }
         }
@@ -139,16 +218,18 @@ namespace Inferno::Alpine
             const Model crown{out, Pose(s, foot + Y * stump, t, fallAt)};
             if (s.detail == 0)
             {
-                crown.Tube(Y * (-stump - .2f), Y * (s.height * .95f), r, .1f * r, bark, 4, false);
+                crown.Tube(Y * (-stump - .74f), Y * (s.height * .95f), r, .1f * r, bark, 4, false);
             }
             else
             {
                 const Model fixed{out, {foot}};
-                const int sides = s.detail == 2 ? 10 : 6;
+                const int sides = s.detail == 2 ? 14 : 6;
                 fixed.Tube(Y * -.23f, Y * stump, 1.42f * r, r, bark, sides);
-                crown.Tube(Y * -.031f, Y * (s.height * .95f), r, .1f * r, bark, sides);
-                if (s.detail == 2)
+                if (s.detail == 1)
+                    crown.Tube(Y * -.031f, Y * (s.height * .95f), r, .1f * r, bark, sides);
+                else
                 {
+                    Trunk(crown, s, r, fire.y);
                     // Buttress roots and snapped fibres remain attached to the stump.
                     for (unsigned i = 0; i < 7; ++i)
                     {
@@ -156,7 +237,15 @@ namespace Inferno::Alpine
                         const V radial = Radial((float(i) + Sample(k) * .63f) * Tau / 7);
                         const V root = radial * (r * (2.87f + 2.12f * Sample(k + 1)));
                         const float floor = Ground(s.x + root.x, s.z + root.z) - foot.y;
-                        fixed.Tube(Y * (stump * .65f), root + Y * (floor - .092f), r * .68f, r * .15f, bark, 4, false);
+                        const V turn = radial * (r * 1.7f) + Cross(Y, radial) * (r * (Sample(k + 2) - .5f));
+                        const float rise = Ground(s.x + turn.x, s.z + turn.z) - foot.y;
+                        const V knee = turn + Y * (rise + r * .21f);
+                        const V end = root + Y * (floor - .094f);
+                        fixed.Tube(Y * (stump * .67f), knee, r * .71f, r * .41f, bark, 5, false);
+                        fixed.Tube(knee, end, r * .42f, r * .16f, bark, 5, false);
+                        const V fork = turn * 1.46f + Cross(Y, radial) * (r * 1.26f);
+                        fixed.Tube(knee, fork + Y * (Ground(s.x + fork.x, s.z + fork.z) - foot.y - .09f),
+                                   r * .31f, r * .085f, bark, 3, false);
                         const V split = radial * (r * .66f) + Y * stump;
                         const V width = Cross(radial, Y) * (r * .17f);
                         fixed.Tri(split - width, split + width, split + Y * (r * (.4f + Sample(k + 2))), Cut);
@@ -167,9 +256,10 @@ namespace Inferno::Alpine
                     }
                 }
             }
-            const unsigned count = s.detail == 2 ? 64 : s.detail == 1 ? 40 : 28;
+            const float wet = WaterLoad(t), gust = Gust(s.x, s.z, t);
+            const unsigned count = s.detail == 2 ? 100 : s.detail == 1 ? 64 : 44;
             for (unsigned i = 0; i < count; ++i)
-                Bough(crown, s, i, count, t, fire.y, fire.x);
+                Bough(crown, s, i, count, t, fire.y, fire.x, wet, gust);
         }
 
         inline void Talus(const Model& m, unsigned k, float t)
@@ -208,46 +298,102 @@ namespace Inferno::Alpine
             }
         }
 
+        // Feathered fronds spring from a single crown. The leaflets share
+        // their inner edge with the rib so the tips stay attached in gusts.
+        inline void Fern(const Model& m, unsigned k, V p, float h, float live, float wind, float wet)
+        {
+            const Surface fern{Needles, Blend(0x211c19, 0x81b238, live)};
+            const Surface underside{Needles, Blend(0x2d231c, 0x377132, live)};
+            for (unsigned j = 0; j < 6; ++j)
+            {
+                const V dir = Radial((float(j) + .81f * Sample(k + j + 31)) * Tau / 6);
+                const V side = Cross(Y, dir);
+                const float size = h * (1.09f + .59f * Sample(k + j + 37));
+                V start = p;
+                for (int n = 1; n <= 5; ++n)
+                {
+                    const float u = float(n) / 5;
+                    const V arc = dir * u + Y * (2.56f - u * (1.94f + wet * .22f)) + X * (wind * u);
+                    const V end = p + arc * (u * size);
+                    const V rib = side * (.018f * size);
+                    m.Tri(start - rib, start + rib, end, underside);
+                    const V width = side * (size * (.34f - .28f * u));
+                    const V tip = end + (end - start) * .36f - Y * (.064f * size);
+                    m.Tri(start, end, tip + width, fern);
+                    m.Tri(start, end, tip - width, n % 2 ? fern : underside);
+                    start = end;
+                }
+            }
+        }
+
+        inline void Flower(const Model& m, unsigned k, V p, float h, float live, float wind, float wet)
+        {
+            constexpr uint32_t colors[] = {0xffbd26, 0xe990f5, 0xfef0bd, 0xab91ff, 0xff7054};
+            const Surface stem{Needles, Blend(0x221d1b, 0x568233, live)};
+            const Surface petal{Needles, Blend(0x2e221b, colors[k % 5], live)};
+            const Surface pollen{Needles, Blend(0x251919, 0xffac1a, live)};
+            const float size = h * (.14f + .087f * Sample(k + 31));
+            const V head = p + (Y * (1.59f - .21f * wet) + X * (.64f * wind)) * h;
+            m.Tri(p - Z * .009f, p + Z * .009f, head, stem);
+            m.Tri(p - X * .009f, p + X * .009f, head, stem);
+            const V facing = Unit(Y + V{wind, 0, -.28f - .7f * Sample(k + 32) - wet});
+            const V a = Unit(Cross(facing, Z)), b = Cross(facing, a);
+            for (unsigned j = 0; j < 6; ++j)
+            {
+                const float theta = Tau * (float(j) + Sample(k + 33)) / 6;
+                const V dir = a * std::cos(theta) + b * std::sin(theta);
+                const V lip = head + dir * (size * .61f);
+                const V width = Cross(facing, dir) * (size * .29f);
+                const V tip = head + (dir * (.83f + .34f * Sample(k + j + 34)) + facing * (.29f - .52f * wet)) * size;
+                m.Quad(head, lip - width, tip, lip + width, petal);
+                m.Tri(head + (dir - Cross(facing, dir) * .58f) * (.25f * size),
+                      head + (dir + Cross(facing, dir) * .58f) * (.25f * size), head + facing * (.23f * size), pollen);
+            }
+        }
+
         inline void Undergrowth(const Model& m, float t, unsigned flags)
         {
             const float clock = flags & 1 ? 0.f : t;
+            const float wet = WaterLoad(t);
             for (unsigned i = 1; i <= 92; ++i)
                 Talus(m, i * 103, clock);
-            for (unsigned i = 1; i <= 4800; ++i)
+            for (unsigned i = 1; i <= 5600; ++i)
             {
                 const unsigned k = i * 71;
-                const float x = Sample(k) * 61 - 21;
-                const float z = Sample(k + 1) * 16 - 10;
-                const V p{x, Ground(x, z) - .045f, z};
+                const float x = Sample(k) * 64 - 24;
+                const float z = Sample(k + 1) * 17 - 11;
+                const V p{x, Ground(x, z) - .058f, z};
                 const auto fire = Fire(x, z, clock);
-                const float live = 1 - Ease(fire.y * 1.46f);
-                const float wind = .25f + .17f * std::sin(4 * t - x * .87f + z * .66f);
+                const float live = 1 - Ease(fire.y * 1.71f);
+                const float wind = .23f + (.21f + .17f * wet) * Gust(x, z, t);
                 const float patch = .5f + .5f * std::cos(x * .8f + std::sin(z * 1.21f));
-                const float h = .057f + live * (.12f + .22f * patch + .21f * Sample(k + 2));
-                const uint32_t hue = Blend(0x617f32, 0xc3af5a, .56f * patch + .44f * Sample(k + 3));
+                const float h = .082f + live * (.11f + .22f * patch + .21f * Sample(k + 2));
+                const uint32_t hue = Blend(0x3d862c, 0xc8b34e, .56f * patch + .44f * Sample(k + 3));
+                const uint32_t straw = Blend(hue, 0xd37927, Ease(fire.x * .53f + (1 - live)));
                 for (unsigned j = 0; j < 6; ++j)
                 {
                     const V dir = Radial((float(j) + Sample(k + j + 4)) * Tau / 6);
-                    const V base = p + dir * .08f;
-                    const V width = Cross(Y, dir) * (.011f + .025f * Sample(k + j + 10));
-                    const V stem = (dir * .59f + Y + X * wind) * (h * (.62f + .61f * Sample(k + j + 16)));
-                    const uint32_t green = Blend(hue, 0x163223, Sample(k + j + 22) * .61f);
-                    m.Tri(base - width, base + width, base + stem, {Needles, Blend(0x282220, green, live)});
-                    if (i % 48 == 0)
+                    const V base = p + dir * .056f;
+                    const V width = Cross(Y, dir) * (.011f + .023f * Sample(k + j + 10));
+                    const float height = h * (.67f + .61f * Sample(k + j + 16));
+                    const V lean = dir * .65f + X * wind;
+                    const V tip = base + (lean + Y * (.95f - .21f * wet)) * height;
+                    const uint32_t green = Blend(straw, 0x153b27, Sample(k + j + 22) * .51f);
+                    const Surface blade{Needles, Blend(0x282220, green, live)};
+                    if (j < 2)
                     {
-                        // Paired leaflets arch outward above patches of bunchgrass.
-                        for (int n = 1; n <= 5; ++n)
-                        {
-                            const float u = float(n) / 6;
-                            const V a = base + stem * u;
-                            for (float sign : {-1.f, 1.f})
-                            {
-                                const V leaf = a + width * (sign * 10 * (1 - u) * (.18f + live)) + stem * .18f;
-                                m.Tri(a, a + stem * .13f, leaf, {Needles, Blend(0x221f1e, 0x739635, live)});
-                            }
-                        }
+                        const V bend = base + (lean * .26f + Y * .68f) * height;
+                        m.Quad(base - width, base + width, bend + width * .62f, bend - width * .62f, blade);
+                        m.Tri(bend - width * .62f, bend + width * .62f, tip,
+                              {Needles, Blend(blade.tint, 0xe8da74, live * .33f)});
                     }
+                    else
+                        m.Tri(base - width, base + width, tip, blade);
                 }
+                if (i % 32 == 0)
+                    Fern(m, k, p, h, live, wind, wet);
+                if (i % 16 == 7)
+                    Flower(m, k, p, h, live, wind, wet);
             }
         }
     } // namespace Grove

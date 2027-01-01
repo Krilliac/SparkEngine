@@ -1,9 +1,24 @@
-# Inferno | SparkEngine demo 08
+# Inferno / Canopy | SparkEngine demo 08
 
 Start at low volume. The 48-second tour includes lightning and loud thunder.
 Watch the first pine at 5 seconds, the advancing front from above at 17,
 then the tree line from ground level at 25. Rain starts at 34 seconds.
 Look across the charred trunks as the storm recedes.
+
+## Canopy edition
+
+Look across the understory before the strike. Short DXR visibility rays
+darken sheltered foliage and the ground beneath branches. Backlighting
+picks out new growth. Bark grooves follow the direction of falling timber.
+Rain rings disturb the wet ground and reflected rays test whether the
+sky is visible past trunks and branches. The viewer approximates the
+reflected silhouettes without shading a second full scene.
+
+The original procedural location effects include fluttering branches,
+distant bird calls, rolling thunder and the crack of timber under load.
+Listen for the crown hitting the ground, then smaller branches bouncing.
+The rain layer includes leaf impacts and steam from isolated hot spots.
+The same 48 kHz stereo track accompanies the film and the live tour.
 
 ## Explore the valley
 

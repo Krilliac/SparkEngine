@@ -77,6 +77,20 @@ float Visible(float3 p,float3 d,float limit)
     while(q.Proceed()){}
     return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT ? 0:1;
 }
+// A drop is confined to its cell. Fade the expanding wave before it
+// reaches the boundary so the surface normal stays continuous.
+float2 Ripples(float2 xz)
+{
+    float2 cell=floor(xz);
+    float seed=Hash(float3(cell,13));
+    float age=frac(Time*1.93+seed*37);
+    float2 r=frac(xz)-.5+.23*(float2(seed,Hash(float3(cell,7)))-.5);
+    float radius=length(r);
+    float wave=radius-.38*age;
+    return r/max(.001,radius)*sin(wave*85)*exp(-abs(wave)*24)
+         * (1-smoothstep(.28,.38,radius))*smoothstep(0,.12,age)*(1-age);
+}
+
 float3 Light(float3 d,float2 jitter,out float depth)
 {
     RayDesc ray={Eye,.035,d,1450};
@@ -100,17 +114,55 @@ float3 Light(float3 d,float2 jitter,out float depth)
     float4 fire=Fetch(p.xz);
     float wet=saturate(((Flags&1)?smoothstep(34,40,Time):fire.w)*Rain());
     float grain=Noise(p*float3(3,1,3))+.4*Noise(11*p);
+    float closeDetail=1-smoothstep(12,45,depth);
+    float film=0;
     if(id==0)
     {
         float moss=Noise(p*.31)+.27*grain;
-        base=lerp(float3(.128,.069,.031),float3(.19,.246,.055),smoothstep(.41,.88,moss));
-        base=lerp(base,float3(.13,.142,.15),smoothstep(38,55,length(p.xz)));
+        float litter=Noise(p*float3(12,2,20));
+        float3 soil=lerp(float3(.074,.028,.015),float3(.27,.146,.061),litter);
+        base=lerp(soil,float3(.135,.208,.041),smoothstep(.42,.88,moss));
+        float ridge=smoothstep(38,55,length(p.xz));
+        float strata=Noise(float3(p.x*.6,p.y*3.1,p.z*.61)+grain);
+        base=lerp(base,lerp(float3(.065,.085,.104),float3(.234,.212,.177),strata),ridge);
         base*=.12+grain*1.31;
-        base=lerp(base,float3(.024,.021,.019)*grain,fire.y);
-        n=normalize(n+float3(grain-.7,0,Noise(p*3)-.5)*.45);
+        float ash=smoothstep(.46,.79,litter+.16*grain);
+        base=lerp(base,lerp(float3(.012,.009,.008),float3(.092,.088,.085),ash)*grain,fire.y);
+        film=wet*smoothstep(.38,.82,moss)*smoothstep(.89,.99,n.y);
+        float2 ripples=0;
+        if(film>.01 && closeDetail>0)
+            ripples=Ripples(p.xz*1.67)+Ripples(p.zx*2.39+.5).yx;
+        float2 slope=float2(grain-.7,Noise(p*3)-.5)*.41;
+        slope+=closeDetail*float2(litter-.5,strata-.5)*.19;
+        n=normalize(lerp(n,float3(0,1,0),film*.65)+float3(slope.x,0,slope.y)*(1-.88*film)
+                    +float3(ripples.x,0,ripples.y)*.32*closeDetail*film);
     }
-    if(id==10)base*=.32+Noise(p*float3(22,.85,22));
-    if(id==11)base*=.77+grain*.65;
+    if(id==10)
+    {
+        // Trunk and branch texture follows the wood axis as a tree tips.
+        float3 axis=b.p-a.p;
+        float3 other=c.p-a.p;
+        axis=dot(axis,axis)>dot(other,other)?axis:other;
+        axis*=rsqrt(max(1e-12,dot(axis,axis)));
+        float3 tangent=cross(n,axis);
+        float2 local=float2(dot(p-a.p,tangent),dot(p-a.p,axis));
+        float grooves=Noise(float3(local*float2(24,3.8),2));
+        float fissure=smoothstep(.21,.49,grooves+.08*grain);
+        base*=lerp(.86,.19+fissure*(.56+grain*.53),closeDetail);
+        n=normalize(n+tangent*(grooves-.5)*.62*closeDetail);
+    }
+    if(id==19)
+    {
+        float mineral=Noise(p*6.4+grain);
+        base*=.34+.61*grain+.54*mineral;
+        n=normalize(n+float3(mineral-.5,grain-.7,.5-mineral)*.24);
+    }
+    if(id==11)
+    {
+        // A lighter outer flush and cool interior lift the new shoots.
+        float tip=saturate(f.y+.25*f.x);
+        base*=lerp(float3(.61,.74,.69),float3(1.54,1.38,.82),tip)*(.73+grain*.52);
+    }
     float occ=1;
     if(!(Flags&64))occ=Visible(o,l,120);
     float trans=1;
@@ -126,16 +178,36 @@ float3 Light(float3 d,float2 jitter,out float depth)
     }
     float3 direct=float3(3.5,2.42,1.27)*trans*occ*(1-.87*Rain());
     float3 ambient=lerp(float3(.17,.23,.3),float3(.54,.74,.9),saturate(.5+.5*n.y))*(.38+.62*trans);
+    if(!(Flags&64) && depth<50)
+    {
+        // Short skylight visibility adds contact shadows under the boughs.
+        float3 probe=normalize(n+float3(jitter.x*.59,.68,jitter.y*.59));
+        ambient*=.55+.45*Visible(o,probe,2.6);
+    }
     float3 diffuse=(ambient+direct*saturate(dot(n,l)))*(1-.41*wet);
-    if(id==11)diffuse+=.53*direct*saturate(-dot(n,l));
+    if(id==11)
+    {
+        float rim=pow(saturate(dot(d,l)),6);
+        diffuse+=direct*float3(1.04,.84,.46)*(.19+.68*saturate(-dot(n,l))+.78*rim);
+    }
     float proximity=fire.x+.28*(Fetch(p.xz+float2(2,0)).x+Fetch(p.xz-float2(2,0)).x);
     diffuse+=float3(6,1.1,.11)*proximity*(.58+Noise(p*.82-Time*3));
     float charGlow=fire.y*(1-fire.w)*smoothstep(.76,.98,grain)*saturate(1.8-p.y*.3)*(1-smoothstep(36,41,Time));
     float3 col=base*(diffuse+Flash()*float3(1.3,1.7,2.7))+float3(.82,.08,.006)*charGlow;
     float fresnel=pow(1-saturate(-dot(d,n)),4);
-    col+=wet*(.045+.35*fresnel)*Sky(reflect(d,n))*saturate(n.y);
+    if(wet>.001)
+    {
+        float3 mirror=reflect(d,n);
+        float3 reflection=Sky(mirror);
+        // Shelter wet ground from the sky where a reflected ray meets
+        // branches, fallen trunks or the ridge. Keep a dim skylight floor.
+        if(film>.015 && mirror.y>0)
+            reflection*=lerp(1,.14+.86*Visible(o,mirror,78),film);
+        col+=wet*(.045+.48*fresnel)*reflection*saturate(n.y);
+    }
     col+=direct*(.04+.36*wet)*pow(saturate(dot(n,normalize(l-d))),32);
-    float haze=1-exp(-depth*(.009+Rain()*.013));
+    col+=film*float3(.25,.37,.48)*(.045+.12*fresnel);
+    float haze=1-exp(-depth*(.006+Rain()*.012));
     return lerp(col,lerp(float3(.38,.428,.45),float3(.36,.49,.59),Rain())*trans,haze);
 }
 
