@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Kit.h"
+#include "Thermal.h"
 #include <iostream>
 
 namespace Ironclad::MechRig
@@ -428,6 +429,7 @@ namespace Ironclad::MechRig
     {
         const Model m{out, p.body};
         const float age = (std::max)(0.f, p.damage - 39.f);
+        const auto state = Reactor(p.damage, 0);
         const bool breached = p.damage >= 36.f;
         const Surface glow = age > 0         ? Burnt
                              : p.wake < .15f ? Black
@@ -447,7 +449,12 @@ namespace Ironclad::MechRig
         for (int i = 0; i < 24; ++i)
         {
             const float angle = i * Tau / 24.f;
-            const Model rim{out, Roll(p.body, angle)};
+            // Heat-softened stator mounts creep under gravity. Their permanent
+            // displacement remains after the exposed metal resolidifies.
+            const float flow = Reactor(std::min(39.f, p.damage), 0).melt;
+            auto mount = Roll(p.body, angle);
+            mount.origin = mount.origin - Y * (flow * (.22f + .64f * Sample(i+410)));
+            const Model rim{out, mount};
             rim.Box({0, 1.24f, 1.62f}, {.31f, .245f, .49f}, i % 3 ? Gunmetal : Brass);
             rim.Tube({0, 1.24f, 1.86f}, {0, 1.24f, 1.918f}, .061f, .057f, i % 3 ? Chrome : Coal, 6);
             rim.Box({0, 1.065f, 1.63f}, {.235f, .067f, .364f}, i % 2 ? Copper : glow);
@@ -457,12 +464,15 @@ namespace Ironclad::MechRig
             const float clock = p.time - bladeAge;
             const float phase = angle + p.wake * (clock * 3.84f + .91f * std::sin(clock * 1.6f)) +
                                 (p.damage > 36.f ? 4.7f * (clock - 36.f) : 0.f);
+            const auto metal = Reactor(std::min(p.damage, release), 0);
             const Frame axis = Roll(bladeAge > 0 ? center : p.body, phase);
+            const float warp = metal.melt * (.24f + .92f * Sample(i+701));
             const V speed = axis.y * (3.f + 2.f * Sample(i + 25)) + V{0, 2.f, 3.5f + 5.f * Sample(i + 98)};
-            const Model vane{out, Debris(Offset(axis, {0, .73f, 1.67f}), bladeAge, speed, 3.6f, .13f, Tau * .25f)};
-            vane.Prism({-.073f, -.31f, -.065f}, {.042f, -.31f, -.056f}, {.246f, .272f, .09f}, {.036f, .289f, .084f},
+            const Model vane{out, Debris(Offset(axis, {0, .73f, 1.67f + warp*.3f}), bladeAge, speed, 3.6f, .13f, Tau * .25f)};
+            vane.Prism({-.073f, -.31f, -.065f}, {.042f, -.31f, -.056f}, {.246f - warp*.6f, .272f - warp*.38f, .09f + warp*.37f}, {.036f, .289f, .084f},
                        {0, 0, .057f}, i % 3 ? Chrome : Brass);
-            vane.Box({.02f, -.19f, .084f}, {.06f, .092f, .05f}, glow);
+            vane.Box({.02f, -.19f, .084f}, {.06f, .092f, .05f},
+                     state.melt > .04f ? Surface{static_cast<Finish>(21), 0xff7e20} : glow);
         }
     }
 

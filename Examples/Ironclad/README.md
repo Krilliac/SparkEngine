@@ -1,9 +1,9 @@
-# Ironclad | SparkEngine demo 07
+# Ironclad | Quench | SparkEngine demo 07
 
 Start at low volume. This 48-second film contains bright flashes, loud
 transients and low bass. Watch the cradle withdraw, then follow the knee
 linkages while eight footfalls stamp the floor. At 26 seconds a shoulder
-fails. A second hit at 31 seconds strips the chest. At 36 seconds the
+fails. A second laser cut at 31 seconds strips the chest and interrupts cooling. At 36 seconds the
 exposed reactor takes a direct hit. Listen for the change in pitch just
 before rupture at 39 seconds.
 
@@ -54,6 +54,45 @@ resonances and oscillators. Sound delay uses the shot position at emission
 and 343 metres per second. Short camera shake is omitted from audio panning.
 No external recordings or music are needed.
 
+## What drives the failure
+
+The reactor shuts down when the chest opens at 31 seconds. Fission products
+continue to generate heat. This fictional machine has no specified fuel or
+reactor design. The luminous front rotor is an external mechanical component.
+A visible steam rupture follows partial melting. There is no nuclear detonation.
+
+Thermal.py evaluates a finite-operation Way-Wigner approximation for residual
+heat. For elapsed physical seconds t, operating history D and nominal specific
+power P, q = 0.066 P [(t+1)^(-0.2) - (t+1+D)^(-0.2)]. The one-second offset
+regularizes startup. With an ideal working loop the heat sink removes that input.
+The failure scenario integrates energy per kg using 0.5 s steps.
+
+- dh/dt = q - U(T - Tv), with transfer limited by available energy.
+- h = cp (T - T0) + f L. Temperature stays at the melt point while the
+  liquid fraction f increases. U rises with f as hot surface is exposed.
+- Removed heat boils liquid in a separate, already hot flash reservoir.
+  dm/dt = Q / Lv. The added partial pressure is m R Tv / V. The gas cushion,
+  constant vapour temperature and fixed volume are simplifications.
+  The hiss and visible jets before rupture come from a separate damaged
+  coolant line. Their strength follows the heat-transfer signal for effect.
+  The flash reservoir holds its steam until rupture.
+- The model interpolates the first crossing of the fictional pressure limit.
+  Its 4,714 seconds of heating are compressed into eight screen seconds to
+  align with the 39-second rupture. The camera does not show real-time
+  nuclear accident progression.
+- After release the model uses exponential pressure relaxation and cooling.
+  The sound front travels at 343 m/s. The visible cloud expands much more
+  slowly. A constant-density puff entraining stationary air has R^3 dR/dt
+  constant, so R(t)^4 = R0^4 + 4 R0^3 v0 t. The shader uses R(t) - R0.
+  The viewer evaluates this radius analytically between table samples.
+  The initial puff speed, glow, opacity, spray and damage are artistic inputs.
+
+The thermal properties are illustrative effective values, unsuitable for
+reactor safety or predicting structural failure. The viewer and sound share
+a 20 Hz interpolated table. Thermal.py --check tests the header, the
+intact-cooling control, energy closure, halved-step convergence and front
+timing. Use --write to regenerate Thermal.h after model edits.
+
 ## Build and inspect
 
 The source archive supplements a matching full SparkEngine checkout. Use
@@ -63,6 +102,7 @@ dependencies. Generate a new WAV with NumPy and SciPy. Use empty existing
 directories for images and a fresh filename for live timing.
 
 ~~~powershell
+python -B Examples/Ironclad/Thermal.py --check
 cmake -S Examples/Ironclad -B build-ironclad -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPARK_BUILD_DIR=C:/path/to/engine-build
 cmake --build build-ironclad --target Ironclad --parallel 1
 python Examples/Ironclad/Forge.py build-ironclad/Ironclad.wav

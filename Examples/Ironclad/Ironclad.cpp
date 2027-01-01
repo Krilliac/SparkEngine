@@ -151,8 +151,9 @@ namespace Ironclad
         float turbulence, exposure, hdr, roll;
         XMFLOAT3 sun;
         float weather;
+        XMFLOAT4 thermal, wave;
     };
-    static_assert(sizeof(Constants) == 112 && sizeof(Vertex) == 32);
+    static_assert(sizeof(Constants) == 144 && sizeof(Vertex) == 32);
     Constants Camera(float t, float width, float height, const Settings& settings)
     {
         Constants c{};
@@ -166,7 +167,10 @@ namespace Ironclad
         c.hdr = float(settings.hdr);
         c.exposure = settings.exposure;
         c.weather = settings.weather;
-        c.charge = (c.flags & 9) ? 0.f : std::clamp((t - 31) * .125f, 0.f, 1.f);
+        const auto state = Reactor(t, c.flags);
+        c.charge = state.pressure;
+        c.thermal = {state.heat, state.melt, state.pressure, state.steam};
+        c.wave = {state.front, t >= 39 && !(c.flags & 9) ? state.pressure : 0.f, state.cloud, 0.f};
         c.sun = {-.29f, .95f, .15f};
         XMFLOAT3 target{};
         auto mix = [](XMFLOAT3 a, XMFLOAT3 b, float u)
@@ -418,6 +422,16 @@ namespace Ironclad
     {
         CheckMech();
         CheckTracks();
+        auto rupture = Camera(39, 1920, 1080, {});
+        auto cooling = Camera(40, 1920, 1080, {});
+        Settings intact;
+        intact.flags = 8;
+        auto control = Camera(39, 1920, 1080, intact);
+        if (!(rupture.thermal.z == 1 && rupture.thermal.y > .2f && cooling.thermal.y < rupture.thermal.y &&
+              std::abs(Reactor(39.f + 1.f/60.f, 0).cloud - 1.253153f) < .001f &&
+              cooling.wave.x == 343 && cooling.wave.z > 6 && cooling.wave.y < .06f &&
+              control.thermal.y == 0 && control.wave.y == 0 && Reactor(38.99f, 0).pressure < 1))
+            throw std::runtime_error("Invalid heat or pressure trajectory");
         Mesh a, b;
         FloorField field;
         for (int i = 0; i < 48; i++)
