@@ -130,7 +130,7 @@ def thunder(arrival, pan, gain):
         burst(arrival+lag, side, 42, 171, .09, .68, gain*.56*np.exp(-lag*.35))
 
 
-def timber(arrival, pan, height, gain):
+def timber(arrival, pan, height, gain, crown):
     # Match Forest.h's hinge duration. Stick-slip pulses excite the trunk
     # at uneven intervals. Splinters separate as the crown picks up speed.
     duration = .69*np.sqrt(height)
@@ -152,7 +152,10 @@ def timber(arrival, pan, height, gain):
     # First contact, the crown crushing and scattered limbs settling.
     # The next two contacts follow abs(sin(10*t)) in the rebound animation.
     burst(arrival, pan, 340, 5100, .001, .051, 1.37*gain)
-    burst(arrival, pan*.67, 38, 131, .008, .21, 1.46*gain)
+    # The hinge cracks at the base. The thud, bounce and loose limbs
+    # radiate from the part of the tree which first touches the hillside.
+    arrival, pan = crown
+    burst(arrival, pan*.85, 38, 131, .008, .21, 1.46*gain)
     burst(arrival+.025, pan, 132, 620, .024, .14, .78*gain)
     for bounce in (1, 2):
         burst(arrival+bounce*np.pi/10, pan, 58, 285, .004, .095, gain*.44**bounce)
@@ -162,6 +165,29 @@ def timber(arrival, pan, height, gain):
         level = gain*RNG.uniform(.16, .81)*np.exp(-lag*1.94)
         burst(arrival+lag, side, 260, 1340, .001, .031, level)
         burst(arrival+lag, side, 1520, 6400, .0005, .008, .64*level)
+
+
+def contact(x, height):
+    """Match Grove::Contact on the three featured sites inside the flat valley domain."""
+    def ground(x, z):
+        return (.48*np.sin(.19*x+.13*z)+.36*np.cos(.43*z-.09*x)+.11*np.sin(.62*x+.7*z))
+
+    hinge = ground(x, 0)+.05*height
+    east, north = np.cos(-.38), np.sin(-.38)
+    limit = np.inf
+    for f in np.arange(1, 17)/16:
+        length = .95*height*f
+        radius = height*(.022-.019*f)
+        angle = np.pi/2
+        for _ in range(3):
+            r = length*np.sin(angle)
+            y = ground(x+r*east, r*north)+radius
+            angle = np.arccos(np.clip((y-hinge)/length, -1, 1))
+        if angle < limit:
+            limit = angle
+            r = length*np.sin(angle)
+            source = (x+r*east, hinge+length*np.cos(angle), r*north)
+    return source
 
 
 def event(t, xyz, thunderclap=False, gain=1, height=None):
@@ -185,7 +211,10 @@ def event(t, xyz, thunderclap=False, gain=1, height=None):
     if thunderclap:
         thunder(arrival, pan, gain)
     else:
-        timber(arrival, pan, height, gain)
+        hit = np.array(contact(xyz[0], height))-eye(t)
+        distance = np.linalg.norm(hit)
+        side = np.clip((hit[0]*dz-hit[2]*dx)/(distance*np.hypot(dx, dz)), -.82, .82)
+        timber(arrival, pan, height, gain, (t+distance/343, side))
 
 
 def fireline():

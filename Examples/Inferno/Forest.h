@@ -86,6 +86,24 @@ namespace Inferno::Alpine
                    .38f * std::sin(3.71f * t - .88f * x - .33f * z);
         }
 
+        // Needle.hlsli reads the top byte as seven bits of new growth and
+        // one solid-interior bit. Reuse the same attributes at shared edges.
+        inline void SprayTriangle(Mesh& out, Vertex a, Vertex b, Vertex tip, bool solid = false)
+        {
+            if (solid)
+                a.tint |= 0x80000000u;
+            out.push_back(a);
+            out.push_back(b);
+            out.push_back(tip);
+        }
+
+        inline Vertex AlongSpray(Vertex a, Vertex b, float t)
+        {
+            const auto growth = std::lerp(float(a.tint >> 24), float(b.tint >> 24), t);
+            return {a.p + (b.p - a.p) * t, a.material, a.n + (b.n - a.n) * t,
+                    Blend(a.tint, b.tint, t) | (uint32_t(growth + .5f) << 24)};
+        }
+
         // Lower limbs bow under their own weight. The ends of the new shoots
         // turn back up. Keep both halves of each spray on that same bent spine.
         inline void Bough(const Model& m, const Site& s, unsigned i, unsigned count, float t,
@@ -116,7 +134,14 @@ namespace Inferno::Alpine
             const float scorch = Ease(heat * .54f + loss * 1.8f);
             const uint32_t hue = Blend(Blend(green, 0xb36024, scorch), 0x241e1d, loss);
             const uint32_t flush = Blend(hue, 0xc8d860, live * (.17f + .19f * u) * (1 - scorch));
-            const Surface shade{Needles, Blend(hue, 0x122f28, live * .46f)};
+            const uint32_t shade = Blend(hue, 0x122f28, live * .46f);
+            auto needle = [&](V p, V n, uint32_t color, float growth)
+            {
+                const Frame& f = m.frame;
+                return Vertex{f.Map(p), 20u, Unit(f.x * n.x + f.y * n.y + f.z * n.z),
+                              color | (uint32_t(127 * growth + .5f) << 24)};
+            };
+            const V spine = Y - dir * bend;
             const Surface wood{Wood, Blend(0x65442a, 0x221b1b, Ease(1.5f * burn))};
             if (s.detail == 2)
             {
@@ -145,25 +170,34 @@ namespace Inferno::Alpine
                     const unsigned seed = k + 12 + 16 * unsigned(j) + (hand > 0 ? 8 : 0);
                     const float width = breadth * (1 - .64f * v) * (.63f + .57f * Sample(seed));
                     const V wing = across * (float(hand) * width);
-                    const V hang = Y * (width * (.41f + .73f * Sample(seed + 1) + .3f * wet));
+                    const float droop = .41f + .73f * Sample(seed + 1) + .3f * wet;
+                    const V hang = Y * (width * droop);
                     const V ridge = root + step * .52f + wing * .43f + Y * (.084f * width);
                     const V point = end + step * (.09f + .67f * Sample(seed + 2)) + wing - hang * .83f;
-                    const Surface leaf{Needles, Blend(hue, flush, .44f * v + .56f * Sample(seed + 3))};
-                    m.Tri(root, end, ridge, shade);
-                    m.Tri(ridge, end, point, leaf);
+                    const uint32_t leaf = Blend(hue, flush, .44f * v + .56f * Sample(seed + 3));
+                    const V turn = across * (float(hand) * droop);
+                    const Vertex a = needle(root, spine, shade, 0);
+                    const Vertex b = needle(end, spine, shade, 0);
+                    const Vertex mid = needle(ridge, spine + turn * .24f, hue, .35f);
+                    const Vertex head = needle(point, spine + turn, leaf, .93f);
+                    SprayTriangle(m.out, a, b, mid, true);
+                    SprayTriangle(m.out, mid, b, head);
                     if (s.detail > 0)
                     {
                         const V tail = root + step * .34f + wing * .84f - hang * (.68f + .54f * Sample(seed + 4));
-                        m.Tri(root, ridge, tail, {Needles, hue});
+                        const Vertex rear = needle(tail, spine + turn * 1.35f, hue, .72f);
+                        SprayTriangle(m.out, a, mid, rear);
                         if (s.detail == 2)
                         {
                             // Split the hanging fringe into tapered, backlit fingers.
                             const V gap = point - tail;
                             const V fork = tail + gap * (.27f + .2f * Sample(seed + 5));
-                            m.Tri(ridge, tail + (ridge - tail) * .39f, fork - hang * .39f, leaf);
-                            m.Tri(ridge, point + (ridge - point) * .22f, fork + wing * .32f, {Needles, flush});
-                            m.Tri(end, end + (point - end) * .42f,
-                                  point + step * .57f + hang * (.33f + .54f * Sample(seed + 6)), leaf);
+                            SprayTriangle(m.out, mid, AlongSpray(mid, rear, .61f),
+                                          needle(fork - hang * .39f, spine + turn * 1.6f, leaf, .91f));
+                            SprayTriangle(m.out, mid, AlongSpray(mid, head, .78f),
+                                          needle(fork + wing * .32f, spine + turn * .78f, flush, 1));
+                            const V bud = point + step * .57f + hang * (.33f + .54f * Sample(seed + 6));
+                            SprayTriangle(m.out, b, AlongSpray(b, head, .42f), needle(bud, spine + turn * .61f, leaf, 1));
                         }
                     }
                 }

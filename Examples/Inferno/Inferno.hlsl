@@ -59,24 +59,45 @@ float Flash()
     float v=Time-5;
     return v<0?0:exp(-v*9)+.56*exp(-abs(v-.17)*35)+.32*exp(-abs(Time-34.5)*14);
 }
-float3 Sky(float3 d)
+#include "Needle.hlsli"
+
+// Use the same cutout test for camera rays, shadows and wet reflections.
+// The forest is one BLAS. Force candidate reporting even on opaque geometry.
+bool AcceptSurface(uint index,float2 bary,float distanceToHit)
 {
-    float e=saturate(d.y);
-    float glow=pow(saturate(dot(d,normalize(Sun))),14);
-    float3 sky=lerp(float3(1.6,1.25,.76),float3(.085,.28,.49),sqrt(e));
-    float3 p=d/max(.06,d.y+.12)*2.7-float3(Time*.042*Wind,0,0);
-    float cloud=Noise(p)+.5*Noise(p*2.4)+.25*Noise(p*6)+.12*Noise(p*14);
-    sky=lerp(sky,float3(.19,.26,.31),smoothstep(.69-Weather*.28,1.23,cloud)*.93);
-    return lerp(sky+glow*float3(2,1.43,.65),float3(.33,.47,.57)*cloud,Rain())+Flash()*float3(.42,.75,1.5);
+    if(Mesh[index*3].material!=20)return true;
+    return KeepNeedle(bary,index,distanceToHit);
 }
 float Visible(float3 p,float3 d,float limit)
 {
     RayDesc ray={p,.004,d,limit};
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_NON_OPAQUE> q;
     q.TraceRayInline(Scene,0,255,ray);
-    while(q.Proceed()){}
+    while(q.Proceed())
+    {
+        if(q.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE &&
+           AcceptSurface(q.CandidatePrimitiveIndex(),q.CandidateTriangleBarycentrics(),q.CandidateTriangleRayT()))
+            q.CommitNonOpaqueTriangleHit();
+    }
     return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT ? 0:1;
 }
+#include "Weather.hlsli"
+
+// Each patch has its own orientation. Offset overlapping layers to break
+// the cell boundaries and fade subpixel litter before it starts to shimmer.
+float2 Duff(float2 p,float seed)
+{
+    float2 cell=floor(p);
+    float h=Hash(float3(cell,seed));
+    float2 q=frac(p)-.5+.16*(float2(frac(h*31),frac(h*53))-.5);
+    float a=h*6.283185;
+    float2 axis=float2(cos(a),sin(a));
+    float2 uv=float2(dot(q,axis),dot(q,float2(-axis.y,axis.x)));
+    float twig=1-smoothstep(.014,.045,abs(uv.y+.007*sin(8*uv.x))+.77*max(0,abs(uv.x)-.36));
+    float stone=1-smoothstep(.076,.12,length(uv*float2(.77,1.21)));
+    return h<.74?float2(twig,0):float2(0,stone);
+}
+
 // A drop is confined to its cell. Fade the expanding wave before it
 // reaches the boundary so the surface normal stays continuous.
 float2 Ripples(float2 xz)
@@ -94,9 +115,14 @@ float2 Ripples(float2 xz)
 float3 Light(float3 d,float2 jitter,out float depth)
 {
     RayDesc ray={Eye,.035,d,1450};
-    RayQuery<RAY_FLAG_NONE> q;
+    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> q;
     q.TraceRayInline(Scene,0,255,ray);
-    while(q.Proceed()){}
+    while(q.Proceed())
+    {
+        if(q.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE &&
+           AcceptSurface(q.CandidatePrimitiveIndex(),q.CandidateTriangleBarycentrics(),q.CandidateTriangleRayT()))
+            q.CommitNonOpaqueTriangleHit();
+    }
     depth=1450;
     if(q.CommittedStatus()!=COMMITTED_TRIANGLE_HIT)return Sky(d);
     uint index=q.CommittedPrimitiveIndex()*3;
@@ -126,6 +152,13 @@ float3 Light(float3 d,float2 jitter,out float depth)
         float strata=Noise(float3(p.x*.6,p.y*3.1,p.z*.61)+grain);
         base=lerp(base,lerp(float3(.065,.085,.104),float3(.234,.212,.177),strata),ridge);
         base*=.12+grain*1.31;
+        if(depth<23)
+        {
+            float2 debris=Duff(p.xz*4.6,2)+Duff(p.zx*5.4+2.1,4)+Duff(p.xz*6.6-.26,13);
+            debris=saturate(debris)*(1-smoothstep(8,23,depth));
+            base=lerp(base,float3(.32,.165,.044)*(.35+grain),debris.x);
+            base=lerp(base,float3(.164,.153,.129)*(.21+litter),debris.y);
+        }
         float ash=smoothstep(.46,.79,litter+.16*grain);
         base=lerp(base,lerp(float3(.012,.009,.008),float3(.092,.088,.085),ash)*grain,fire.y);
         film=wet*smoothstep(.38,.82,moss)*smoothstep(.89,.99,n.y);
@@ -157,10 +190,11 @@ float3 Light(float3 d,float2 jitter,out float depth)
         base*=.34+.61*grain+.54*mineral;
         n=normalize(n+float3(mineral-.5,grain-.7,.5-mineral)*.24);
     }
+    if(id==20)base=NeedleTint(a,b,c,f)*(.73+grain*.52);
     if(id==11)
     {
         // A lighter outer flush and cool interior lift the new shoots.
-        float tip=saturate(f.y+.25*f.x);
+        float tip=saturate(.16+.62*Noise(p*1.62)+.22*grain);
         base*=lerp(float3(.61,.74,.69),float3(1.54,1.38,.82),tip)*(.73+grain*.52);
     }
     float occ=1;
@@ -185,7 +219,7 @@ float3 Light(float3 d,float2 jitter,out float depth)
         ambient*=.55+.45*Visible(o,probe,2.6);
     }
     float3 diffuse=(ambient+direct*saturate(dot(n,l)))*(1-.41*wet);
-    if(id==11)
+    if(id==11 || id==20)
     {
         float rim=pow(saturate(dot(d,l)),6);
         diffuse+=direct*float3(1.04,.84,.46)*(.19+.68*saturate(-dot(n,l))+.78*rim);
@@ -207,8 +241,7 @@ float3 Light(float3 d,float2 jitter,out float depth)
     }
     col+=direct*(.04+.36*wet)*pow(saturate(dot(n,normalize(l-d))),32);
     col+=film*float3(.25,.37,.48)*(.045+.12*fresnel);
-    float haze=1-exp(-depth*(.006+Rain()*.012));
-    return lerp(col,lerp(float3(.38,.428,.45),float3(.36,.49,.59),Rain())*trans,haze);
+    return Atmosphere(col,d,depth,trans);
 }
 
 // Stratified eye-ray integration. The tilted column samples a source nearer
@@ -237,7 +270,8 @@ float3 Plume(float3 d,float depth,float3 surface,float jitter)
         float3 w=p*float3(.57,.31,.57)-float3(Time*.94*Wind,Time*1.75,0);
         float billow=Noise(w*.46);
         float detail=Noise(w+billow*2.8);
-        float swirl=.61*billow+.39*detail;
+        float eddy=Noise(w*1.86+float3(detail,billow,detail)*2.74);
+        float swirl=.51*billow+.34*detail+.15*eddy;
         // Tall fuel stops at the clearing. The low grass carries a shallow,
         // short-lived front without supporting a crown-fire column.
         float forest=smoothstep(-3.8,-.8,p.z+billow*2);
@@ -246,19 +280,21 @@ float3 Plume(float3 d,float depth,float3 surface,float jitter)
         float heat=0;
         if(h<15 && src.x>.004)
         {
-            float tongue=Noise(w*2.41+detail*3.1);
+            float tongue=Noise(w*float3(3.05,1.68,3.05)+detail*2.64+eddy);
             float f=.55*detail+.22*tongue+.23*billow;
             float lick=Noise(w*5.16+float3(tongue*2,detail*3,0));
             float profile=lerp(.09,1,forest)*saturate(1.5-h*.096);
             float localHeight=max(0,p.y-.48*sin(p.x*.19+p.z*.13)-.36*cos(p.z*.43-p.x*.09));
             float rise=lerp(localHeight*.68,h*.033,forest);
-            heat=src.x*profile*smoothstep(.32,.72,f+.21*(lick-.5)-rise);
+            heat=src.x*profile*smoothstep(.34,.68,f+.26*(lick-.5)+.09*(eddy-.5)-rise);
             heat*=smoothstep(3,9,start+(i+jitter)*stepLen)*smoothstep(5,5.86,Time);
         }
         float extinction=heat*.91+smoke*.36;
         float opacity=1-exp(-stepLen*extinction);
-        float3 soot=lerp(float3(.052,.044,.041),float3(.49,.475,.44),smoothstep(.48,.15,swirl)+Rain()*.39);
-        soot+=src.x*float3(1.3,.27,.05)*exp(-h*.13);
+        float3 soot=lerp(float3(.052,.044,.041),float3(.49,.475,.44),saturate(1-smoothstep(.21,.55,swirl)+Rain()*.39));
+        // Warm scattering on the fire-facing side, cool rim at the top.
+        soot+=src.x*float3(1.42,.31,.06)*exp(-h*.13)*(.34+eddy);
+        soot+=float3(.27,.23,.19)*smoothstep(9,21,h)*(1-swirl)*(1-Rain());
         float3 flame=float3(11,1.1,.026)*heat+float3(5,6,.96)*heat*heat*heat;
         sum+=throughput*opacity*lerp(soot,flame,saturate(heat*.91/max(.0001,extinction)));
         throughput*=1-opacity;
