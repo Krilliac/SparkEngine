@@ -24,6 +24,7 @@ namespace Tempest
         std::array<std::unique_ptr<State>, End / Interval> m_keys{};
         State m_state;
         int m_tick = -1;
+        bool m_ready = false;
         float m_contact = -1.f;
         std::array<float, 4> m_inputs{};
         std::vector<float> m_left, m_right;
@@ -44,25 +45,47 @@ namespace Tempest
         static_assert(Volume::X == 48 && Volume::Y == 32 && Volume::Z == 88 && Fluid::Hz == 30);
         static constexpr int Count = 3 * Volume::Count;
 
-        void Prepare(const Dynamics& d, float sea, float wind, float buoyancy, bool feedback, float seconds,
-                     bool verifyPressure = false)
+        // Save complete solver state during a background pressure bake. The
+        // dynamics contact record becomes available only after the last step.
+        void Seed(const Volume& water, const Spray& spray, int frame, float sea, float wind,
+                  float buoyancy, bool feedback)
+        {
+            if (frame < 0 || frame >= End || frame % Interval)
+                return;
+            if (!frame)
+            {
+                for (auto& key : m_keys)
+                    key.reset();
+                m_inputs = {sea, wind, buoyancy, float(feedback)};
+                m_tick = -1;
+            }
+            m_keys[frame / Interval] = std::make_unique<State>(water, spray);
+        }
+
+        // Only the pending replacement uses a step budget. Never expose a
+        // partially advanced pair of snapshots to Write.
+        bool Prepare(const Dynamics& d, float sea, float wind, float buoyancy, bool feedback, float seconds,
+                     bool verifyPressure = false, int budget = End)
         {
             const float target = std::clamp(seconds, 0.f, 50.f) * Fluid::Hz;
             const int left = std::min(int(target), End - 1);
             const std::array inputs{sea, wind, buoyancy, float(feedback)};
-            if (m_tick < 0 || inputs != m_inputs)
+            if (inputs != m_inputs || !m_keys[0])
             {
-                for (auto& k : m_keys)
-                    k.reset();
-                m_inputs = inputs;
-                m_contact = d.Sample(50.f)[8];
                 m_state.water.Reset(d, sea, 0.f);
                 m_state.spray.Reset();
-                m_tick = 0;
-                m_keys[0] = std::make_unique<State>(m_state);
+                Seed(m_state.water, m_state.spray, 0, sea, wind, buoyancy, feedback);
             }
-            if (m_tick == left + 1)
-                return;
+            if (m_tick < 0)
+            {
+                m_contact = d.Sample(50.f)[8];
+                m_state = *m_keys[0];
+                m_tick = 0;
+                m_ready = false;
+            }
+            if (m_ready && m_tick == left + 1)
+                return true;
+            m_ready = false;
             const int key = left / Interval;
             if (m_tick > left || (key * Interval > m_tick && m_keys[key]))
             {
@@ -71,6 +94,8 @@ namespace Tempest
             }
             while (m_tick <= left)
             {
+                if (budget-- <= 0)
+                    return false;
                 if (m_tick == left)
                     Snapshot(m_left);
                 const float t = float(++m_tick) / Fluid::Hz;
@@ -87,6 +112,8 @@ namespace Tempest
                     m_keys[m_tick / Interval] = std::make_unique<State>(m_state);
             }
             Snapshot(m_right);
+            m_ready = true;
+            return true;
         }
 
         void Write(float seconds, float* out, bool spray) const noexcept

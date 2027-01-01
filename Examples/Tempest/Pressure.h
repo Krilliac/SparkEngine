@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Spray.h"
+#include <functional>
 #include <memory>
 
 namespace Tempest
@@ -29,27 +30,53 @@ namespace Tempest
         return p;
     }
 
+    // Observe the initial state and each completed 30 Hz tick. The observer
+    // runs synchronously and can unwind this private simulation on cancellation.
+    using WaterCheckpoint = std::function<void(const Volume&, const Spray&, int)>;
+
     inline std::unique_ptr<Dynamics> PressureDynamics(float sea = 1, float wind = 1, float buoyancy = 1,
                                                       bool feedback = true, bool hullPressure = true,
-                                                      bool cargoPressure = true)
+                                                      bool cargoPressure = true, const WaterCheckpoint& checkpoint = {})
     {
-        if (!feedback || (!hullPressure && !cargoPressure))
+        const bool coupled = feedback && (hullPressure || cargoPressure);
+        if (!coupled && !checkpoint)
             return std::make_unique<Dynamics>(sea, wind, buoyancy, feedback);
 
         Volume water;
         Spray spray;
-        PressureLoads filtered{};
-        auto update = [&](const Dynamics& d, int frame) -> PressureLoads
+        auto advance = [&](const Dynamics& d, int frame)
         {
             if (!frame)
             {
                 water.Reset(d, sea, 0.f);
                 spray.Reset();
-                return {};
             }
+            else
+            {
+                const float t = float(frame) / Fluid::Hz;
+                water.Step(d, sea, t);
+                spray.Step(water, d, sea, wind, t);
+            }
+            if (checkpoint)
+                checkpoint(water, spray, frame);
+        };
+        if (!coupled)
+        {
+            // Keep the uncoupled trajectory's sampling rules. Passing even a
+            // zero-load pressure callback would change its tick rounding.
+            auto dynamics = std::make_unique<Dynamics>(sea, wind, buoyancy, feedback);
+            for (int frame = 0; frame <= 50 * Fluid::Hz; ++frame)
+                advance(*dynamics, frame);
+            return dynamics;
+        }
+
+        PressureLoads filtered{};
+        auto update = [&](const Dynamics& d, int frame) -> PressureLoads
+        {
+            advance(d, frame);
+            if (!frame)
+                return {};
             const float t = float(frame) / Fluid::Hz;
-            water.Step(d, sea, t);
-            spray.Step(water, d, sea, wind, t);
             filtered = FilterPressure(filtered, water, hullPressure, cargoPressure && d.Sample(t)[8] >= 0);
             return filtered;
         };

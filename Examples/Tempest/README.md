@@ -19,6 +19,7 @@ the exported mix.
     python CheckDynamics.py path/to/Tempest.exe
     Tempest.exe --trace trace.csv
     Tempest.exe --events events.csv
+    Tempest.exe --check-preview
     Tempest.exe --check-pressure
     Tempest.exe --pressure-trace pressure.csv
     Tempest.exe --no-pressure --trace control.csv
@@ -57,8 +58,14 @@ In SparkEditor open Cinematic Sequencer and expand Tempest preset.
 Export three whitespace-separated values for sea state (0-1.25), wind
 (0-1.25) and buoyancy (0.8-1.2). Load with Ctrl+O from the location
 above or pass --preset FILE. Use --controls 0 0 1 for calm water.
-Changing the controls recalculates the whole trajectory at the current
-playhead. The initial bake and each control change can take several seconds.
+The first launch calculates the whole storm before opening the player.
+After launch, changes to sea, wind and buoyancy run on one background CPU
+worker. The title bar shows the requested values and calculation progress.
+Keep playing or pause at a shot to compare settings. The old storm and
+sound continue until the new motion and water are ready at the playhead.
+Further edits replace pending work. Returning to the active settings
+cancels it. Ctrl+S saves the requested values, including pending changes.
+
 Use --mute for a silent preview.
 
 ## What is coupled
@@ -140,8 +147,10 @@ Compare the same frame IDs around 1800 (cargo) and 2440 (breaker).
 
 The solver advances at 30 Hz. Preview and export interpolate the same
 fields. A first seek runs forward from the nearest available five-second
-checkpoint. Edits to sea, wind or buoyancy invalidate all checkpoints and
-can pause the preview while it reconstructs the chosen time. No DXR or
+checkpoint. The background solve saves new checkpoints every five
+seconds. The player catches up in short steps before switching scenes.
+Large manual seeks can still pause the player during reconstruction.
+Use --check-preview to exercise cancellation, replay and scene switching. No DXR or
 native HDR is required.
 
 ## Camera and sound

@@ -77,6 +77,12 @@ namespace Tempest
         }
     };
 
+} // namespace Tempest
+
+#include "PreviewBake.h"
+
+namespace Tempest
+{
     inline void RenderAudio(const std::filesystem::path& file, const Dynamics& dynamics, const Controls& controls)
     {
         Audio::WriteWave(file, dynamics, controls.sea, controls.wind);
@@ -101,6 +107,7 @@ namespace Tempest
         Camera camera;
         Controls controls;
         std::unique_ptr<Dynamics> dynamics;
+        std::unique_ptr<WaterPlayback> water;
         bool feedback, pressureEnabled;
         explicit Scene(Controls c, bool feedbackEnabled = true, bool pressure = true)
             : feedback(feedbackEnabled), pressureEnabled(pressure) { Apply(c); }
@@ -205,10 +212,40 @@ namespace Tempest
 
         float Tick(HWND window, double elapsed, auto&& prepareWater)
         {
-            if (m_pending != m_scene.controls)
+            // The visible scene stays coherent while edits are being solved.
+            // Catch up to a moving playhead in bounded slices before swapping.
+            try
             {
-                m_scene.Apply(m_pending);
-                m_sync = true;
+                if (m_next && m_next->controls != m_pending)
+                    RetireNext();
+                if (!m_next)
+                {
+                    m_bake.Request(m_pending, m_scene.controls, m_scene.feedback, m_scene.pressureEnabled,
+                                   m_scene.hasVolume);
+                    m_next = m_bake.Poll();
+                }
+                if (m_next && m_next->controls == m_pending)
+                {
+                    const int budget = 2 + int(std::clamp(elapsed * Fluid::Hz, 0., 4.));
+                    if (!m_scene.hasVolume ||
+                        m_next->water->Prepare(*m_next->dynamics, m_pending.sea, m_pending.wind, m_pending.buoyancy,
+                                               m_scene.feedback, float(m_time), false, budget))
+                    {
+                        m_scene.controls = m_pending;
+                        m_scene.dynamics.swap(m_next->dynamics);
+                        if (m_scene.hasVolume)
+                            m_scene.water.swap(m_next->water);
+                        RetireNext();
+                        m_sync = true;
+                    }
+                }
+            }
+            catch (const std::exception&)
+            {
+                RetireNext();
+                m_pending = m_scene.controls;
+                m_note = L"Storm edit failed, keeping previous settings";
+                m_captionTimer = 0;
             }
             if (!m_paused && !m_sync)
             {
@@ -237,18 +274,24 @@ namespace Tempest
             std::optional<Listener> free;
             if (camera.active)
                 free = FreeListener(camera.x, camera.y, camera.z, camera.yaw, camera.pitch);
-            m_audio.Update(m_time, m_sync, m_paused, *m_scene.dynamics, m_pending.sea, m_pending.wind, free);
+            m_audio.Update(m_time, m_sync, m_paused, *m_scene.dynamics, m_scene.controls.sea, m_scene.controls.wind, free);
             m_captionTimer -= elapsed;
             if (m_sync || m_captionTimer <= 0)
             {
+                std::wstring status = m_note.empty() ? m_audio.Status() : m_note.c_str();
+                if (m_next)
+                    status = L"Syncing new water";
+                else if (m_pending != m_scene.controls)
+                    status = std::format(L"Preparing storm {}%", m_bake.Percent());
                 auto title = std::format(
                     L"Tempest {:.2f}s {} | 1/2 Sea {:.2f}   3/4 Wind {:.2f}   5/6 Buoyancy {:.2f}  {} | {} | Space "
                     L"pause   [] seek   , . frame   R replay   Home reset   Ctrl+S/O preset",
                     m_time, m_paused ? L"Paused" : L"Playing", m_pending.sea, m_pending.wind, m_pending.buoyancy,
-                    m_note.empty() ? m_audio.Status() : m_note.c_str(),
+                    status,
                     m_scene.section ? L"V film   Slice +21m   teal rising / blue falling / ivory spray" :
                     camera.active ? L"F film   WASD/QE   arrows/RMB drag" : m_scene.hasVolume ? L"F free camera   V slice" : L"F free camera");
-                SetWindowTextW(window, title.c_str());
+                if (window)
+                    SetWindowTextW(window, title.c_str());
                 m_captionTimer = 0.1;
             }
             m_sync = false;
@@ -256,6 +299,15 @@ namespace Tempest
         }
 
       private:
+        void RetireNext()
+        {
+            if (m_next)
+            {
+                m_bake.Retire(std::move(*m_next));
+                m_next.reset();
+            }
+        }
+
         static POINT Mouse(LPARAM data) { return {short(LOWORD(data)), short(HIWORD(data))}; }
         void Preset(bool save)
         {
@@ -272,6 +324,8 @@ namespace Tempest
                 m_note = save ? L"Save failed" : L"Load failed";
             }
         }
+        PreviewBake m_bake;
+        std::optional<PreviewBake::Result> m_next;
         Scene& m_scene;
         Controls m_pending;
         std::filesystem::path m_preset;

@@ -4,6 +4,7 @@
 #include "CheckFluid.h"
 #include "WaterPlayback.h"
 #include "CheckPressure.h"
+#include "CheckPreview.h"
 #include <chrono>
 #include <cmath>
 #include <mmsystem.h>
@@ -20,7 +21,7 @@ namespace Tempest
         bool proof = false, trace = false;
         bool oneWay = false, mute = false, checkAudio = false, checkFluid = false;
         bool section = false, surfaceOnly = false, noSpray = false, checkWater = false;
-        bool noPressure = false, checkPressure = false, pressureTrace = false;
+        bool checkPreview = false, noPressure = false, checkPressure = false, pressureTrace = false;
         fs::path csv, audio, turn;
         UINT Frame(UINT i) const { return proof ? ProofSeconds.at(i) * fps : start + i; }
     };
@@ -71,10 +72,11 @@ namespace Tempest
             return o;
         const auto mode = args[0];
         if ((mode == L"--check-audio" || mode == L"--check-fluid" || mode == L"--check-water" ||
-             mode == L"--check-pressure") && args.size() == 1)
+             mode == L"--check-pressure" || mode == L"--check-preview") && args.size() == 1)
         {
             if (configured || o.noPressure || o.oneWay || o.mute || o.surfaceOnly || o.noSpray || o.section)
                 throw std::invalid_argument("Run each check without scene overrides");
+            o.checkPreview = mode == L"--check-preview";
             o.checkPressure = mode == L"--check-pressure";
             o.checkWater = mode == L"--check-water";
             o.checkAudio = mode == L"--check-audio";
@@ -135,7 +137,7 @@ namespace Tempest
         }
         else
             throw std::invalid_argument("Tempest [--no-pressure] [--one-way] [--mute] [--surface-only | --section] [--no-spray] [--controls SEA WIND BUOYANCY | --preset FILE] "
-                                        "[--check-pressure | --check-water | --check-audio | --check-fluid | --turn WAV | --audio WAV | "
+                                        "[--check-preview | --check-pressure | --check-water | --check-audio | --check-fluid | --turn WAV | --audio WAV | "
                                         "--pressure-trace CSV | --events CSV | --trace CSV | --proof DIR [QUALITY] | "
                                         "(--capture DIR | --benchmark) START COUNT FPS WIDTH HEIGHT [QUALITY]]");
         if (!o.benchmark)
@@ -360,7 +362,7 @@ namespace Tempest
         {
             const auto& c = m_scene.controls;
             if (!m_options.surfaceOnly)
-                m_water.Prepare(*m_scene.dynamics, c.sea, c.wind, c.buoyancy, m_scene.feedback, time);
+                m_scene.water->Prepare(*m_scene.dynamics, c.sea, c.wind, c.buoyancy, m_scene.feedback, time);
         }
 
         void Draw(float time, UINT number, Texture* preview = nullptr)
@@ -378,7 +380,7 @@ namespace Tempest
             const auto& cam = m_scene.camera;
             const auto& dynamics = *m_scene.dynamics;
             PrepareWater(time);
-            const auto address = slot.Upload(m_spark, dynamics, time, m_options.surfaceOnly ? nullptr : &m_water,
+            const auto address = slot.Upload(m_spark, dynamics, time, m_scene.water.get(),
                                              !m_options.noSpray);
             const auto listener =
                 cam.active ? FreeListener(cam.x, cam.y, cam.z, cam.yaw, cam.pitch) : FilmListener(time, dynamics);
@@ -453,7 +455,6 @@ namespace Tempest
         D3D12Device& m_spark;
         const Settings& m_options;
         const Scene& m_scene;
-        WaterPlayback m_water;
         ComPtr<ID3D12RootSignature> m_root;
         ComPtr<ID3D12PipelineState> m_pipeline;
         std::unique_ptr<Texture> m_output;
@@ -566,6 +567,11 @@ int wmain(int argc, wchar_t** argv)
             CheckAudio();
             return 0;
         }
+        if (options.checkPreview)
+        {
+            CheckPreview();
+            return 0;
+        }
         if (options.checkPressure)
         {
             CheckPressureFaces();
@@ -618,6 +624,8 @@ int wmain(int argc, wchar_t** argv)
         std::cout << spark.GetDeviceInfo() << std::flush;
         if (spark.IsSoftwareDevice() || (adapter.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
             throw std::runtime_error("Tempest requires hardware D3D12, software adapter rejected");
+        if (!options.surfaceOnly)
+            scene.water = std::make_unique<WaterPlayback>();
         Renderer renderer(spark, options, scene);
         const double setup = std::chrono::duration<double>(Clock::now() - start).count();
         std::cout << std::format("{}x{} quality {}  startup {:.3f} s\n", options.width, options.height, options.quality,
