@@ -66,6 +66,9 @@ namespace SparkEditor
         m_openPending = false;
         m_loop = false;
         m_tempest = {};
+        m_environment = {};
+        m_environmentStatus.clear();
+        std::snprintf(m_environmentPath, sizeof(m_environmentPath), "Environment.sparkenv");
 #ifndef _WIN32
         std::snprintf(m_presetPath, sizeof(m_presetPath), "Tempest.preset");
 #endif
@@ -197,6 +200,7 @@ namespace SparkEditor
             ImGui::Separator();
             RenderAudio();
             RenderTempestPreset();
+            RenderEnvironmentPreset();
         }
         EndPanel();
         if (!IsVisible())
@@ -257,6 +261,64 @@ namespace SparkEditor
             ImGui::TextDisabled("Open a project to save takes and add WAV files.");
         else
             ImGui::TextDisabled("Type a take name to open it. Save revisions under a new name.");
+    }
+
+    void CinematicSequencerPanel::RenderEnvironmentPreset()
+    {
+        if (!ImGui::CollapsingHeader("Environment preset"))
+            return;
+
+        ImGui::PushID("Environment");
+        ImGui::TextWrapped("Use --preset FILE in Verdant or other compatible players. Presets are separate from takes.");
+        const auto before = m_environment;
+        bool automatic = m_environment.weather == -1;
+        if (ImGui::Checkbox("Follow shot weather", &automatic))
+            m_environment.weather = automatic ? -1.0f : 0.0f;
+        if (!automatic)
+            ImGui::SliderFloat("Storm", &m_environment.weather, 0, 1, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Wind", &m_environment.wind, 0, 2, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        int gi = static_cast<int>(m_environment.gi);
+        if (ImGui::Combo("Indirect lighting", &gi, "Off\0One bounce\0Two bounces\0"))
+            m_environment.gi = static_cast<unsigned>(gi);
+        ImGui::BeginDisabled(gi == 0);
+        ImGui::SliderFloat("GI intensity", &m_environment.intensity, 0, 2, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::EndDisabled();
+        ImGui::Checkbox("Clusters", &m_environment.clusters);
+        ImGui::SameLine();
+        ImGui::Checkbox("Camera tour", &m_environment.tour);
+        ImGui::Checkbox("Reflections", &m_environment.reflections);
+        ImGui::SameLine();
+        ImGui::Checkbox("Puddles", &m_environment.puddles);
+
+        if (ImGui::InputText("Project file", m_environmentPath, sizeof(m_environmentPath)) || m_environment != before)
+            m_environmentStatus.clear();
+        ImGui::BeginDisabled(m_projectRoot.empty());
+        const bool load = ImGui::Button("Import");
+        ImGui::SameLine();
+        const bool save = ImGui::Button("Save or replace");
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Reset"))
+        {
+            m_environment = {};
+            m_environmentStatus.clear();
+        }
+        if (load || save)
+        {
+            const auto path = CinematicFiles::ConfinedPath(m_projectRoot, m_environmentPath);
+            if (path.extension() != ".sparkenv")
+                m_environmentStatus = "Enter a project-relative .sparkenv path using forward slashes.";
+            else if (save)
+                m_environmentStatus = m_environment.Save(path) ? "Saved environment preset." : "Cannot save preset.";
+            else
+                m_environmentStatus = m_environment.Load(path) ? "Imported environment preset."
+                                                               : "Cannot read a valid version 1 environment preset.";
+        }
+        if (m_projectRoot.empty())
+            ImGui::TextDisabled("Open a project to import or save a preset.");
+        else if (!m_environmentStatus.empty())
+            ImGui::TextWrapped("%s", m_environmentStatus.c_str());
+        ImGui::PopID();
     }
 
     void CinematicSequencerPanel::RenderTempestPreset()

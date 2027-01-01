@@ -869,6 +869,7 @@ TEST(Wave38UX_PublishGraphProtectsHandEditedSourceAndExternalDrafts)
     EXPECT_FALSE(other.Save(root, graph, true).has_value());
 }
 
+#include "Engine/Cinematic/EnvironmentPreset.h"
 #include "Panels/CinematicTimelineFiles.h"
 
 #include <cmath>
@@ -926,6 +927,77 @@ namespace
         ASSERT_EQ(fs::file_size(file), 4844u);
     }
 } // namespace
+
+TEST(Wave53Environment_RoundTripAndRejectedSavePreserveProjectBytes)
+{
+    using Spark::Cinematic::EnvironmentPreset;
+    using SparkEditor::CinematicFiles::ConfinedPath;
+    SparkEditor::Testing::IsolatedProjectManager profile;
+    const auto root = fs::canonical(profile.ProfileDirectory()) / "Environment Project";
+    ASSERT_TRUE(fs::create_directory(root));
+    EXPECT_TRUE(ConfinedPath(root, "../Outside.sparkenv").empty());
+    EXPECT_TRUE(ConfinedPath(root, "C:/Outside.sparkenv").empty());
+    const auto path = ConfinedPath(root, "Forest Storm.sparkenv");
+    ASSERT_TRUE(path == root / "Forest Storm.sparkenv");
+
+    EnvironmentPreset preset;
+    ASSERT_TRUE(preset.Save(path));
+    EnvironmentPreset loaded{0, 0, 0, 0, true, true, false, false};
+    ASSERT_TRUE(loaded.Load(path));
+    EXPECT_TRUE(loaded == preset);
+    preset = {0.31234568f, 2, 0, 1, true, true, false, false};
+    ASSERT_TRUE(preset.Save(path));
+    ASSERT_TRUE(loaded.Load(path));
+    EXPECT_TRUE(loaded == preset);
+    const auto saved = ReadTakeBytes(path);
+    preset.wind = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(preset.Save(path));
+    EXPECT_TRUE(ReadTakeBytes(path) == saved);
+}
+
+TEST(Wave53Environment_InvalidImportIsTransactional)
+{
+    using Spark::Cinematic::EnvironmentPreset;
+    SparkEditor::Testing::IsolatedProjectManager profile;
+    const auto path = profile.ProfileDirectory() / "Test.sparkenv";
+    const std::string fixture = "SparkEnvironment 1\r\nweather 1 wind 0 intensity 2 gi 0 "
+                                "clusters 1 tour 1 reflections 0 puddles 0";
+    const auto write = [&](const std::string& bytes)
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << bytes;
+        out.close();
+        ASSERT_TRUE(out.good());
+    };
+    write(fixture);
+    EnvironmentPreset preset;
+    ASSERT_TRUE(preset.Load(path));
+    const EnvironmentPreset expected{1, 0, 2, 0, true, true, false, false};
+    EXPECT_TRUE(preset == expected);
+    const auto reject = [&](const std::string& bytes)
+    {
+        write(bytes);
+        EnvironmentPreset current;
+        EXPECT_FALSE(current.Load(path));
+        EXPECT_TRUE(current == EnvironmentPreset{});
+    };
+    const auto replace = [&](const std::string& field, const std::string& value)
+    { reject(std::string(fixture).replace(fixture.find(field), field.size(), value)); };
+    replace("SparkEnvironment 1", "SparkEnvironment 2");
+    replace("weather 1", "weather -0.5");
+    replace("wind 0", "wind nan");
+    replace("wind 0", "wind 2.1");
+    replace("intensity 2", "intensity -1");
+    replace("intensity 2", "wind 1");
+    replace("gi 0", "gi -1");
+    replace("gi 0", "gi 3");
+    replace("gi 0", "gi 1.0");
+    replace("tour 1", "tour 2");
+    replace("puddles 0", "puddles");
+    reject(fixture + " extra");
+    reject(fixture + '\0');
+    reject(fixture + std::string(4096, ' '));
+}
 
 TEST(Wave39UX_CameraKeysUseShortestYawAndExactCuts)
 {

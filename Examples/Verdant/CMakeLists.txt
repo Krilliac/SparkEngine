@@ -36,7 +36,7 @@ file(GLOB shaders CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.hlsl" "${CMAK
 if(shaders)
     add_custom_target(VerdantShaders
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:Verdant>"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${shaders} "$<TARGET_FILE_DIR:Verdant>"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${shaders} "${CMAKE_CURRENT_SOURCE_DIR}/Wildlight.sparkenv" "$<TARGET_FILE_DIR:Verdant>"
         VERBATIM)
     add_dependencies(Verdant VerdantShaders)
 endif()

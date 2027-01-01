@@ -6,6 +6,7 @@
 
 #include "../Core/EditorPanel.h"
 #include "CinematicTimeline.h"
+#include "Engine/Cinematic/EnvironmentPreset.h"
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -53,6 +54,7 @@ namespace SparkEditor
         void RenderAudio();
         void RenderTempestPreset();
         void TransferTempestPreset(bool save);
+        void RenderEnvironmentPreset();
         void Scrub(float time);
         void PublishCamera();
         void TogglePlay();
@@ -77,6 +79,9 @@ namespace SparkEditor
             float buoyancy = 1;
         };
         TempestPreset m_tempest;
+        Spark::Cinematic::EnvironmentPreset m_environment;
+        char m_environmentPath[512] = "Environment.sparkenv";
+        std::string m_environmentStatus;
 #ifndef _WIN32
         char m_presetPath[512] = "Tempest.preset";
 #endif

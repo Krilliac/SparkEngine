@@ -7,7 +7,11 @@ cbuffer View : register(b0)
     float3 Up; uint Pass;
     float2 Resolution; float Storm; float Wet;
     float3 Sun; float Flash;
+    uint GIMode; uint Iteration; float WindStrength; float GIIntensity;
+    float ReflectionHeight; uint Reflecting; uint Reflections; uint Puddles;
 };
+StructuredBuffer<float4> Plants:register(t2);
+float3 Indirect(float3 p,float3 n,float3 view,float3 albedo,float roughness);
 float Hash(float p)
 {
     float3 h=frac(p*float3(.1031,.11369,.13787));
@@ -37,8 +41,8 @@ float Fbm(float2 p)
     }
     return a*1.066667;
 }
-float Bank(float z){return (1-smoothstep(30,46,z))*1.75*sin(.134*z);}
-float WidthAt(float z){return 3.2+.55*sin(.28*z)+6.5*smoothstep(27,45,z);}
+float Bank(float z){return (1-smoothstep(30,46,z))*1.75*sin(.134*z)+smoothstep(30,85,-z)*(8*sin(.046*z)+4*sin(.089*z));}
+float WidthAt(float z){return 3.2+1.7*smoothstep(30,85,-z)+.55*sin(.28*z)+6.5*smoothstep(27,45,z);}
 float Ground(float2 p)
 {
     float shore=abs(p.x-Bank(p.y))-WidthAt(p.y);

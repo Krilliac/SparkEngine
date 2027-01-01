@@ -191,9 +191,25 @@ float3 vfScarp(float3 p, float3 n, float3 rd)
     float3 wet = .11 * gleam * float3(.61, .75, .92) * (1 - tufts) * Wet;
     float occlusion = (.42 + .58 * shelf) * (.59 + .41 * face);
     float3 ambient = lerp(float3(.94, 1, .86), float3(.47, .68, .78), Storm) + Flash;
-    return (col * (.65 + light * 1.3) * occlusion + wet) * ambient;
+    return (col * (.65 + light * 1.3) * occlusion + wet) * ambient + GIIntensity*Indirect(p,n,-rd,col,.52);
 }
 
+Texture2D<float4> TreeMirror : register(t10);
+float3 vfTrees(float3 p,float2 slope,float3 environment)
+{
+    if(!Reflections || any(Resolution<2)) return environment;
+    float4 h=Project(p);
+    float2 uv=h.xy/max(.001,h.w)*float2(.5,-.5)+.5+float2(slope.x,-slope.y)*.035;
+    float edge=smoothstep(0,.035,min(min(uv.x,uv.y),1-max(uv.x,uv.y)));
+    float2 pos=saturate(uv)*Resolution-.5;
+    int2 a=clamp(int2(floor(pos)),0,int2(Resolution)-2);
+    float2 f=saturate(pos-a);
+    float4 l=lerp(TreeMirror.Load(int3(a,0)),TreeMirror.Load(int3(a+int2(1,0),0)),f.x);
+    float4 r=lerp(TreeMirror.Load(int3(a+int2(0,1),0)),TreeMirror.Load(int3(a+1,0)),f.x);
+    float4 tree=lerp(l,r,f.y);
+    return environment*(1-edge*tree.a)+tree.rgb*edge;
+}
+float2 vfWaves(float2 p, float radius, float footprint);
 float3 vfRock(float3 p, float3 rd, float footprint)
 {
     float e = clamp(footprint, .027, .18);
@@ -236,6 +252,23 @@ float3 vfRock(float3 p, float3 rd, float footprint)
     float sheen = damp * (.015 + .15 * pow(1 - saturate(dot(normal, -rd)), 4));
     float3 bankColor = albedo * light * lerp(.27, 1.0, occlusion)
            + (1 - .83 * moss) * (sun * specular * (.13 + .64 * damp) + sheen * ambient);
+    bankColor+=GIIntensity*Indirect(p,normal,-rd,albedo,lerp(.84,.32,damp));
+    // Wet integrates rainfall along the shot. Local depressions fill first, then overflow.
+    if(Puddles && Wet>.05 && baseNormal.y>.72 && p.y>0)
+    {
+        float2 q=p.xz;
+        float basin=(Ground(q+float2(.45,0))+Ground(q-float2(.45,0))+
+                     Ground(q+float2(0,.45))+Ground(q-float2(0,.45)))*.25-p.y;
+        float storage=.11+.43*Noise(q*1.25)+.21*Noise(q*4.7)-clamp(3*basin,-.23,.35);
+        float fill=smoothstep(.0,.09,Wet-max(.08,storage))*smoothstep(.72,.96,baseNormal.y);
+        if(fill>0){
+            float2 ripples=vfWaves(q,100,footprint)*.36;
+            float3 pn=normalize(float3(ripples.x,1,ripples.y));
+            float facing=1-saturate(dot(-rd,pn));
+            float3 reflectedLight=vfDaylight()*float3(.26,.39,.49)+GIIntensity*Indirect(p,pn,-rd,albedo,.12);
+            bankColor=lerp(bankColor,lerp(bankColor*.56,reflectedLight,.09+.91*pow(facing,4)),fill);
+        }
+    }
     if (wallWeight <= 0)
         return bankColor;
     return lerp(bankColor, vfScarp(p, baseNormal, rd), wallWeight);
@@ -423,6 +456,8 @@ float3 vfPool(float3 p, float3 rd, float distanceToWater, float pixelAngle, bool
     float3 reflected = reflect(rd, n);
     reflected.y = abs(reflected.y);
     float3 reflection = vfReflection(p, reflected, pixelAngle, upper);
+    if(upper==(Eye.z>54.5)) reflection=vfTrees(p,slope,reflection);
+    reflection+=GIIntensity*Indirect(p,n,-rd,float3(.07,.16,.15),.1);
 
     // Refract through the moving surface to a stone bed. Longer submerged
     // paths absorb red much faster than green and blue.

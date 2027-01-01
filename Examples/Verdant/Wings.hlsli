@@ -69,5 +69,6 @@ float4 WingPS(Wing i):SV_Target
         if(d>.84&&d<.935&&veins<.25)c=.95;
     }
     else c=float3(1.75,1.48,.57);
+    if(i.kind!=2)c+=GIIntensity*Indirect(i.world,float3(0,1,0),normalize(Eye-i.world),c,.72);
     return float4(Haze(i.world,c),1);
 }

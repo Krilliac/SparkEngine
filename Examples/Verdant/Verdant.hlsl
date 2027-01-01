@@ -1,6 +1,7 @@
 #include "View.hlsli"
 #include "Falls.hlsli"
 #include "Grove.hlsli"
+#include "Radiance.hlsli"
 #include "Wings.hlsli"
 
 struct Screen { float4 pos:SV_Position; float2 uv:TEXCOORD0; };
