@@ -594,8 +594,8 @@ namespace SparkEditor
                 {
                     remove = ImGui::MenuItem(ICON_FA_TRASH " Remove from list");
                 }
-                const bool save = ImGui::MenuItem(ICON_FA_SAVE " Save", nullptr, false,
-                                                  mat.isModified && !mat.isBuiltIn);
+                const bool save =
+                    ImGui::MenuItem(ICON_FA_SAVE " Save", nullptr, false, mat.isModified && !mat.isBuiltIn);
                 ImGui::EndPopup();
 
                 if (duplicate)

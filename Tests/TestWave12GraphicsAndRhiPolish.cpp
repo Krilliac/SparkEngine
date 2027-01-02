@@ -1291,7 +1291,7 @@ namespace
         }
 
         static VKAPI_ATTR VkResult VKAPI_CALL CreatePool(VkDevice device, const VkDescriptorPoolCreateInfo*,
-                                                          const VkAllocationCallbacks*, VkDescriptorPool* pool)
+                                                         const VkAllocationCallbacks*, VkDescriptorPool* pool)
         {
             auto& fixture = From(device);
             ++fixture.poolCreates;
@@ -1299,14 +1299,13 @@ namespace
             return fixture.poolResult;
         }
 
-        static VKAPI_ATTR void VKAPI_CALL DestroyPool(VkDevice device, VkDescriptorPool,
-                                                       const VkAllocationCallbacks*)
+        static VKAPI_ATTR void VKAPI_CALL DestroyPool(VkDevice device, VkDescriptorPool, const VkAllocationCallbacks*)
         {
             ++From(device).poolDestroys;
         }
 
         static VKAPI_ATTR VkResult VKAPI_CALL CreateLayout(VkDevice device, const VkDescriptorSetLayoutCreateInfo*,
-                                                            const VkAllocationCallbacks*, VkDescriptorSetLayout* layout)
+                                                           const VkAllocationCallbacks*, VkDescriptorSetLayout* layout)
         {
             auto& fixture = From(device);
             ++fixture.layoutCreates;
@@ -1315,7 +1314,7 @@ namespace
         }
 
         static VKAPI_ATTR void VKAPI_CALL DestroyLayout(VkDevice device, VkDescriptorSetLayout,
-                                                         const VkAllocationCallbacks*)
+                                                        const VkAllocationCallbacks*)
         {
             ++From(device).layoutDestroys;
         }
@@ -1328,7 +1327,7 @@ namespace
         }
 
         static VKAPI_ATTR VkResult VKAPI_CALL Allocate(VkDevice device, const VkDescriptorSetAllocateInfo*,
-                                                        VkDescriptorSet* set)
+                                                       VkDescriptorSet* set)
         {
             auto& fixture = From(device);
             ++fixture.allocations;
@@ -1337,7 +1336,7 @@ namespace
         }
 
         static VKAPI_ATTR void VKAPI_CALL Update(VkDevice device, uint32_t count, const VkWriteDescriptorSet* writes,
-                                                  uint32_t, const VkCopyDescriptorSet*)
+                                                 uint32_t, const VkCopyDescriptorSet*)
         {
             auto& fixture = From(device);
             ++fixture.updates;
@@ -1464,9 +1463,9 @@ namespace
 
     TEST(Wave12GraphicsHardening_VulkanMissingImagePayload)
     {
-        for (const auto type : {VK_DESCRIPTOR_TYPE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-                                VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT})
+        for (const auto type :
+             {VK_DESCRIPTOR_TYPE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+              VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT})
         {
             Wave12CheckMissingDescriptorPayload(type);
         }
@@ -1543,5 +1542,5 @@ namespace
         EXPECT_TRUE(fixture.observedTexelView == Wave12DescriptorHandle<VkBufferView>(17));
         EXPECT_EQ(fixture.writtenDescriptors, 1u);
     }
-}
+} // namespace
 #endif

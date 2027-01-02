@@ -1,3 +1,7 @@
+/**
+ * @file ObjMeshLoader.h
+ * @brief Reads OBJ mesh geometry for editor level-of-detail generation.
+ */
 #pragma once
 
 #include <charconv>

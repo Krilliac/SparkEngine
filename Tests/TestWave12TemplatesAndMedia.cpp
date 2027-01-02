@@ -56,8 +56,7 @@ namespace
             active = static_cast<Spark::TemplateSceneSessionId>(++opens);
             return active;
         }
-        bool LoadSceneFromCandidates(Spark::TemplateSceneSessionId session, const char* const*,
-                                     std::size_t) override
+        bool LoadSceneFromCandidates(Spark::TemplateSceneSessionId session, const char* const*, std::size_t) override
         {
             ++loads;
             camera = {2.0f, 2.5f, -6.0f, 15.0f, -15.0f, 0.0f, 1.0f, 1.0f, 1.0f};
@@ -91,8 +90,7 @@ namespace
         {
             return IsSessionActive(session) ? props.size() + 1u : 0u;
         }
-        Spark::TemplateEntityId FindEntity(Spark::TemplateSceneSessionId session,
-                                           std::string_view name) const override
+        Spark::TemplateEntityId FindEntity(Spark::TemplateSceneSessionId session, std::string_view name) const override
         {
             if (IsSessionActive(session) && (name == "Main Camera" || name == "Preview Camera"))
             {
@@ -181,14 +179,17 @@ namespace
             }
         }
 
-        Spark::TemplateEntityId CreateHudSprite(Spark::TemplateSceneSessionId, std::string_view,
-                                               std::string_view, const Spark::TemplateSpriteUvRect&,
-                                               const Spark::TemplateColorRgba&) override
+        Spark::TemplateEntityId CreateHudSprite(Spark::TemplateSceneSessionId, std::string_view, std::string_view,
+                                                const Spark::TemplateSpriteUvRect&,
+                                                const Spark::TemplateColorRgba&) override
         {
             return Spark::InvalidTemplateEntity;
         }
-        bool PlaceHudSprite(Spark::TemplateSceneSessionId, Spark::TemplateEntityId, Spark::TemplateEntityId,
-                            float, float, float, float, float) override { return false; }
+        bool PlaceHudSprite(Spark::TemplateSceneSessionId, Spark::TemplateEntityId, Spark::TemplateEntityId, float,
+                            float, float, float, float) override
+        {
+            return false;
+        }
         void ResizeViewport(Spark::TemplateSceneSessionId, int, int) override {}
         bool IsKeyDown(int) const override { return false; }
         bool HasCharacterController(Spark::TemplateSceneSessionId, Spark::TemplateEntityId) const override
@@ -202,11 +203,19 @@ namespace
         bool SetEntityVisible(Spark::TemplateSceneSessionId, Spark::TemplateEntityId, bool) override { return false; }
         bool SetEntityEmissive(Spark::TemplateSceneSessionId, Spark::TemplateEntityId, float) override { return false; }
         bool SetSpriteUvRect(Spark::TemplateSceneSessionId, Spark::TemplateEntityId,
-                             const Spark::TemplateSpriteUvRect&) override { return false; }
+                             const Spark::TemplateSpriteUvRect&) override
+        {
+            return false;
+        }
         bool SetSpriteColor(Spark::TemplateSceneSessionId, Spark::TemplateEntityId,
-                            const Spark::TemplateColorRgba&) override { return false; }
-        bool SetSpriteMetrics(Spark::TemplateSceneSessionId, Spark::TemplateEntityId, int, int, float,
-                              int) override { return false; }
+                            const Spark::TemplateColorRgba&) override
+        {
+            return false;
+        }
+        bool SetSpriteMetrics(Spark::TemplateSceneSessionId, Spark::TemplateEntityId, int, int, float, int) override
+        {
+            return false;
+        }
         std::string_view GetProjectRootUtf8(Spark::TemplateSceneSessionId) const override { return {}; }
         bool WasKeyPressed(int key) const override { return key == pressedKey; }
         bool IsMouseButtonDown(int) const override { return false; }
@@ -222,15 +231,19 @@ namespace
         {
             return Spark::InvalidTemplateSceneSession;
         }
-        bool SetMeshPropAsset(Spark::TemplateSceneSessionId, Spark::TemplateEntityId,
-                              std::string_view) override { return false; }
+        bool SetMeshPropAsset(Spark::TemplateSceneSessionId, Spark::TemplateEntityId, std::string_view) override
+        {
+            return false;
+        }
         Spark::TemplateEntityId CreateMainCamera(Spark::TemplateSceneSessionId, std::string_view,
                                                  const Spark::TemplateTransform&, float, float, float) override
         {
             return Spark::InvalidTemplateEntity;
         }
-        bool AddBuiltinStateRule(std::string_view, std::string_view, uint8_t,
-                                 Spark::BuiltinStateRuleKind) override { return false; }
+        bool AddBuiltinStateRule(std::string_view, std::string_view, uint8_t, Spark::BuiltinStateRuleKind) override
+        {
+            return false;
+        }
         bool SetTimeOfDay(float) override { return false; }
         bool ConfigureSaveSystem(std::string_view, int) override { return false; }
         void StopReplayPlayback() override {}
@@ -241,9 +254,12 @@ namespace
         bool LoadSoundCue(std::string_view, std::string_view) override { return false; }
         void UnloadSoundCue(std::string_view) override {}
         bool PlaySoundEffect(std::string_view, float, float) override { return false; }
-        bool RegisterStreamingArea(uint32_t, std::string_view, const float[3], const float[3], int,
-                                   const char* const*, std::size_t, const char* const*, std::size_t,
-                                   const char* const*, std::size_t) override { return false; }
+        bool RegisterStreamingArea(uint32_t, std::string_view, const float[3], const float[3], int, const char* const*,
+                                   std::size_t, const char* const*, std::size_t, const char* const*,
+                                   std::size_t) override
+        {
+            return false;
+        }
         void UnregisterStreamingArea(uint32_t) override {}
         void UpdateStreamingFocus(float, float, float, float) override {}
         void SetOriginRebasing(bool, float) override {}
@@ -272,9 +288,9 @@ namespace
 
     void Wave12ExpectPose(const Spark::TemplateTransform& actual, const Spark::TemplateTransform& expected)
     {
-        const std::array a{actual.posX, actual.posY, actual.posZ, actual.rotX, actual.rotY, actual.rotZ,
-                           actual.scaleX, actual.scaleY, actual.scaleZ};
-        const std::array b{expected.posX, expected.posY, expected.posZ, expected.rotX, expected.rotY,
+        const std::array a{actual.posX, actual.posY,   actual.posZ,   actual.rotX,  actual.rotY,
+                           actual.rotZ, actual.scaleX, actual.scaleY, actual.scaleZ};
+        const std::array b{expected.posX, expected.posY,   expected.posZ,   expected.rotX,  expected.rotY,
                            expected.rotZ, expected.scaleX, expected.scaleY, expected.scaleZ};
         for (std::size_t i = 0; i < a.size(); ++i)
         {

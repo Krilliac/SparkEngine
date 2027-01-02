@@ -261,8 +261,8 @@ namespace SparkEditor
                 if (++m_changeCount <= 256)
                 {
                     const auto& name = fields.at("Name");
-                    m_changes.push_back({(name.empty() ? "Unnamed" : name) + " #" + std::to_string(id), key, oldValue,
-                                         newValue});
+                    m_changes.push_back(
+                        {(name.empty() ? "Unnamed" : name) + " #" + std::to_string(id), key, oldValue, newValue});
                 }
             };
             for (const auto& [id, oldFields] : before)

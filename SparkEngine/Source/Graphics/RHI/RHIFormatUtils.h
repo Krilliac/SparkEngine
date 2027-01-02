@@ -193,8 +193,8 @@ namespace Spark
         [[nodiscard]] inline constexpr TextureUploadLayout GetTextureUploadLayout(const RHITextureDesc& desc,
                                                                                   uint32_t mipLevel)
         {
-            if (desc.width == 0 || desc.height == 0 || GetFormatSize(desc.format) == 0 ||
-                mipLevel >= desc.mipLevels || mipLevel >= 32)
+            if (desc.width == 0 || desc.height == 0 || GetFormatSize(desc.format) == 0 || mipLevel >= desc.mipLevels ||
+                mipLevel >= 32)
             {
                 return {};
             }

@@ -180,8 +180,8 @@ namespace Spark::Animation
          */
         void AddNotify(const std::string& clipName, const AnimNotifyEvent& event)
         {
-            if (!std::isfinite(event.triggerTime) || event.triggerTime < 0.0f ||
-                !std::isfinite(event.duration) || event.duration < 0.0f || !std::isfinite(event.magnitude))
+            if (!std::isfinite(event.triggerTime) || event.triggerTime < 0.0f || !std::isfinite(event.duration) ||
+                event.duration < 0.0f || !std::isfinite(event.magnitude))
             {
                 return;
             }
@@ -240,8 +240,8 @@ namespace Spark::Animation
         int Evaluate(const std::string& clipName, uint32_t entityId, float previousTime, float currentTime,
                      float clipDuration = 0.0f)
         {
-            if (!std::isfinite(previousTime) || !std::isfinite(currentTime) ||
-                !std::isfinite(clipDuration) || clipDuration < 0.0f)
+            if (!std::isfinite(previousTime) || !std::isfinite(currentTime) || !std::isfinite(clipDuration) ||
+                clipDuration < 0.0f)
             {
                 return 0;
             }

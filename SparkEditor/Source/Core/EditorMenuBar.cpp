@@ -1188,7 +1188,8 @@ namespace SparkEditor
         {
             if (!panel)
                 continue;
-            const bool advanced = std::string_view(preset.name) == "Advanced" &&
+            const bool advanced =
+                std::string_view(preset.name) == "Advanced" &&
                 (key == "AssetBrowser" || key == "Console" || key == "UndoHistory" || key == "GameView");
             panel->SetVisible(preset.Shows(key) || advanced);
         }

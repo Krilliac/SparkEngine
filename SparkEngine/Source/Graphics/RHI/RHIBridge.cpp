@@ -234,8 +234,8 @@ namespace Spark
             // Try the preferred backend first, then fall back to alternatives.
             // This handles the common case where Vulkan is preferred on Linux but
             // no Vulkan driver is present — the engine falls back to OpenGL.
-            auto backendsToTry = backend == GraphicsBackend::None ? std::vector{GraphicsBackend::None}
-                                                                  : GetAvailableBackends();
+            auto backendsToTry =
+                backend == GraphicsBackend::None ? std::vector{GraphicsBackend::None} : GetAvailableBackends();
 
             // Move the preferred backend to the front of the list.
             //

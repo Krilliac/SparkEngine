@@ -1,3 +1,7 @@
+/**
+ * @file ProfilerSampleMath.h
+ * @brief Converts frame durations and frame rates for the profiler display.
+ */
 #pragma once
 
 #include <cmath>

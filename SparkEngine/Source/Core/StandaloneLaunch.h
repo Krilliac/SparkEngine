@@ -1,3 +1,7 @@
+/**
+ * @file StandaloneLaunch.h
+ * @brief Resolves launch arguments and package settings for standalone players.
+ */
 #pragma once
 
 #include "RuntimePackage.h"
@@ -27,8 +31,7 @@ namespace Spark::Standalone
     };
     inline Launch launch;
 
-    template<class Has, class Receipt>
-    bool Configure(Has has, Receipt receipt)
+    template <class Has, class Receipt> bool Configure(Has has, Receipt receipt)
     {
         namespace fs = std::filesystem;
         const auto root = RuntimePackage::GetExecutableDirectory();
@@ -46,8 +49,8 @@ namespace Spark::Standalone
             if (ec)
                 return false;
 
-            // AssembleNativePackage also stages a startup scene, but with a separate scene preview
-            // and both launchers. A standalone export missing its marker must never use shared saves.
+                // AssembleNativePackage also stages a startup scene, but with a separate scene preview
+                // and both launchers. A standalone export missing its marker must never use shared saves.
 #ifdef _WIN32
             constexpr auto gameLauncher = "LaunchGame.cmd";
             constexpr auto sceneLauncher = "LaunchScene.cmd";
@@ -68,8 +71,8 @@ namespace Spark::Standalone
         if (ec)
             return false;
 
-        if (SaveFileDurability::PathContainsLinkOrReparseEscape(marker) ||
-            !fs::is_regular_file(marker, ec) || fs::file_size(marker, ec) > 256 || ec)
+        if (SaveFileDurability::PathContainsLinkOrReparseEscape(marker) || !fs::is_regular_file(marker, ec) ||
+            fs::file_size(marker, ec) > 256 || ec)
             return false;
         std::ifstream input(marker, std::ios::binary);
         char bytes[257]{};
@@ -110,8 +113,8 @@ namespace Spark::Standalone
             launch.receipt = receipt();
             if (!launch.receipt.is_absolute() || launch.receipt.parent_path() != root.parent_path() ||
                 SaveFileDurability::HasUnsafePathComponents(launch.receipt, true) ||
-                SaveFileDurability::PathContainsLinkOrReparseEscape(launch.receipt) ||
-                fs::exists(launch.receipt, ec) || ec)
+                SaveFileDurability::PathContainsLinkOrReparseEscape(launch.receipt) || fs::exists(launch.receipt, ec) ||
+                ec)
                 return false;
         }
         fs::current_path(root, ec);

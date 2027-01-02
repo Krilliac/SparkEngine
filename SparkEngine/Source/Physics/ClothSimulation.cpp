@@ -46,11 +46,10 @@ namespace Spark::Physics
             return 0;
         }
         if (!IsFiniteClothVector(desc.origin) || !std::isfinite(desc.spacing) || desc.spacing <= 0.0f ||
-            !std::isfinite(desc.mass) || desc.mass <= 0.0f || !std::isfinite(desc.damping) ||
-            desc.damping < 0.0f || desc.damping > 1.0f || !std::isfinite(desc.stiffness) ||
-            desc.stiffness < 0.0f || desc.stiffness > 1.0f || !std::isfinite(desc.bendStiffness) ||
-            desc.bendStiffness < 0.0f || desc.bendStiffness > 1.0f || desc.solverIterations < 0 ||
-            desc.solverIterations > 128 || m_nextId == 0)
+            !std::isfinite(desc.mass) || desc.mass <= 0.0f || !std::isfinite(desc.damping) || desc.damping < 0.0f ||
+            desc.damping > 1.0f || !std::isfinite(desc.stiffness) || desc.stiffness < 0.0f || desc.stiffness > 1.0f ||
+            !std::isfinite(desc.bendStiffness) || desc.bendStiffness < 0.0f || desc.bendStiffness > 1.0f ||
+            desc.solverIterations < 0 || desc.solverIterations > 128 || m_nextId == 0)
         {
             return 0;
         }
@@ -83,11 +82,11 @@ namespace Spark::Physics
             {
                 size_t idx = static_cast<size_t>(y * desc.width + x);
                 auto& p = cloth.particles[idx];
-                p.position.x = static_cast<float>(static_cast<double>(desc.origin.x) +
-                                                  static_cast<double>(x) * desc.spacing);
+                p.position.x =
+                    static_cast<float>(static_cast<double>(desc.origin.x) + static_cast<double>(x) * desc.spacing);
                 p.position.y = desc.origin.y;
-                p.position.z = static_cast<float>(static_cast<double>(desc.origin.z) +
-                                                  static_cast<double>(y) * desc.spacing);
+                p.position.z =
+                    static_cast<float>(static_cast<double>(desc.origin.z) + static_cast<double>(y) * desc.spacing);
                 p.prevPosition = p.position;
                 p.inverseMass = 1.0f / particleMass;
             }
@@ -212,9 +211,9 @@ namespace Spark::Physics
         ClothCollider validated = collider;
         if (collider.type == ClothCollider::Type::Plane || collider.type == ClothCollider::Type::Capsule)
         {
-            const double length = std::hypot(static_cast<double>(collider.normal.x),
-                                             static_cast<double>(collider.normal.y),
-                                             static_cast<double>(collider.normal.z));
+            const double length =
+                std::hypot(static_cast<double>(collider.normal.x), static_cast<double>(collider.normal.y),
+                           static_cast<double>(collider.normal.z));
             if (length <= 1.0e-6)
             {
                 return;

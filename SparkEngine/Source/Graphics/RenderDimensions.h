@@ -15,7 +15,7 @@ namespace Spark::Graphics
             return 1;
         }
         const double pixels = extent <= (1u << 24) ? static_cast<float>(extent) * scale * dynamicScale
-                                                  : static_cast<double>(extent) * scale * dynamicScale;
+                                                   : static_cast<double>(extent) * scale * dynamicScale;
         return static_cast<uint32_t>(std::clamp(pixels, 1.0, static_cast<double>(UINT32_MAX)));
     }
 } // namespace Spark::Graphics

@@ -269,7 +269,8 @@ namespace SparkEditor
             return;
 
         ImGui::PushID("Environment");
-        ImGui::TextWrapped("Use --preset FILE in Verdant or other compatible players. Presets are separate from takes.");
+        ImGui::TextWrapped(
+            "Use --preset FILE in Verdant or other compatible players. Presets are separate from takes.");
         const auto before = m_environment;
         bool automatic = m_environment.weather == -1;
         if (ImGui::Checkbox("Follow shot weather", &automatic))
@@ -330,8 +331,8 @@ namespace SparkEditor
         auto slider = [](const char* name, float& value, float low, float high)
         {
             float edit = value;
-            if (ImGui::SliderFloat(name, &edit, low, high, "%.3f", ImGuiSliderFlags_AlwaysClamp) &&
-                edit >= low && edit <= high)
+            if (ImGui::SliderFloat(name, &edit, low, high, "%.3f", ImGuiSliderFlags_AlwaysClamp) && edit >= low &&
+                edit <= high)
                 value = edit;
         };
         slider("Sea state", m_tempest.sea, 0, 1.25f);
@@ -407,8 +408,9 @@ namespace SparkEditor
         TempestPreset next;
         auto separator = [&] { return std::isspace(static_cast<char>(input.peek()), std::locale::classic()); };
         if (!(input >> next.sea) || !separator() || !(input >> next.wind) || !separator() ||
-            !(input >> next.buoyancy) || !(next.sea >= 0 && next.sea <= 1.25f && next.wind >= 0 &&
-                                           next.wind <= 1.25f && next.buoyancy >= .8f && next.buoyancy <= 1.2f) ||
+            !(input >> next.buoyancy) ||
+            !(next.sea >= 0 && next.sea <= 1.25f && next.wind >= 0 && next.wind <= 1.25f && next.buoyancy >= .8f &&
+              next.buoyancy <= 1.2f) ||
             !(input >> std::ws).eof() || input.bad())
         {
             m_status = "Expected only sea state, wind (both 0 to 1.25) and buoyancy (0.8 to 1.2).";

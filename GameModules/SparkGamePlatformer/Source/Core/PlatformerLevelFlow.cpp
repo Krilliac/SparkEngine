@@ -471,8 +471,7 @@ namespace Platformer
                 constexpr float Radius = 0.49f;
                 const float sx = std::min(size * 1.3f, (below->maxX - below->minX) / (2.0f * Radius));
                 const float sz = std::min(size * 1.04f, (below->maxZ - below->minZ) / (2.0f * Radius));
-                const auto inset = [](float value, float low, float high, float radius)
-                {
+                const auto inset = [](float value, float low, float high, float radius) {
                     return low + radius < high - radius ? std::clamp(value, low + radius, high - radius)
                                                         : (low + high) * 0.5f;
                 };

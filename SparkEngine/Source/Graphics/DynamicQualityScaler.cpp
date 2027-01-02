@@ -26,9 +26,7 @@ namespace Spark::Graphics
         // Clamp both endpoints before ordering them. One-sided clamping can
         // invert the range when both supplied values exceed the same limit.
         auto scaleLimit = [](float value, float fallback)
-        {
-            return std::isfinite(value) ? std::clamp(value, 0.1f, 2.0f) : fallback;
-        };
+        { return std::isfinite(value) ? std::clamp(value, 0.1f, 2.0f) : fallback; };
         m_thresholds.minScale = scaleLimit(thresholds.minScale, defaults.minScale);
         m_thresholds.maxScale = scaleLimit(thresholds.maxScale, defaults.maxScale);
         if (m_thresholds.minScale > m_thresholds.maxScale)
@@ -37,9 +35,7 @@ namespace Spark::Graphics
         }
 
         auto nonnegative = [](float value, float fallback)
-        {
-            return std::isfinite(value) && value >= 0.0f ? value : fallback;
-        };
+        { return std::isfinite(value) && value >= 0.0f ? value : fallback; };
         m_thresholds.scaleStepDown = nonnegative(thresholds.scaleStepDown, defaults.scaleStepDown);
         m_thresholds.scaleStepUp = nonnegative(thresholds.scaleStepUp, defaults.scaleStepUp);
         m_thresholds.adjustCooldownSec = nonnegative(thresholds.adjustCooldownSec, defaults.adjustCooldownSec);

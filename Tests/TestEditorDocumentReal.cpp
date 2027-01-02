@@ -1124,8 +1124,9 @@ namespace
         SparkEditor::CaptureSettings settings;
         settings.projectRoot = root;
         settings.format = format;
-        settings.output =
-            root / (format == Format::Png ? "proof.png" : format == Format::Gif ? "proof.gif" : "proof.mp4");
+        settings.output = root / (format == Format::Png   ? "proof.png"
+                                  : format == Format::Gif ? "proof.gif"
+                                                          : "proof.mp4");
         settings.width = 320;
         settings.height = 180;
         settings.fps = 30;
@@ -1624,7 +1625,8 @@ namespace
         EXPECT_TRUE(unpacked == scene);
         const auto marker = ReadTakeBytes(game / "SparkStandalone.json");
         unpacked.assign(marker.size(), '\0');
-        ASSERT_TRUE(mz_zip_reader_extract_file_to_mem(&zip, "SparkStandalone.json", unpacked.data(), unpacked.size(), 0));
+        ASSERT_TRUE(
+            mz_zip_reader_extract_file_to_mem(&zip, "SparkStandalone.json", unpacked.data(), unpacked.size(), 0));
         EXPECT_TRUE(unpacked == marker);
 #endif
     }
@@ -1643,7 +1645,7 @@ TEST(Wave40Installed_PlatformerExportsSavedSceneZipAndInstaller)
     const auto bin = RequiredExportDirectory(L"SPARK_EXPORT_BIN");
     SparkEditor::Testing::IsolatedProjectManager scratch;
     const auto project = supplied && *supplied ? RequiredExportDirectory(L"SPARK_EXPORT_FIXTURE")
-                                              : fs::canonical(scratch.ProfileDirectory()) / "Platformer Kit";
+                                               : fs::canonical(scratch.ProfileDirectory()) / "Platformer Kit";
     if (!supplied || !*supplied)
     {
         const auto source = bin.parent_path() / "share/SparkEngine/templates/PlatformerKit";

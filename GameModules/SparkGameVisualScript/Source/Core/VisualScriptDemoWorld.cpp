@@ -353,9 +353,9 @@ namespace Spark::VisualScriptDemo
 
         // Only scene setup lives here. Movement, scoring and combat stay in the five scripts.
         const auto spawn = [this, &lifetime](const std::string& name, const char* script, const char* mesh,
-                                             const float (&position)[3], const float (&scale)[3],
-                                             const float (&tint)[3], float health, float maxHealth,
-                                             const char* const* clips, size_t clipCount, float emissive)
+                                             const float(&position)[3], const float(&scale)[3], const float(&tint)[3],
+                                             float health, float maxHealth, const char* const* clips, size_t clipCount,
+                                             float emissive)
         {
             const uint32_t id = NativeDiagnostics::WorldCreateEntity(m_world, name);
             NativeDiagnostics::WorldAttachOwnerProbe(m_world, id, reinterpret_cast<uintptr_t>(this), lifetime);

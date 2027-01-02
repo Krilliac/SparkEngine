@@ -273,11 +273,11 @@ int main(int argc, char* argv[])
         // Never consume the next command as an argument. A swallowed render flag
         // could otherwise let --save-scene overwrite a file instead of rejecting the run.
         const std::string_view option(argv[i]);
-        const bool needsValue =
-            option == "--project" || option == "--open-scene" || option == "--save-scene" ||
-            option == "--render-gif" || option == "--render-mp4" || option == "--open-panel" ||
-            option == "--smoke-result" || option == "--test-frames" || option == "--theme" ||
-            option == "--collab-port" || option == "--collab-name" || option == "--editor-plugin-dir";
+        const bool needsValue = option == "--project" || option == "--open-scene" || option == "--save-scene" ||
+                                option == "--render-gif" || option == "--render-mp4" || option == "--open-panel" ||
+                                option == "--smoke-result" || option == "--test-frames" || option == "--theme" ||
+                                option == "--collab-port" || option == "--collab-name" ||
+                                option == "--editor-plugin-dir";
         if (needsValue && (i + 1 >= argc || !argv[i + 1][0] || std::string_view(argv[i + 1]).starts_with("--")))
         {
             WriteCommandOutput(std::format("Missing value for {}.\n", option));
@@ -355,8 +355,8 @@ int main(int argc, char* argv[])
     }
 
     // Reject incompatible modes before opening a project or writing a scene.
-    if (!renderTake.empty() && (showVersion || collabServerMode || projectPathArg.empty() ||
-                                !saveScenePath.empty() || !startupPanel.empty() || !smokeResultPath.empty()))
+    if (!renderTake.empty() && (showVersion || collabServerMode || projectPathArg.empty() || !saveScenePath.empty() ||
+                                !startupPanel.empty() || !smokeResultPath.empty()))
     {
         WriteCommandOutput("Use --project with one render mode, optionally with --open-scene. "
                            "Run other editor commands separately.\n");
@@ -619,7 +619,8 @@ int main(int argc, char* argv[])
         if (!renderTake.empty() &&
             (!smokeProjectLoaded || !app->GetUI() || !app->GetUI()->QueueTakeRender(renderTake, renderGif)))
         {
-            WriteCommandOutput("Take export requires a loaded project scene and one take name without the .sparkseq extension.\n");
+            WriteCommandOutput(
+                "Take export requires a loaded project scene and one take name without the .sparkseq extension.\n");
             app->Shutdown();
             return EXIT_FAILURE;
         }

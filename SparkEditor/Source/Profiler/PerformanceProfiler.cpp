@@ -254,8 +254,8 @@ namespace SparkEditor
                         ImGui::Combo("Target", &m_frameTarget, labels, IM_ARRAYSIZE(labels));
                         const auto target = targets[m_frameTarget];
                         Spark::Ui::KeyValue("Budget", "%.2f ms", 1000.0 / target);
-                        Spark::Ui::KeyValue("Average", "%.1f updates/s over %u samples",
-                                            1000.0 / m_gameSample.average, m_gameSample.count);
+                        Spark::Ui::KeyValue("Average", "%.1f updates/s over %u samples", 1000.0 / m_gameSample.average,
+                                            m_gameSample.count);
                         Spark::Ui::KeyValue("Median", "%.2f ms", m_gameSample.median);
                         Spark::Ui::KeyValue("95th percentile", "%.2f ms", m_gameSample.p95);
                         Spark::Ui::KeyValue("99th percentile", "%.2f ms", m_gameSample.p99);

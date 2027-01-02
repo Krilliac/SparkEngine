@@ -369,7 +369,7 @@ namespace SparkEditor::StandaloneArchive
             if (IsRedirected(package) || !fs::is_regular_file(package) || fs::file_size(package) == 0)
                 throw std::runtime_error("No complete archive was produced.");
 
-            // Recheck absence atomically at publication. POSIX rename would overwrite.
+                // Recheck absence atomically at publication. POSIX rename would overwrite.
 #ifdef _WIN32
             if (!MoveFileW(package.c_str(), destination.c_str()))
             {

@@ -51,7 +51,7 @@ namespace Wave12Physics
     {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     }
-}
+} // namespace Wave12Physics
 
 TEST(Wave12EngineSystems_PhysicsLargeBoxCenterAvoidsOverflow)
 {
@@ -86,8 +86,7 @@ TEST(Wave12EngineSystems_PhysicsRayUnrepresentablePointPreservesOrigin)
 
 TEST(Wave12EngineSystems_PhysicsLerpOppositeExtremeEndpoints)
 {
-    const auto point = CollisionSystem::Vector3Lerp({-Wave12Physics::Huge, 1, 3},
-                                                  {Wave12Physics::Huge, 3, 5}, 0.5f);
+    const auto point = CollisionSystem::Vector3Lerp({-Wave12Physics::Huge, 1, 3}, {Wave12Physics::Huge, 3, 5}, 0.5f);
     EXPECT_TRUE(Wave12Physics::Finite(point));
     EXPECT_NEAR(point.x, 0.0f, 0.001f);
     EXPECT_EQ(point.y, 2.0f);
@@ -250,7 +249,7 @@ namespace Wave12AI
     constexpr float NaN = std::numeric_limits<float>::quiet_NaN();
     constexpr float Infinity = std::numeric_limits<float>::infinity();
     constexpr float Huge = (std::numeric_limits<float>::max)();
-}
+} // namespace Wave12AI
 
 TEST(Wave12EngineSystems_AI_DirectorNaNIntensityIgnored)
 {
@@ -484,8 +483,8 @@ TEST(Wave12EngineSystems_AI_ScorerRejectsNaNFromPredicate)
 {
     Spark::AI::EQSQuery query;
     query.AddGenerator(std::make_unique<Spark::AI::GridGenerator>(DirectX::XMFLOAT3{0, 0, 0}, 0.0f, 1.0f));
-    query.AddScorer(std::make_unique<Spark::AI::PredicateScorer>(
-        "invalid", 1.0f, [](const Spark::AI::EQSItem&) { return Wave12AI::NaN; }));
+    query.AddScorer(std::make_unique<Spark::AI::PredicateScorer>("invalid", 1.0f, [](const Spark::AI::EQSItem&)
+                                                                 { return Wave12AI::NaN; }));
     const auto result = query.Execute();
     EXPECT_EQ(result.totalGenerated, 1);
     EXPECT_EQ(result.totalFiltered, 0);
@@ -522,10 +521,10 @@ TEST(Wave12EngineSystems_AI_ExtremeScorerWeightsKeepRelativeContribution)
 {
     Spark::AI::EQSQuery query;
     query.AddGenerator(std::make_unique<Spark::AI::GridGenerator>(DirectX::XMFLOAT3{0, 0, 0}, 0.0f, 1.0f));
-    query.AddScorer(std::make_unique<Spark::AI::PredicateScorer>(
-        "full", Wave12AI::Huge, [](const Spark::AI::EQSItem&) { return 1.0f; }));
-    query.AddScorer(std::make_unique<Spark::AI::PredicateScorer>(
-        "empty", Wave12AI::Huge, [](const Spark::AI::EQSItem&) { return 0.0f; }));
+    query.AddScorer(std::make_unique<Spark::AI::PredicateScorer>("full", Wave12AI::Huge,
+                                                                 [](const Spark::AI::EQSItem&) { return 1.0f; }));
+    query.AddScorer(std::make_unique<Spark::AI::PredicateScorer>("empty", Wave12AI::Huge,
+                                                                 [](const Spark::AI::EQSItem&) { return 0.0f; }));
     const auto result = query.Execute();
     ASSERT_TRUE(result.HasValidItem());
     EXPECT_NEAR(result.GetBestItem().score, 0.5f, 0.0001f);
@@ -547,9 +546,18 @@ namespace Wave12Animation
         NotifyScope& operator=(const NotifyScope&) = delete;
     };
 
-    float NaN() { return std::numeric_limits<float>::quiet_NaN(); }
-    float Infinity() { return std::numeric_limits<float>::infinity(); }
-    float Extent() { return (std::numeric_limits<float>::max)() / 4.0f; }
+    float NaN()
+    {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+    float Infinity()
+    {
+        return std::numeric_limits<float>::infinity();
+    }
+    float Extent()
+    {
+        return (std::numeric_limits<float>::max)() / 4.0f;
+    }
 
     // Allocation-free lookup over a test-owned blend result.
     float Weight(const Spark::Animation::BlendSpaceResult& result, const std::string& clip)
@@ -571,7 +579,7 @@ namespace Wave12Animation
         }
         return 0.0f;
     }
-}
+} // namespace Wave12Animation
 
 TEST(Wave12EngineSystems_AnimationNotifyRejectsNaNTimestamp)
 {
@@ -754,8 +762,7 @@ namespace Wave12Save
     // v3 has the same metadata fields as v4, without a checksum trailer.
     std::vector<uint8_t> LegacyImage(const std::string& timestamp, const std::string& playTime = "1")
     {
-        const std::string metadata =
-            "slot\nmap\nclass\nshot\n" + timestamp + "\n" + playTime + "\n2\n3\n4 5 6\n7\n8\n";
+        const std::string metadata = "slot\nmap\nclass\nshot\n" + timestamp + "\n" + playTime + "\n2\n3\n4 5 6\n7\n8\n";
         std::vector<uint8_t> image{'S', 'P', 'R', 'K', 3, 0, 0, 0};
         const auto length = static_cast<uint32_t>(metadata.size());
         for (unsigned shift = 0; shift < 32; shift += 8)
@@ -801,7 +808,7 @@ namespace Wave12Save
         Snapshot(const Snapshot&) = delete;
         Snapshot& operator=(const Snapshot&) = delete;
     };
-}
+} // namespace Wave12Save
 
 TEST(Wave12EngineSystems_SaveRejectsNegativeUnsignedTimestamp)
 {
@@ -1133,7 +1140,7 @@ namespace Wave12Net
         }
         ~ImpairmentScope() { simulator.Shutdown(); }
     };
-}
+} // namespace Wave12Net
 
 TEST(Wave12EngineSystems_NetInvalidSubTickCannotConsumeWrappedSequence)
 {
@@ -1240,8 +1247,7 @@ TEST(Wave12EngineSystems_NetDatablockRejectsDuplicateProperty)
     Wave12Net::RegistryScope scope;
     ASSERT_EQ(scope.registry.Register("previous", {}), 1u);
     // One block named x with two boolean properties, both named k.
-    const std::vector<uint8_t> image{1, 0, 0, 0, 9, 0, 0, 0, 1, 0, 'x', 2, 0,
-                                     1, 0, 'k', 2, 1, 1, 0, 'k', 2, 0};
+    const std::vector<uint8_t> image{1, 0, 0, 0, 9, 0, 0, 0, 1, 0, 'x', 2, 0, 1, 0, 'k', 2, 1, 1, 0, 'k', 2, 0};
     EXPECT_FALSE(scope.registry.DeserializeAll(image));
     EXPECT_EQ(scope.registry.GetID("previous"), 1u);
 }
@@ -1418,7 +1424,7 @@ namespace Wave12Net
         entity.serializedState = buffer.GetData();
         return entity;
     }
-}
+} // namespace Wave12Net
 
 TEST(Wave12EngineSystems_NetDedicatedInvalidTicksNeverReachRuntime)
 {

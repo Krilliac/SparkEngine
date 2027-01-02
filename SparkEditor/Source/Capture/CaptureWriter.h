@@ -1,3 +1,7 @@
+/**
+ * @file CaptureWriter.h
+ * @brief Writes game view frames and audio using Media Foundation presentation timestamps.
+ */
 #pragma once
 
 #include "GameViewRecorder.h"

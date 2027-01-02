@@ -120,8 +120,8 @@ namespace SparkEditor::ProjectPlay
         };
         // A generated project can share a name with another starter or sample.
         // Only the template descriptor can select a bundled fallback in that case.
-        const bool generated = !starter.empty() && !projectTarget.empty() &&
-                               equalPath(reference, NativeModule(projectTarget));
+        const bool generated =
+            !starter.empty() && !projectTarget.empty() && equalPath(reference, NativeModule(projectTarget));
         std::optional<size_t> match;
         bool inProject = false;
         bool ambiguous = false;

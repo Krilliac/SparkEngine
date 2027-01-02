@@ -92,8 +92,8 @@ namespace Spark::Cinematic
             if (!field("SparkEnvironment") || token != "1" || !number("weather", next.weather) ||
                 !number("wind", next.wind) || !number("intensity", next.intensity) || !number("gi", next.gi) ||
                 !flag("clusters", next.clusters) || !flag("tour", next.tour) ||
-                !flag("reflections", next.reflections) || !flag("puddles", next.puddles) ||
-                !(input >> std::ws).eof() || !next.IsValid())
+                !flag("reflections", next.reflections) || !flag("puddles", next.puddles) || !(input >> std::ws).eof() ||
+                !next.IsValid())
                 return false;
             *this = next;
             return true;

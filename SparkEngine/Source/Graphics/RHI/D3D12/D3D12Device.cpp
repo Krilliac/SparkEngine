@@ -964,7 +964,8 @@ namespace Spark
                 }
 
                 D3D12_HEAP_PROPERTIES heapProps = {};
-                const bool isDynamic = desc.access == RHIBufferAccess::Dynamic || desc.access == RHIBufferAccess::Staging;
+                const bool isDynamic =
+                    desc.access == RHIBufferAccess::Dynamic || desc.access == RHIBufferAccess::Staging;
                 heapProps.Type = isDynamic ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_DEFAULT;
                 if (isReadBack)
                     heapProps.Type = D3D12_HEAP_TYPE_READBACK;
@@ -1530,7 +1531,7 @@ namespace Spark
             {
                 ComPtr<ID3D12RootSignature> rootSig = m_defaultRootSignature;
                 if (!rootSig || !IsValidPipelineInput(desc, D3D12_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT,
-                                                       D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT, true))
+                                                      D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT, true))
                 {
                     return nullptr;
                 }

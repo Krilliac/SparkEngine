@@ -297,9 +297,9 @@ namespace
         ASSERT_TRUE(value.IsString());
         const auto digest = value.AsString();
         ASSERT_EQ(digest.size(), size_t{64});
-        EXPECT_TRUE(std::all_of(
-            digest.begin(), digest.end(), [](char character)
-            { return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f'); }));
+        EXPECT_TRUE(
+            std::all_of(digest.begin(), digest.end(), [](char character)
+                        { return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f'); }));
     }
 
     void PolishProvenance(const char* module, const char* name)
@@ -412,8 +412,8 @@ namespace
 
     template <typename Staging>
     void PolishFraming(const Staging& showcase, const std::array<float, 3>& position,
-                       const std::array<float, 3>& target, const std::array<float, 3>& rotation,
-                       float fov, float nearPlane, float farPlane)
+                       const std::array<float, 3>& target, const std::array<float, 3>& rotation, float fov,
+                       float nearPlane, float farPlane)
     {
         EXPECT_GT(fov, 0.0f);
         EXPECT_LT(fov, 180.0f);
@@ -521,8 +521,8 @@ TEST(Wave12BlenderFantasy_RpgHarvestWindmillVistaClearsPreviousLandmarks)
 TEST(Wave12BlenderFantasy_RpgHarvestWindmillVistaCameraFrustum)
 {
     PolishFraming(RPGLandmarks::Showcase, RPGLandmarks::CameraPosition, RPGLandmarks::CameraTarget,
-                  RPGLandmarks::CameraRotation, RPGLandmarks::CameraFov,
-                  RPGLandmarks::CameraNear, RPGLandmarks::CameraFar);
+                  RPGLandmarks::CameraRotation, RPGLandmarks::CameraFov, RPGLandmarks::CameraNear,
+                  RPGLandmarks::CameraFar);
 }
 
 TEST(Wave12BlenderFantasy_ArpgEclipseBelfryExportPathsAndUniqueVariants)
@@ -583,8 +583,8 @@ TEST(Wave12BlenderFantasy_ArpgEclipseBelfryVistaClearsPreviousLandmarks)
 TEST(Wave12BlenderFantasy_ArpgEclipseBelfryVistaCameraFrustum)
 {
     PolishFraming(ARPGLandmarks::Showcase, ARPGLandmarks::CameraPosition, ARPGLandmarks::CameraTarget,
-                  ARPGLandmarks::CameraRotation, ARPGLandmarks::CameraFov,
-                  ARPGLandmarks::CameraNear, ARPGLandmarks::CameraFar);
+                  ARPGLandmarks::CameraRotation, ARPGLandmarks::CameraFov, ARPGLandmarks::CameraNear,
+                  ARPGLandmarks::CameraFar);
 }
 
 TEST(Wave12BlenderFantasy_OpenWorldSkytrailKiteportExportPathsAndUniqueVariants)
@@ -706,6 +706,6 @@ TEST(Wave12BlenderFantasy_MmoTidewatchLighthouseVistaClearsPreviousLandmarks)
 TEST(Wave12BlenderFantasy_MmoTidewatchLighthouseVistaCameraFrustum)
 {
     PolishFraming(MMOLandmarks::Showcase, MMOLandmarks::CameraPosition, MMOLandmarks::CameraTarget,
-                  MMOLandmarks::CameraRotation, MMOLandmarks::CameraFov,
-                  MMOLandmarks::CameraNear, MMOLandmarks::CameraFar);
+                  MMOLandmarks::CameraRotation, MMOLandmarks::CameraFov, MMOLandmarks::CameraNear,
+                  MMOLandmarks::CameraFar);
 }

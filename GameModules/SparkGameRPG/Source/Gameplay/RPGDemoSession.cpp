@@ -396,8 +396,7 @@ namespace RPG
         }
 
         const auto ability = std::find_if(classDef->abilities.begin(), classDef->abilities.end(),
-                                          [character](const AbilityDef& candidate)
-                                          {
+                                          [character](const AbilityDef& candidate) {
                                               return !candidate.isPassive && candidate.baseDamage > 0.0f &&
                                                      candidate.requiredLevel <= character->level;
                                           });

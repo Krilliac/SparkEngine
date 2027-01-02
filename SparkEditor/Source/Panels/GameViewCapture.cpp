@@ -51,8 +51,8 @@ namespace SparkEditor
             StopCapture();
         if (m_recording && m_recorder.CanSubmit())
         {
-            const bool rendered = RenderWorldToTexture(static_cast<int>(m_output.width),
-                                                       static_cast<int>(m_output.height));
+            const bool rendered =
+                RenderWorldToTexture(static_cast<int>(m_output.width), static_cast<int>(m_output.height));
             SubmitCaptureFrame(rendered);
         }
 #endif

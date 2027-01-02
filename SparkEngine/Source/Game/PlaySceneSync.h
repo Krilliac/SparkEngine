@@ -1,3 +1,7 @@
+/**
+ * @file PlaySceneSync.h
+ * @brief Synchronizes starter entities with the scene supplied by the editor.
+ */
 #pragma once
 
 #include "Core/PlayScene.h"

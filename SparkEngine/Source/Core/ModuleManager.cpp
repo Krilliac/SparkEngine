@@ -1580,8 +1580,7 @@ bool ModuleManager::InitializeAll(Spark::IEngineContext* context)
                              [this](const std::string& dependency)
                              {
                                  return std::none_of(m_modules.begin(), m_modules.end(),
-                                                     [&dependency](const LoadedModule& provider)
-                                                     {
+                                                     [&dependency](const LoadedModule& provider) {
                                                          return provider.name == dependency && provider.initialized &&
                                                                 provider.instance != nullptr;
                                                      });

@@ -6,7 +6,7 @@
 #include "EventResponseSystem.h"
 #include "Audio/AudioEngine.h"
 #include "Core/EngineContext.h"
-#include "Engine/Dialogue/DialogueSystem.h"
+#include <Spark/IDialogueService.h>
 #include "Engine/ECS/Components.h"
 #include "Graphics/WeatherSystem.h"
 #include "Physics/PhysicsSystem.h"
@@ -899,7 +899,7 @@ namespace Spark::Gameplay
             const auto name = params.empty() ? "" : getStr(params.front());
             if (!name.empty())
             {
-                auto* dialogue = context ? context->GetDialogue() : nullptr;
+                auto* dialogue = context ? context->GetDialogueService() : nullptr;
                 if (!dialogue || dialogue->StartConversation(name))
                 {
                     m_activeDialogue = name;

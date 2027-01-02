@@ -1,3 +1,7 @@
+/**
+ * @file DevicePreview.h
+ * @brief Defines the viewport sizes available in the device preview selector.
+ */
 #pragma once
 
 #include <algorithm>

@@ -130,7 +130,7 @@ namespace SparkEditor
             extents = MeasureWorkspace(
                 *preset, {0, 0, splitSpace(main, ImGuiAxis_X) - separator, splitSpace(main, ImGuiAxis_Y)}, scale);
         }
-        const auto ratio = [&](ImGuiAxis axis, const EditorDockExtent& fallback, float WorkspaceExtents::* field)
+        const auto ratio = [&](ImGuiAxis axis, const EditorDockExtent& fallback, float WorkspaceExtents::*field)
         {
             const float space = splitSpace(main, axis);
             return extents && space > 0 ? (*extents).*field / space : EditorDockSplitRatio(fallback, space, scale);

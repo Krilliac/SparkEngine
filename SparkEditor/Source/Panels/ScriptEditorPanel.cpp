@@ -139,8 +139,8 @@ namespace SparkEditor
                 {
                     std::string detail;
                     std::getline(input >> std::ws, detail);
-                    m_scriptStatus = std::to_string(attached) + " attached, " + std::to_string(failures) +
-                                     " failed. " + detail;
+                    m_scriptStatus =
+                        std::to_string(attached) + " attached, " + std::to_string(failures) + " failed. " + detail;
                 }
             }
         }

@@ -142,8 +142,8 @@ namespace SparkEditor
         std::filesystem::file_time_type diskStamp{};
         std::uint64_t diskFingerprint = 0;
         bool isModified = false;
-        bool isBuiltIn = false; ///< Engine default material (read-only)
-        bool pendingFirstSave = false; ///< Newly authored files must never replace another author's file.
+        bool isBuiltIn = false;          ///< Engine default material (read-only)
+        bool pendingFirstSave = false;   ///< Newly authored files must never replace another author's file.
         std::string projectAssetsRoot{}; ///< Editor-only ownership, empty for standalone materials.
 
         /// @brief Find a parameter by name.

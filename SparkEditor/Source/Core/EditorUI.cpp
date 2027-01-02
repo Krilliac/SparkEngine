@@ -261,7 +261,8 @@ namespace SparkEditor
             if (!config.testMode && !m_preferences.lastLayout.empty())
             {
                 if (!LoadLayout(m_preferences.lastLayout))
-                    console.LogWarning("Could not restore layout " + m_preferences.lastLayout + ". Using default panels.");
+                    console.LogWarning("Could not restore layout " + m_preferences.lastLayout +
+                                       ". Using default panels.");
             }
             else if (!config.testMode && !m_preferences.workspacePreset.empty())
             {
@@ -1013,8 +1014,9 @@ namespace SparkEditor
         if (!keys.KeyCtrl && !keys.KeyAlt && !keys.KeyShift && !keys.KeySuper && !keys.WantTextInput &&
             !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && ImGui::IsKeyPressed(ImGuiKey_F1, false))
             m_showPanelHelp = !m_showPanelHelp;
-        RenderPanelHelp(m_showPanelHelp, m_helpPanel, [this](const char* key) { SetPanelVisible(key, true); },
-                        [this]() { StartFirstPlayGuide(); });
+        RenderPanelHelp(
+            m_showPanelHelp, m_helpPanel, [this](const char* key) { SetPanelVisible(key, true); },
+            [this]() { StartFirstPlayGuide(); });
         RenderDroppedAssets();
         RenderModalDialogs();
         RenderRecoveryModal();
@@ -1599,7 +1601,8 @@ namespace SparkEditor
             if (status.active)
                 return;
             m_takeRequested = false;
-            m_takeSucceeded = status.succeeded && status.written > 0 && !status.dropped && game->RecordingError().empty();
+            m_takeSucceeded =
+                status.succeeded && status.written > 0 && !status.dropped && game->RecordingError().empty();
             if (m_takeSucceeded)
                 SPARK_LOG_INFO(Spark::LogCategory::Editor, "Saved take with %llu frames",
                                static_cast<unsigned long long>(status.written));
@@ -1612,7 +1615,8 @@ namespace SparkEditor
             }
             return;
         }
-        if (auto it = m_panels.find("CinematicSequencer"); it != m_panels.end() && it->second && !it->second->IsVisible())
+        if (auto it = m_panels.find("CinematicSequencer");
+            it != m_panels.end() && it->second && !it->second->IsVisible())
             if (auto* panel = dynamic_cast<CinematicSequencerPanel*>(it->second.get()))
                 panel->Stop();
         if (auto it = m_panels.find("GameView"); it != m_panels.end() && it->second && !it->second->IsVisible())
@@ -1827,7 +1831,8 @@ namespace SparkEditor
         }
         if (assets.empty())
             ImGui::SameLine();
-        if (ImGui::Button(assets.empty() ? "Discard" : "Continue without saving", assets.empty() ? decisionButtonSize : ImVec2{}))
+        if (ImGui::Button(assets.empty() ? "Discard" : "Continue without saving",
+                          assets.empty() ? decisionButtonSize : ImVec2{}))
         {
             const auto action = m_documentTransitionGuard.Resolve(UnsavedChangesDecision::Discard);
             SuppressRecoveryAfterExplicitDocumentDiscard();
@@ -1958,12 +1963,12 @@ namespace SparkEditor
         TutorialSequence guide;
         guide.name = "First playable scene";
         guide.description = "Try a change in a running starter project.";
-        const auto add = [&](const char* action, const char* text, const char* panel = "")
-        {
+        const auto add = [&](const char* action, const char* text, const char* panel = "") {
             guide.steps.push_back({TutorialStepType::WaitForAction, panel, text, TooltipPosition::Bottom, action, 0.f});
         };
         add("open", "Open a starter project. Platformer Kit has coins you can move and collect.");
-        add("select", "Choose a prop in Hierarchy, then use the current selection. In Platformer Kit, try Coin 1.", "Hierarchy");
+        add("select", "Choose a prop in Hierarchy, then use the current selection. In Platformer Kit, try Coin 1.",
+            "Hierarchy");
         add("edit", "In Inspector, adjust the X position a little. Press Enter to commit the edit.", "Inspector");
         add("launch", "Press F5 to launch the game with your unsaved changes. Look for the prop you moved.");
         add("stop", "Switch back to the editor. Press Shift+F5 to stop this game.");
@@ -3330,8 +3335,9 @@ namespace SparkEditor
         }
 
         m_pendingProjectPath = projectPath;
-        if (!m_documentTransitionGuard.Request(DocumentTransitionAction::OpenProject,
-                                               IsSceneModified() || !UnsavedProjectAssets(DocumentTransitionAction::OpenProject).empty()))
+        if (!m_documentTransitionGuard.Request(
+                DocumentTransitionAction::OpenProject,
+                IsSceneModified() || !UnsavedProjectAssets(DocumentTransitionAction::OpenProject).empty()))
         {
             return m_documentTransitionGuard.GetPending() == DocumentTransitionAction::OpenProject;
         }
@@ -3350,8 +3356,9 @@ namespace SparkEditor
         m_pendingProjectParentDirectory = parentDirectory;
         m_pendingProjectTemplate = templateType;
         m_pendingProjectDescription = description;
-        if (!m_documentTransitionGuard.Request(DocumentTransitionAction::CreateProject,
-                                               IsSceneModified() || !UnsavedProjectAssets(DocumentTransitionAction::CreateProject).empty()))
+        if (!m_documentTransitionGuard.Request(
+                DocumentTransitionAction::CreateProject,
+                IsSceneModified() || !UnsavedProjectAssets(DocumentTransitionAction::CreateProject).empty()))
         {
             return m_documentTransitionGuard.GetPending() == DocumentTransitionAction::CreateProject;
         }
@@ -3583,7 +3590,8 @@ namespace SparkEditor
                 return false;
             }
             if (preview)
-                ShowNotification("Empty scene. Playing RuntimePreview. Open that scene to edit the preview.", "info", 6.f);
+                ShowNotification("Empty scene. Playing RuntimePreview. Open that scene to edit the preview.", "info",
+                                 6.f);
             m_lastPlayContents.swap(contents);
             return true;
         }
@@ -3659,7 +3667,8 @@ namespace SparkEditor
         if (NeedsPreviewCamera() && GetWorld()->GetEntityCount())
         {
             ShowNotification("The bundled Empty starter needs a camera named Preview Camera. "
-                             "Open Scenes/RuntimePreview.sparkscene or add that camera.", "warning", 7.f);
+                             "Open Scenes/RuntimePreview.sparkscene or add that camera.",
+                             "warning", 7.f);
         }
         if (controls->ProjectStopUnconfirmed())
         {
@@ -3762,7 +3771,8 @@ namespace SparkEditor
         m_nextPlayHeartbeat = now + std::chrono::seconds(2);
         const bool failed = !PublishPlayScene(error);
         if (failed != m_playSyncFailed)
-            ShowNotification(failed ? "Play sync paused. " + error : "Play sync resumed.", failed ? "error" : "info", 5.0f);
+            ShowNotification(failed ? "Play sync paused. " + error : "Play sync resumed.", failed ? "error" : "info",
+                             5.0f);
         m_playSyncFailed = failed;
     }
 
@@ -3838,45 +3848,47 @@ namespace SparkEditor
         if (auto it = m_panels.find("BuildCook"); it != m_panels.end())
         {
             if (auto* build = dynamic_cast<BuildCookPanel*>(it->second.get()))
-                build->SetExportProvider([this](StandaloneExport::Request& request, std::string& error)
-                {
-                    if (!m_projectManager || !m_projectManager->HasOpenProject() || m_currentScenePath.empty() ||
-                        IsSceneModified())
+                build->SetExportProvider(
+                    [this](StandaloneExport::Request& request, std::string& error)
                     {
-                        error = "Open a project and save the scene before exporting.";
-                        return false;
-                    }
-                    const auto dirty = UnsavedProjectAssets(DocumentTransitionAction::Exit);
-                    if (!dirty.empty())
-                    {
-                        error = "Save changes before exporting in " + dirty + ".";
-                        return false;
-                    }
-                    const auto module = m_panels.find("GameModuleSelector");
-                    auto* selector = module == m_panels.end() ? nullptr :
-                        dynamic_cast<GameModuleSelectorPanel*>(module->second.get());
-                    if (!selector)
-                    {
-                        error = "The Game Module Selector is unavailable.";
-                        return false;
-                    }
-                    const auto& project = m_projectManager->GetCurrentProject();
-                    if (!selector->SelectProjectModule(project, error) || !FindEngineExecutable(request.engine, error))
-                        return false;
-                    request.module = PathFromUtf8(selector->GetLaunchSelectionPath());
-                    request.projectRoot = PathFromUtf8(project.path);
-                    request.scene = PathFromUtf8(m_currentScenePath);
-                    if (request.scene.is_relative())
-                        request.scene = request.projectRoot / request.scene;
-                    return true;
-                });
+                        if (!m_projectManager || !m_projectManager->HasOpenProject() || m_currentScenePath.empty() ||
+                            IsSceneModified())
+                        {
+                            error = "Open a project and save the scene before exporting.";
+                            return false;
+                        }
+                        const auto dirty = UnsavedProjectAssets(DocumentTransitionAction::Exit);
+                        if (!dirty.empty())
+                        {
+                            error = "Save changes before exporting in " + dirty + ".";
+                            return false;
+                        }
+                        const auto module = m_panels.find("GameModuleSelector");
+                        auto* selector = module == m_panels.end()
+                                             ? nullptr
+                                             : dynamic_cast<GameModuleSelectorPanel*>(module->second.get());
+                        if (!selector)
+                        {
+                            error = "The Game Module Selector is unavailable.";
+                            return false;
+                        }
+                        const auto& project = m_projectManager->GetCurrentProject();
+                        if (!selector->SelectProjectModule(project, error) ||
+                            !FindEngineExecutable(request.engine, error))
+                            return false;
+                        request.module = PathFromUtf8(selector->GetLaunchSelectionPath());
+                        request.projectRoot = PathFromUtf8(project.path);
+                        request.scene = PathFromUtf8(m_currentScenePath);
+                        if (request.scene.is_relative())
+                            request.scene = request.projectRoot / request.scene;
+                        return true;
+                    });
         }
         if (auto it = m_panels.find("VisualScript"); it != m_panels.end())
         {
             if (auto* panel = dynamic_cast<VisualScriptPanel*>(it->second.get()))
-                panel->SetAttachHandler(
-                    [this](const std::string& name, const std::string& path, std::string& error)
-                    { return AttachVisualScript(m_document, name, path, error); });
+                panel->SetAttachHandler([this](const std::string& name, const std::string& path, std::string& error)
+                                        { return AttachVisualScript(m_document, name, path, error); });
         }
         if (auto it = m_panels.find("UndoHistory"); it != m_panels.end())
             if (auto* history = dynamic_cast<UndoHistoryPanel*>(it->second.get()))
@@ -3955,12 +3967,13 @@ namespace SparkEditor
                         if (auto target = view.lock())
                             target->PreviewCamera(pose);
                     });
-                game->SetTimelineSource([source]() -> std::optional<CinematicTimeline>
-                {
-                    if (auto panel = source.lock())
-                        return panel->GetTimeline();
-                    return std::nullopt;
-                });
+                game->SetTimelineSource(
+                    [source]() -> std::optional<CinematicTimeline>
+                    {
+                        if (auto panel = source.lock())
+                            return panel->GetTimeline();
+                        return std::nullopt;
+                    });
             }
         }
 

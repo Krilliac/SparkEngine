@@ -72,7 +72,7 @@ namespace SparkEditor
     struct PbrChannel
     {
         std::string_view name;
-        float PbrParameters::* member;
+        float PbrParameters::*member;
     };
 
     inline constexpr std::array<PbrChannel, 5> kPbrChannels{{

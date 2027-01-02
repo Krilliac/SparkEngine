@@ -151,8 +151,8 @@ namespace Spark
             // Bound the text before streaming it. The rendered block is checked
             // again with its numeric fields and delimiters by the caller.
             size_t remaining = SaveRepresentationLimits::maxMetadataBytes;
-            for (const auto* field : {&metadata.saveName, &metadata.sceneName, &metadata.playerClass,
-                                      &metadata.screenshotPath})
+            for (const auto* field :
+                 {&metadata.saveName, &metadata.sceneName, &metadata.playerClass, &metadata.screenshotPath})
             {
                 if (field->size() > remaining)
                 {

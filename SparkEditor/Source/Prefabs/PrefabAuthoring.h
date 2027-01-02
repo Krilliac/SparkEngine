@@ -131,8 +131,7 @@ namespace SparkEditor::PrefabTools
                 return false;
             if (decoded != asset.GetComponents().size())
                 return Reject(error, "This prefab contains an unsupported component.");
-            const auto registered = [](const char* type)
-            {
+            const auto registered = [](const char* type) {
                 return Spark::ComponentFactory::Get().IsRegistered(type) &&
                        Spark::TypeRegistry::Get().FindTypeByName(type);
             };

@@ -316,7 +316,8 @@ namespace SparkEditor::StandaloneExport
 #ifdef __linux__
             // Never sweep the prefix's lib/ or copy a system library from the build machine.
             constexpr const char* runtimeFiles[] = {
-                "LICENSE.txt", "THIRD_PARTY_NOTICES.txt",
+                "LICENSE.txt",
+                "THIRD_PARTY_NOTICES.txt",
 #ifdef SPARK_SDL2_AVAILABLE
                 Spark::Standalone::LinuxSdl,
 #endif
@@ -434,8 +435,8 @@ namespace SparkEditor::StandaloneExport
             Payload game{scratch.path / "Game", {}};
             const auto identity = job.projectRoot / ".spark-game-id";
             const auto prior = ReadGameId(identity);
-            const auto id = prior.empty() ? Spark::UUID::Generate().ToString() + Spark::UUID::Generate().ToString()
-                                          : prior;
+            const auto id =
+                prior.empty() ? Spark::UUID::Generate().ToString() + Spark::UUID::Generate().ToString() : prior;
             const auto marker = Stage(job, game, scene, id);
             const auto runtime = (game.directory / RuntimeFile(Player)).parent_path();
             Verify(runtime);

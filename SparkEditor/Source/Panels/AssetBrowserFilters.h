@@ -340,8 +340,8 @@ namespace SparkEditor::AssetBrowserDetail
             for (std::size_t i = 0; i < m_count; ++i)
             {
                 const auto& term = m_terms[i];
-                const bool matches = term.field == Field::Name ? Spark::Ui::ContainsIgnoreCase(name, term.value)
-                                     : term.field == Field::Type ? EqualAssetWord(type, term.value)
+                const bool matches = term.field == Field::Name        ? Spark::Ui::ContainsIgnoreCase(name, term.value)
+                                     : term.field == Field::Type      ? EqualAssetWord(type, term.value)
                                      : term.field == Field::Extension ? EqualAssetWord(extension, term.value)
                                                                       : EqualAssetWord(status, term.value);
                 if (matches == term.negate)

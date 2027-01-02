@@ -121,8 +121,9 @@ static bool LoadGameModulesLinux(ModuleManager& manager, int argc, char* argv[])
     {
         const auto path = ArgumentValue(argc, argv, "-playScene");
         auto* context = EngineContext::Get();
-        if (!path || !context || !Spark::ConfigurePlayScene(*context, *path, Spark::Standalone::launch.packaged,
-                                                                 Spark::Standalone::launch.scripts))
+        if (!path || !context ||
+            !Spark::ConfigurePlayScene(*context, *path, Spark::Standalone::launch.packaged,
+                                       Spark::Standalone::launch.scripts))
         {
             console.LogError("-playScene requires a readable .sparkscene inside the active project");
             return false;

@@ -1,3 +1,7 @@
+/**
+ * @file TerrainValidation.h
+ * @brief Checks terrain dimensions before allocating heightmap samples.
+ */
 #pragma once
 
 #include <cmath>

@@ -175,7 +175,8 @@ namespace SparkEditor
                     if (queue.empty())
                     {
                         if (settings.expectedFrames && accepted != settings.expectedFrames)
-                            throw std::runtime_error("Sequence export interrupted. Keep Game View visible until it finishes.");
+                            throw std::runtime_error(
+                                "Sequence export interrupted. Keep Game View visible until it finishes.");
                         if (accepted == 0 || status.written != accepted)
                         {
                             throw std::runtime_error("Capture stopped without a complete set of frames");

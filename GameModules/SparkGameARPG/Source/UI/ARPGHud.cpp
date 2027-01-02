@@ -84,9 +84,8 @@ namespace ARPG
             return false;
         }
         Shutdown();
-        m_hud = Spark::NativeDiagnostics::CreateHudPanel(ui, PanelName, 20.0f, 20.0f, 360.0f, 260.0f,
-                                                         LabelNames.data(), LabelNames.size(), BarNames.data(),
-                                                         BarNames.size());
+        m_hud = Spark::NativeDiagnostics::CreateHudPanel(ui, PanelName, 20.0f, 20.0f, 360.0f, 260.0f, LabelNames.data(),
+                                                         LabelNames.size(), BarNames.data(), BarNames.size());
         if (!m_hud)
         {
             return false;
@@ -118,9 +117,9 @@ namespace ARPG
         }
         else if (model.hasTarget)
         {
-            labelTexts[4] = std::format("{} [{}] Lv{} | HP {:.0f}/{:.0f}", model.targetName,
-                                        GetMonsterRankName(model.targetRank), model.targetLevel, model.targetHealth,
-                                        model.targetMaxHealth);
+            labelTexts[4] =
+                std::format("{} [{}] Lv{} | HP {:.0f}/{:.0f}", model.targetName, GetMonsterRankName(model.targetRank),
+                            model.targetLevel, model.targetHealth, model.targetMaxHealth);
         }
         else
         {

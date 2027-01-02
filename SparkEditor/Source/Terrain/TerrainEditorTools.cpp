@@ -318,8 +318,7 @@ namespace SparkEditor
         const int right = std::min(sx + span + 1, res), bottom = std::min(sy + span + 1, res);
         const auto& hm = terrain.heightmap;
         // Both grids cover the entire terrain, including the far edge.
-        const auto heightIndex = [res](int i, int n)
-        {
+        const auto heightIndex = [res](int i, int n) {
             return res == 1 ? (n - 1) / 2 : static_cast<int>(std::lround(static_cast<double>(i) * (n - 1) / (res - 1)));
         };
 

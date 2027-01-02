@@ -898,8 +898,8 @@ TEST(Wave36Editing_DropKeepsValidFilesAndRejectsRelativeEmptyAndUnsupportedSourc
     EXPECT_FALSE(browser.ImportDroppedFiles({}));
     EXPECT_FALSE(browser.ImportDroppedFiles({"Model.obj"}));
     ASSERT_TRUE(fs::is_empty(folder));
-    const std::vector<std::string> batch{PathToUtf8(root / "Model.obj"), PathToUtf8(root / "Script.py"),
-                                         PathToUtf8(root / "Empty.png"), PathToUtf8(root / "Missing.bmp"),
+    const std::vector<std::string> batch{PathToUtf8(root / "Model.obj"),  PathToUtf8(root / "Script.py"),
+                                         PathToUtf8(root / "Empty.png"),  PathToUtf8(root / "Missing.bmp"),
                                          PathToUtf8(root / "Folder.obj"), PathToUtf8(root / "Color.bmp")};
     EXPECT_FALSE(browser.ImportDroppedFiles(batch));
     EXPECT_FALSE(browser.LastOperationSucceeded());
@@ -1575,10 +1575,18 @@ TEST(Wave36Editing_MaterialPreviewPrefiltersByCoverageAndRestoresStraightAlpha)
 {
     std::string bytes("RGBA\x00\x01\x00\x00\x01\x00\x00\x00", 12);
     // Horizontal pairs exercise invisible blue beside red, zero coverage, unequal coverage and midtone decoding.
-    bytes.append("\xff\0\0\xff" "\0\0\xff\0", 8);
-    bytes.append("\xff\0\0\0" "\0\xff\0\0", 8);
-    bytes.append("\xff\0\0\xff" "\0\xff\0\x55", 8);
-    bytes.append("\x80\x80\x80\xff" "\0\0\0\xff", 8);
+    bytes.append("\xff\0\0\xff"
+                 "\0\0\xff\0",
+                 8);
+    bytes.append("\xff\0\0\0"
+                 "\0\xff\0\0",
+                 8);
+    bytes.append("\xff\0\0\xff"
+                 "\0\xff\0\x55",
+                 8);
+    bytes.append("\x80\x80\x80\xff"
+                 "\0\0\0\xff",
+                 8);
     bytes.resize(12 + 256 * 4, '\0');
     const auto image = Preview::DecodeAlbedo(bytes, "Coverage.rgba");
     ASSERT_TRUE(image.Valid());
@@ -1695,12 +1703,11 @@ TEST(Wave37UX_PlayPacingRejectsInvalidReportsWithoutReplacingLastGoodSample)
     Spark::Templates::PlayPacingSample sample;
     std::istringstream valid("7 100 10 8 14 30 68 \n");
     ASSERT_TRUE(sample.Read(valid));
-    for (const char* report : {"", "1 60 15 12 20 30", "1 60 15 12 20 30 40 extra", "-1 60 15 12 20 30 40",
-                               "1 -4294967295 15 12 20 30 40", "0 60 15 12 20 30 40",
-                               "1 0 15 12 20 30 40", "1 601 15 12 20 30 40",
-                               "1 60 0 12 20 30 40", "1 60 41 12 20 30 40", "1 60 15 -1 20 30 40",
-                               "1 60 15 21 20 30 40", "1 60 15 12 31 30 40", "1 60 15 12 20 41 40",
-                               "1 60 nan 12 20 30 40", "1 60 15 12 20 30 inf"})
+    for (const char* report :
+         {"", "1 60 15 12 20 30", "1 60 15 12 20 30 40 extra", "-1 60 15 12 20 30 40", "1 -4294967295 15 12 20 30 40",
+          "0 60 15 12 20 30 40", "1 0 15 12 20 30 40", "1 601 15 12 20 30 40", "1 60 0 12 20 30 40",
+          "1 60 41 12 20 30 40", "1 60 15 -1 20 30 40", "1 60 15 21 20 30 40", "1 60 15 12 31 30 40",
+          "1 60 15 12 20 41 40", "1 60 nan 12 20 30 40", "1 60 15 12 20 30 inf"})
     {
         std::istringstream invalid(report);
         EXPECT_FALSE(sample.Read(invalid));

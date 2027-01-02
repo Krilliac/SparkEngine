@@ -1,3 +1,7 @@
+/**
+ * @file AssetDatabaseText.h
+ * @brief Escapes and decodes text fields stored in the editor asset database.
+ */
 #pragma once
 
 #include <charconv>

@@ -44,10 +44,21 @@ namespace MMOLandmarks
          155.000f, 1.550f, Zone::Background, 0.720f, 0.820f, 0.960f, 0.040f, 5.200f, 12.700f, 5.500f},
     }};
 
-    inline constexpr Landmark Vista{
-        "MMO_VistaTidewatchLighthouse", "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse.obj",
-        20.0f, 0.0f, 51.0f, -165.0f, 1.5f, Zone::Background,
-        0.9f, 0.95f, 1.0f, 0.08f, 3.4f, 12.0f, 3.4f};
+    inline constexpr Landmark Vista{"MMO_VistaTidewatchLighthouse",
+                                    "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse.obj",
+                                    20.0f,
+                                    0.0f,
+                                    51.0f,
+                                    -165.0f,
+                                    1.5f,
+                                    Zone::Background,
+                                    0.9f,
+                                    0.95f,
+                                    1.0f,
+                                    0.08f,
+                                    3.4f,
+                                    12.0f,
+                                    3.4f};
 
     // The runtime and framing tests use the same complete set, including the vista.
     inline constexpr std::array Showcase{Layout[0], Layout[1], Layout[2], Vista};

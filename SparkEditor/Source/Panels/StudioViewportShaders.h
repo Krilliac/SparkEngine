@@ -1,3 +1,7 @@
+/**
+ * @file StudioViewportShaders.h
+ * @brief Supplies shader source for scene shading in the Windows studio viewport.
+ */
 #pragma once
 
 #ifdef _WIN32

@@ -241,19 +241,16 @@ namespace Spark::AI
             const double dz = static_cast<double>(agent.position.z) - playerPosition.z;
             const double distanceSq = dx * dx + dy * dy + dz * dz;
             const double maxFloat = (std::numeric_limits<float>::max)();
-            agent.distanceToPlayerSq = std::isfinite(distanceSq)
-                                           ? static_cast<float>(std::min(distanceSq, maxFloat))
-                                           : (std::numeric_limits<float>::max)();
+            agent.distanceToPlayerSq = std::isfinite(distanceSq) ? static_cast<float>(std::min(distanceSq, maxFloat))
+                                                                 : (std::numeric_limits<float>::max)();
 
             // Distance-based priority: inverse distance weighting
             // Agents at the player's position get priority ~1.0, agents at
             // farDistanceThreshold get priority ~0.5, farther agents taper off
-            const double distancePriority =
-                std::isfinite(distanceSq) ? 1.0 / (1.0 + distanceSq / farThresholdSq) : 0.0;
+            const double distancePriority = std::isfinite(distanceSq) ? 1.0 / (1.0 + distanceSq / farThresholdSq) : 0.0;
 
             // Starvation bonus: linearly increases with frames since last update
-            const double starvationPriority =
-                static_cast<double>(m_starvationBonus) * agent.framesSinceLastUpdate;
+            const double starvationPriority = static_cast<double>(m_starvationBonus) * agent.framesSinceLastUpdate;
 
             // Keep every sort key finite, including entities with invalid transforms.
             agent.priority = static_cast<float>(std::min(distancePriority + starvationPriority, maxFloat));

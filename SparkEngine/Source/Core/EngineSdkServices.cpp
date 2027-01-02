@@ -408,12 +408,15 @@ bool Spark::PollPlayScene(EngineContext& context)
     const bool changed = !binding->standalone && owner.playScene->Refresh(owner);
     try
     {
-        binding->bindings.Poll(context.GetScriptEngine(), binding->root, binding->path, owner,
+        binding->bindings.Poll(
+            context.GetScriptEngine(), binding->root, binding->path, owner,
             [](const TemplateSession& session, EntityID entity)
             {
                 return session.Owns(static_cast<uint32_t>(entity)) &&
-                       session.GetWorld()->GetRegistry().get<TemplateSessionOwnerTag>(entity).playSceneSource != entt::null;
-            }, binding->scripts, std::chrono::steady_clock::now(), binding->standalone);
+                       session.GetWorld()->GetRegistry().get<TemplateSessionOwnerTag>(entity).playSceneSource !=
+                           entt::null;
+            },
+            binding->scripts, std::chrono::steady_clock::now(), binding->standalone);
     }
     catch (const std::system_error& error)
     {

@@ -181,7 +181,8 @@ namespace Spark::Animation
             if (lenSq > 0.0001f)
             {
                 const double projection = ((static_cast<double>(paramX) - a.position.x) * dx +
-                                           (static_cast<double>(paramY) - a.position.y) * dy) / lenSq;
+                                           (static_cast<double>(paramY) - a.position.y) * dy) /
+                                          lenSq;
                 t = static_cast<float>(std::clamp(projection, 0.0, 1.0));
             }
 
@@ -272,8 +273,8 @@ namespace Spark::Animation
             std::sort(sorted.begin(), sorted.end(),
                       [](const ProjSample& lhs, const ProjSample& rhs) { return lhs.proj < rhs.proj; });
 
-            const double qProj = (static_cast<double>(paramX) - origin.x) * dirX +
-                                 (static_cast<double>(paramY) - origin.y) * dirY;
+            const double qProj =
+                (static_cast<double>(paramX) - origin.x) * dirX + (static_cast<double>(paramY) - origin.y) * dirY;
             if (qProj <= sorted.front().proj)
             {
                 const auto& s = m_samples[sorted.front().idx];
@@ -292,8 +293,9 @@ namespace Spark::Animation
                 if (qProj >= sorted[i].proj && qProj <= sorted[i + 1].proj)
                 {
                     const double span = sorted[i + 1].proj - sorted[i].proj;
-                    const float t = (span > 1e-6) ?
-                        static_cast<float>(std::clamp((qProj - sorted[i].proj) / span, 0.0, 1.0)) : 0.0f;
+                    const float t = (span > 1e-6)
+                                        ? static_cast<float>(std::clamp((qProj - sorted[i].proj) / span, 0.0, 1.0))
+                                        : 0.0f;
                     const auto& sA = m_samples[sorted[i].idx];
                     const auto& sB = m_samples[sorted[i + 1].idx];
                     if ((1.0f - t) > 0.001f)
@@ -410,8 +412,8 @@ namespace Spark::Animation
                 double t = 0.0;
                 if (abLenSq > 1e-8f)
                 {
-                    t = ((static_cast<double>(paramX) - pA.x) * abx +
-                         (static_cast<double>(paramY) - pA.y) * aby) / abLenSq;
+                    t = ((static_cast<double>(paramX) - pA.x) * abx + (static_cast<double>(paramY) - pA.y) * aby) /
+                        abLenSq;
                     t = std::clamp(t, 0.0, 1.0);
                 }
                 const double cx = pA.x + t * abx;
@@ -779,8 +781,8 @@ namespace Spark::Animation
         const double weightA = 1.0 - weightB - weightC;
         // Check containment in double before narrowing potentially enormous outside weights.
         constexpr double kEpsilon = -0.001f;
-        if (!std::isfinite(weightA) || !std::isfinite(weightB) || !std::isfinite(weightC) ||
-            weightA < kEpsilon || weightB < kEpsilon || weightC < kEpsilon)
+        if (!std::isfinite(weightA) || !std::isfinite(weightB) || !std::isfinite(weightC) || weightA < kEpsilon ||
+            weightB < kEpsilon || weightC < kEpsilon)
         {
             return false;
         }

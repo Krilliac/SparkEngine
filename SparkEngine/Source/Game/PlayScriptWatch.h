@@ -1,3 +1,7 @@
+/**
+ * @file PlayScriptWatch.h
+ * @brief Tracks script changes during a starter play session.
+ */
 #pragma once
 
 #include "Utils/SaveFileDurability.h"

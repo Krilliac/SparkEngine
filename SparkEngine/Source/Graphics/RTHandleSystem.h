@@ -164,8 +164,8 @@ namespace Spark::Graphics
          */
         uint32_t Allocate(float scaleX, float scaleY, uint32_t format = 28, bool isDepth = false)
         {
-            if (!m_initialized || m_nextId == 0 || !std::isfinite(scaleX) || !std::isfinite(scaleY) ||
-                scaleX < 0.0f || scaleX > 1.0f || scaleY < 0.0f || scaleY > 1.0f)
+            if (!m_initialized || m_nextId == 0 || !std::isfinite(scaleX) || !std::isfinite(scaleY) || scaleX < 0.0f ||
+                scaleX > 1.0f || scaleY < 0.0f || scaleY > 1.0f)
             {
                 return 0;
             }
@@ -216,8 +216,8 @@ namespace Spark::Graphics
       private:
         void UpdateViewport(RTHandle& handle) const
         {
-            handle.currentWidth = std::min(handle.allocatedWidth,
-                                           ScaleRenderDimension(m_referenceWidth, handle.scaleX, m_dynamicScale));
+            handle.currentWidth =
+                std::min(handle.allocatedWidth, ScaleRenderDimension(m_referenceWidth, handle.scaleX, m_dynamicScale));
             handle.currentHeight = std::min(handle.allocatedHeight,
                                             ScaleRenderDimension(m_referenceHeight, handle.scaleY, m_dynamicScale));
         }

@@ -60,8 +60,8 @@ namespace SparkEditor
         }
 
         ImGui::PushID(m_sceneId);
-        const bool locked = m_undoRedoManager && (m_undoRedoManager->IsTransientSessionActive() ||
-                                                 m_undoRedoManager->IsTransactionActive());
+        const bool locked = m_undoRedoManager &&
+                            (m_undoRedoManager->IsTransientSessionActive() || m_undoRedoManager->IsTransactionActive());
         if (locked)
             Spark::Ui::Banner(Spark::Ui::Status::Info, "Finish the current play session or edit to use history.");
         if (ImGui::BeginTabBar("##HistoryPages"))
@@ -104,7 +104,7 @@ namespace SparkEditor
         ImGui::PopTextWrapPos();
         ImGui::SetNextItemWidth(-Ui::Em(6.0f));
         const bool enter = ImGui::InputTextWithHint("##CheckpointName", "Checkpoint name", m_checkpointName,
-                                                   sizeof(m_checkpointName), ImGuiInputTextFlags_EnterReturnsTrue);
+                                                    sizeof(m_checkpointName), ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
         if ((Ui::PrimaryButton("Capture") || enter) && points.Capture(m_checkpointName))
         {
@@ -151,13 +151,15 @@ namespace SparkEditor
             ImGui::OpenPopup(removePopup);
         if (Ui::ConfirmDestructive(restorePopup, "Restore checkpoint?",
                                    "Replace the current scene and selection. You can undo the restore. "
-                                   "Any existing redo steps will be discarded.", "Restore"))
+                                   "Any existing redo steps will be discarded.",
+                                   "Restore"))
         {
             points.Restore(m_selectedCheckpoint, true);
         }
         if (Ui::ConfirmDestructive(removePopup, "Remove checkpoint?",
                                    "The scene and undo history will stay unchanged. This checkpoint will be lost.",
-                                   "Remove") && points.Remove(m_selectedCheckpoint))
+                                   "Remove") &&
+            points.Remove(m_selectedCheckpoint))
         {
             m_selectedCheckpoint = 0;
             return;

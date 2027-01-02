@@ -125,8 +125,8 @@ TEST(EditorUndo_WorldMatrix_EveryCommandEntryPointRoundTrips)
     ASSERT_TRUE(document.GetSelectedEntity() == cube);
     ASSERT_EQ(History().UndoCount(), undoBeforeSave);
 
-    ASSERT_TRUE(session.Step("instantiate prefab",
-                             SparkEditor::PrefabTools::Instantiate(library, document, "Block", error)));
+    ASSERT_TRUE(
+        session.Step("instantiate prefab", SparkEditor::PrefabTools::Instantiate(library, document, "Block", error)));
     const auto instance = document.GetSelectedEntity();
     ASSERT_TRUE(instance != entt::null && instance != cube);
     ASSERT_TRUE(session.WorldRef().GetComponent<::MeshRenderer>(instance) != nullptr);

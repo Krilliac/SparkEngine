@@ -142,7 +142,9 @@ namespace SparkEditor::AssetBrowserDetail
             auto rollback = Spark::MakeScopeExit(
                 [&]() noexcept
                 {
-                    struct stat opened{}, current{};
+                    struct stat opened
+                    {
+                    }, current{};
                     if (::fstat(output.Get(), &opened) == 0 &&
                         ::fstatat(m_directory->Get(), leaf.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0 &&
                         current.st_dev == opened.st_dev && current.st_ino == opened.st_ino)

@@ -542,8 +542,8 @@ namespace SparkEditor
         auto pose = m_previewPose;
         if (m_sequenceExport)
             pose = m_sequenceExport->Sample(static_cast<float>(m_frame) / static_cast<float>(m_output.fps));
-        const auto shot = pose.value_or(CinematicCameraPose{m_cameraPosX, m_cameraPosY, m_cameraPosZ, m_cameraYaw,
-                                                            m_cameraPitch, camera.fov});
+        const auto shot = pose.value_or(
+            CinematicCameraPose{m_cameraPosX, m_cameraPosY, m_cameraPosZ, m_cameraYaw, m_cameraPitch, camera.fov});
         const XMMATRIX rotation = XMMatrixRotationRollPitchYaw(shot.pitch, shot.yaw, 0.0f);
         const XMFLOAT3 eyePosition{shot.x, shot.y, shot.z};
         const XMVECTOR eye = XMLoadFloat3(&eyePosition);
@@ -1042,8 +1042,10 @@ namespace SparkEditor
 
         bool renderedWorld = false;
 #ifdef _WIN32
-        const int width = m_recording ? static_cast<int>(m_output.width) : std::max(1, static_cast<int>(viewportSize.x));
-        const int height = m_recording ? static_cast<int>(m_output.height) : std::max(1, static_cast<int>(viewportSize.y));
+        const int width =
+            m_recording ? static_cast<int>(m_output.width) : std::max(1, static_cast<int>(viewportSize.x));
+        const int height =
+            m_recording ? static_cast<int>(m_output.height) : std::max(1, static_cast<int>(viewportSize.y));
         renderedWorld = RenderWorldToTexture(width, height);
         SubmitCaptureFrame(renderedWorld);
         if (renderedWorld && m_srv)

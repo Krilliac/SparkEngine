@@ -36,7 +36,7 @@ namespace SparkEditor
         double maxSeconds = 120.0;
         std::filesystem::path projectRoot;
         std::uint64_t expectedFrames = 0; ///< Offline captures publish only after the entire take.
-        std::vector<CaptureCue> cues; ///< MP4 only. Empty for silent output.
+        std::vector<CaptureCue> cues;     ///< MP4 only. Empty for silent output.
     };
 
     struct CaptureStatus

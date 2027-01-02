@@ -85,10 +85,7 @@ namespace Spark::AI
                 m_currentPhase = DirectorPhase::Transition;
                 m_phaseTimer = 0.0f;
             },
-            [this](float dt)
-            {
-                m_phaseTimer = AdvanceTimer(m_phaseTimer, dt);
-            });
+            [this](float dt) { m_phaseTimer = AdvanceTimer(m_phaseTimer, dt); });
 
         // Transitions
         m_phaseFSM.AddTransition(DirectorPhase::BuildUp, DirectorPhase::Peak,

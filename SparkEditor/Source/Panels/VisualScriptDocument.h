@@ -50,7 +50,8 @@ namespace SparkEditor
         static std::string ScriptPath(const std::string& name) { return "Assets/Scripts/" + name + ".as"; }
 
         /// Legacy graphs are imported as unsaved copies. No ownership changes until the entire read succeeds.
-        std::expected<Graph, std::string> Load(const Path& project, const std::string& name, bool importGenerated = false)
+        std::expected<Graph, std::string> Load(const Path& project, const std::string& name,
+                                               bool importGenerated = false)
         {
             const auto path = GraphPath(project, name, importGenerated ? Action::ImportGenerated : Action::Load);
             if (!path)

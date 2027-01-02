@@ -1,3 +1,7 @@
+/**
+ * @file StreamingTileIO.h
+ * @brief Reads streaming tiles with a 64 MiB limit per file.
+ */
 #pragma once
 
 #include <cstddef>

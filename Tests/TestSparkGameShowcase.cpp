@@ -103,7 +103,10 @@ namespace
         Spark::IStateValidation* GetStateValidation() override { return &m_stateValidation; }
         Spark::IWeatherService* GetWeatherService() override { return m_sdkContext.GetWeatherService(); }
         Spark::ISaveService* GetSaveService() override { return m_saveSystem; }
-        Spark::ITemplateSceneService* GetTemplateSceneService() override { return m_sdkContext.GetTemplateSceneService(); }
+        Spark::ITemplateSceneService* GetTemplateSceneService() override
+        {
+            return m_sdkContext.GetTemplateSceneService();
+        }
         uint32_t GetEngineVersion() const override { return SPARK_ENGINE_VERSION_PACKED; }
         uint32_t GetSDKVersion() const override { return SPARK_SDK_VERSION; }
 

@@ -1,3 +1,7 @@
+/**
+ * @file PlayPacing.h
+ * @brief Collects timing samples for the active starter play session.
+ */
 #pragma once
 
 #include "Utils/SaveFileDurability.h"
@@ -23,9 +27,9 @@ namespace Spark::Templates
             PlayPacingSample next;
             stream >> std::ws;
             if (stream.peek() == '-' || !(stream >> next.sequence >> std::ws) || stream.peek() == '-' ||
-                !(stream >> next.count >> next.average >> next.median >> next.p95 >>
-                  next.p99 >> next.longest) || !next.sequence || !next.count || next.count > 600 ||
-                !std::isfinite(next.longest) || !(next.average > 0 && next.average <= next.longest) ||
+                !(stream >> next.count >> next.average >> next.median >> next.p95 >> next.p99 >> next.longest) ||
+                !next.sequence || !next.count || next.count > 600 || !std::isfinite(next.longest) ||
+                !(next.average > 0 && next.average <= next.longest) ||
                 !(next.median > 0 && next.median <= next.p95 && next.p95 <= next.p99 && next.p99 <= next.longest))
                 return false;
             stream >> std::ws;
@@ -62,8 +66,8 @@ namespace Spark::Templates
                 m_probe = now + std::chrono::milliseconds(500);
                 const auto control = scene.parent_path() / "Pacing.enabled";
                 std::error_code ec;
-                const bool active = fs::is_regular_file(control, ec) &&
-                                    !SaveFileDurability::PathContainsLinkOrReparseEscape(control);
+                const bool active =
+                    fs::is_regular_file(control, ec) && !SaveFileDurability::PathContainsLinkOrReparseEscape(control);
                 if (!active || !m_active)
                 {
                     m_previous = now;
@@ -89,8 +93,8 @@ namespace Spark::Templates
                 sum += sorted[i];
             const auto percentile = [&](std::size_t p) { return sorted[(p * m_count - 1) / 100]; };
             std::ostringstream out;
-            out << ++m_sequence << ' ' << m_count << ' ' << sum / static_cast<double>(m_count) << ' '
-                << percentile(50) << ' ' << percentile(95) << ' ' << percentile(99) << ' ' << sorted[m_count - 1];
+            out << ++m_sequence << ' ' << m_count << ' ' << sum / static_cast<double>(m_count) << ' ' << percentile(50)
+                << ' ' << percentile(95) << ' ' << percentile(99) << ' ' << sorted[m_count - 1];
             std::error_code ec;
             const auto status = scene.parent_path() / "Pacing.status";
             if (!SaveFileDurability::PathContainsLinkOrReparseEscape(status))

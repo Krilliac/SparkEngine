@@ -92,8 +92,9 @@ namespace SparkEditor
                 RefreshAssets();
             else if (m_previewStamp != stamp)
             {
-                m_assetHealth.insert_or_assign(m_selectedAsset, AssetBrowserDetail::InspectAssetHealth(
-                    PathFromUtf8(m_projectPath), PathFromUtf8(m_selectedAsset)));
+                m_assetHealth.insert_or_assign(
+                    m_selectedAsset,
+                    AssetBrowserDetail::InspectAssetHealth(PathFromUtf8(m_projectPath), PathFromUtf8(m_selectedAsset)));
                 m_previewStamp = stamp;
                 m_preview = {};
             }
@@ -346,10 +347,10 @@ namespace SparkEditor
         }
 
         const auto destination = PathFromUtf8(m_currentFolder);
-        if (!IsContainedByProject(destination) ||
-            !AssetBrowserDetail::CompatibleDropNames(destination, filePaths))
+        if (!IsContainedByProject(destination) || !AssetBrowserDetail::CompatibleDropNames(destination, filePaths))
         {
-            SetOperationResult(false, "Related files would use conflicting names. Drop the set in an empty asset folder.");
+            SetOperationResult(false,
+                               "Related files would use conflicting names. Drop the set in an empty asset folder.");
             return false;
         }
         std::size_t copied = 0;

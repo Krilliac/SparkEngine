@@ -1,3 +1,7 @@
+/**
+ * @file VisualScriptAttachment.h
+ * @brief Attaches a visual script to an entity in the editor document.
+ */
 #pragma once
 
 #include "EditorDocument.h"

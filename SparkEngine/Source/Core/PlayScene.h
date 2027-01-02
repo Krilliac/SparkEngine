@@ -1,3 +1,7 @@
+/**
+ * @file PlayScene.h
+ * @brief Describes the scene handed from the editor to a play session.
+ */
 #pragma once
 
 #include <filesystem>

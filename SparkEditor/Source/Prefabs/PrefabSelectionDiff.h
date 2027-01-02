@@ -1,3 +1,7 @@
+/**
+ * @file PrefabSelectionDiff.h
+ * @brief Compares selected scene entities with their prefab definitions.
+ */
 #pragma once
 
 #include "../Core/EditorDocument.h"

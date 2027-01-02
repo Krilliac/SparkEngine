@@ -90,7 +90,7 @@ namespace SparkEditor
 
     /// @brief Look up the command bound to Ctrl+Shift+F<number>. Invalid or unassigned keys have no command.
     [[nodiscard]] std::optional<EditorShortcut> FindEditorShortcut(const EditorPreferences& prefs,
-                                                                  int functionKey) noexcept;
+                                                                   int functionKey) noexcept;
 
     /// @brief Bind a function key (1..12) or clear a binding (0). Reject invalid or occupied keys without changes.
     bool SetEditorShortcut(EditorPreferences& prefs, EditorShortcut command, int functionKey) noexcept;

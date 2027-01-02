@@ -738,8 +738,7 @@ TEST(Wave11EditorWorkspace_EmptyGenreUsesModule)
 
 TEST(Wave11EditorWorkspace_RecentChipsAndMissingFilter)
 {
-    const auto matches = [](std::string_view text, bool hide, Category category)
-    {
+    const auto matches = [](std::string_view text, bool hide, Category category) {
         return Gallery::ProjectMatchesFilter("City", "Projects/Street", false, hide, text, category,
                                              Category::Action3D);
     };

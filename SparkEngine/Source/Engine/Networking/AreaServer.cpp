@@ -138,8 +138,7 @@ namespace Spark::Net
         { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
         if (!finiteVector(entity.position) || !finiteVector(entity.velocity) || !std::isfinite(entity.timestamp))
         {
-            SPARK_LOG_ERROR("AreaServer",
-                            "Area '%s' rejected migrating entity %u: non-finite migration state.",
+            SPARK_LOG_ERROR("AreaServer", "Area '%s' rejected migrating entity %u: non-finite migration state.",
                             m_config.areaName.c_str(), entity.networkID);
             return false;
         }

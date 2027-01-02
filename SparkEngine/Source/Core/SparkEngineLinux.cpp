@@ -359,13 +359,13 @@ int main(int argc, char* argv[])
 
     try
     {
-        if (!Spark::Standalone::Configure(
-                [=](const char* key) { return HasLinuxCommandLineFlag(argc, argv, key); },
-                [=]()
-                {
-                    const auto* file = FindLinuxCommandLineValue(argc, argv, "-verifyStandalone");
-                    return file ? std::filesystem::path(file) : std::filesystem::path{};
-                }))
+        if (!Spark::Standalone::Configure([=](const char* key) { return HasLinuxCommandLineFlag(argc, argv, key); },
+                                          [=]()
+                                          {
+                                              const auto* file =
+                                                  FindLinuxCommandLineValue(argc, argv, "-verifyStandalone");
+                                              return file ? std::filesystem::path(file) : std::filesystem::path{};
+                                          }))
         {
             std::fprintf(stderr, "Invalid standalone export or conflicting launch arguments.\n");
             return EXIT_FAILURE;

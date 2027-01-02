@@ -27,7 +27,8 @@ namespace SparkEditor
 
         ProcessLaunchResult LaunchEditorProcessImpl(const std::filesystem::path& exePath,
                                                     const std::wstring& commandLine,
-                                                    const std::filesystem::path& workingDir, bool ownProcessTree, bool inferManifest)
+                                                    const std::filesystem::path& workingDir, bool ownProcessTree,
+                                                    bool inferManifest)
         {
             ProcessLaunchResult result;
             std::wstring effectiveCommandLine = commandLine;

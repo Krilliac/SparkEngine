@@ -263,11 +263,11 @@ namespace SparkEditor
             // Limit the two scrolling panes so their children do not consume the details region.
             const bool showDetails = !m_selectedAsset.empty() ||
                                      ImGui::GetContentRegionAvail().y >= ImGui::GetTextLineHeightWithSpacing() * 13.f;
-            const float detailsHeight = showDetails
-                ? std::min(ImGui::GetContentRegionAvail().y * 0.45f,
-                           ImGui::GetTextLineHeightWithSpacing() * (m_selectedAsset.empty() ? 1.5f : 5.0f) +
-                               ImGui::GetStyle().WindowPadding.y * 2.0f)
-                : 0.f;
+            const float detailsHeight =
+                showDetails ? std::min(ImGui::GetContentRegionAvail().y * 0.45f,
+                                       ImGui::GetTextLineHeightWithSpacing() * (m_selectedAsset.empty() ? 1.5f : 5.0f) +
+                                           ImGui::GetStyle().WindowPadding.y * 2.0f)
+                            : 0.f;
             ImGui::BeginChild("AssetBrowserBody", ImVec2(0.0f, -detailsHeight));
             if (ImGui::BeginTable("AssetBrowserTable", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV))
             {
@@ -451,9 +451,9 @@ namespace SparkEditor
                     SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "Asset selected: %s", filename.c_str());
                     m_selectedAsset = asset;
                 }
-                const bool enter = activated && ImGui::IsItemFocused() &&
-                                   (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
-                                    ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+                const bool enter =
+                    activated && ImGui::IsItemFocused() &&
+                    (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
                 if (ext == ".spkmat" &&
                     (enter || (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))))
                 {

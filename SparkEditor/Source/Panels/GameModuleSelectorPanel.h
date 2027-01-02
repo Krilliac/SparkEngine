@@ -86,8 +86,8 @@ namespace SparkEditor
         std::string m_launchSelectionPath; ///< Path of the selection (survives refresh reordering)
         std::string m_scannedProject;
         bool m_explicitSelection = false;
-        OwnedEditorProcess m_gameProcess;  ///< Owns the launched SparkEngine process tree.
-        std::string m_launchStatus;        ///< Human-readable last-launch status line
+        OwnedEditorProcess m_gameProcess; ///< Owns the launched SparkEngine process tree.
+        std::string m_launchStatus;       ///< Human-readable last-launch status line
     };
 
 } // namespace SparkEditor

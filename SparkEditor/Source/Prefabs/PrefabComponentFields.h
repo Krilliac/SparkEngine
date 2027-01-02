@@ -1,3 +1,7 @@
+/**
+ * @file PrefabComponentFields.h
+ * @brief Reads and writes prefab component fields through the scene serialization interfaces.
+ */
 #pragma once
 
 #include "PrefabAsset.h"

@@ -44,10 +44,21 @@ namespace RPGLandmarks
          1.650f, Zone::Background, 0.730f, 0.830f, 0.950f, 0.000f, 5.500f, 8.800f, 2.300f},
     }};
 
-    inline constexpr Landmark Vista{
-        "RPG_VistaHarvestWindmill", "Assets/Models/RPG/Kit/rpg_harvest_windmill.obj",
-        -15.0f, 0.0f, 19.0f, 165.0f, 1.3f, Zone::Background,
-        1.0f, 0.94f, 0.82f, 0.0f, 3.35f, 9.55f, 3.1f};
+    inline constexpr Landmark Vista{"RPG_VistaHarvestWindmill",
+                                    "Assets/Models/RPG/Kit/rpg_harvest_windmill.obj",
+                                    -15.0f,
+                                    0.0f,
+                                    19.0f,
+                                    165.0f,
+                                    1.3f,
+                                    Zone::Background,
+                                    1.0f,
+                                    0.94f,
+                                    0.82f,
+                                    0.0f,
+                                    3.35f,
+                                    9.55f,
+                                    3.1f};
 
     // The runtime and framing tests use the same complete set, including the vista.
     inline constexpr std::array Showcase{Layout[0], Layout[1], Layout[2], Vista};

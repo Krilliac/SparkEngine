@@ -66,10 +66,9 @@ ShowcaseOutcome GameplayShowcase::GetOutcome() const
                 ++outcome.stageResolved;
             }
         }
-        outcome.stageCameraOwned =
-            m_stageCamera != UINT32_MAX &&
-            Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, m_stageCamera, owner) &&
-            Spark::NativeDiagnostics::WorldHasCamera(*world, m_stageCamera);
+        outcome.stageCameraOwned = m_stageCamera != UINT32_MAX &&
+                                   Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, m_stageCamera, owner) &&
+                                   Spark::NativeDiagnostics::WorldHasCamera(*world, m_stageCamera);
     }
 
     if (const auto* scenes = m_context ? m_context->GetTemplateSceneService() : nullptr)
@@ -88,8 +87,8 @@ ShowcaseOutcome GameplayShowcase::GetOutcome() const
 std::string GameplayShowcase::FormatStageOutcome(const ShowcaseOutcome& outcome)
 {
     return std::format("SPARK_SHOWCASE_STAGE world={} tracked={} live={} meshes={} camera={}",
-                       outcome.worldAttached ? 1 : 0, outcome.stageTracked, outcome.stageAlive,
-                       outcome.stageResolved, outcome.stageCameraOwned ? 1 : 0);
+                       outcome.worldAttached ? 1 : 0, outcome.stageTracked, outcome.stageAlive, outcome.stageResolved,
+                       outcome.stageCameraOwned ? 1 : 0);
 }
 
 std::string GameplayShowcase::FormatOutcome(const ShowcaseOutcome& outcome)

@@ -3872,7 +3872,7 @@ namespace
     struct ListedColourField
     {
         const char* name;
-        ThemeColor EditorThemeData::* member;
+        ThemeColor EditorThemeData::*member;
     };
 
     // Every ThemeColor member of EditorThemeData, listed independently of EditorTheme.cpp so a

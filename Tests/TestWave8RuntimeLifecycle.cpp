@@ -1300,7 +1300,8 @@ TEST(Wave8RuntimeLifecycle_AudioCrossEngineCompactionSweepDoesNotTouchForeignSou
     }
     for (int i = 130; i < 140; ++i)
     {
-        EXPECT_TRUE(Host::AudioIsSourcePlayingForSound(&engineA, handlesA[static_cast<std::size_t>(i)], "beep_a", true));
+        EXPECT_TRUE(
+            Host::AudioIsSourcePlayingForSound(&engineA, handlesA[static_cast<std::size_t>(i)], "beep_a", true));
     }
 
     engineA.Shutdown();

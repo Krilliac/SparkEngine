@@ -198,10 +198,9 @@ namespace Spark::Net
             for (const auto& [id, scope] : m_scopes)
             {
                 const double radius = scope.radius;
-                const std::string displayRadius =
-                    radius >= 0.0 && radius <= (std::numeric_limits<int>::max)()
-                        ? std::to_string(static_cast<int>(radius))
-                        : std::to_string(radius);
+                const std::string displayRadius = radius >= 0.0 && radius <= (std::numeric_limits<int>::max)()
+                                                      ? std::to_string(static_cast<int>(radius))
+                                                      : std::to_string(radius);
                 result += "  [" + std::to_string(id) + "] area=" + std::to_string(scope.areaId) +
                           " radius=" + displayRadius + " team=0x" + std::to_string(scope.teamMask) + "\n";
             }

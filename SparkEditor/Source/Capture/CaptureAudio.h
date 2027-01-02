@@ -1,3 +1,7 @@
+/**
+ * @file CaptureAudio.h
+ * @brief Mixes timed sound cues into the game view recording.
+ */
 #pragma once
 
 #include "GameViewRecorder.h"

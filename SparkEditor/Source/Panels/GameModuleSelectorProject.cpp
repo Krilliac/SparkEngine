@@ -84,8 +84,8 @@ namespace SparkEditor
         // If a module was deleted or moved, clear both forms of selection so
         // neither launch surface can hold a stale DLL path.
         m_launchSelection = -1;
-        const auto selected = LaunchContext::FindSelectedModuleIndex(
-            candidates, LaunchContext::PathFromUtf8(m_launchSelectionPath));
+        const auto selected =
+            LaunchContext::FindSelectedModuleIndex(candidates, LaunchContext::PathFromUtf8(m_launchSelectionPath));
         if (selected)
         {
             m_launchSelection = static_cast<int>(*selected);
@@ -133,8 +133,8 @@ namespace SparkEditor
                           ProjectPlay::NativeModule(descriptor->packageDirectory);
             }
         }
-        const auto selected = ProjectPlay::SelectModule(LaunchContext::PathFromUtf8(m_scannedProject), paths, error,
-                                                        target, starter);
+        const auto selected =
+            ProjectPlay::SelectModule(LaunchContext::PathFromUtf8(m_scannedProject), paths, error, target, starter);
         if (!selected)
             return false;
         m_launchSelection = static_cast<int>(*selected);
