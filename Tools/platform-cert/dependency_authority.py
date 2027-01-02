@@ -373,6 +373,13 @@ def default_platform_runtime() -> list[dict[str, Any]]:
             "justification": "MSVC C++ runtime; every MSVC-built Shipping binary links it.",
         },
         {
+            "name": "msvcp140_2.dll",
+            "versionPattern": msvc_pattern,
+            "source": "vcredist",
+            "requiredForRows": [],
+            "justification": "MSVC math runtime for three-argument std::hypot imported by SparkRuntime.dll and SparkEditor.exe.",
+        },
+        {
             "name": "vcruntime140.dll",
             "versionPattern": msvc_pattern,
             "source": "vcredist",
