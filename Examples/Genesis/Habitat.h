@@ -133,7 +133,8 @@ namespace Genesis::Alpine
 
     // The lip of each skirt is split into staggered boughs. Only the close
     // mesh adds the woody spine and sprays, retaining the same branch tips.
-    inline void Bough(const Model& mesh, V start, V tip, V side, V dir, Surface bark, Surface leaf, uint32_t seed)
+    inline void Bough(const Model& mesh, V start, V tip, V side, V dir, Surface bark, Surface leaf, uint32_t seed,
+                      bool pendant = false)
     {
         const V bend = (start + tip) * .5f - Y * (.14f * Sample(seed + 3)) + side * .033f;
         const V wood = side * .018f;
@@ -148,11 +149,73 @@ namespace Genesis::Alpine
             const V upturn = shoot + dir * .14f + Y * (.16f * Sample(seed + k + 43));
             mesh.Tri(node, upturn, shoot - fringe * .49f, leaf);
             mesh.Tri(node, upturn, shoot + fringe * .23f, Paint(3, Blend(leaf.tint, 0x98a75c, .19f)));
+            if (pendant)
+            {
+                // Draped secondary shoots give the spray depth when viewed edge-on.
+                const V fork = node + (upturn - node) * .53f;
+                const float drop = (.13f + .36f * Sample(seed + 105 + k)) * (1 - .4f * t);
+                const V tail = shoot + fringe * .25f - Y * drop;
+                mesh.Tri(fork, tail, shoot - dir * .12f, leaf);
+                mesh.Tri(fork, tail, upturn + dir * .05f, leaf);
+            }
         }
     }
 
-    inline void Pine(const Model& mesh, V base, float h, uint32_t seed, int lod)
+    enum class PineSite
     {
+        Forest,
+        Grove,
+        Landmark
+    };
+
+    // Keep the eight landmark crowns fixed through the entire approach. Across the
+    // surrounding 18 x 18 cells, each tree adds at most 78 triangles over the far mesh.
+    inline void TrailCrown(const Model& mesh, V base, V axis, float h, float width, float skirt, uint32_t seed, int lod,
+                           Surface bark, uint32_t green, bool landmark)
+    {
+        const int levels = lod < 2 ? 12 : 8;
+        const int sprays = lod < 2 ? 7 : 5;
+        const float spacing = h * (.965f - skirt) / levels;
+        for (int i = 0; i < levels; ++i)
+        {
+            const uint32_t ring = seed + uint32_t(i) * 701;
+            const float angle = Tau * Sample(ring + 60);
+            const float r = width * (1 - .88f * float(i) / levels) * (.93f + .22f * Sample(ring + 91));
+            for (int j = 0; j < sprays; ++j)
+            {
+                const uint32_t pick = ring + uint32_t(j) * 13;
+                const float phase = float(i) + .12f + .77f * Sample(pick + 2);
+                const float t = phase / levels;
+                const V dir = Radial(angle + Tau * (j + .43f * Sample(pick + 1)) / sprays);
+                const V side = Cross(dir, Y) * r;
+                const V start = base + axis * (h * skirt + phase * spacing);
+                const float sag = .24f + .29f * Sample(pick + 8) - .28f * t;
+                const V tip = start + dir * (r * (.72f + .44f * Sample(pick))) - Y * (r * sag);
+                const V mid = start + (tip - start) * .55f;
+                const V drape = mid - Y * (r * .21f + spacing * (.24f + .29f * Sample(pick + 5)));
+                const auto leaf = Paint(3, Blend(green, 0x889e53, .25f * t + .16f * Sample(pick + 4)));
+                mesh.Tri(start, tip, drape + side * .42f, leaf);
+                mesh.Tri(start, tip, drape - side * .37f, leaf);
+                if (lod <= 2)
+                    mesh.Tri(start, tip, mid + Y * (.12f * r + .24f * spacing) + side * .15f, leaf);
+                if (lod == 0)
+                    Bough(mesh, start, tip, side, dir * r, bark, leaf, pick, landmark);
+            }
+        }
+        // Short upright leaders replace the straight cap at the top.
+        for (int j = 0; j < 6; ++j)
+        {
+            const V dir = Radial(2.4f * j + Tau * Sample(seed + 46));
+            const V node = base + axis * (h * (.91f + .009f * j));
+            const V tip = base + axis * (h * (.974f + .0052f * j)) + dir * (width * (.13f - .02f * j));
+            mesh.Tri(node, tip, node + (dir + Y * .55f) * (.14f * width), Paint(3, Blend(green, 0x889e53, .26f)));
+        }
+    }
+
+    inline void Pine(const Model& mesh, V base, float h, uint32_t seed, int lod, PineSite site)
+    {
+        if (site == PineSite::Landmark && lod <= 5)
+            lod = 0;
         const float spread = Sample(seed + 7);
         const float width = (.142f + .093f * spread) * h;
         const V axis = Y + Radial(Tau * Sample(seed + 15)) * (.015f + .069f * Sample(seed + 16));
@@ -189,6 +252,12 @@ namespace Genesis::Alpine
             const V top = base + axis * (h * .96f);
             mesh.Tri(base - X * trunk, base + X * trunk, top, bark);
             mesh.Tri(base - Z * trunk, base + Z * trunk, top, bark);
+        }
+
+        if (site != PineSite::Forest && lod <= 5)
+        {
+            TrailCrown(mesh, base, axis, h, width, skirt, seed, lod, bark, green, site == PineSite::Landmark);
+            return;
         }
 
         // Decimate whole whorls first. The coarsest crowns cost eight triangles.
@@ -615,7 +684,8 @@ namespace Genesis::Alpine
                     if (grove + Sample(seed + 23) < .32f)
                         continue;
                     const float height = (7 + 14 * Sample(seed + 4) + 2 * grove) * (1 - .44f * Ramp(650, 1150, y));
-                    Pine(mesh, {a - x, y - .27f, b - z}, height, seed, lod);
+                    const bool trail = std::abs(a) < 72 && b >= -104 && b < 40;
+                    Pine(mesh, {a - x, y - .27f, b - z}, height, seed, lod, trail ? PineSite::Grove : PineSite::Forest);
                     ++trees;
                 }
             // Individual close-up specimens framing both sides of the bay.
@@ -623,7 +693,8 @@ namespace Genesis::Alpine
                               V{6.3f, 15, 24}, V{5.2f, 14, -8}, V{-5.1f, 12, -12}})
                 if (Owns(p.x, p.z))
                 {
-                    Pine(mesh, {p.x - x, Root(p.x, p.z) - .25f, p.z - z}, p.y, Cell(int(p.x), int(p.z)), lod);
+                    Pine(mesh, {p.x - x, Root(p.x, p.z) - .25f, p.z - z}, p.y, Cell(int(p.x), int(p.z)), lod,
+                         PineSite::Landmark);
                     ++trees;
                 }
         }

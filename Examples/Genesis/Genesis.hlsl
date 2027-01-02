@@ -111,7 +111,11 @@ float3 WaveNormal(float3 d, float2 p, float pixel, out float roughness)
     float amplitude = lerp(.031, .059, wind);
     float variance = .0013;
     float2 field = WeatherMap(p - float2(.77, -.26) * Time * Wind, 32).rg - .5;
-    float2 q = p + field * 4.3;
+    // Short crosswinds break long swell crests into irregular patches.
+    // Use a separate travelling field so ripples move across the swell.
+    float2 drift = float2(.47, .29) * Time * (.34 + .66 * Wind);
+    float2 chop = WeatherMap(p - drift, 5.6).rg - .5;
+    float2 q = p + field * 6.8 + chop * 1.48;
     float projected = 1 / max(.017, -d.y);
     [unroll] for (int i = 0; i < 9; ++i)
     {
@@ -127,6 +131,13 @@ float3 WaveNormal(float3 d, float2 p, float pixel, out float roughness)
         amplitude *= .922;
         k *= 1.976;
     }
+    float2 shortWind = WeatherMap(p + drift.yx * .63 + chop * .59, 1.85).rg - .5;
+    float2 ruffles = WeatherMap(p - drift * .47 + shortWind * .17, .39).rg - .5;
+    float2 keepBands = 1 - smoothstep(float2(.12,.024),float2(.92,.21),pixel * projected);
+    float exposure = (.78 + .51 * wind) * saturate(.63 + 1.7 * field.x);
+    slope += exposure * (.132 * chop * (1-smoothstep(.5,3.4,pixel*projected)) +
+                          .17 * shortWind * keepBands.x + .19 * ruffles * keepBands.y);
+    variance += exposure * exposure * dot(float2(.00053,.00065),1-keepBands*keepBands);
     roughness = sqrt(variance);
     slope *= .94 + .57 * field.y;
     return normalize(float3(-slope.x, 1, -slope.y));
