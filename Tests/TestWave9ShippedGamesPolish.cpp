@@ -11,6 +11,7 @@
 #include "TestFramework.h"
 
 #if defined(SPARK_TEST_HAS_GAME_MODULES)
+#include "Fixtures/ScopedUnboundedFileSize.h"
 #include "TF120PeerProcess.h"
 #include "Persistence/TFWorldSave.h"
 #include <Spark/JsonUtils.h>
@@ -117,6 +118,14 @@ namespace
     {
         const std::u8string utf8 = path.generic_u8string();
         return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
+    }
+
+    bool LoadShippedModule(ModuleManager& manager, const fs::path& path)
+    {
+        // Staging an instrumented module can exceed the sanitizer wrapper's 16 MiB file limit.
+        // Restore the limit before initialization, including in the cold-start peer.
+        const SparkTestFixtures::ScopedUnboundedFileSize fileSizeLimit;
+        return manager.LoadModule(PathToUtf8(path));
     }
 
     struct ScopedWorkingDirectory final
@@ -405,7 +414,7 @@ namespace
 
         ModuleManager manager{};
         ManagerScope managerScope{manager, &env};
-        ASSERT_TRUE(manager.LoadModule(PathToUtf8(modulePath)));
+        ASSERT_TRUE(LoadShippedModule(manager, modulePath));
 
         const auto loaded = manager.GetModulePathsAndNames();
         ASSERT_EQ(loaded.size(), std::size_t{1});
@@ -514,7 +523,7 @@ namespace
 
         ModuleManager manager{};
         ManagerScope managerScope{manager, &env};
-        ASSERT_TRUE(manager.LoadModule(PathToUtf8(modulePath)));
+        ASSERT_TRUE(LoadShippedModule(manager, modulePath));
 
         const auto loaded = manager.GetModulePathsAndNames();
         ASSERT_EQ(loaded.size(), std::size_t{1});
@@ -665,7 +674,7 @@ TEST(Wave9ShippedGamesPolish_AllElevenModuleBinariesExportSdkV17)
 
         ModuleManager manager{};
         ManagerScope managerScope{manager};
-        ASSERT_TRUE(manager.LoadModule(PathToUtf8(modulePath)));
+        ASSERT_TRUE(LoadShippedModule(manager, modulePath));
 
         const auto loaded = manager.GetModulePathsAndNames();
         ASSERT_EQ(loaded.size(), std::size_t{1});
@@ -697,7 +706,7 @@ TEST(Wave9ShippedGamesPolish_AllElevenModulesNullContextAndUnloadedNoOpSafety)
 
         ModuleManager manager{};
         ManagerScope managerScope{manager};
-        ASSERT_TRUE(manager.LoadModule(PathToUtf8(modulePath)));
+        ASSERT_TRUE(LoadShippedModule(manager, modulePath));
 
         const auto loaded = manager.GetModulePathsAndNames();
         ASSERT_EQ(loaded.size(), std::size_t{1});
@@ -807,7 +816,7 @@ TEST(Wave17MMOFPS_ColdStartCreatesBothSaveLeases)
     ModuleTestHost env(spec);
     ModuleManager manager;
     ManagerScope scope{manager, &env};
-    ASSERT_TRUE(manager.LoadModule(PathToUtf8(ResolveModuleBinaryPath(spec.targetName))));
+    ASSERT_TRUE(LoadShippedModule(manager, ResolveModuleBinaryPath(spec.targetName)));
     ASSERT_TRUE(manager.InitializeAll(&env.context));
     ASSERT_TRUE(fs::is_directory(root));
 
@@ -909,7 +918,7 @@ TEST(Wave9ShippedGamesPolish_MMOFPSRedundantLoadHonorsFailedCheckpoint)
     ModuleTestHost env(spec);
     ModuleManager manager;
     ManagerScope scope{manager, &env};
-    ASSERT_TRUE(manager.LoadModule(PathToUtf8(ResolveModuleBinaryPath(spec.targetName))));
+    ASSERT_TRUE(LoadShippedModule(manager, ResolveModuleBinaryPath(spec.targetName)));
     const auto loaded = manager.GetModulePathsAndNames();
     ASSERT_EQ(loaded.size(), size_t{1});
     auto* mod = manager.GetModule(loaded.front().first);
@@ -1044,7 +1053,7 @@ TEST(Wave9ShippedGamesPolish_AllElevenModulesPostUnloadCallbackNoOpSafety)
 
         ModuleManager manager{};
         ManagerScope managerScope{manager, &env};
-        ASSERT_TRUE(manager.LoadModule(PathToUtf8(modulePath)));
+        ASSERT_TRUE(LoadShippedModule(manager, modulePath));
 
         const auto loaded = manager.GetModulePathsAndNames();
         ASSERT_EQ(loaded.size(), std::size_t{1});
@@ -1142,7 +1151,7 @@ TEST(Wave9ShippedGamesPolish_PauseResumeAndExtremeDtClampingStability)
 
         ModuleManager manager{};
         ManagerScope managerScope{manager, &env};
-        ASSERT_TRUE(manager.LoadModule(PathToUtf8(modulePath)));
+        ASSERT_TRUE(LoadShippedModule(manager, modulePath));
 
         const auto loaded = manager.GetModulePathsAndNames();
         ASSERT_EQ(loaded.size(), std::size_t{1});
@@ -1207,7 +1216,7 @@ TEST(Wave9ShippedGamesPolish_MultiCycleHotReloadRegistryZeroDrift)
         {
             ModuleManager manager{};
             ManagerScope managerScope{manager, &env};
-            ASSERT_TRUE(manager.LoadModule(PathToUtf8(modulePath)));
+            ASSERT_TRUE(LoadShippedModule(manager, modulePath));
             ASSERT_TRUE(manager.InitializeAll(&env.context));
 
             manager.UpdateAll(0.016f);

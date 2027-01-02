@@ -21,6 +21,7 @@
 #include <sstream>
 
 #ifdef SPARK_TEST_HAS_IMGUI
+#include "Fixtures/ScopedUnboundedFileSize.h"
 #include "../SparkEditor/Source/LevelStreaming/LevelStreamingSystem.h"
 #include "../SparkEditor/Source/Terrain/TerrainEditor.h"
 #include "Graphics/TerrainAssetFormat.h"
@@ -808,7 +809,13 @@ TEST(Wave10EditorDesign_StreamingRejectsDirectoriesAndOversizedFiles)
     Wave10ScratchDirectory scratch;
     const std::string oversized = scratch.File("oversized.scene");
     WriteWave10Bytes(oversized, {'x'});
-    std::filesystem::resize_file(oversized, 64u * 1024u * 1024u + 1u);
+    constexpr auto oversizedBytes = 64u * 1024u * 1024u + 1u;
+    {
+        // Only growing the fixture exceeds the sanitizer wrapper's 16 MiB soft limit.
+        const SparkTestFixtures::ScopedUnboundedFileSize fileSizeLimit;
+        std::filesystem::resize_file(oversized, oversizedBytes);
+    }
+    ASSERT_EQ(std::filesystem::file_size(oversized), oversizedBytes);
     for (const auto& path : {scratch.path.string(), oversized})
     {
         SparkEditor::LevelStreamingSystem streaming;

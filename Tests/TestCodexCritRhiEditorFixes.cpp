@@ -1,4 +1,5 @@
 #include "TestFramework.h"
+#include "Fixtures/ScopedUnboundedFileSize.h"
 
 #include "Core/EngineContext.h"
 #include "Engine/ECS/Components.h"
@@ -41,6 +42,8 @@ namespace
 
     void WriteOversizedFile(const fs::path& path, size_t limit)
     {
+        // The registry fixture exceeds the sanitizer wrapper's 16 MiB soft limit.
+        const SparkTestFixtures::ScopedUnboundedFileSize fileSizeLimit;
         std::ofstream out(path, std::ios::binary);
         out.seekp(static_cast<std::streamoff>(limit));
         out.put(' ');

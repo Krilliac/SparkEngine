@@ -10,6 +10,7 @@
 #include "../GameModules/SparkGameFPS/Source/Game/FPSTrainingKitPlacements.h"
 #ifdef SPARK_TEST_HAS_GAME_MODULES
 #include "Core/ModuleManager.h"
+#include "Fixtures/ScopedUnboundedFileSize.h"
 #endif
 #include "../GameModules/SparkGame/Source/Core/GameplayShowcase.h"
 #include "../GameModules/SparkGameMMOFPS/Source/World/TFOutpostShowcase.h"
@@ -1199,7 +1200,11 @@ TEST(Wave12BlenderAction_ProductionModulesAdvertiseSdk17)
         ASSERT_TRUE(Wave12Action::fs::is_regular_file(path));
         const auto utf8 = path.generic_u8string();
         ModuleManager manager;
-        ASSERT_TRUE(manager.LoadModule(std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size())));
+        {
+            // Staging an instrumented module can exceed the sanitizer wrapper's 16 MiB file limit.
+            const SparkTestFixtures::ScopedUnboundedFileSize fileSizeLimit;
+            ASSERT_TRUE(manager.LoadModule(std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size())));
+        }
         const auto loaded = manager.GetModulePathsAndNames();
         ASSERT_EQ(loaded.size(), size_t{1});
         const auto* module = manager.GetModule(loaded.front().first);

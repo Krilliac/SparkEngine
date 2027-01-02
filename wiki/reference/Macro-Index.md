@@ -872,7 +872,7 @@
 | `Json` | alias | Tests | [TestWave10BlenderFantasyWorlds.cpp:L36](../../Tests/TestWave10BlenderFantasyWorlds.cpp#L36) |  |
 | `Json` | alias | Tests | [TestWave11BlenderActionLandmarks.cpp:L54](../../Tests/TestWave11BlenderActionLandmarks.cpp#L54) |  |
 | `Json` | alias | Tests | [TestWave11BlenderFantasyLandmarks.cpp:L39](../../Tests/TestWave11BlenderFantasyLandmarks.cpp#L39) |  |
-| `Json` | alias | Tests | [TestWave12BlenderActionPolish.cpp:L61](../../Tests/TestWave12BlenderActionPolish.cpp#L61) |  |
+| `Json` | alias | Tests | [TestWave12BlenderActionPolish.cpp:L62](../../Tests/TestWave12BlenderActionPolish.cpp#L62) |  |
 | `Json` | alias | Tests | [TestWave12BlenderFantasyPolish.cpp:L30](../../Tests/TestWave12BlenderFantasyPolish.cpp#L30) |  |
 | `JSONObject` | alias | SparkEditor | [SceneJSONReader.cpp:L111](../../SparkEditor/Source/SceneSystem/SceneJSONReader.cpp#L111) |  |
 | `Key` | alias | SparkAssetPipelineCore | [MeshOptimizeProcessor.cpp:L123](../../SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp#L123) |  |
@@ -950,7 +950,7 @@
 | `Mesh` | alias | Examples | [Kit.h:L24](../../Examples/Inferno/Kit.h#L24) |  |
 | `Mesh` | alias | Examples | [Kit.h:L24](../../Examples/Ironclad/Kit.h#L24) |  |
 | `Mesh` | alias | Examples | [Villa.h:L25](../../Examples/Sanctuary/Villa.h#L25) |  |
-| `Mesh` | alias | Tests | [TestWave12BlenderActionPolish.cpp:L161](../../Tests/TestWave12BlenderActionPolish.cpp#L161) |  |
+| `Mesh` | alias | Tests | [TestWave12BlenderActionPolish.cpp:L162](../../Tests/TestWave12BlenderActionPolish.cpp#L162) |  |
 | `Mesh` | alias | Tests | [TestWave14RtsBattlefield.cpp:L37](../../Tests/TestWave14RtsBattlefield.cpp#L37) |  |
 | `Mesh` | alias | Tests | [TestWave17Ashveil.cpp:L29](../../Tests/TestWave17Ashveil.cpp#L29) |  |
 | `Mesh` | alias | Tests | [TestWave18Copperline.cpp:L24](../../Tests/TestWave18Copperline.cpp#L24) |  |

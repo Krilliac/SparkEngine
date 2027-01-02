@@ -278,7 +278,9 @@ namespace
         static thread_local unsigned viewsDestroyed;
         static thread_local unsigned chainsDestroyed;
         static thread_local unsigned failAfter;
+        static thread_local bool wrongOwner;
         viewsCreated = viewsDestroyed = chainsDestroyed = 0;
+        wrongOwner = false;
         failAfter = failOnResize ? 3 : 1;
 
         Dispatch dispatch;
@@ -342,8 +344,10 @@ namespace
             return VK_SUCCESS;
         };
         device.CreateImageView =
-            [](VkDevice, const VkImageViewCreateInfo* info, const VkAllocationCallbacks*, VkImageView* view)
+            [](VkDevice owner, const VkImageViewCreateInfo* info, const VkAllocationCallbacks*, VkImageView* view)
         {
+            if (owner != reinterpret_cast<VkDevice>(&deviceToken))
+                wrongOwner = true;
             if (viewsCreated == failAfter)
             {
                 return VK_ERROR_OUT_OF_DEVICE_MEMORY;
@@ -352,15 +356,22 @@ namespace
             *view = reinterpret_cast<VkImageView>(info->image);
             return VK_SUCCESS;
         };
-        device.DestroyImageView = [](VkDevice, VkImageView, const VkAllocationCallbacks*) { ++viewsDestroyed; };
+        device.DestroyImageView = [](VkDevice owner, VkImageView, const VkAllocationCallbacks*)
+        {
+            if (owner != reinterpret_cast<VkDevice>(&deviceToken))
+                wrongOwner = true;
+            ++viewsDestroyed;
+        };
 
         Spark::RHI::RHISwapChainDesc desc{};
         desc.vsync = true;
         Spark::RHI::Vulkan::QueueFamilyIndices families{};
         families.graphicsFamily = families.presentFamily = 0;
         {
-            Spark::RHI::Vulkan::VulkanSwapChain chain(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE,
-                                                      desc, families, VK_NULL_HANDLE, &instance, &device);
+            // VulkanTexture skips destruction for a null device. Use the same parent as the mock dispatch.
+            const VkDevice fakeDevice = reinterpret_cast<VkDevice>(&deviceToken);
+            Spark::RHI::Vulkan::VulkanSwapChain chain(VK_NULL_HANDLE, fakeDevice, VK_NULL_HANDLE, VK_NULL_HANDLE, desc,
+                                                      families, VK_NULL_HANDLE, &instance, &device);
             if (failOnResize)
             {
                 ASSERT_TRUE(chain.IsValid());
@@ -371,6 +382,8 @@ namespace
             EXPECT_EQ(viewsDestroyed, failAfter);
             EXPECT_EQ(chainsDestroyed, failOnResize ? 2u : 1u);
         }
+        EXPECT_FALSE(wrongOwner);
+        EXPECT_EQ(viewsCreated, failAfter);
         EXPECT_EQ(viewsDestroyed, viewsCreated);
         EXPECT_EQ(chainsDestroyed, failOnResize ? 2u : 1u);
     }
