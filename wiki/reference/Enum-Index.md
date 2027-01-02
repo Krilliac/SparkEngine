@@ -537,7 +537,7 @@
 | `Mode` | enum | SparkEngine | [AdvancedPlacementComponents.h:L215](../../SparkEngine/Source/Engine/ECS/Components/AdvancedPlacementComponents.h#L215) | Enables ragdoll physics on a skeletal mesh entity. |
 | `Mode` | enum | SparkEngine | [PlacementComponents.h:L35](../../SparkEngine/Source/Engine/ECS/Components/PlacementComponents.h#L35) | Applies wind force to particles, vegetation, and cloth within range. |
 | `Mode` | enum | SparkEngine | [NetworkTrustStore.h:L104](../../SparkEngine/Source/Engine/Networking/NetworkTrustStore.h#L104) | Which server keys a client accepts. |
-| `Mode` | enum | SparkEngine | [FreezeSystem.h:L35](../../SparkEngine/Source/Engine/SaveSystem/FreezeSystem.h#L35) |  |
+| `Mode` | enum | SparkEngine | [FreezeSystem.h:L36](../../SparkEngine/Source/Engine/SaveSystem/FreezeSystem.h#L36) |  |
 | `Mode` | enum | SparkInstaller | [InstallerContext.h:L12](../../SparkInstaller/src/InstallerContext.h#L12) |  |
 | `Mode` | enum | Tests | [TestFreezeSystem.cpp:L18](../../Tests/TestFreezeSystem.cpp#L18) |  |
 | `ModScriptScan` | enum | SparkEngine | [ModSystemLifecycle.cpp:L46](../../SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp#L46) |  |

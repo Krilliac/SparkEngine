@@ -12,6 +12,7 @@
 #include "Utils/JsonUtils.h"
 #include "Utils/LogMacros.h"
 
+#include <iterator>
 #include <charconv>
 #include <cmath>
 #include <optional>
@@ -218,7 +219,7 @@ namespace Spark::Gameplay
                 return;
             }
             char buffer[32];
-            const auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer), value);
+            const auto [end, error] = std::to_chars(std::begin(buffer), std::end(buffer), value);
             if (error != std::errc{})
             {
                 out << "null";

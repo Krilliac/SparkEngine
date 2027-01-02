@@ -479,10 +479,10 @@
 | `BillboardComponent` | struct | SparkEngine | [PlacementComponents.h:L320](../../SparkEngine/Source/Engine/ECS/Components/PlacementComponents.h#L320) | Renders a textured quad that always faces the camera. |
 | `BillboardData` | struct | SparkEditor | [SceneFileTypes.h:L824](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L824) | Billboard scene data (always-face-camera sprite) |
 | `BinaryReader` | class | SparkEngine | [AssetMigration.h:L49](../../SparkEngine/Source/Core/AssetMigration.h#L49) |  |
-| `BinaryReader` | class | SparkEngine | [Serializer.h:L221](../../SparkEngine/Source/Utils/Serializer.h#L221) | Sequential binary deserializer that reads from a byte buffer. |
+| `BinaryReader` | class | SparkEngine | [Serializer.h:L222](../../SparkEngine/Source/Utils/Serializer.h#L222) | Sequential binary deserializer that reads from a byte buffer. |
 | `BinaryReader` | class | SparkEngine | [TelemetrySpoolFormat.cpp:L52](../../SparkEngine/Source/Utils/TelemetrySpoolFormat.cpp#L52) |  |
 | `BinaryWriter` | class | SparkEngine | [AssetMigration.h:L50](../../SparkEngine/Source/Core/AssetMigration.h#L50) |  |
-| `BinaryWriter` | class | SparkEngine | [Serializer.h:L119](../../SparkEngine/Source/Utils/Serializer.h#L119) | Append-only binary serializer that writes into a growable byte buffer. |
+| `BinaryWriter` | class | SparkEngine | [Serializer.h:L120](../../SparkEngine/Source/Utils/Serializer.h#L120) | Append-only binary serializer that writes into a growable byte buffer. |
 | `Binding` | struct | SparkEngine | [EngineSdkDiagnostics.cpp:L809](../../SparkEngine/Source/Core/EngineSdkDiagnostics.cpp#L809) |  |
 | `Binding` | struct | SparkEngine | [EngineSdkNative.cpp:L732](../../SparkEngine/Source/Core/EngineSdkNative.cpp#L732) |  |
 | `Binding` | struct | SparkEngine | [ModuleBindingSlot.h:L36](../../SparkEngine/Source/Core/ModuleBindingSlot.h#L36) |  |
@@ -1280,7 +1280,7 @@
 | `DecalSystemTest` | class | Tests | [TestECSystemSpecialized.cpp:L162](../../Tests/TestECSystemSpecialized.cpp#L162) |  |
 | `DecodeBlockMember` | struct | Tests | [TestWave10RenderingAndShaders.cpp:L40](../../Tests/TestWave10RenderingAndShaders.cpp#L40) |  |
 | `DecodedRejection` | struct | Tests | [TestSessionCompatibilityReal.cpp:L33](../../Tests/TestSessionCompatibilityReal.cpp#L33) |  |
-| `DecodedRequest` | struct | SparkGateway | [GatewayAreaControl.cpp:L627](../../SparkGateway/src/GatewayAreaControl.cpp#L627) |  |
+| `DecodedRequest` | struct | SparkGateway | [GatewayAreaControl.cpp:L628](../../SparkGateway/src/GatewayAreaControl.cpp#L628) |  |
 | `Decor` | struct | Tests | [TestWave17Ashveil.cpp:L32](../../Tests/TestWave17Ashveil.cpp#L32) |  |
 | `Decor` | struct | Tests | [TestWave18Copperline.cpp:L27](../../Tests/TestWave18Copperline.cpp#L27) |  |
 | `DecorCanvasArt` | struct | SparkEditor | [DecorLayoutEditorCanvas.cpp:L43](../../SparkEditor/Source/Panels/DecorLayoutEditorCanvas.cpp#L43) |  |
@@ -1706,7 +1706,7 @@
 | `ExhibitProp` | struct | GameModules | [GameplayShowcase.cpp:L858](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L858) |  |
 | `existing` | struct | SparkDaemon | [DaemonServer.cpp:L424](../../SparkDaemon/src/DaemonServer.cpp#L424) |  |
 | `existing` | struct | SparkEngine | [SceneManager.cpp:L399](../../SparkEngine/Source/SceneManager/SceneManager.cpp#L399) |  |
-| `existing` | struct | SparkGateway | [GatewayAreaControl.cpp:L339](../../SparkGateway/src/GatewayAreaControl.cpp#L339) |  |
+| `existing` | struct | SparkGateway | [GatewayAreaControl.cpp:L340](../../SparkGateway/src/GatewayAreaControl.cpp#L340) |  |
 | `Expectation` | struct | Tests | [TestShaderCompilerReal.cpp:L424](../../Tests/TestShaderCompilerReal.cpp#L424) |  |
 | `ExpectedObj` | struct | Tests | [TestENG220ObjImportReal.cpp:L54](../../Tests/TestENG220ObjImportReal.cpp#L54) |  |
 | `ExpectedServerKey` | struct | SparkEngine | [NetworkTrustStore.h:L159](../../SparkEngine/Source/Engine/Networking/NetworkTrustStore.h#L159) | The key a client must require from a server, and whether it comes from first use. |
@@ -1940,14 +1940,14 @@
 | `FrameTimeSample` | struct | SparkEngine | [DebugOverlay.h:L88](../../SparkEngine/Source/Utils/DebugOverlay.h#L88) | Frame time sample for mini-graph |
 | `FrameTimingHistory` | struct | SparkEngine | [Profiler.h:L64](../../SparkEngine/Source/Utils/Profiler.h#L64) | Frame timing history for graphs |
 | `Framing` | struct | SparkEditor | [SceneSelection.h:L156](../../SparkEditor/Source/Panels/SceneSelection.h#L156) |  |
-| `FreezeBuffer` | class | SparkEngine | [FreezeSystem.h:L32](../../SparkEngine/Source/Engine/SaveSystem/FreezeSystem.h#L32) | Binary serialization buffer with tag validation markers. |
+| `FreezeBuffer` | class | SparkEngine | [FreezeSystem.h:L33](../../SparkEngine/Source/Engine/SaveSystem/FreezeSystem.h#L33) | Binary serialization buffer with tag validation markers. |
 | `FreezeDetector` | class | SparkEngine | [FreezeDetector.h:L108](../../SparkEngine/Source/Utils/FreezeDetector.h#L108) | Singleton watchdog that monitors main-loop liveness |
 | `FreezeDetector` | class | Tests | [TestFreezeDetector.cpp:L54](../../Tests/TestFreezeDetector.cpp#L54) |  |
 | `FreezeDetectorConfig` | struct | SparkEngine | [FreezeDetector.h:L49](../../SparkEngine/Source/Utils/FreezeDetector.h#L49) | Configuration for the freeze detection watchdog |
 | `FreezeDetectorConfig` | struct | Tests | [TestFreezeDetector.cpp:L31](../../Tests/TestFreezeDetector.cpp#L31) |  |
 | `FreezeDetectorStatus` | struct | SparkEngine | [FreezeDetector.h:L90](../../SparkEngine/Source/Utils/FreezeDetector.h#L90) | Snapshot of freeze detector status for diagnostics |
 | `FreezeDetectorStatus` | struct | Tests | [TestFreezeDetector.cpp:L43](../../Tests/TestFreezeDetector.cpp#L43) |  |
-| `FreezeSystem` | class | SparkEngine | [FreezeSystem.h:L247](../../SparkEngine/Source/Engine/SaveSystem/FreezeSystem.h#L247) | Registry and orchestrator for per-subsystem freeze/thaw operations. |
+| `FreezeSystem` | class | SparkEngine | [FreezeSystem.h:L248](../../SparkEngine/Source/Engine/SaveSystem/FreezeSystem.h#L248) | Registry and orchestrator for per-subsystem freeze/thaw operations. |
 | `FreshDetectorScope` | struct | Tests | [TestPrototypeModuleKitReal.cpp:L185](../../Tests/TestPrototypeModuleKitReal.cpp#L185) |  |
 | `FreshDirectory` | struct | SparkEditor | [StandaloneExport.cpp:L406](../../SparkEditor/Source/Panels/StandaloneExport.cpp#L406) |  |
 | `FriendInfo` | struct | SparkEngine | [OnlineServices.h:L118](../../SparkEngine/Source/Engine/OnlineServices/OnlineServices.h#L118) | Friend list entry |
@@ -2393,7 +2393,7 @@
 | `IEngineContext` | class | SparkSDK | [IEngineContext.h:L131](../../SparkSDK/Include/Spark/IEngineContext.h#L131) |  |
 | `IEngineContext` | class | SparkSDK | [NativeDiagnostics.h:L27](../../SparkSDK/Include/Spark/NativeDiagnostics.h#L27) |  |
 | `IFPSWeatherPort` | class | GameModules | [FPSWeatherPort.h:L21](../../GameModules/SparkGameFPS/Source/Game/FPSWeatherPort.h#L21) |  |
-| `IFreezable` | class | SparkEngine | [FreezeSystem.h:L227](../../SparkEngine/Source/Engine/SaveSystem/FreezeSystem.h#L227) | Interface for subsystems that participate in save state serialization. |
+| `IFreezable` | class | SparkEngine | [FreezeSystem.h:L228](../../SparkEngine/Source/Engine/SaveSystem/FreezeSystem.h#L228) | Interface for subsystems that participate in save state serialization. |
 | `IGameModule` | class | SparkEngine | [IGameModule.h:L30](../../SparkEngine/Source/Core/IGameModule.h#L30) | Abstract interface for game modules loaded by the engine |
 | `IGameModule` | class | SparkEngine | [ModuleManager.h:L33](../../SparkEngine/Source/Core/ModuleManager.h#L33) |  |
 | `IGameModule` | class | SparkEngine | [SparkEngine.h:L29](../../SparkEngine/Source/Core/SparkEngine.h#L29) |  |
@@ -2817,7 +2817,7 @@
 | `ListedColourField` | struct | Tests | [TestEditorSubsystems.cpp:L3872](../../Tests/TestEditorSubsystems.cpp#L3872) |  |
 | `Listener` | struct | Examples | [CameraPath.h:L9](../../Examples/Tempest/CameraPath.h#L9) |  |
 | `ListenerState` | struct | Tests | [TestAudioEngine.cpp:L28](../../Tests/TestAudioEngine.cpp#L28) |  |
-| `listenerStatus` | struct | SparkGateway | [GatewayAreaControl.cpp:L383](../../SparkGateway/src/GatewayAreaControl.cpp#L383) |  |
+| `listenerStatus` | struct | SparkGateway | [GatewayAreaControl.cpp:L384](../../SparkGateway/src/GatewayAreaControl.cpp#L384) |  |
 | `LitScene` | struct | Tests | [TestRHI210D3D11FrameGoldenReal.cpp:L266](../../Tests/TestRHI210D3D11FrameGoldenReal.cpp#L266) |  |
 | `LitVertex` | struct | Tests | [TestRHI240OpenGLGoldenReal.cpp:L658](../../Tests/TestRHI240OpenGLGoldenReal.cpp#L658) |  |
 | `LiveAgentEntry` | struct | SparkEngine | [AISystem.h:L410](../../SparkEngine/Source/Engine/AI/AISystem.h#L410) |  |
@@ -3074,7 +3074,7 @@
 | `metadata` | struct | SparkDaemon | [OrchestratorIdentity.cpp:L156](../../SparkDaemon/src/OrchestratorIdentity.cpp#L156) |  |
 | `metadata` | struct | SparkDaemon | [OrchestratorIdentity.cpp:L182](../../SparkDaemon/src/OrchestratorIdentity.cpp#L182) |  |
 | `metadata` | struct | SparkEngine | [CrashHandler.cpp:L2371](../../SparkEngine/Source/Utils/CrashHandler.cpp#L2371) |  |
-| `metadata` | struct | SparkGateway | [GatewayAreaControl.cpp:L1391](../../SparkGateway/src/GatewayAreaControl.cpp#L1391) |  |
+| `metadata` | struct | SparkGateway | [GatewayAreaControl.cpp:L1392](../../SparkGateway/src/GatewayAreaControl.cpp#L1392) |  |
 | `MetalArgumentBuffer` | class | SparkEngine | [MetalDevice.h:L319](../../SparkEngine/Source/Graphics/RHI/Metal/MetalDevice.h#L319) | Wraps a Metal argument buffer for bindless resource binding. |
 | `MetalBuffer` | class | SparkEngine | [MetalDevice.h:L161](../../SparkEngine/Source/Graphics/RHI/Metal/MetalDevice.h#L161) |  |
 | `MetalCommandList` | class | SparkEngine | [MetalDevice.h:L377](../../SparkEngine/Source/Graphics/RHI/Metal/MetalDevice.h#L377) |  |
@@ -3577,7 +3577,7 @@
 | `OwnedSceneDirectory` | class | Tests | [TestFPSGameCameraReloadReal.cpp:L58](../../Tests/TestFPSGameCameraReloadReal.cpp#L58) |  |
 | `Owner` | struct | Tests | [TestWave21Editor.cpp:L24](../../Tests/TestWave21Editor.cpp#L24) |  |
 | `OwnerOnlySecurity` | class | SparkDaemon | [DaemonServer.cpp:L119](../../SparkDaemon/src/DaemonServer.cpp#L119) |  |
-| `OwnerOnlySecurity` | class | SparkGateway | [GatewayAreaControl.cpp:L202](../../SparkGateway/src/GatewayAreaControl.cpp#L202) |  |
+| `OwnerOnlySecurity` | class | SparkGateway | [GatewayAreaControl.cpp:L203](../../SparkGateway/src/GatewayAreaControl.cpp#L203) |  |
 | `OwnerProbe` | struct | SparkEngine | [EngineSdkDiagnostics.cpp:L1680](../../SparkEngine/Source/Core/EngineSdkDiagnostics.cpp#L1680) |  |
 | `OWPlayerController` | class | GameModules | [SparkGameOpenWorld.h:L26](../../GameModules/SparkGameOpenWorld/Source/Core/SparkGameOpenWorld.h#L26) |  |
 | `OWPlayerController` | class | GameModules | [OWPlayerController.h:L50](../../GameModules/SparkGameOpenWorld/Source/Player/OWPlayerController.h#L50) | Player movement and interaction controller for the open world |
@@ -3681,7 +3681,7 @@
 | `PathResult` | struct | SparkEngine | [NavMeshTypes.h:L280](../../SparkEngine/Source/Engine/AI/NavMeshTypes.h#L280) | Result returned by `NavMeshQuery::FindPath()`. |
 | `PathResult` | struct | Tests | [TestNavMesh.cpp:L90](../../Tests/TestNavMesh.cpp#L90) |  |
 | `PathResult` | struct | Tests | [TestPathCache.cpp:L21](../../Tests/TestPathCache.cpp#L21) |  |
-| `pathStatus` | struct | SparkGateway | [GatewayAreaControl.cpp:L382](../../SparkGateway/src/GatewayAreaControl.cpp#L382) |  |
+| `pathStatus` | struct | SparkGateway | [GatewayAreaControl.cpp:L383](../../SparkGateway/src/GatewayAreaControl.cpp#L383) |  |
 | `Patrol` | class | Templates | [BreakwaterPatrol.h:L15](../../Templates/FPSStarter/Source/BreakwaterPatrol.h#L15) |  |
 | `PatrolGenerator` | struct | SparkEngine | [MovementSystem.h:L245](../../SparkEngine/Source/Engine/AI/MovementSystem.h#L245) | Patrol along a series of waypoints. |
 | `PatrolWaypoint` | struct | GameModules | [RPGNPCSystem.h:L54](../../GameModules/SparkGameRPG/Source/NPC/RPGNPCSystem.h#L54) | Patrol waypoint for NPCs in patrol behavior |
@@ -4072,7 +4072,7 @@
 | `PrefabEntry` | struct | SparkEditor | [ObjectPlacementPanel.h:L54](../../SparkEditor/Source/Panels/ObjectPlacementPanel.h#L54) |  |
 | `PrefabFileHeader` | struct | SparkEngine | [RuntimePrefab.h:L271](../../SparkEngine/Source/Engine/ECS/RuntimePrefab.h#L271) | Simple asset file header written before prefab data. |
 | `PrefabInstance` | struct | SparkEditor | [PrefabManager.h:L29](../../SparkEditor/Source/Prefabs/PrefabManager.h#L29) | Tracks a prefab instance in the scene |
-| `PrefabLineReader` | class | SparkEditor | [PrefabTextFormat.cpp:L41](../../SparkEditor/Source/Prefabs/PrefabTextFormat.cpp#L41) |  |
+| `PrefabLineReader` | class | SparkEditor | [PrefabTextFormat.cpp:L42](../../SparkEditor/Source/Prefabs/PrefabTextFormat.cpp#L42) |  |
 | `PrefabManager` | class | SparkEditor | [PrefabManager.h:L42](../../SparkEditor/Source/Prefabs/PrefabManager.h#L42) | Manages prefab assets and their instances |
 | `PrefabOverride` | struct | SparkEditor | [PrefabAsset.h:L46](../../SparkEditor/Source/Prefabs/PrefabAsset.h#L46) | Override tracking for a prefab instance property |
 | `PrefabRegistry` | class | SparkEngine | [RuntimePrefab.h:L369](../../SparkEngine/Source/Engine/ECS/RuntimePrefab.h#L369) | Singleton registry that stores, retrieves, and spawns prefabs. |
@@ -4352,7 +4352,7 @@
 | `Reader` | class | SparkDaemon | [BoundedWireCodec.h:L71](../../SparkDaemon/src/BoundedWireCodec.h#L71) |  |
 | `Reader` | struct | SparkEditor | [CollaborativeWireCodec.cpp:L52](../../SparkEditor/Source/Communication/CollaborativeWireCodec.cpp#L52) |  |
 | `Reader` | class | SparkEngine | [TerrainAssetFormat.h:L75](../../SparkEngine/Source/Graphics/TerrainAssetFormat.h#L75) | Bounds-checked cursor over a .sparkterrain stream. |
-| `ReadOnlyAdmissionBuffer` | class | SparkGateway | [GatewayAreaControl.cpp:L1430](../../SparkGateway/src/GatewayAreaControl.cpp#L1430) |  |
+| `ReadOnlyAdmissionBuffer` | class | SparkGateway | [GatewayAreaControl.cpp:L1431](../../SparkGateway/src/GatewayAreaControl.cpp#L1431) |  |
 | `Readout` | struct | Templates | [SwitchyardRelay.h:L22](../../Templates/TopDownStarter/Source/SwitchyardRelay.h#L22) |  |
 | `ReadyCallback` | struct | SparkEngine | [DirectStorageLoader.cpp:L146](../../SparkEngine/Source/Engine/Streaming/DirectStorageLoader.cpp#L146) |  |
 | `ReadyControlPlane` | class | Tests | [TestOnlineServicesLocalStack.cpp:L62](../../Tests/TestOnlineServicesLocalStack.cpp#L62) |  |
@@ -6245,7 +6245,7 @@
 | `TOCEntry` | struct | Tests | [TestSparkPak.cpp:L160](../../Tests/TestSparkPak.cpp#L160) |  |
 | `ToggleContext` | struct | Tests | [TestWave5PublicSdkPlatformer.cpp:L1157](../../Tests/TestWave5PublicSdkPlatformer.cpp#L1157) |  |
 | `Token` | struct | SparkEditor | [TerrainData.h:L99](../../SparkEditor/Source/Terrain/TerrainData.h#L99) |  |
-| `TokenCursor` | class | SparkEditor | [PrefabTextFormat.cpp:L101](../../SparkEditor/Source/Prefabs/PrefabTextFormat.cpp#L101) |  |
+| `TokenCursor` | class | SparkEditor | [PrefabTextFormat.cpp:L102](../../SparkEditor/Source/Prefabs/PrefabTextFormat.cpp#L102) |  |
 | `TokenEntry` | struct | SparkEngine | [NetworkSecurity.h:L91](../../SparkEngine/Source/Engine/Networking/NetworkSecurity.h#L91) |  |
 | `TokenFacts` | struct | Tests | [CrashArtifactSandboxProbe.cpp:L67](../../Tests/Fixtures/CrashArtifactSandboxProbe.cpp#L67) |  |
 | `TokenReader` | class | GameModules | [PlatformerProgress.cpp:L41](../../GameModules/SparkGamePlatformer/Source/Core/PlatformerProgress.cpp#L41) |  |

@@ -5,6 +5,7 @@
 #include "MaterialEditorMaterialParser.h"
 #include "MaterialEditorPanel.h"
 #include "MaterialEditorParameters.h"
+#include <iterator>
 #include <charconv>
 #include <algorithm>
 #include <array>
@@ -430,7 +431,7 @@ namespace SparkEditor
         const auto writeFloat = [&](float value)
         {
             char digits[48];
-            const auto [end, error] = std::to_chars(digits, digits + sizeof(digits), value);
+            const auto [end, error] = std::to_chars(std::begin(digits), std::end(digits), value);
             if (error != std::errc{} || !std::isfinite(value))
             {
                 output.setstate(std::ios::failbit);

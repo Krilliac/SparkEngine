@@ -1751,9 +1751,9 @@
 | `T` | alias | SparkEditor | [EventResponsePanel.cpp:L646](../../SparkEditor/Source/Panels/EventResponsePanel.cpp#L646) |  |
 | `T` | alias | SparkEditor | [PrefabEditorPanel.cpp:L476](../../SparkEditor/Source/Panels/PrefabEditorPanel.cpp#L476) |  |
 | `T` | alias | SparkEditor | [PrefabEntityFields.h:L44](../../SparkEditor/Source/Prefabs/PrefabEntityFields.h#L44) |  |
-| `T` | alias | SparkEditor | [PrefabTextFormat.cpp:L624](../../SparkEditor/Source/Prefabs/PrefabTextFormat.cpp#L624) |  |
+| `T` | alias | SparkEditor | [PrefabTextFormat.cpp:L625](../../SparkEditor/Source/Prefabs/PrefabTextFormat.cpp#L625) |  |
 | `T` | alias | SparkEditor | [PrefabValidation.h:L26](../../SparkEditor/Source/Prefabs/PrefabValidation.h#L26) |  |
-| `T` | alias | SparkEngine | [EventResponseRules.cpp:L399](../../SparkEngine/Source/Engine/Gameplay/EventResponseRules.cpp#L399) |  |
+| `T` | alias | SparkEngine | [EventResponseRules.cpp:L400](../../SparkEngine/Source/Engine/Gameplay/EventResponseRules.cpp#L400) |  |
 | `T` | alias | SparkEngine | [AsyncDatabase.cpp:L473](../../SparkEngine/Source/Engine/Persistence/AsyncDatabase.cpp#L473) |  |
 | `T` | alias | SparkEngine | [ShaderGraphCompiler.cpp:L36](../../SparkEngine/Source/Graphics/ShaderGraph/ShaderGraphCompiler.cpp#L36) |  |
 | `T` | alias | SparkSDK | [JsonUtils.h:L131](../../SparkSDK/Include/Spark/JsonUtils.h#L131) |  |

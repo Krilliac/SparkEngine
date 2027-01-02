@@ -26,6 +26,7 @@
 #include "Utils/SecureRandom.h"
 
 #include <algorithm>
+#include <iterator>
 #include <cctype>
 #include <charconv>
 #include <fstream>
@@ -1451,7 +1452,7 @@ namespace Spark::Gateway
         template <typename Value> bool AppendAdmissionValue(std::vector<uint8_t>& payload, Value value)
         {
             char encoded[64]{};
-            const auto [end, error] = std::to_chars(encoded, encoded + sizeof(encoded), value);
+            const auto [end, error] = std::to_chars(std::begin(encoded), std::end(encoded), value);
             return error == std::errc{} && AppendAdmissionText(payload, {encoded, static_cast<size_t>(end - encoded)});
         }
 

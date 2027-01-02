@@ -12,6 +12,7 @@
 #include "PrefabTextFormat.h"
 #include "Utils/StringUtils.h"
 
+#include <iterator>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -253,7 +254,7 @@ namespace SparkEditor::PrefabTextFormat
         template <typename T> void AppendNumber(std::string& out, T value)
         {
             char buffer[64];
-            const auto [end, ec] = std::to_chars(buffer, buffer + sizeof(buffer), value);
+            const auto [end, ec] = std::to_chars(std::begin(buffer), std::end(buffer), value);
             if (ec == std::errc{})
             {
                 out.append(buffer, end);

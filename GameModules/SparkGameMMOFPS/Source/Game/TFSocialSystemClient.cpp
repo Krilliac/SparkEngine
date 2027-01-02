@@ -9,6 +9,7 @@
 
 #include "Game/TFSocialSystemInternal.h"
 
+#include <span>
 #include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
@@ -138,11 +139,12 @@ namespace Terrafront
 
         std::vector<EntryView> list;
         list.reserve(header.count);
-        const auto* bytes = static_cast<const uint8_t*>(data) + sizeof(header);
+        auto entries = std::span(static_cast<const uint8_t*>(data), size).subspan(sizeof(header));
         for (uint8_t i = 0; i < header.count; ++i)
         {
             TF_SocialEntry e;
-            std::memcpy(&e, bytes + static_cast<size_t>(i) * sizeof(TF_SocialEntry), sizeof(e));
+            std::memcpy(&e, entries.data(), sizeof(e));
+            entries = entries.subspan(sizeof(e));
             EntryView view;
             view.name = NameFromWire(e.name);
             view.faction = static_cast<FactionId>(e.faction);
@@ -179,11 +181,12 @@ namespace Terrafront
         if (header.full)
             m_roster.clear();
 
-        const auto* bytes = static_cast<const uint8_t*>(data) + sizeof(header);
+        auto entries = std::span(static_cast<const uint8_t*>(data), size).subspan(sizeof(header));
         for (uint8_t i = 0; i < header.count; ++i)
         {
             TF_RosterEntry e;
-            std::memcpy(&e, bytes + static_cast<size_t>(i) * sizeof(TF_RosterEntry), sizeof(e));
+            std::memcpy(&e, entries.data(), sizeof(e));
+            entries = entries.subspan(sizeof(e));
             const std::string name = NameFromWire(e.name);
             if (e.online)
             {

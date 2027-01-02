@@ -1,5 +1,6 @@
 #pragma once
 
+#include <iterator>
 #include <cstddef>
 #include <charconv>
 #include <cstdint>
@@ -40,7 +41,7 @@ namespace SparkCrashReporter
             if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size())
                 return std::string{};
             char buffer[16];
-            const auto converted = std::to_chars(buffer, buffer + sizeof(buffer), offset, 16);
+            const auto converted = std::to_chars(std::begin(buffer), std::end(buffer), offset, 16);
             return std::string(buffer, converted.ptr);
         };
         size_t start = 0;

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <span>
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -59,8 +60,8 @@ namespace Spark
             }
             if (m_mode == Mode::Write)
             {
-                const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
-                m_data.insert(m_data.end(), bytes, bytes + sizeof(T));
+                const std::span bytes(reinterpret_cast<const uint8_t*>(&value), sizeof(T));
+                m_data.insert(m_data.end(), bytes.begin(), bytes.end());
                 return true;
             }
             else
@@ -91,8 +92,8 @@ namespace Spark
             }
             if (m_mode == Mode::Write)
             {
-                const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
-                m_data.insert(m_data.end(), bytes, bytes + sizeof(T));
+                const std::span bytes(reinterpret_cast<const uint8_t*>(&value), sizeof(T));
+                m_data.insert(m_data.end(), bytes.begin(), bytes.end());
                 return true;
             }
             else

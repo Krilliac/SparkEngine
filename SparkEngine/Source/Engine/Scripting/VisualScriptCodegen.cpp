@@ -5,6 +5,7 @@
 
 #include "VisualScriptEmitter.h"
 
+#include <iterator>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -107,7 +108,7 @@ namespace Spark::Scripting::Detail
             }
 
             char buffer[32];
-            const auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer), value);
+            const auto [end, error] = std::to_chars(std::begin(buffer), std::end(buffer), value);
             std::string shortest(buffer, error == std::errc{} ? end : buffer);
             const size_t exponent = shortest.find('e');
             if (shortest.find('.') == std::string::npos)

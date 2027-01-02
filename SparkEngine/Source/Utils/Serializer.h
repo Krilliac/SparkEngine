@@ -41,6 +41,7 @@
 
 #pragma once
 
+#include <span>
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
@@ -140,8 +141,8 @@ namespace Spark
         {
 
             T leValue = Detail::ToLittleEndian(value);
-            const auto* bytes = reinterpret_cast<const uint8_t*>(&leValue);
-            m_buffer.insert(m_buffer.end(), bytes, bytes + sizeof(T));
+            const std::span bytes(reinterpret_cast<const uint8_t*>(&leValue), sizeof(T));
+            m_buffer.insert(m_buffer.end(), bytes.begin(), bytes.end());
         }
 
         /**
@@ -261,10 +262,11 @@ namespace Spark
         {
 
             T value{};
+            const auto start = m_cursor;
             if (!Consume(sizeof(T)))
                 return value;
 
-            std::memcpy(&value, m_data + m_cursor - sizeof(T), sizeof(T));
+            std::memcpy(&value, m_data + start, sizeof(T));
             return Detail::FromLittleEndian(value);
         }
 
