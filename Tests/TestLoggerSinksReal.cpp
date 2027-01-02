@@ -324,8 +324,6 @@ TEST(LoggerSinks_ScriptDiagnosticPreservesHooksAndNativeErrors)
     auto& logger = Spark::Logger::Get();
     logger.ClearSinks();
     logger.SetStackTraceLevel(Spark::LogLevel::Error);
-    logger.AddSink(
-        std::make_unique<Spark::CallbackSink>([&](const Spark::LogMessage& msg) { messages.push_back(msg); }));
 
     const std::string text = "Play.as:3:13: ERROR: unknown symbol";
 #if SPARK_DEBUG_HOOKS_ENABLED
@@ -342,10 +340,16 @@ TEST(LoggerSinks_ScriptDiagnosticPreservesHooksAndNativeErrors)
             }
         });
 #endif
+    // Register emits a Core debug message. Start recording after setup so dispatch counts stay exact.
+    logger.AddSink(
+        std::make_unique<Spark::CallbackSink>([&](const Spark::LogMessage& msg) { messages.push_back(msg); }));
     Spark::LogScriptCompileError(text, true);
 #if SPARK_DEBUG_HOOKS_ENABLED
     EXPECT_TRUE(observed);
     ASSERT_EQ(messages.size(), size_t{2});
+    EXPECT_TRUE(messages.front().level == Spark::LogLevel::Error);
+    EXPECT_TRUE(messages.front().category == Spark::LogCategory::Scripting);
+    EXPECT_EQ(messages.front().message, text);
     EXPECT_FALSE(messages.front().stackTrace.empty());
 #else
     ASSERT_EQ(messages.size(), size_t{1});

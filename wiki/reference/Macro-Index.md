@@ -147,7 +147,7 @@
 | `AxisTips` | alias | SparkUI | [Viewport.h:L51](../../SparkUI/Include/SparkUI/Viewport.h#L51) |  |
 | `BehaviorTreeHandle` | alias | SparkEngine | [OpaqueHandle.h:L112](../../SparkEngine/Source/Utils/OpaqueHandle.h#L112) | Handle to a BehaviorTree instance managed by the AISystem. |
 | `BigRing` | alias | Tests | [TestLockFreeRingAllocatorReal.cpp:L134](../../Tests/TestLockFreeRingAllocatorReal.cpp#L134) |  |
-| `Block` | alias | Examples | [Spatial.h:L22](../../Examples/Tempest/Spatial.h#L22) |  |
+| `Block` | alias | Examples | [Spatial.h:L17](../../Examples/Tempest/Spatial.h#L17) |  |
 | `Block` | alias | SparkAssetPipelineCore | [TextureCookProcessor.cpp:L13](../../SparkAssetPipelineCore/src/TextureCookProcessor.cpp#L13) |  |
 | `Bool` | macro | SparkEngine | [OpenGLDevice.h:L41](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.h#L41) |  |
 | `BOOL` | alias | SparkSDK | [PlatformTypes.h:L30](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L30) |  |
@@ -183,7 +183,7 @@
 | `CellId` | alias | SparkEngine | [PortalCulling.h:L51](../../SparkEngine/Source/Graphics/PortalCulling.h#L51) | Unique identifier for a cell in the portal graph. |
 | `CellId` | alias | Tests | [TestPortalCulling.cpp:L17](../../Tests/TestPortalCulling.cpp#L17) |  |
 | `CellVisitor` | alias | SparkEngine | [SpatialGrid.h:L92](../../SparkEngine/Source/Engine/World/SpatialGrid.h#L92) |  |
-| `CGLGetCurrentContextFn` | alias | SparkEngine | [OpenGLDevice.cpp:L1886](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp#L1886) |  |
+| `CGLGetCurrentContextFn` | alias | SparkEngine | [OpenGLDevice.cpp:L1885](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp#L1885) |  |
 | `cgltf_accessor_index` | macro | SparkAssetPipelineCore | [MeshOptimizeProcessor.cpp:L41](../../SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp#L41) |  |
 | `cgltf_accessor_read_float` | macro | SparkAssetPipelineCore | [MeshOptimizeProcessor.cpp:L30](../../SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp#L30) |  |
 | `cgltf_accessor_read_index` | macro | SparkAssetPipelineCore | [MeshOptimizeProcessor.cpp:L32](../../SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp#L32) |  |
@@ -251,7 +251,7 @@
 | `Clock` | alias | Examples | [Ironclad.cpp:L16](../../Examples/Ironclad/Ironclad.cpp#L16) |  |
 | `Clock` | alias | Examples | [NeonDivide.cpp:L14](../../Examples/NeonDivide/NeonDivide.cpp#L14) |  |
 | `Clock` | alias | Examples | [Sanctuary.cpp:L14](../../Examples/Sanctuary/Sanctuary.cpp#L14) |  |
-| `Clock` | alias | Examples | [Tempest.cpp:L24](../../Examples/Tempest/Tempest.cpp#L24) |  |
+| `Clock` | alias | Examples | [Tempest.cpp:L19](../../Examples/Tempest/Tempest.cpp#L19) |  |
 | `Clock` | alias | Examples | [Audio.h:L283](../../Examples/Verdant/Audio.h#L283) |  |
 | `Clock` | alias | Examples | [Verdant.cpp:L15](../../Examples/Verdant/Verdant.cpp#L15) |  |
 | `Clock` | alias | GameModules | [FPSLog.h:L48](../../GameModules/SparkGameFPS/Source/Core/FPSLog.h#L48) |  |
@@ -380,7 +380,7 @@
 | `DebugHookHandler` | alias | SparkEngine | [DebugHookManager.h:L282](../../SparkEngine/Source/Utils/DebugHookManager.h#L282) | Callback signature for debug hook handlers. |
 | `DebugTraceCallback` | alias | SparkEngine | [AngelScriptEngine.h:L950](../../SparkEngine/Source/Engine/Scripting/AngelScriptEngine.h#L950) | Callback type for debug trace messages (editor hooks into this) |
 | `DecalExpiredCallback` | alias | SparkEngine | [ECSystems.h:L573](../../SparkEngine/Source/Engine/ECS/Systems/ECSystems.h#L573) | Callback invoked when a decal expires. |
-| `DeckFrame` | alias | Examples | [CheckFluid.h:L37](../../Examples/Tempest/CheckFluid.h#L37) |  |
+| `DeckFrame` | alias | Examples | [CheckFluid.h:L38](../../Examples/Tempest/CheckFluid.h#L38) |  |
 | `DecS` | alias | SparkEngine | [EngineSettings.cpp:L583](../../SparkEngine/Source/Core/EngineSettings.cpp#L583) |  |
 | `DEFINE_ENUM_UTILS` | macro | SparkEngine | [EnumUtils.h:L119](../../SparkEngine/Source/Enums/EnumUtils.h#L119) | Macro to help define enum utility specializations |
 | `DEFINE_GENERATOR` | macro | Tests | [TestMovementSystem.cpp:L46](../../Tests/TestMovementSystem.cpp#L46) |  |
@@ -609,7 +609,7 @@
 | `GPU_MARKER` | macro | SparkEngine | [GPUDebugMarkers.h:L379](../../SparkEngine/Source/Graphics/GPUDebugMarkers.h#L379) | Place an instant GPU marker |
 | `GPU_SCOPED_EVENT` | macro | SparkEngine | [GPUDebugMarkers.h:L376](../../SparkEngine/Source/Graphics/GPUDebugMarkers.h#L376) | Create a scoped GPU event that lasts for the enclosing block |
 | `Graph` | alias | SparkEditor | [VisualScriptDocument.h:L29](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L29) |  |
-| `Grid` | alias | Examples | [CheckFluid.h:L15](../../Examples/Tempest/CheckFluid.h#L15) |  |
+| `Grid` | alias | Examples | [CheckFluid.h:L16](../../Examples/Tempest/CheckFluid.h#L16) |  |
 | `GroupID` | alias | Tests | [TestGroupAI.cpp:L16](../../Tests/TestGroupAI.cpp#L16) |  |
 | `GS` | alias | SparkEngine | [EngineSettings.cpp:L28](../../SparkEngine/Source/Core/EngineSettings.cpp#L28) |  |
 | `H` | alias | Tests | [TestRHIHandlePoolPhaseX.cpp:L55](../../Tests/TestRHIHandlePoolPhaseX.cpp#L55) |  |
@@ -1041,7 +1041,7 @@
 | `NOMINMAX` | macro | Tests | [TestFilesystemLinks.cpp:L25](../../Tests/TestFilesystemLinks.cpp#L25) |  |
 | `NOMINMAX` | macro | Tests | [TestModuleABI.cpp:L31](../../Tests/TestModuleABI.cpp#L31) |  |
 | `NOMINMAX` | macro | Tests | [TestPrefabPersistence.cpp:L31](../../Tests/TestPrefabPersistence.cpp#L31) |  |
-| `NOMINMAX` | macro | Tests | [TestSEC4NarrowPathsReal.cpp:L51](../../Tests/TestSEC4NarrowPathsReal.cpp#L51) |  |
+| `NOMINMAX` | macro | Tests | [TestSEC4NarrowPathsReal.cpp:L54](../../Tests/TestSEC4NarrowPathsReal.cpp#L54) |  |
 | `NOMINMAX` | macro | Tests | [TestSaveInterruptionReal.cpp:L60](../../Tests/TestSaveInterruptionReal.cpp#L60) |  |
 | `NOMINMAX` | macro | Tests | [TestTF120Migration.cpp:L10](../../Tests/TestTF120Migration.cpp#L10) | TF-120 durable migration reservation and checkpoint tests. |
 | `NOMINMAX` | macro | Tests | [TestTF120Travel.cpp:L19](../../Tests/TestTF120Travel.cpp#L19) |  |
@@ -1099,7 +1099,7 @@
 | `PF` | alias | Tests | [Test_graphics_rhi.cpp:L127](../../Tests/harden/Test_graphics_rhi.cpp#L127) |  |
 | `PF` | alias | Tests | [Test_graphics_rhi.cpp:L141](../../Tests/harden/Test_graphics_rhi.cpp#L141) |  |
 | `PF` | alias | Tests | [Test_graphics_rhi.cpp:L151](../../Tests/harden/Test_graphics_rhi.cpp#L151) |  |
-| `PFNWGLCREATECONTEXTATTRIBSARB` | alias | SparkEngine | [OpenGLDevice.cpp:L1838](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp#L1838) |  |
+| `PFNWGLCREATECONTEXTATTRIBSARB` | alias | SparkEngine | [OpenGLDevice.cpp:L1837](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp#L1837) |  |
 | `Phase` | alias | GameModules | [FPSArenaAutopilot.cpp:L37](../../GameModules/SparkGameFPS/Source/Game/FPSArenaAutopilot.cpp#L37) |  |
 | `Phase` | alias | Tests | [TestMOD310FPSArenaAutopilotReal.cpp:L29](../../Tests/TestMOD310FPSArenaAutopilotReal.cpp#L29) |  |
 | `Phase` | alias | Tests | [TestWave4RhiDeferredAndVulkan.cpp:L672](../../Tests/TestWave4RhiDeferredAndVulkan.cpp#L672) |  |
@@ -1119,7 +1119,7 @@
 | `PluginShutdownFn` | alias | SparkEngine | [PluginRegistry.h:L24](../../SparkEngine/Source/Core/PluginRegistry.h#L24) | Plugin lifecycle function types |
 | `PluginUpdateFn` | alias | SparkEngine | [PluginRegistry.h:L23](../../SparkEngine/Source/Core/PluginRegistry.h#L23) | Plugin lifecycle function types |
 | `PluralTable` | alias | SparkEngine | [LocalizationSystem.h:L236](../../SparkEngine/Source/Engine/Localization/LocalizationSystem.h#L236) |  |
-| `Point` | alias | Examples | [Spatial.h:L23](../../Examples/Tempest/Spatial.h#L23) |  |
+| `Point` | alias | Examples | [Spatial.h:L18](../../Examples/Tempest/Spatial.h#L18) |  |
 | `Point` | alias | GameModules | [RacingTrackSystem.cpp:L288](../../GameModules/SparkGameRacing/Source/Track/RacingTrackSystem.cpp#L288) |  |
 | `Point` | alias | Tests | [TestWave12BlenderFantasyPolish.cpp:L31](../../Tests/TestWave12BlenderFantasyPolish.cpp#L31) |  |
 | `Point` | alias | Tests | [TestWave14RtsBattlefield.cpp:L36](../../Tests/TestWave14RtsBattlefield.cpp#L36) |  |
@@ -1982,7 +1982,7 @@
 | `WIN32_LEAN_AND_MEAN` | macro | Tests | [TestGatewaySecurity.cpp:L4](../../Tests/TestGatewaySecurity.cpp#L4) | HMAC admission and replay tests. |
 | `WIN32_LEAN_AND_MEAN` | macro | Tests | [TestHResultPlatform.cpp:L16](../../Tests/TestHResultPlatform.cpp#L16) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | Tests | [TestModuleABI.cpp:L28](../../Tests/TestModuleABI.cpp#L28) |  |
-| `WIN32_LEAN_AND_MEAN` | macro | Tests | [TestSEC4NarrowPathsReal.cpp:L48](../../Tests/TestSEC4NarrowPathsReal.cpp#L48) |  |
+| `WIN32_LEAN_AND_MEAN` | macro | Tests | [TestSEC4NarrowPathsReal.cpp:L51](../../Tests/TestSEC4NarrowPathsReal.cpp#L51) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | Tests | [TestSaveInterruptionReal.cpp:L63](../../Tests/TestSaveInterruptionReal.cpp#L63) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | Tests | [TestWave2NetSaveReplay.cpp:L12](../../Tests/TestWave2NetSaveReplay.cpp#L12) |  |
 | `WINAPI` | macro | SparkSDK | [PlatformTypes.h:L207](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L207) |  |

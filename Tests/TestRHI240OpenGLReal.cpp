@@ -269,6 +269,7 @@ TEST(OpenGL_RHI240_VertexAndIndexBuffersReachVAO)
     ASSERT_TRUE(vb && ib && target);
 
     IRHICommandList* cmd = gl.device.GetImmediateCommandList();
+    cmd->Begin();
     IRHITexture* rts[] = {target.get()};
     cmd->SetRenderTargets(rts, 1, nullptr);
     const float black[4] = {0, 0, 0, 1};
@@ -284,6 +285,41 @@ TEST(OpenGL_RHI240_VertexAndIndexBuffersReachVAO)
     EXPECT_EQ(px[0], 255);
     EXPECT_EQ(px[1], 0);
     EXPECT_EQ(px[2], 0);
+    EXPECT_EQ(gl.Errors(), 0);
+    cmd->End();
+
+    // Mesh hot reload uploads replacement buffers before retiring the old ones. The
+    // next frame binds its pipeline before submitting the replacement mesh.
+    const ColorVertex nextVertices[3] = {
+        {-1.0f, -1.0f, {0, 255, 0, 255}}, {3.0f, -1.0f, {0, 255, 0, 255}}, {-1.0f, 3.0f, {0, 255, 0, 255}}};
+    vbDesc.initialData = nextVertices;
+    auto nextVB = gl.device.CreateBuffer(vbDesc);
+    auto nextIB = gl.device.CreateBuffer(ibDesc);
+    ASSERT_TRUE(nextVB && nextIB);
+    vb.reset();
+    ib.reset();
+    cmd->Begin();
+    cmd->SetPipelineState(pso.get());
+    GLint vertexName = -1;
+    GLint elementName = -1;
+    glGetIntegeri_v(GL_VERTEX_BINDING_BUFFER, 0, &vertexName);
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &elementName);
+    EXPECT_EQ(vertexName, 0);
+    EXPECT_EQ(elementName, 0);
+    EXPECT_EQ(gl.Errors(), 0);
+
+    cmd->SetRenderTargets(rts, 1, nullptr);
+    cmd->ClearRenderTarget(target.get(), black);
+    cmd->SetViewport({0, 0, 16, 16, 0, 1});
+    cmd->SetVertexBuffer(nextVB.get(), 0, 0);
+    cmd->SetIndexBuffer(nextIB.get(), 0);
+    cmd->DrawIndexed(3, 0, 0);
+    cmd->End();
+    gl.device.WaitForIdle();
+    const auto replacement = ReadPixelRGBA8(target.get(), 8, 8);
+    EXPECT_EQ(replacement[0], 0);
+    EXPECT_EQ(replacement[1], 255);
+    EXPECT_EQ(replacement[2], 0);
     EXPECT_EQ(gl.Errors(), 0);
 }
 

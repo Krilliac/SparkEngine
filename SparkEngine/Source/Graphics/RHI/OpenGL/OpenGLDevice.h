@@ -413,9 +413,33 @@ namespace Spark
                 void SetMarker(const char* name) override;
 
               private:
+                // Mesh reloads can delete buffers between recordings. A GL name alone cannot
+                // distinguish a live buffer from a deleted name that has since been recycled.
+                struct CachedBuffer
+                {
+                    GLuint name = 0;
+                    std::weak_ptr<const bool> lifetime;
+
+                    CachedBuffer() = default;
+                    explicit CachedBuffer(const GLBuffer* buffer)
+                    {
+                        if (buffer)
+                        {
+                            name = buffer->GetGLBuffer();
+                            lifetime = buffer->GetLifetimeToken();
+                        }
+                    }
+
+                    GLuint LiveName() const
+                    {
+                        const auto token = lifetime.lock();
+                        return token && *token ? name : 0;
+                    }
+                };
+
                 struct VertexBufferBinding
                 {
-                    GLuint buffer = 0;
+                    CachedBuffer buffer;
                     uint32_t offset = 0;
                     uint32_t stride = 0; ///< From RHIBufferDesc::stride; 0 = use the pipeline layout stride
                 };
@@ -434,7 +458,7 @@ namespace Spark
                 GLenum m_currentTopology = GL_TRIANGLES;
                 GLuint m_currentVAO = 0;
                 GLuint m_currentProgram = 0;
-                GLuint m_boundIndexBuffer = 0;
+                CachedBuffer m_boundIndexBuffer;
                 uint32_t m_indexStride = 4;
                 uint32_t m_indexOffset = 0;
                 std::array<VertexBufferBinding, kMaxVertexBufferSlots> m_vertexBuffers{};

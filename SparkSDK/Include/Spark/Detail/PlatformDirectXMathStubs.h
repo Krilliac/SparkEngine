@@ -621,7 +621,9 @@ namespace DirectX
     // Transform functions
     inline XMVECTOR XMVector3Transform(XMVECTOR v, const XMMATRIX& m)
     {
-        return XMVector3TransformCoord(v, m);
+        // DirectXMath treats the input as a point and returns all four clip
+        // components. Only XMVector3TransformCoord performs the perspective divide.
+        return XMVector4Transform(XMVectorSetW(v, 1.0f), m);
     }
 
     // Quaternion stubs

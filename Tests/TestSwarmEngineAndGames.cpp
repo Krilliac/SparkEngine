@@ -1277,7 +1277,15 @@ TEST(SwarmUpgrade_RHI_LightManagerFrustumTileBinningBehindCameraGuardAndShadowAt
     const DirectX::XMMATRIX proj =
         DirectX::XMMatrixPerspectiveFovLH(DirectX::XMConvertToRadians(60.0f), 1920.0f / 1080.0f, 0.1f, 200.0f);
     DirectX::XMFLOAT4X4 vp{};
-    DirectX::XMStoreFloat4x4(&vp, DirectX::XMMatrixMultiply(view, proj));
+    const DirectX::XMMATRIX viewProjection = DirectX::XMMatrixMultiply(view, proj);
+    DirectX::XMStoreFloat4x4(&vp, viewProjection);
+
+    // The tile binner needs clip W and performs its own perspective divide. A point
+    // transform must supply the translation row even when the input vector has W = 0.
+    const auto clip = DirectX::XMVector3Transform(DirectX::XMVectorSet(2.0f, 0.0f, 15.0f, 0.0f), viewProjection);
+    EXPECT_NEAR(DirectX::XMVectorGetW(clip), 15.0f, 1e-5f);
+    EXPECT_NEAR(DirectX::XMVectorGetX(clip), 2.0f * vp._11, 1e-5f);
+    EXPECT_NEAR(DirectX::XMVectorGetZ(clip), 15.0f * vp._33 + vp._43, 1e-5f);
 
     mgr.BeginFrame(vp);
 

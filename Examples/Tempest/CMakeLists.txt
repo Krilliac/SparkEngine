@@ -17,7 +17,7 @@ if(NOT EXISTS "${SPARK_LIB_DIR}/SparkEngineLib.lib")
     message(FATAL_ERROR "Set SPARK_BUILD_DIR to the existing build containing lib/Release/SparkEngineLib.lib")
 endif()
 
-add_executable(Tempest Tempest.cpp)
+add_executable(Tempest Tempest.cpp TempestOffline.cpp TempestPreview.cpp)
 target_compile_features(Tempest PRIVATE cxx_std_23)
 target_compile_options(Tempest PRIVATE /Zc:__cplusplus /Zc:preprocessor /permissive- /bigobj /utf-8)
 target_compile_definitions(Tempest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX SPARK_PLATFORM_WINDOWS

@@ -851,7 +851,7 @@ namespace Spark
                 m_stream.Reset();
                 m_defaultFramebufferDepth = nullptr;
                 m_vertexBuffers = {};
-                m_boundIndexBuffer = 0;
+                m_boundIndexBuffer = {};
                 m_indexOffset = 0;
                 m_indexStride = 4;
                 m_currentTopology = GL_TRIANGLES;
@@ -1073,10 +1073,10 @@ namespace Spark
                 // Vertex/index buffer bindings live on the VAO; carry them over to this pipeline's VAO
                 for (uint32_t slot = 0; slot < kMaxVertexBufferSlots; ++slot)
                 {
-                    if (m_vertexBuffers[slot].buffer != 0)
+                    if (m_vertexBuffers[slot].buffer.name != 0)
                         ApplyVertexBuffer(slot);
                 }
-                glVertexArrayElementBuffer(m_currentVAO, m_boundIndexBuffer);
+                glVertexArrayElementBuffer(m_currentVAO, m_boundIndexBuffer.LiveName());
 
                 glPSO->ApplyRasterizerState();
                 glPSO->ApplyDepthStencilState();
@@ -1126,8 +1126,8 @@ namespace Spark
                     if (auto strides = m_lastBoundPipeline.lock())
                         stride = (*strides)[slot];
                 }
-                glVertexArrayVertexBuffer(m_currentVAO, slot, binding.buffer, static_cast<GLintptr>(binding.offset),
-                                          static_cast<GLsizei>(stride));
+                glVertexArrayVertexBuffer(m_currentVAO, slot, binding.buffer.LiveName(),
+                                          static_cast<GLintptr>(binding.offset), static_cast<GLsizei>(stride));
             }
 
             void GLCommandList::SetVertexBuffer(IRHIBuffer* buffer, uint32_t slot, uint32_t offset)
@@ -1143,8 +1143,7 @@ namespace Spark
                     return;
                 }
                 auto* glBuf = static_cast<GLBuffer*>(buffer);
-                m_vertexBuffers[slot] = {glBuf ? glBuf->GetGLBuffer() : 0, offset,
-                                         glBuf ? glBuf->GetBindingStride(offset) : 0};
+                m_vertexBuffers[slot] = {CachedBuffer(glBuf), offset, glBuf ? glBuf->GetBindingStride(offset) : 0};
                 if (m_currentVAO != 0 && !m_lastBoundPipeline.expired())
                     ApplyVertexBuffer(slot);
             }
@@ -1156,12 +1155,12 @@ namespace Spark
                     return;
                 }
                 auto* glBuf = static_cast<GLBuffer*>(buffer);
-                m_boundIndexBuffer = glBuf ? glBuf->GetGLBuffer() : 0;
+                m_boundIndexBuffer = CachedBuffer(glBuf);
                 m_indexStride = (glBuf && glBuf->GetBindingStride(offset) == 2) ? 2 : 4;
                 m_indexOffset = offset;
                 // GL_ELEMENT_ARRAY_BUFFER is VAO state; SetPipelineState re-applies it to the next VAO
                 if (m_currentVAO != 0 && !m_lastBoundPipeline.expired())
-                    glVertexArrayElementBuffer(m_currentVAO, m_boundIndexBuffer);
+                    glVertexArrayElementBuffer(m_currentVAO, m_boundIndexBuffer.LiveName());
             }
 
             void GLCommandList::SetConstantBuffer(RHIShaderStage stage, uint32_t slot, IRHIBuffer* buffer)

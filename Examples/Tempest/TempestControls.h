@@ -1,92 +1,125 @@
 #pragma once
 
+#include "TempestOffline.h"
 #include "Spatial.h"
 #include "Pressure.h"
+#include "PreviewBake.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <iomanip>
 #include <memory>
-#include <locale>
-#include <sstream>
-#include <stdexcept>
+#include <optional>
 #include <string>
+#include <utility>
 #include <windows.h>
 #include <mmsystem.h>
 
-namespace Tempest
+namespace Tempest::Audio
 {
-    struct Controls
+    class Playback
     {
-        float sea = 1, wind = 1, buoyancy = 1;
-        bool operator==(const Controls&) const = default;
-
-        template <class Char> static Controls Read(std::basic_istream<Char>& input)
+      public:
+        explicit Playback(bool muted) : m_muted(muted)
         {
-            input.imbue(std::locale::classic());
-            auto separator = [&] { return std::isspace(static_cast<Char>(input.peek()), std::locale::classic()); };
-            Controls c;
-            if (!(input >> c.sea) || !separator() || !(input >> c.wind) || !separator() || !(input >> c.buoyancy) ||
-                !(input >> std::ws).eof() || input.bad() ||
-                !(c.sea >= 0 && c.sea <= 1.25f && c.wind >= 0 && c.wind <= 1.25f && c.buoyancy >= 0.8f &&
-                  c.buoyancy <= 1.2f))
-                throw std::invalid_argument("Expected sea wind buoyancy in [0,1.25] [0,1.25] [0.8,1.2]");
-            return c;
-        }
-
-        static Controls Load(const std::filesystem::path& file)
-        {
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(file, ec) || std::filesystem::file_size(file, ec) > 4096 || ec)
-                throw std::invalid_argument("Expected a regular preset file of at most 4 KiB");
-            std::ifstream input(file, std::ios::binary);
-            if (!input)
-                throw std::invalid_argument("Cannot open preset");
-            return Read(input);
-        }
-
-        void Save(const std::filesystem::path& file) const
-        {
-            auto staging = file;
-            staging += std::format(L".{}.{}.tmp", GetCurrentProcessId(), GetTickCount64());
-            std::ofstream output;
-            output.imbue(std::locale::classic());
-            output.exceptions(std::ios::failbit | std::ios::badbit);
-            output.open(staging, std::ios::noreplace);
-            // Only clean up after exclusive creation succeeded.
-            try
+            WAVEFORMATEX format{WAVE_FORMAT_PCM, 2, Rate, Rate * 4, 4, 16, 0};
+            if (muted || waveOutOpen(&m_device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
+                return;
+            for (auto& slot : m_ring)
             {
-                output << std::setprecision(9) << sea << ' ' << wind << ' ' << buoyancy << '\n';
-                output.close();
-                if (!MoveFileExW(staging.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-                    throw std::runtime_error("Cannot replace preset");
-            }
-            catch (...)
-            {
-                output.exceptions(std::ios::goodbit);
-                if (output.is_open())
-                    output.close();
-                std::error_code ignored;
-                std::filesystem::remove(staging, ignored);
-                throw;
+                slot.header.lpData = reinterpret_cast<char*>(slot.block.data());
+                slot.header.dwBufferLength = sizeof(Block);
+                if (waveOutPrepareHeader(m_device, &slot.header, sizeof(WAVEHDR)) != MMSYSERR_NOERROR)
+                {
+                    Close();
+                    break;
+                }
             }
         }
+        Playback(const Playback&) = delete;
+        Playback& operator=(const Playback&) = delete;
+        ~Playback() { Close(); }
+
+        const wchar_t* Status() const
+        {
+            return m_muted ? L"Muted" : m_device ? L"Spatial stereo" : L"Audio unavailable";
+        }
+
+        void Update(double seconds, bool sync, bool paused, const Dynamics& dynamics, float sea, float wind,
+                    std::optional<Listener> free)
+        {
+            if (!m_device)
+                return;
+            const int now = std::clamp(int(std::lround(seconds * Rate / Frames)), 0, Duration / Frames - 1) * Frames;
+            // Retire old blocks on seek/edit, or recover if a long graphics
+            // frame has exhausted the 100 ms queue.
+            // Compare against consumed samples, not just the end of the queued mix.
+            MMTIME cursor{};
+            cursor.wType = TIME_SAMPLES;
+            bool drift = false;
+            if (!sync && !paused && waveOutGetPosition(m_device, &cursor, sizeof(cursor)) == MMSYSERR_NOERROR)
+            {
+                const int frames = cursor.wType == TIME_SAMPLES ? int(cursor.u.sample)
+                                 : cursor.wType == TIME_BYTES ? int(cursor.u.cb / 4)
+                                 : cursor.wType == TIME_MS ? int(cursor.u.ms * (Rate / 1000)) : -1;
+                drift = frames >= 0 && std::abs(m_origin + frames - now) > 5 * Frames;
+            }
+            if (sync || drift ||
+                (!paused && (now > m_stream.next + Frames || m_stream.next > now + int(m_ring.size() + 4) * Frames)))
+            {
+                if (waveOutReset(m_device) != MMSYSERR_NOERROR)
+                    return Close();
+                m_origin = now;
+                m_stream.Seek(now);
+                m_slot = 0;
+            }
+            if (paused)
+                return;
+            for (std::size_t i = 0; i < m_ring.size() && m_stream.next < Duration; ++i)
+            {
+                auto& slot = m_ring[m_slot];
+                if (slot.header.dwFlags & WHDR_INQUEUE)
+                    break;
+                m_stream.Fill(slot.block, dynamics, sea, wind, free);
+                if (waveOutWrite(m_device, &slot.header, sizeof(WAVEHDR)) != MMSYSERR_NOERROR)
+                    return Close();
+                m_slot = (m_slot + 1) % m_ring.size();
+            }
+        }
+
+      private:
+        void Close()
+        {
+            if (!m_device)
+                return;
+            waveOutReset(m_device);
+            for (auto& slot : m_ring)
+                if (slot.header.dwFlags & WHDR_PREPARED)
+                    waveOutUnprepareHeader(m_device, &slot.header, sizeof(WAVEHDR));
+            waveOutClose(m_device);
+            m_device = nullptr;
+        }
+        struct Slot
+        {
+            WAVEHDR header{};
+            Block block;
+        };
+        bool m_muted;
+        HWAVEOUT m_device{};
+        int m_origin = 0;
+        Stream m_stream;
+        std::array<Slot, 12> m_ring{};
+        std::size_t m_slot = 0;
     };
-
-} // namespace Tempest
-
-#include "PreviewBake.h"
+} // namespace Tempest::Audio
 
 namespace Tempest
 {
-    inline void RenderAudio(const std::filesystem::path& file, const Dynamics& dynamics, const Controls& controls)
-    {
-        Audio::WriteWave(file, dynamics, controls.sea, controls.wind);
-    }
+    void RunPreviewChecks();
 
     struct Camera
     {

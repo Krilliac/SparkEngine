@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -22,7 +23,7 @@ namespace Tempest
         {
             g.fill(std::numeric_limits<float>::quiet_NaN());
             d.Surface(t,g.data());
-            for (size_t i=0; i<g.size(); ++i)
+            for (std::size_t i=0; i<g.size(); ++i)
             {
                 require(std::isfinite(g[i]) && std::abs(g[i])<=3.001f,"invalid height field");
                 if (i<80 || i>=80*127 || i%80==0 || i%80==79)
@@ -195,7 +196,7 @@ namespace Tempest
             }
             if (t>entry && t<entry+4)
                 cargoResponse=std::max(cargoResponse,std::abs(f[5]-h[5]));
-            for (size_t i=0;i<a.size();++i)
+            for (std::size_t i=0;i<a.size();++i)
             {
                 if (t<entry-.1f)
                     hullWave=std::max(hullWave,std::abs(a[i]));
