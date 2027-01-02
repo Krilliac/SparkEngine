@@ -241,7 +241,7 @@ TEST(Wave2ScriptStreamPak_ReentrantDetachAndReplaceInsideFireEventNoUAF)
     AngelScriptEngine engine;
     EXPECT_TRUE(engine.Initialize());
     EXPECT_EQ(AngelScriptEngine::GetInstance(), &engine);
-    EXPECT_EQ(ASGetSelf(), static_cast<EntityID>(entt::null));
+    EXPECT_TRUE(ASGetSelf() == static_cast<EntityID>(entt::null));
     engine.Shutdown();
     EXPECT_TRUE(AngelScriptEngine::GetInstance() == nullptr);
 #endif

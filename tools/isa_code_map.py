@@ -47,7 +47,7 @@ from __future__ import annotations
 import re
 import struct
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 # ---------------------------------------------------------------------------
 # AT&T operand helpers shared with the guard-dominance analysis.
@@ -111,9 +111,8 @@ def falls_through(mnemonic: str) -> bool:
 
 
 def continues(insn: "Record", noreturn: frozenset[int]) -> bool:
-    """Execution can continue at the next instruction (a direct call to a
-    procedure the PDB flags noreturn does not return)."""
-    if not falls_through(insn.mnemonic):
+    """Fallthrough excludes proven non-returning direct calls and UCRT imports."""
+    if not falls_through(insn.mnemonic) or insn.noreturn_import:
         return False
     return not (insn.mnemonic in ("call", "callq") and direct_target(insn.mnemonic, insn.operands) in noreturn)
 
@@ -167,6 +166,7 @@ class Record:
     annotation: int | None
     evex: bool = False
     text: str = ""
+    noreturn_import: bool = False
 
     @property
     def end(self) -> int:
@@ -189,6 +189,15 @@ class CodeMap:
     dispatch_targets: dict[int, tuple[int, ...]]  # indirect jmp address -> case addresses
     padding: int = 0  # 0x90/0xCC bytes accepted between tables / before the end
 
+    @property
+    def table_bytes(self) -> int:
+        """Count physical bytes once when multiple dispatches prove overlapping RVA runs."""
+        total = through = 0
+        for table in sorted(self.tables, key=lambda t: t.start):
+            total += max(0, table.end - max(through, table.start))
+            through = max(through, table.end)
+        return total
+
 
 class ImageBytes:
     """Executable-section file bytes of a PE image."""
@@ -199,6 +208,7 @@ class ImageBytes:
         # sections: (virtual address, size backed by file bytes, file offset)
         self.image_base = image_base
         self._redecode = redecode
+        self.noreturn_imports: frozenset[int] = frozenset()
         self._sections = []
         self._data = []
         self._entered: list[int] = []  # sorted; set via set_entered()
@@ -483,8 +493,9 @@ def _entry_target(image: ImageBytes, address: int) -> int | None:
 
 
 def _reachable(records: list[Record], index_of: dict[int, int], dispatch: dict[int, tuple[int, ...]],
-               noreturn: frozenset[int]) -> set[int]:
-    seen, stack = {0}, [0]
+               noreturn: frozenset[int], roots=()) -> set[int]:
+    seen = {0, *roots}
+    stack = list(seen)
     while stack:
         node = stack.pop()
         insn = records[node]
@@ -593,6 +604,38 @@ def _walk_back_to(records: list[Record], i: int, leaders: set[int], register: st
     return None
 
 
+def _constant_variant_extent(records, i, load, leaders, index, table, end, count, image):
+    """Prove a complete terminal variant cleanup table despite a constant selector.
+
+    MSVC /O1 retains the entire switch even when a single movl fixes the
+    selected alternative. A constant bounds the lookup, not the emitted
+    extent. Require every slot through the exact procedure end to name either
+    the single cleanup arm immediately after the dispatch (lea; call) or its
+    shared continuation. Include both paths in the rebuilt control flow.
+    """
+    length = end - table
+    if length % 4 or table % 4 or not count < length // 4 <= MAX_TABLE_ENTRIES or i + 3 >= len(records):
+        return count
+
+    def selected(insn):
+        args = split_operands(insn.operands)
+        return (insn.mnemonic == "movl" and len(args) == 2 and family(args[1]) == index
+                and re.fullmatch(r"\$(?:0x[0-9a-f]+|[0-9]+)", args[0]) and int(args[0][1:], 0) == count - 1)
+
+    if _walk_back_to(records, load, leaders, index, selected) is None:
+        return count
+    cleanup, call, join = records[i + 1:i + 4]
+    if not (cleanup.address == records[i].end and cleanup.mnemonic == "leaq"
+            and cleanup.operands.endswith(", %rcx") and call.address == cleanup.end
+            and call.mnemonic in ("call", "callq") and direct_target(call.mnemonic, call.operands) is not None
+            and join.address == call.end and join.address < table):
+        return count
+    targets = [_entry_target(image, slot) for slot in range(table, end, 4)]
+    if targets.count(cleanup.address) != 1 or targets.count(join.address) != len(targets) - 1:
+        return count
+    return len(targets)
+
+
 def _dispatch_tables(records, i, preds, leaders, index_of, start, end, image, edges, noreturn,
                      assume_base: bool = False) -> list[SwitchTable]:
     """Tables of the dispatch at records[i]; assume_base skips the image-base proofs (candidates only)."""
@@ -680,6 +723,8 @@ def _dispatch_tables(records, i, preds, leaders, index_of, start, end, image, ed
             return []
     elif count > MAX_TABLE_ENTRIES:
         return []
+    elif index_table is None:
+        count = _constant_variant_extent(records, i, load, leaders, index, jump_table, end, count, image)
     found = []
     if index_table is not None:
         if count > 256:
@@ -760,7 +805,7 @@ def _after_table(cursor: int, tables: list[SwitchTable], out: list[Record]) -> b
 
 
 def validate(records: list[Record], start: int, tables: list[SwitchTable],
-             noreturn: frozenset[int] = frozenset()) -> SwitchTable | None:
+             noreturn: frozenset[int] = frozenset(), *, image=None, end=None) -> SwitchTable | None:
     """Return a table the rebuilt stream contradicts, or None when every table holds."""
     if not records or records[0].address != start:
         return tables[0] if tables else None
@@ -780,7 +825,24 @@ def validate(records: list[Record], start: int, tables: list[SwitchTable],
         target = direct_target(insn.mnemonic, insn.operands)
         if target is not None and inside(target):
             return inside(target)
-    for node in _reachable(records, index_of, dispatch, noreturn):
+    # A call that cannot return only cuts its own fallthrough edge. A
+    # cross-procedure branch, computed target or PE entry can still reach
+    # alignment instructions after it and fall through into table bytes.
+    roots = []
+    if tables and image is not None:
+        for table in tables:
+            if image.entered_within(table.start, table.end):
+                return table
+        for i, insn in enumerate(records):
+            if image.entered_within(insn.address, insn.address + 1):
+                roots.append(i)
+            limit = records[i + 1].address if i + 1 < len(records) else (end or insn.end)
+            # No instruction in the rebuilt stream explains an entry into
+            # the middle of an instruction or into skipped alignment. Drop
+            # the proof rather than assuming execution from a nearby boundary.
+            if insn.address + 1 < limit and image.entered_within(insn.address + 1, limit):
+                return tables[0]
+    for node in _reachable(records, index_of, dispatch, noreturn, roots):
         insn = records[node]
         if continues(insn, noreturn) and inside(insn.end):
             return inside(insn.end)
@@ -794,18 +856,25 @@ def map_procedure(records: list[Record], start: int, end: int, image: ImageBytes
         # The sweep entered the procedure out of step (after a table in the
         # previous one); decode it again from its entry.
         records = [insn for insn in image.redecode(start, end) if start <= insn.address < end]
+    # A reviewed, non-returning import may immediately precede a table, with
+    # alignment nops between. Confirm the exact RIP-relative call encoding and
+    # displacement against the image, never just an objdump annotation.
+    slots = getattr(image, "noreturn_imports", ())
+    if slots:
+        records = list(records)
+        for i, r in enumerate(records):
+            if (r.mnemonic in ("callq", "call") and r.size == 6 and r.annotation in slots
+                    and re.fullmatch(r"\*-?(?:0x)?[0-9a-f]+\(%rip\)", r.operands)):
+                raw = image.read(r.address, r.size)
+                if raw and raw[:2] == b"\xff\x15" and r.end + int.from_bytes(raw[2:], "little", signed=True) == r.annotation:
+                    records[i] = replace(r, noreturn_import=True)
     tables = find_switch_tables(records, start, end, image, noreturn, reachable_only=True) if records else []
     # Accept a set of tables only when the stream rebuilt around them
     # contradicts none of them and, re-read without any table bytes in it,
     # yields exactly the same tables (a fixed point).
     for _ in range(MAX_ROUNDS):
         rebuilt, padding = rebuild(records, start, end, image, tables)
-        wrong = validate(rebuilt, start, tables, noreturn)
-        # A table whose bytes are reached as code from anywhere in the image (a
-        # cross-procedure branch, an address-taken value, a .pdata/export/reloc
-        # or guard-CF entry) is not data; keep those bytes classified.
-        if wrong is None:
-            wrong = next((t for t in tables if image.entered_within(t.start, t.end)), None)
+        wrong = validate(rebuilt, start, tables, noreturn, image=image, end=end)
         if wrong is None:
             wrong = next((t for t in tables if image.table_masks_code(t.start, t.end)), None)
         if wrong is not None:

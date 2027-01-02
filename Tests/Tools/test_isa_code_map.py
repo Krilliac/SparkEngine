@@ -279,6 +279,125 @@ class SwitchTableTests(unittest.TestCase):
         self.assertTrue(all(t.start >= P + 0x20 for t in result.tables))
 
 
+class ConstantVariantTests(unittest.TestCase):
+    """MSVC's std::_Hash::emplace retains a full variant destruction switch."""
+
+    def variant(self, last=0x21, cleanup="leaq", entered=(), selector=2, branch="retq"):
+        records = [
+            rec(0x00, 5, "movl", f"${selector:#x}, %eax"),
+            rec(0x05, 7, "leaq", "-0x100c(%rip), %rcx", BASE),
+            rec(0x0c, 7, "movl", f"{rva(0x28):#x}(%rcx,%rax,4), %eax"),
+            rec(0x13, 3, "addq", "%rcx, %rax"),
+            rec(0x16, 2, "jmpq", "*%rax"),
+            rec(0x18, 4, cleanup, "0x30(%r14), %rcx"),
+            rec(0x1c, 5, "callq", f"{P + 0x800:#x}"),
+            rec(0x21, 1, branch),
+            *[rec(offset, 1, "nop") for offset in range(0x22, 0x28)],
+            *[rec(offset, 4, "<undecodable>") for offset in range(0x28, 0x48, 4)],
+        ]
+        entries = [0x21] * 5 + [0x18, 0x21, last]
+        image = FakeImage(bytes(0x28) + b"".join(struct.pack("<I", rva(x)) for x in entries))
+        image.set_entered(entered)
+        return cm.map_procedure(records, P, P + 0x48, image)
+
+    def test_shared_rva_runs_count_physical_bytes_once(self):
+        tables = [cm.SwitchTable(P + lo, P + hi, P + dispatch, "jump")
+                  for lo, hi, dispatch in ((0x30, 0x40, 1), (0x28, 0x38, 2), (0x28, 0x38, 3),
+                                           (0x2c, 0x30, 4), (0x44, 0x48, 5))]
+        self.assertEqual(cm.CodeMap([], tables, {}).table_bytes, 0x18 + 4)
+
+    def test_constant_selector_still_proves_all_slots_and_both_arms(self):
+        for selector in (2, 3, 5, 6):
+            with self.subTest(selector=selector):
+                result = self.variant(selector=selector)
+                self.assertEqual([(t.start, t.end) for t in result.tables], [(P + 0x28, P + 0x48)])
+                self.assertEqual(set(result.dispatch_targets[P + 0x16]), {P + 0x18, P + 0x21})
+                self.assertFalse(any(r.mnemonic == "<undecodable>" for r in result.records))
+
+    def test_constant_bound_does_not_prove_arbitrary_trailing_bytes(self):
+        # A third destination (even a valid instruction), a second cleanup
+        # slot, an interior target or a missing cleanup arm all reject extension.
+        for change in (dict(last=0x22), dict(last=0x18), dict(last=0x19), dict(cleanup="movq")):
+            with self.subTest(change=change):
+                result = self.variant(**change)
+                self.assertTrue(any(r.mnemonic == "<undecodable>" and r.address == P + 0x44
+                                    for r in result.records))
+
+    def test_entry_in_tail_or_fallthrough_rejects_table(self):
+        for change in (dict(entered={P + 0x46}), dict(entered={P + 0x22}), dict(branch="nop")):
+            with self.subTest(change=change):
+                result = self.variant(**change)
+                self.assertEqual(result.tables, [])
+                self.assertTrue(any(r.mnemonic == "<undecodable>" for r in result.records))
+
+
+class ImportedTerminatorTests(unittest.TestCase):
+    """A real UCRT noreturn call can separate reachable code from table data."""
+
+    @staticmethod
+    def resolve(dll=b"api-ms-win-crt-runtime-l1-1-0.dll", symbol=b"_invoke_watson",
+                iat_entry=0x4000, size=16, duplicate=False, lookup=0x3000, truncated_hint=False):
+        descriptor = struct.pack("<IIIII", lookup, 0, 0, 0x2000, 0x5000)
+        directory = descriptor * (2 if duplicate else 1) + bytes(20)
+        data = {0x1000: directory, 0x2000: dll + b"\0", 0x3000: struct.pack("<Q", 0x4000),
+                0x3008: bytes(8), 0x4002: symbol + b"\0", 0x5000: struct.pack("<Q", iat_entry),
+                0x5008: bytes(8)}
+        # A readable name alone is insufficient if the hint lies outside the section.
+        if not truncated_hint:
+            data[0x4000] = b"\x12\x00" + data[0x4002]
+
+        def read_data(address, length):
+            value = data.get(address, b"")
+            return value[:length] if len(value) >= length else None
+
+        return checker._ucrt_noreturn_imports(BASE, read_data, (0x1000, len(directory)), (0x5000, size))
+
+    def test_wrong_unterminated_or_ambiguous_import_grants_nothing(self):
+        self.assertEqual(self.resolve(), {BASE + 0x5000})
+        for change in (dict(dll=b"other.dll"), dict(symbol=b"_invoke_watson_extra"),
+                       dict(iat_entry=0x4001), dict(size=8), dict(duplicate=True),
+                       dict(lookup=0x5000), dict(truncated_hint=True)):
+            with self.subTest(change=change):
+                self.assertEqual(self.resolve(**change), frozenset())
+
+    def guarded_table(self, *, slot=0x5000, displacement=0, opcode=b"\xff\x15", indirect=True,
+                      entered=(), wide_nop=False):
+        data = bytearray(switch_bytes())
+        delta = (BASE + slot) - (P + 0x36)
+        data[0x30:0x36] = opcode + struct.pack("<i", delta + displacement)
+        if wide_nop:
+            data[0x36:0x38] = b"\x66\x90"
+        image = FakeImage(bytes(data))
+        image.set_entered(entered)
+        image.noreturn_imports = self.resolve()
+        operands = f"*{delta:#x}(%rip)" if indirect else "*%rax"
+        records = [r for r in switch_records() if not P + 0x30 <= r.address < P + 0x38]
+        records.append(rec(0x30, 6, "callq", operands, BASE + slot))
+        records.extend([rec(0x36, 2, "nop")] if wide_nop else [rec(0x36, 1, "nop"), rec(0x37, 1, "nop")])
+        return cm.map_procedure(sorted(records, key=lambda r: r.address), P, END, image)
+
+    def test_confirmed_rip_call_stops_fallthrough_but_remains_classified(self):
+        result = self.guarded_table()
+        self.assertEqual([(t.start, t.end) for t in result.tables], [(P + 0x38, P + 0x40), (P + 0x40, END)])
+        self.assertTrue(any(r.address == P + 0x30 and r.mnemonic == "callq" for r in result.records))
+
+    def test_entry_after_noreturn_call_keeps_table_bytes_classified(self):
+        self.assertTrue(self.guarded_table(wide_nop=True).tables)
+        for offset, wide in ((0x36, False), (0x37, False), (0x37, True)):
+            with self.subTest(offset=offset, wide=wide):
+                result = self.guarded_table(entered={P + offset}, wide_nop=wide)
+                self.assertEqual(result.tables, [])
+                self.assertTrue(any(r.address == P + 0x3d and r.mnemonic == "<undecodable>"
+                                    for r in result.records))
+
+    def test_unverified_call_cannot_hide_fallthrough(self):
+        for change in (dict(slot=0x5008), dict(displacement=8), dict(opcode=b"\xff\x25"), dict(indirect=False)):
+            with self.subTest(change=change):
+                result = self.guarded_table(**change)
+                self.assertEqual(result.tables, [])
+                self.assertTrue(any(r.mnemonic == "<undecodable>" for r in result.records))
+
+
 class ExternalEntryTests(unittest.TestCase):
     """A proven table may not contain bytes reached as code from elsewhere."""
 
@@ -308,6 +427,8 @@ class ExternalEntryTests(unittest.TestCase):
 
 class CallerGuardedTests(unittest.TestCase):
     HELPER = "std::_Countl_zero_lzcnt<unsigned __int64>"
+    INSTRUCTION = "lzcntq\t%rcx, %rax"
+    WRONG_WIDTH = "lzcntl\t%ecx, %eax"
     ISA = BASE + 0x3020
     TEXT = BASE + 0x1000
 
@@ -324,15 +445,21 @@ class CallerGuardedTests(unittest.TestCase):
                             f"{t + 7:x}:     \tjge\t{t + 0x40:#x} <.text+0x40>",
                             f"{t + 13:x}:     \tjmp\t{t + 0x30:#x} <.text+0x30>"]
         return ([f"{t:016x} <.text>:"] + caller
-                + [f"{t + 0x40:x}:     \tlzcntq\t%rcx, %rax", f"{t + 0x45:x}:     \tretq"]
+                + [f"{t + 0x40:x}:     \t{self.INSTRUCTION}", f"{t + 0x45:x}:     \tretq"]
                 + (other or [f"{t + 0x50:x}:     \tretq"]))
 
-    def scan(self, lines, image="default", entries=None):
+    def scan(self, lines, image="default", entries="collect", info=None):
         image = FakeImage(b"") if image == "default" else image
-        return checker.scan_lines("image.exe", lines, [], self.info(), image, entries)
+        info = self.info() if info is None else info
+        if entries == "collect":
+            collector = checker._EntryCollector(ComputedTargetImage())
+            checker.scan_lines("image.exe", lines, [], info, image, collector=collector)
+            entries = self.entries(branch_sources=collector.branch_sources, computed_targets=collector.computed_targets)
+        return checker.scan_lines("image.exe", lines, [], info, image, entries)
 
     def entries(self, **fields):
-        base = dict(image_base=BASE, branch_sources={}, computed_targets=set(), other=set())
+        base = dict(image_base=BASE, branch_sources={self.TEXT + 0x40: {self.TEXT + 7}},
+                    computed_targets=set(), other=set())
         base.update(fields)
         return checker._ImageEntries(**base)
 
@@ -357,6 +484,54 @@ class CallerGuardedTests(unittest.TestCase):
         self.assertEqual(result.violations, [])
         self.assertEqual(result.allowed["LZCNT"], 1)
 
+    def test_both_guarded_callers_must_be_proven(self):
+        t = self.TEXT
+        other = [f"{t + 0x50:x}:     \tcmpl\t$0x5, 0x1000(%rip)    # {self.ISA:#x}",
+                 f"{t + 0x57:x}:     \tjge\t{t + 0x40:#x} <.text+0x40>",
+                 f"{t + 0x5d:x}:     \tretq"]
+        result = self.scan(self.lines(other=other))
+        self.assertEqual(result.violations, [])
+        self.assertEqual(result.allowed["LZCNT"], 1)
+        self.assertEqual(result.guarded_sources[t + 0x40], {t + 7, t + 0x57})
+        other[0] = other[0].replace("$0x5", "$0x4")
+        result = self.scan(self.lines(other=other))
+        self.assertEqual([f.feature for f in result.violations], ["LZCNT"])
+        self.assertEqual(result.unguarded_references[t + 0x40], 1)
+
+    def test_empty_or_inconsistent_caller_inventory_fails_closed(self):
+        t = self.TEXT
+        orphan = self.scan(self.lines(caller=[f"{t:x}:     \tretq"]))
+        self.assertIn("no proven guarded caller", orphan.violations[0].symbol)
+        for sources in (set(), {t + 8}, {t + 7, t + 0x50}):
+            with self.subTest(sources=sources):
+                entries = self.entries(branch_sources={t + 0x40: sources})
+                result = self.scan(self.lines(), entries=entries)
+                self.assertIn("guarded sources differ", result.violations[0].symbol)
+        result = self.scan(self.lines(), entries=None)
+        self.assertIn("no image-wide caller inventory", result.violations[0].symbol)
+
+    def test_external_entry_at_jcc_or_inside_helper_bypasses_the_proof(self):
+        t = self.TEXT
+        for address in (t + 7, t + 0x41):
+            with self.subTest(address=address):
+                other = [f"{t + 0x50:x}:     \tjmp\t{address:#x}"]
+                self.assertEqual([f.feature for f in self.scan(self.lines(other=other)).violations], ["LZCNT"])
+
+    def test_guard_must_resolve_to_the_reviewed_cpu_dispatch_variable(self):
+        info = self.info()
+        for guards in ({}, {self.ISA + 4: checker.REVIEWED_MSVC_GUARDS["__isa_available"]},
+                       {self.ISA: checker.REVIEWED_MSVC_GUARDS["_Avx2WmemEnabled"]}):
+            with self.subTest(guards=guards):
+                pdb = checker.PdbInfo([], info.procedures, guards, info.toolsets)
+                self.assertEqual([f.feature for f in self.scan(self.lines(), info=pdb).violations], ["LZCNT"])
+
+    def test_unknown_mixed_or_unreviewed_toolset_keeps_the_finding(self):
+        info = self.info()
+        for versions in ((), ("14.44.35208",), ("14.44.35207", "14.44.35208")):
+            with self.subTest(versions=versions):
+                pdb = checker.PdbInfo([], info.procedures, info.guards, frozenset(versions))
+                self.assertEqual([f.feature for f in self.scan(self.lines(), info=pdb).violations], ["LZCNT"])
+
     def test_unguarded_call_keeps_the_finding(self):
         other = [f"{self.TEXT + 0x50:x}:     \tcallq\t{self.TEXT + 0x40:#x} <.text+0x40>",
                  f"{self.TEXT + 0x55:x}:     \tretq"]
@@ -380,8 +555,25 @@ class CallerGuardedTests(unittest.TestCase):
     def test_other_instruction_in_the_helper_keeps_the_finding(self):
         lines = self.lines()
         lines[4] = f"{self.TEXT + 0x40:x}:     \ttzcntq\t%rcx, %rax"
-        lines.insert(5, f"{self.TEXT + 0x44:x}:     \tlzcntl\t%ecx, %eax")
+        lines.insert(5, f"{self.TEXT + 0x44:x}:     \t{self.WRONG_WIDTH}")
         self.assertTrue(self.scan(lines).violations)
+
+    def test_wrong_width_alone_keeps_the_finding(self):
+        lines = self.lines()
+        lines[4] = f"{self.TEXT + 0x40:x}:     \t{self.WRONG_WIDTH}"
+        result = self.scan(lines)
+        self.assertEqual([f.feature for f in result.violations], ["LZCNT"])
+        self.assertIn("an unreviewed instruction", result.violations[0].symbol)
+
+
+class CallerGuardedUint32Tests(CallerGuardedTests):
+    HELPER = "std::_Countl_zero_lzcnt<unsigned int>"
+    INSTRUCTION = "lzcntl\t%ecx, %eax"
+    WRONG_WIDTH = "lzcntq\t%rcx, %rax"
+
+    def test_unreviewed_32_bit_specialization_stays_a_violation(self):
+        self.HELPER = "std::_Countl_zero_lzcnt<unsigned long>"
+        self.assertEqual([f.feature for f in self.scan(self.lines()).violations], ["LZCNT"])
 
 
 class ComputedTargetImage:

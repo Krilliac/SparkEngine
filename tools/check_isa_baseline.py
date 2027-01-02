@@ -65,9 +65,9 @@ feature-scoped mechanisms; anything else fails closed until reviewed:
   arbitrary procedures: the instruction is reachable from its procedure's
   entry, and unreachable once the edges implied by a reviewed guard compare are
   removed from that procedure's control-flow graph (see REVIEWED_MSVC_GUARDS).
-* Out-of-line procedures named in REVIEWED_CALLER_GUARDED_PROCEDURES, when every
-  code reference to them is such a guarded branch or call and no data section
-  holds their address (re-proven on every scan).
+* Out-of-line procedures named in REVIEWED_CALLER_GUARDED_PROCEDURES, when a
+  nonempty set of guarded branches or calls exactly matches the image's direct
+  references and no indirect, interior or data reference bypasses the guard.
 
 Before classifying a PE procedure, tools/isa_code_map.py rebuilds its
 instruction stream around the MSVC switch tables it can prove, so table bytes
@@ -75,7 +75,7 @@ are data rather than undecodable or bogus instructions. Bytes it cannot
 explain stay in the stream and fail the scan. A reviewed CRT/STL exemption
 (the vector_algorithms contributions, memcpy/memset, __isa_available_init
 XGETBV, the inline _Avx2Wmem/__isa_available guards and the caller-guarded
-LZCNT helper) is granted only when the PDB's sole observed MSVC toolset is the
+LZCNT helpers) is granted only when the PDB's sole observed MSVC toolset is the
 reviewed 14.44.35207; otherwise the instruction is a violation and report()
 emits a "re-review for this toolset" note. The engine's own reviewed procedure
 (Spark::Detail::ReadXcr0) does not depend on the toolset.
@@ -286,7 +286,7 @@ class ScanResult:
     # Caller-guarded procedures: findings held back, and the references seen.
     deferred: dict = field(default_factory=dict)
     unguarded_references: Counter = field(default_factory=Counter)
-    guarded_references: Counter = field(default_factory=Counter)
+    guarded_sources: dict[int, set[int]] = field(default_factory=dict)  # helper VA -> proven source VAs
     covered: list = field(default_factory=list)  # (start, end) byte ranges classified
     toolsets: frozenset = frozenset()  # MSVC toolset versions seen in the PDB
 
@@ -442,6 +442,11 @@ class CallerGuarded:
 # and its address must not appear in any non-executable section (no function
 # pointer, vtable or /guard:cf entry). Otherwise its findings stay violations.
 REVIEWED_CALLER_GUARDED_PROCEDURES = {
+    "std::_Countl_zero_lzcnt<unsigned int>": CallerGuarded(
+        frozenset({"LZCNT"}), frozenset({"lzcntl"}),
+        "MSVC 14.44.35207 include/__msvc_bit_utils.hpp:68-69 uses __lzcnt for 32-bit inputs. "
+        "The runtime dispatch at lines 115-126 uses __isa_available >= 5 (line 29), otherwise "
+        "_Countl_zero_bsr. Require the reviewed guard at every caller even for an AVX2 build."),
     "std::_Countl_zero_lzcnt<unsigned __int64>": CallerGuarded(
         frozenset({"LZCNT"}), frozenset({"lzcntq"}),
         "MSVC 14.44.35207 include/__msvc_bit_utils.hpp: _Checked_x86_x64_countl_zero tail-jumps here only "
@@ -482,7 +487,7 @@ class PdbInfo:
                                if proc.name in REVIEWED_CALLER_GUARDED_PROCEDURES and not proc.ambiguous}
         # Every reviewed MSVC CRT/STL exemption (vector_algorithms contributions,
         # memcpy/memset, __isa_available_init XGETBV, the inline _Avx2Wmem/
-        # __isa_available guards and the caller-guarded LZCNT helper) was
+        # __isa_available guards and the caller-guarded LZCNT helpers) was
         # validated against toolset 14.44.35207. Grant them only when that is the
         # PDB's sole observed toolset; otherwise the instruction is a violation
         # and report()'s "re-review for toolset X" note explains the red.
@@ -1019,6 +1024,8 @@ def _guard_exempt(insns: list[Instruction], candidates: list[tuple[int, str]],
         successors.append(edges)
 
     entry_roots = {0} if roots is None else set(roots) | {0}
+    # An external entry at the jcc (or a move between cmp and jcc) can bypass the comparison.
+    targets.update(entry_roots)
     preds: list[list[int]] = [[] for _ in insns]
     for i, edges in enumerate(successors):
         for successor, _ in edges:
@@ -1382,8 +1389,21 @@ def _settle_caller_guarded(result: ScanResult, pdb: PdbInfo, image, entries=None
     for start, findings in result.deferred.items():
         entry = pdb.caller_guarded[start]
         reasons = []
-        if entries is not None and entries.non_branch_reference(start):
-            reasons.append("its address is taken or reached indirectly")
+        proven = result.guarded_sources.get(start, set())
+        if not proven:
+            reasons.append("no proven guarded caller")
+        if entries is None:
+            reasons.append("no image-wide caller inventory")
+        else:
+            # Pass one inventories direct edges. Every source must be seen and
+            # proved again in pass two, including when code-map boundaries shift.
+            if entries.branch_sources.get(start, set()) != proven:
+                reasons.append("guarded sources differ from the image-wide caller inventory")
+            if entries.non_branch_reference(start):
+                reasons.append("its address is taken or reached indirectly")
+            proc = pdb.procedure_at(start)
+            if proc is None or entries.alternate_roots(pdb, start, proc.end):
+                reasons.append("an alternate entry may bypass the caller guard")
         if result.unguarded_references[start]:
             reasons.append(f"{result.unguarded_references[start]} unguarded reference(s)")
         if image is None:
@@ -1420,7 +1440,7 @@ def _finish_region(result: ScanResult, pdb: PdbInfo, image, region, buffered, en
             mapped = code_map.map_procedure(insns, procedure.start, procedure.end, image, pdb.noreturn)
             insns, dispatch = mapped.records, mapped.dispatch_targets
             result.switch_tables += sum(table.kind == "jump" for table in mapped.tables)
-            result.table_bytes += sum(table.end - table.start for table in mapped.tables)
+            result.table_bytes += mapped.table_bytes
             result.padding_bytes += mapped.padding
             result.covered.append((procedure.start, procedure.end))
         elif isinstance(region, Gap):
@@ -1464,7 +1484,7 @@ def _finish_region(result: ScanResult, pdb: PdbInfo, image, region, buffered, en
     for index, _, _ in references:
         target = code_map.direct_target(insns[index].mnemonic, insns[index].operands)
         if index in guarded:
-            result.guarded_references[target] += 1
+            result.guarded_sources.setdefault(target, set()).add(insns[index].address)
         else:
             result.unguarded_references[target] += 1
     held = (procedure.start if procedure is not None and pdb.reviewed_toolset
@@ -1544,7 +1564,58 @@ def _image_bytes(tool: list[str], path: str):
 _IMMEDIATE_RE = re.compile(r"\$(?:0x)?([0-9a-fA-F]+)\b")
 
 
-def _pe_structural_entries(path: str) -> set[int]:
+def _ucrt_noreturn_imports(image_base, read_data, imports, iat) -> frozenset[int]:
+    """Identify the unbound UCRT _invoke_watson import by name and its exact PE32+ slot.
+
+    Only an ordinary named import from the reviewed CRT API set qualifies. Require
+    identical lookup and IAT entries, a unique owning descriptor and an actual
+    terminator. No guessed addresses or claims about other indirect calls.
+    """
+    dll = b"api-ms-win-crt-runtime-l1-1-0.dll\0"
+    symbol = b"_invoke_watson\0"
+    first, size = iat
+    directory, length = imports
+    if not first or first % 8 or not directory or not size or size % 8 or not length or length % 20:
+        return frozenset()
+
+    def metadata(rva, count):
+        # The loader rewrites the IAT. The lookup evidence must be independent.
+        if rva < first + size and first < rva + count:
+            return None
+        return read_data(rva, count)
+
+    descriptors = metadata(directory, length)
+    if not descriptors or descriptors[-20:] != bytes(20):
+        return frozenset()
+    seen = set()
+    slots = set()
+    for lookup, timestamp, forwarder, name, address in struct.iter_unpack("<IIIII", descriptors[:-20]):
+        if not lookup or not name or timestamp or forwarder or address % 8:
+            return frozenset()
+        runtime = metadata(name, len(dll)) == dll
+        while first <= address < first + size:
+            if address in seen:
+                return frozenset()
+            seen.add(address)
+            raw = metadata(lookup, 8)
+            if not raw or raw != read_data(address, 8):
+                return frozenset()
+            entry = int.from_bytes(raw, "little")
+            if not entry:
+                break
+            if runtime and entry < 1 << 32:
+                # Require a complete IMAGE_IMPORT_BY_NAME, including the WORD hint.
+                hint_name = metadata(entry, 2 + len(symbol))
+                if hint_name and hint_name[2:] == symbol:
+                    slots.add(image_base + address)
+            address += 8
+            lookup += 8
+        else:
+            return frozenset()
+    return frozenset(slots) if len(slots) == 1 else frozenset()
+
+
+def _pe_structural_entries(path: str, image=None) -> set[int]:
     """Reliable code entry VAs taken from the PE structures themselves.
 
     Exported function RVAs, guard-CF valid indirect-call targets, exception-
@@ -1600,6 +1671,21 @@ def _pe_structural_entries(path: str) -> set[int]:
                    for srva, vs, rs, rp, executable in sections)
 
     other: set[int] = set()
+
+    if image is not None:
+        def read_data(rva: int, size: int) -> bytes | None:
+            # Import evidence must be entirely file-backed, read-only data.
+            for i, (srva, vs, rs, rp, executable) in enumerate(sections):
+                if srva <= rva and rva + size <= srva + min(vs, rs):
+                    flags = u32(section_table + i * 40 + 36)
+                    if executable or flags & 0x80000000 or not flags & 0x40000000:
+                        return None
+                    offset = rp + rva - srva
+                    if offset + size <= len(data):
+                        return data[offset:offset + size]
+            return None
+
+        image.noreturn_imports = _ucrt_noreturn_imports(image_base, read_data, directory_entry(1), directory_entry(12))
 
     # .pdata: RUNTIME_FUNCTION[] {BeginRVA, EndRVA, UnwindRVA}; take the handlers.
     pdata_rva, pdata_size = directory_entry(3)
@@ -1885,7 +1971,7 @@ def scan(tool: list[str], path: str, allow: list[re.Pattern[str]], pdb: PdbInfo 
     #   branch or address-taken reference enters is rejected (its bytes stay
     #   classified), and an alternate entry past a guard counts.
     image = _image_bytes(tool, path)
-    other = _pe_structural_entries(path)
+    other = _pe_structural_entries(path, image)
     base = image.image_base
     handle, scratch = tempfile.mkstemp(suffix=".dis")
     try:
