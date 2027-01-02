@@ -2458,11 +2458,13 @@ add_executable(SparkFuzzReplay
     FuzzReplay.cpp
     FuzzReplayProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Replay/ReplaySystem.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/SaveFileDurability.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
 )
 set_source_files_properties(
     FuzzReplayProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Replay/ReplaySystem.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/SaveFileDurability.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
     PROPERTIES COMPILE_OPTIONS "-stdlib=libc++"
 )
