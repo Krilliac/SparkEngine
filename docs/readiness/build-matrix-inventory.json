@@ -589,7 +589,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2839,
+      "line": 2864,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -625,7 +625,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3857,
+      "line": 3882,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1369,7 +1369,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2839,
+      "line": 2864,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1378,7 +1378,7 @@
       "description": "Register the slow installed-SDK template verification as a CTest",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4789,
+      "line": 4812,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1387,10 +1387,10 @@
       "description": "Register real-time installed-package objective runs for experimental game modules",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4155,
+      "line": 4178,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:4150",
+          "id": "Tests/CMakeLists.txt:4173",
           "branch": 0,
           "branches": [
             "BUILD_GAME_MODULES AND NOT CMAKE_CROSSCOMPILING AND TARGET SparkEngine"
@@ -1404,7 +1404,7 @@
       "description": "Register the slow Linux installed-package consumer test (PackageConsumer_*)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4845,
+      "line": 4868,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1413,7 +1413,7 @@
       "description": "Register installed CPack tree repeatability qualification",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 5086,
+      "line": 5109,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1422,10 +1422,10 @@
       "description": "Register the ten-minute headless FPS/NullRHI soak (label soak)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4098,
+      "line": 4121,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:4026",
+          "id": "Tests/CMakeLists.txt:4049",
           "branch": 0,
           "branches": [
             "Python3_Interpreter_FOUND"
@@ -1439,7 +1439,7 @@
       "description": "Register the TF-110 dedicated server + two-client run (label terrafront-multiclient)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 5352,
+      "line": 5375,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1457,7 +1457,7 @@
       "description": "Register the OpenGL hardware-row lane (needs a GPU-backed GL 4.5 context)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 2021,
+      "line": 2044,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1517,7 +1517,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3857,
+      "line": 3882,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1544,7 +1544,7 @@
       "description": "Run the ctest SparkTests lanes with --warn-is-error (known-flaky waivers become failures)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 1879,
+      "line": 1889,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -2239,6 +2239,62 @@
       "resolved": false
     },
     {
+      "target": "Abyss",
+      "kind": "executable",
+      "file": "Examples/Abyss/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "AbyssShaders",
+      "kind": "utility",
+      "file": "Examples/Abyss/CMakeLists.txt",
+      "line": 37,
+      "conditionFrames": [
+        {
+          "id": "Examples/Abyss/CMakeLists.txt:36",
+          "branch": 0,
+          "branches": [
+            "shaders"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "Avalanche",
+      "kind": "executable",
+      "file": "Examples/Avalanche/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "AvalancheShaders",
+      "kind": "utility",
+      "file": "Examples/Avalanche/CMakeLists.txt",
+      "line": 37,
+      "conditionFrames": [
+        {
+          "id": "Examples/Avalanche/CMakeLists.txt:36",
+          "branch": 0,
+          "branches": [
+            "shaders"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
       "target": "Blank3D",
       "kind": "shared_library",
       "file": "Templates/Blank3D/CMakeLists.txt",
@@ -2246,6 +2302,26 @@
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "Cinderfall",
+      "kind": "executable",
+      "file": "Examples/Cinderfall/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "CinderfallShaders",
+      "kind": "utility",
+      "file": "Examples/Cinderfall/CMakeLists.txt",
+      "line": 40,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
       "resolved": true
     },
     {
@@ -2299,6 +2375,34 @@
       "resolved": true
     },
     {
+      "target": "EventHorizon",
+      "kind": "executable",
+      "file": "Examples/EventHorizon/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "EventHorizonShaders",
+      "kind": "utility",
+      "file": "Examples/EventHorizon/CMakeLists.txt",
+      "line": 37,
+      "conditionFrames": [
+        {
+          "id": "Examples/EventHorizon/CMakeLists.txt:36",
+          "branch": 0,
+          "branches": [
+            "shaders"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
       "target": "FPSStarter",
       "kind": "shared_library",
       "file": "Templates/FPSStarter/CMakeLists.txt",
@@ -2306,6 +2410,90 @@
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "Genesis",
+      "kind": "executable",
+      "file": "Examples/Genesis/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "GenesisShaders",
+      "kind": "utility",
+      "file": "Examples/Genesis/CMakeLists.txt",
+      "line": 37,
+      "conditionFrames": [
+        {
+          "id": "Examples/Genesis/CMakeLists.txt:36",
+          "branch": 0,
+          "branches": [
+            "shaders"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "Inferno",
+      "kind": "executable",
+      "file": "Examples/Inferno/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "InfernoShaders",
+      "kind": "utility",
+      "file": "Examples/Inferno/CMakeLists.txt",
+      "line": 37,
+      "conditionFrames": [
+        {
+          "id": "Examples/Inferno/CMakeLists.txt:36",
+          "branch": 0,
+          "branches": [
+            "shaders"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "Ironclad",
+      "kind": "executable",
+      "file": "Examples/Ironclad/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "IroncladShaders",
+      "kind": "utility",
+      "file": "Examples/Ironclad/CMakeLists.txt",
+      "line": 37,
+      "conditionFrames": [
+        {
+          "id": "Examples/Ironclad/CMakeLists.txt:36",
+          "branch": 0,
+          "branches": [
+            "shaders"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
       "resolved": true
     },
     {
@@ -2358,6 +2546,34 @@
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "NeonDivide",
+      "kind": "executable",
+      "file": "Examples/NeonDivide/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "NeonDivideShaders",
+      "kind": "utility",
+      "file": "Examples/NeonDivide/CMakeLists.txt",
+      "line": 37,
+      "conditionFrames": [
+        {
+          "id": "Examples/NeonDivide/CMakeLists.txt:36",
+          "branch": 0,
+          "branches": [
+            "shaders"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
       "resolved": true
     },
     {
@@ -2430,6 +2646,34 @@
           "branch": 0,
           "branches": [
             "ENABLE_RECAST AND NOT TARGET Recast AND NOT TARGET Detour AND EXISTS \"${RECAST_DIR}/Recast/Source/Recast.cpp\""
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "Sanctuary",
+      "kind": "executable",
+      "file": "Examples/Sanctuary/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "SanctuaryShaders",
+      "kind": "utility",
+      "file": "Examples/Sanctuary/CMakeLists.txt",
+      "line": 37,
+      "conditionFrames": [
+        {
+          "id": "Examples/Sanctuary/CMakeLists.txt:36",
+          "branch": 0,
+          "branches": [
+            "shaders"
           ]
         }
       ],
@@ -2653,7 +2897,7 @@
       "target": "SparkCompatibleModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 910,
+      "line": 916,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -2703,10 +2947,10 @@
       "target": "SparkCrashArtifactSandboxProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 2379,
+      "line": 2402,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:2378",
+          "id": "Tests/CMakeLists.txt:2401",
           "branch": 0,
           "branches": [
             "MSVC AND NOT CMAKE_CROSSCOMPILING"
@@ -2839,10 +3083,10 @@
       "target": "SparkCrashSymbolicationProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 6110,
+      "line": 6133,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:6108",
+          "id": "Tests/CMakeLists.txt:6131",
           "branch": 0,
           "branches": [
             "CMAKE_SYSTEM_NAME STREQUAL \"Linux\" AND NOT CMAKE_CROSSCOMPILING AND MINIZ_FOUND\n   AND Python3_Interpreter_FOUND AND CMAKE_OBJCOPY AND CMAKE_ADDR2LINE"
@@ -2885,7 +3129,7 @@
       "target": "SparkDebugHookTeardownProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 828,
+      "line": 834,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -2925,7 +3169,7 @@
       "target": "SparkEditor",
       "kind": "executable",
       "file": "SparkEditor/CMakeLists.txt",
-      "line": 42,
+      "line": 43,
       "conditionFrames": [
         {
           "id": "SparkEditor/CMakeLists.txt:39",
@@ -3009,10 +3253,10 @@
       "target": "SparkFPSCameraReloadRuntime",
       "kind": "utility",
       "file": "Tests/CMakeLists.txt",
-      "line": 862,
+      "line": 868,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:839",
+          "id": "Tests/CMakeLists.txt:845",
           "branch": 0,
           "branches": [
             "WIN32 AND TARGET SparkGameFPS"
@@ -3027,10 +3271,10 @@
       "target": "SparkFPSCameraReloadTests",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 840,
+      "line": 846,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:839",
+          "id": "Tests/CMakeLists.txt:845",
           "branch": 0,
           "branches": [
             "WIN32 AND TARGET SparkGameFPS"
@@ -3055,10 +3299,10 @@
       "target": "SparkFPSLANLoopbackPeer",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 1610,
+      "line": 1620,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:1572",
+          "id": "Tests/CMakeLists.txt:1582",
           "branch": 0,
           "branches": [
             "ENABLE_NETWORKING"
@@ -3073,7 +3317,7 @@
       "target": "SparkForwardMinorPluginFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 1026,
+      "line": 1032,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -4129,10 +4373,10 @@
       "target": "SparkGatewayTopologyProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 894,
+      "line": 900,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:893",
+          "id": "Tests/CMakeLists.txt:899",
           "branch": 0,
           "branches": [
             "TARGET SparkGatewayCore"
@@ -4260,7 +4504,7 @@
       "target": "SparkLegacyModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 914,
+      "line": 920,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4270,10 +4514,10 @@
       "target": "SparkMMOSessionGatePeer",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 1579,
+      "line": 1589,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:1572",
+          "id": "Tests/CMakeLists.txt:1582",
           "branch": 0,
           "branches": [
             "ENABLE_NETWORKING"
@@ -4288,7 +4532,7 @@
       "target": "SparkMismatchedModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 905,
+      "line": 911,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4298,7 +4542,7 @@
       "target": "SparkModuleSiblingDependency",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 916,
+      "line": 922,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4328,10 +4572,10 @@
       "target": "SparkNetworkingDisabledCompileContract",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 885,
+      "line": 891,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:884",
+          "id": "Tests/CMakeLists.txt:890",
           "branch": 0,
           "branches": [
             "NOT ENABLE_NETWORKING"
@@ -4368,7 +4612,7 @@
       "target": "SparkPreviousSdkModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 908,
+      "line": 914,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4438,7 +4682,7 @@
       "target": "SparkRegistryLifecycleModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 912,
+      "line": 918,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4448,7 +4692,7 @@
       "target": "SparkRollbackRefusingPluginFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 1031,
+      "line": 1037,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -4476,7 +4720,7 @@
       "target": "SparkRuntimeContent",
       "kind": "utility",
       "file": "CMakeLists.txt",
-      "line": 2361,
+      "line": 2386,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4563,10 +4807,10 @@
       "target": "SparkSharedRuntimeRegistry",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 5941,
+      "line": 5964,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:5940",
+          "id": "Tests/CMakeLists.txt:5963",
           "branch": 0,
           "branches": [
             "WIN32 AND TARGET SparkRuntime"
@@ -4581,7 +4825,7 @@
       "target": "SparkSiblingDependentModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 918,
+      "line": 924,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4603,6 +4847,326 @@
       ],
       "definitionScope": [],
       "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "SparkStarter_Blank3D",
+      "kind": "shared_library",
+      "file": "CMakeLists.txt",
+      "line": 2160,
+      "conditionFrames": [
+        {
+          "id": "CMakeLists.txt:2148",
+          "branch": 0,
+          "branches": [
+            "ENABLE_EDITOR AND EXISTS \"${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt\" AND SPARK_EDITOR_DEPS_OK"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2152",
+          "branch": 0,
+          "branches": [
+            "TARGET SparkEditor"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2156",
+          "branch": 0,
+          "branches": [
+            "BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "SparkStarter_Cinematic",
+      "kind": "shared_library",
+      "file": "CMakeLists.txt",
+      "line": 2160,
+      "conditionFrames": [
+        {
+          "id": "CMakeLists.txt:2148",
+          "branch": 0,
+          "branches": [
+            "ENABLE_EDITOR AND EXISTS \"${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt\" AND SPARK_EDITOR_DEPS_OK"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2152",
+          "branch": 0,
+          "branches": [
+            "TARGET SparkEditor"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2156",
+          "branch": 0,
+          "branches": [
+            "BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "SparkStarter_EmptyProject",
+      "kind": "shared_library",
+      "file": "CMakeLists.txt",
+      "line": 2160,
+      "conditionFrames": [
+        {
+          "id": "CMakeLists.txt:2148",
+          "branch": 0,
+          "branches": [
+            "ENABLE_EDITOR AND EXISTS \"${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt\" AND SPARK_EDITOR_DEPS_OK"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2152",
+          "branch": 0,
+          "branches": [
+            "TARGET SparkEditor"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2156",
+          "branch": 0,
+          "branches": [
+            "BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "SparkStarter_FPSStarter",
+      "kind": "shared_library",
+      "file": "CMakeLists.txt",
+      "line": 2160,
+      "conditionFrames": [
+        {
+          "id": "CMakeLists.txt:2148",
+          "branch": 0,
+          "branches": [
+            "ENABLE_EDITOR AND EXISTS \"${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt\" AND SPARK_EDITOR_DEPS_OK"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2152",
+          "branch": 0,
+          "branches": [
+            "TARGET SparkEditor"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2156",
+          "branch": 0,
+          "branches": [
+            "BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "SparkStarter_MMOStarter",
+      "kind": "shared_library",
+      "file": "CMakeLists.txt",
+      "line": 2160,
+      "conditionFrames": [
+        {
+          "id": "CMakeLists.txt:2148",
+          "branch": 0,
+          "branches": [
+            "ENABLE_EDITOR AND EXISTS \"${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt\" AND SPARK_EDITOR_DEPS_OK"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2152",
+          "branch": 0,
+          "branches": [
+            "TARGET SparkEditor"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2156",
+          "branch": 0,
+          "branches": [
+            "BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "SparkStarter_MultiplayerArena",
+      "kind": "shared_library",
+      "file": "CMakeLists.txt",
+      "line": 2160,
+      "conditionFrames": [
+        {
+          "id": "CMakeLists.txt:2148",
+          "branch": 0,
+          "branches": [
+            "ENABLE_EDITOR AND EXISTS \"${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt\" AND SPARK_EDITOR_DEPS_OK"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2152",
+          "branch": 0,
+          "branches": [
+            "TARGET SparkEditor"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2156",
+          "branch": 0,
+          "branches": [
+            "BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "SparkStarter_PlatformerKit",
+      "kind": "shared_library",
+      "file": "CMakeLists.txt",
+      "line": 2160,
+      "conditionFrames": [
+        {
+          "id": "CMakeLists.txt:2148",
+          "branch": 0,
+          "branches": [
+            "ENABLE_EDITOR AND EXISTS \"${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt\" AND SPARK_EDITOR_DEPS_OK"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2152",
+          "branch": 0,
+          "branches": [
+            "TARGET SparkEditor"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2156",
+          "branch": 0,
+          "branches": [
+            "BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "SparkStarter_RPGStarter",
+      "kind": "shared_library",
+      "file": "CMakeLists.txt",
+      "line": 2160,
+      "conditionFrames": [
+        {
+          "id": "CMakeLists.txt:2148",
+          "branch": 0,
+          "branches": [
+            "ENABLE_EDITOR AND EXISTS \"${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt\" AND SPARK_EDITOR_DEPS_OK"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2152",
+          "branch": 0,
+          "branches": [
+            "TARGET SparkEditor"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2156",
+          "branch": 0,
+          "branches": [
+            "BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "SparkStarter_ThirdPersonStarter",
+      "kind": "shared_library",
+      "file": "CMakeLists.txt",
+      "line": 2160,
+      "conditionFrames": [
+        {
+          "id": "CMakeLists.txt:2148",
+          "branch": 0,
+          "branches": [
+            "ENABLE_EDITOR AND EXISTS \"${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt\" AND SPARK_EDITOR_DEPS_OK"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2152",
+          "branch": 0,
+          "branches": [
+            "TARGET SparkEditor"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2156",
+          "branch": 0,
+          "branches": [
+            "BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "SparkStarter_TopDownStarter",
+      "kind": "shared_library",
+      "file": "CMakeLists.txt",
+      "line": 2160,
+      "conditionFrames": [
+        {
+          "id": "CMakeLists.txt:2148",
+          "branch": 0,
+          "branches": [
+            "ENABLE_EDITOR AND EXISTS \"${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt\" AND SPARK_EDITOR_DEPS_OK"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2152",
+          "branch": 0,
+          "branches": [
+            "TARGET SparkEditor"
+          ]
+        },
+        {
+          "id": "CMakeLists.txt:2156",
+          "branch": 0,
+          "branches": [
+            "BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
@@ -4659,7 +5223,7 @@
       "target": "SparkValidPluginFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 1021,
+      "line": 1027,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -4669,7 +5233,7 @@
       "target": "SparkWeaponEnumCompatibility",
       "kind": "object_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 817,
+      "line": 823,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4681,6 +5245,34 @@
       "file": "SparkWorker/CMakeLists.txt",
       "line": 6,
       "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "Tempest",
+      "kind": "executable",
+      "file": "Examples/Tempest/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "TempestShaders",
+      "kind": "utility",
+      "file": "Examples/Tempest/CMakeLists.txt",
+      "line": 37,
+      "conditionFrames": [
+        {
+          "id": "Examples/Tempest/CMakeLists.txt:36",
+          "branch": 0,
+          "branches": [
+            "shaders"
+          ]
+        }
+      ],
       "definitionScope": [],
       "origin": "declaration",
       "resolved": true
@@ -4703,6 +5295,34 @@
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "Verdant",
+      "kind": "executable",
+      "file": "Examples/Verdant/CMakeLists.txt",
+      "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "VerdantShaders",
+      "kind": "utility",
+      "file": "Examples/Verdant/CMakeLists.txt",
+      "line": 37,
+      "conditionFrames": [
+        {
+          "id": "Examples/Verdant/CMakeLists.txt:36",
+          "branch": 0,
+          "branches": [
+            "shaders"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
       "resolved": true
     },
     {
@@ -4783,17 +5403,17 @@
       "target": "glad",
       "kind": "static_library",
       "file": "CMakeLists.txt",
-      "line": 2545,
+      "line": 2570,
       "conditionFrames": [
         {
-          "id": "CMakeLists.txt:2533",
+          "id": "CMakeLists.txt:2558",
           "branch": 0,
           "branches": [
             "SPARK_OPENGL_AVAILABLE"
           ]
         },
         {
-          "id": "CMakeLists.txt:2544",
+          "id": "CMakeLists.txt:2569",
           "branch": 0,
           "branches": [
             "GLAD_FOUND"
@@ -5247,7 +5867,7 @@
       "target": "uninstall",
       "kind": "utility",
       "file": "CMakeLists.txt",
-      "line": 2902,
+      "line": 2927,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -5304,6 +5924,78 @@
       ]
     },
     {
+      "target": "Abyss",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Abyss/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "AbyssShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Abyss/CMakeLists.txt",
+          "line": 37,
+          "kind": "utility",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "Avalanche",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Avalanche/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "AvalancheShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Avalanche/CMakeLists.txt",
+          "line": 37,
+          "kind": "utility",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
       "target": "Blank3D",
       "kind": "shared_library",
       "buildable": true,
@@ -5316,6 +6008,42 @@
           "line": 20,
           "kind": "shared_library",
           "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "Cinderfall",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Cinderfall/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "CinderfallShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Cinderfall/CMakeLists.txt",
+          "line": 40,
+          "kind": "utility",
+          "origin": "declaration",
           "definitionScope": [],
           "resolved": true
         }
@@ -5396,6 +6124,42 @@
       ]
     },
     {
+      "target": "EventHorizon",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/EventHorizon/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "EventHorizonShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/EventHorizon/CMakeLists.txt",
+          "line": 37,
+          "kind": "utility",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
       "target": "FPSStarter",
       "kind": "shared_library",
       "buildable": true,
@@ -5408,6 +6172,114 @@
           "line": 22,
           "kind": "shared_library",
           "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "Genesis",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Genesis/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "GenesisShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Genesis/CMakeLists.txt",
+          "line": 37,
+          "kind": "utility",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "Inferno",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Inferno/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "InfernoShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Inferno/CMakeLists.txt",
+          "line": 37,
+          "kind": "utility",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "Ironclad",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Ironclad/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "IroncladShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Ironclad/CMakeLists.txt",
+          "line": 37,
+          "kind": "utility",
+          "origin": "declaration",
           "definitionScope": [],
           "resolved": true
         }
@@ -5462,6 +6334,42 @@
           "line": 20,
           "kind": "shared_library",
           "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "NeonDivide",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/NeonDivide/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "NeonDivideShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/NeonDivide/CMakeLists.txt",
+          "line": 37,
+          "kind": "utility",
+          "origin": "declaration",
           "definitionScope": [],
           "resolved": true
         }
@@ -5533,6 +6441,42 @@
           "file": "CMakeLists.txt",
           "line": 1811,
           "kind": "static_library",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "Sanctuary",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Sanctuary/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SanctuaryShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Sanctuary/CMakeLists.txt",
+          "line": 37,
+          "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],
           "resolved": true
@@ -5807,7 +6751,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 910,
+          "line": 916,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -5881,7 +6825,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 2379,
+          "line": 2402,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -5989,7 +6933,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 6110,
+          "line": 6133,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6043,7 +6987,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 828,
+          "line": 834,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6089,7 +7033,7 @@
         },
         {
           "file": "SparkEditor/CMakeLists.txt",
-          "line": 42,
+          "line": 43,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6169,7 +7113,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 862,
+          "line": 868,
           "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],
@@ -6187,7 +7131,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 840,
+          "line": 846,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6223,7 +7167,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1610,
+          "line": 1620,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6241,7 +7185,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1026,
+          "line": 1032,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -8087,7 +9031,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 894,
+          "line": 900,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8223,7 +9167,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 914,
+          "line": 920,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8241,7 +9185,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1579,
+          "line": 1589,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8259,7 +9203,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 905,
+          "line": 911,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8277,7 +9221,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 916,
+          "line": 922,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8315,7 +9259,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 885,
+          "line": 891,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8371,7 +9315,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 908,
+          "line": 914,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8423,7 +9367,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 912,
+          "line": 918,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8441,7 +9385,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1031,
+          "line": 1037,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -8477,7 +9421,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2361,
+          "line": 2386,
           "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],
@@ -8593,7 +9537,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 5941,
+          "line": 5964,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8611,7 +9555,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 918,
+          "line": 924,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8632,6 +9576,186 @@
           "line": 2003,
           "kind": "utility",
           "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkStarter_Blank3D",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2160,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkStarter_Cinematic",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2160,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkStarter_EmptyProject",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2160,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkStarter_FPSStarter",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2160,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkStarter_MMOStarter",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2160,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkStarter_MultiplayerArena",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2160,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkStarter_PlatformerKit",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2160,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkStarter_RPGStarter",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2160,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkStarter_ThirdPersonStarter",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2160,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkStarter_TopDownStarter",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2160,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -8721,7 +9845,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1021,
+          "line": 1027,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -8739,7 +9863,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 817,
+          "line": 823,
           "kind": "object_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8759,6 +9883,42 @@
           "file": "SparkWorker/CMakeLists.txt",
           "line": 6,
           "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "Tempest",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Tempest/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "TempestShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Tempest/CMakeLists.txt",
+          "line": 37,
+          "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],
           "resolved": true
@@ -8796,6 +9956,42 @@
           "line": 20,
           "kind": "shared_library",
           "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "Verdant",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Verdant/CMakeLists.txt",
+          "line": 20,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "VerdantShaders",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Examples/Verdant/CMakeLists.txt",
+          "line": 37,
+          "kind": "utility",
+          "origin": "declaration",
           "definitionScope": [],
           "resolved": true
         }
@@ -8885,7 +10081,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2545,
+          "line": 2570,
           "kind": "static_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -9487,7 +10683,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2902,
+          "line": 2927,
           "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],
@@ -10037,7 +11233,7 @@
         "permissions": {
           "contents": "read"
         },
-        "stepCount": 65,
+        "stepCount": 66,
         "steps": [
           {
             "index": 0,
@@ -10533,6 +11729,18 @@
           },
           {
             "index": 41,
+            "name": "Test system wiring checker",
+            "id": "",
+            "uses": "",
+            "shell": "",
+            "if": "absent",
+            "continueOnError": "absent",
+            "hasRun": true,
+            "env": [],
+            "runDigest": "59cb0a595da970d8"
+          },
+          {
+            "index": 42,
             "name": "Verify initialized systems are wired in",
             "id": "",
             "uses": "",
@@ -10544,7 +11752,7 @@
             "runDigest": "5a18916291787b7f"
           },
           {
-            "index": 42,
+            "index": 43,
             "name": "Verify header Doxygen coverage",
             "id": "",
             "uses": "",
@@ -10556,7 +11764,7 @@
             "runDigest": "e3a2b71dad02b530"
           },
           {
-            "index": 43,
+            "index": 44,
             "name": "Verify cross-utilization boundaries",
             "id": "",
             "uses": "",
@@ -10568,7 +11776,7 @@
             "runDigest": "129fc75ec2a94f39"
           },
           {
-            "index": 44,
+            "index": 45,
             "name": "Verify DI singleton guardrails",
             "id": "",
             "uses": "",
@@ -10580,7 +11788,7 @@
             "runDigest": "449e94a99a2aa9dd"
           },
           {
-            "index": 45,
+            "index": 46,
             "name": "Test module asset reference checker",
             "id": "",
             "uses": "",
@@ -10592,7 +11800,7 @@
             "runDigest": "a98c5fd291ce3d86"
           },
           {
-            "index": 46,
+            "index": 47,
             "name": "Verify module asset references",
             "id": "",
             "uses": "",
@@ -10604,7 +11812,7 @@
             "runDigest": "a5c14134ea7be04c"
           },
           {
-            "index": 47,
+            "index": 48,
             "name": "Test asset integrity verifier",
             "id": "",
             "uses": "",
@@ -10616,7 +11824,7 @@
             "runDigest": "c18e5af256707318"
           },
           {
-            "index": 48,
+            "index": 49,
             "name": "Verify repository asset integrity baseline",
             "id": "",
             "uses": "",
@@ -10628,7 +11836,7 @@
             "runDigest": "24c6f12eaf03dec2"
           },
           {
-            "index": 49,
+            "index": 50,
             "name": "Verify authored FPS material coverage",
             "id": "",
             "uses": "",
@@ -10640,7 +11848,7 @@
             "runDigest": "51b7760d2528df36"
           },
           {
-            "index": 50,
+            "index": 51,
             "name": "Validate module evidence manifest (declarative layer)",
             "id": "",
             "uses": "",
@@ -10652,7 +11860,7 @@
             "runDigest": "3207d199801cc28d"
           },
           {
-            "index": 51,
+            "index": 52,
             "name": "Run module evidence adversarial tests",
             "id": "",
             "uses": "",
@@ -10664,7 +11872,7 @@
             "runDigest": "1593673681e72374"
           },
           {
-            "index": 52,
+            "index": 53,
             "name": "Validate model and template asset contracts",
             "id": "",
             "uses": "",
@@ -10676,7 +11884,7 @@
             "runDigest": "518945017eec4a52"
           },
           {
-            "index": 53,
+            "index": 54,
             "name": "Test build-matrix inventory and parity",
             "id": "",
             "uses": "",
@@ -10688,7 +11896,7 @@
             "runDigest": "c0f9a3a90d8ff03f"
           },
           {
-            "index": 54,
+            "index": 55,
             "name": "Test strict Shipping and reproducible-build contract",
             "id": "",
             "uses": "",
@@ -10700,7 +11908,7 @@
             "runDigest": "f482dd9880b51693"
           },
           {
-            "index": 55,
+            "index": 56,
             "name": "Test the stable-v1 x86-64 SSE4.2 CPU floor (OD-04)",
             "id": "",
             "uses": "",
@@ -10712,7 +11920,7 @@
             "runDigest": "5b9864acc47d8f75"
           },
           {
-            "index": 56,
+            "index": 57,
             "name": "Test the Shipping private-symbol manifest (BLD-100)",
             "id": "",
             "uses": "",
@@ -10724,7 +11932,7 @@
             "runDigest": "bd2a7e36436cde54"
           },
           {
-            "index": 57,
+            "index": 58,
             "name": "Test the build-output reproducibility comparator (BLD-100)",
             "id": "",
             "uses": "",
@@ -10736,7 +11944,7 @@
             "runDigest": "92640a898da166e7"
           },
           {
-            "index": 58,
+            "index": 59,
             "name": "Generate and compare the deterministic build-matrix inventory",
             "id": "build-matrix-inventory",
             "uses": "",
@@ -10748,7 +11956,7 @@
             "runDigest": "0ab6252366aca398"
           },
           {
-            "index": 59,
+            "index": 60,
             "name": "Compare reviewed build-matrix findings",
             "id": "build-matrix-parity",
             "uses": "",
@@ -10760,7 +11968,7 @@
             "runDigest": "d1f0cc7aa640ff32"
           },
           {
-            "index": 60,
+            "index": 61,
             "name": "Upload deterministic build-matrix evidence",
             "id": "",
             "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -10772,7 +11980,7 @@
             "runDigest": ""
           },
           {
-            "index": 61,
+            "index": 62,
             "name": "Validate publishable wiki output",
             "id": "",
             "uses": "",
@@ -10784,7 +11992,7 @@
             "runDigest": "1d65f8ae015a2467"
           },
           {
-            "index": 62,
+            "index": 63,
             "name": "Verify all generated documentation and statistics",
             "id": "generated-docs",
             "uses": "",
@@ -10799,7 +12007,7 @@
             "runDigest": "bd155f3f9b9feaa7"
           },
           {
-            "index": 63,
+            "index": 64,
             "name": "Upload generated documentation check log",
             "id": "",
             "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -10811,7 +12019,7 @@
             "runDigest": ""
           },
           {
-            "index": 64,
+            "index": 65,
             "name": "Controlled required-job failure probe",
             "id": "",
             "uses": "",
@@ -12524,7 +13732,7 @@
             "continueOnError": "absent",
             "hasRun": true,
             "env": [],
-            "runDigest": "025a12e20999fdd1"
+            "runDigest": "12d7c1793728cc5b"
           },
           {
             "index": 3,
@@ -12536,7 +13744,7 @@
             "continueOnError": "absent",
             "hasRun": true,
             "env": [],
-            "runDigest": "cdcaa0039aecf75f"
+            "runDigest": "1d80af5cce0737e4"
           },
           {
             "index": 4,
@@ -12574,7 +13782,7 @@
             "env": [
               "STEPS_MSAN_LIBCXX_RESTORE_OUTPUTS_CACHE_PRIMARY_KEY"
             ],
-            "runDigest": "fd7d0b07eb8763f9"
+            "runDigest": "a4ecdfbf9df6e68a"
           },
           {
             "index": 7,
@@ -12624,7 +13832,7 @@
             "continueOnError": "absent",
             "hasRun": true,
             "env": [],
-            "runDigest": "7bc250ceb9812200"
+            "runDigest": "7329384508bcd2c9"
           },
           {
             "index": 11,
@@ -12648,7 +13856,7 @@
             "continueOnError": "absent",
             "hasRun": true,
             "env": [],
-            "runDigest": "a38f75274494fcbd"
+            "runDigest": "e0dc43508690e02d"
           },
           {
             "index": 13,
@@ -20016,11 +21224,11 @@
         "gating": "advisory",
         "tool": "cmake",
         "kind": "configure",
-        "command": "cmake -G Ninja -S \"$MSAN_LLVM_SRC/runtimes\" -B \"$MSAN_LLVM_SRC/build-msan\"  -C \"${GITHUB_WORKSPACE}/.github/msan/libcxx-runtime.cmake\"  -DCMAKE_C_COMPILER=clang  -DCMAKE_CXX_COMPILER=clang++  -DCMAKE_INSTALL_PREFIX=\"$MSAN_LIBCXX_PREFIX\"",
+        "command": "cmake -G Ninja -S \"$MSAN_LLVM_SRC/runtimes\" -B \"$MSAN_LLVM_SRC/build-msan\"  -C \"${GITHUB_WORKSPACE}/.github/msan/libcxx-runtime.cmake\"  -DCMAKE_C_COMPILER=clang-19  -DCMAKE_CXX_COMPILER=clang++-19  -DCMAKE_INSTALL_PREFIX=\"$MSAN_LIBCXX_PREFIX\"",
         "commandProvenance": "literal",
         "options": {
-          "CMAKE_C_COMPILER": "clang",
-          "CMAKE_CXX_COMPILER": "clang++",
+          "CMAKE_C_COMPILER": "clang-19",
+          "CMAKE_CXX_COMPILER": "clang++-19",
           "CMAKE_INSTALL_PREFIX": "$MSAN_LIBCXX_PREFIX"
         },
         "generator": "Ninja",
@@ -20099,7 +21307,7 @@
         "gating": "advisory",
         "tool": "cmake",
         "kind": "configure",
-        "command": "cmake -B build  -DCMAKE_BUILD_TYPE=Debug  -DBUILD_TESTS=ON  -DENABLE_SDL2=OFF  -DENABLE_VULKAN=OFF  -DSPARK_IMGUI_ENABLE_FREETYPE=OFF  -DCMAKE_C_COMPILER=clang  -DCMAKE_CXX_COMPILER=clang++  -DCMAKE_C_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_C_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_EXE_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"  -DCMAKE_SHARED_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"",
+        "command": "cmake -B build  -DCMAKE_BUILD_TYPE=Debug  -DBUILD_TESTS=ON  -DENABLE_SDL2=OFF  -DENABLE_VULKAN=OFF  -DSPARK_IMGUI_ENABLE_FREETYPE=OFF  -DCMAKE_C_COMPILER=clang-19  -DCMAKE_CXX_COMPILER=clang++-19  -DCMAKE_C_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_C_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_EXE_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"  -DCMAKE_SHARED_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"",
         "commandProvenance": "literal",
         "options": {
           "CMAKE_BUILD_TYPE": "Debug",
@@ -20107,12 +21315,12 @@
           "ENABLE_SDL2": "OFF",
           "ENABLE_VULKAN": "OFF",
           "SPARK_IMGUI_ENABLE_FREETYPE": "OFF",
-          "CMAKE_C_COMPILER": "clang",
-          "CMAKE_CXX_COMPILER": "clang++",
+          "CMAKE_C_COMPILER": "clang-19",
+          "CMAKE_CXX_COMPILER": "clang++-19",
           "CMAKE_C_COMPILER_LAUNCHER": "ccache",
           "CMAKE_CXX_COMPILER_LAUNCHER": "ccache",
-          "CMAKE_CXX_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
-          "CMAKE_C_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
+          "CMAKE_CXX_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
+          "CMAKE_C_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
           "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi",
           "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi"
         },
@@ -24693,11 +25901,11 @@
         "gating": "advisory",
         "tool": "cmake",
         "kind": "configure",
-        "command": "cmake -G Ninja -S \"$MSAN_LLVM_SRC/runtimes\" -B \"$MSAN_LLVM_SRC/build-msan\"  -C \"${GITHUB_WORKSPACE}/.github/msan/libcxx-runtime.cmake\"  -DCMAKE_C_COMPILER=clang  -DCMAKE_CXX_COMPILER=clang++  -DCMAKE_INSTALL_PREFIX=\"$MSAN_LIBCXX_PREFIX\"",
+        "command": "cmake -G Ninja -S \"$MSAN_LLVM_SRC/runtimes\" -B \"$MSAN_LLVM_SRC/build-msan\"  -C \"${GITHUB_WORKSPACE}/.github/msan/libcxx-runtime.cmake\"  -DCMAKE_C_COMPILER=clang-19  -DCMAKE_CXX_COMPILER=clang++-19  -DCMAKE_INSTALL_PREFIX=\"$MSAN_LIBCXX_PREFIX\"",
         "commandProvenance": "literal",
         "options": {
-          "CMAKE_C_COMPILER": "clang",
-          "CMAKE_CXX_COMPILER": "clang++",
+          "CMAKE_C_COMPILER": "clang-19",
+          "CMAKE_CXX_COMPILER": "clang++-19",
           "CMAKE_INSTALL_PREFIX": "$MSAN_LIBCXX_PREFIX"
         },
         "generator": "Ninja",
@@ -24720,7 +25928,7 @@
         "gating": "advisory",
         "tool": "cmake",
         "kind": "configure",
-        "command": "cmake -B build  -DCMAKE_BUILD_TYPE=Debug  -DBUILD_TESTS=ON  -DENABLE_SDL2=OFF  -DENABLE_VULKAN=OFF  -DSPARK_IMGUI_ENABLE_FREETYPE=OFF  -DCMAKE_C_COMPILER=clang  -DCMAKE_CXX_COMPILER=clang++  -DCMAKE_C_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_C_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_EXE_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"  -DCMAKE_SHARED_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"",
+        "command": "cmake -B build  -DCMAKE_BUILD_TYPE=Debug  -DBUILD_TESTS=ON  -DENABLE_SDL2=OFF  -DENABLE_VULKAN=OFF  -DSPARK_IMGUI_ENABLE_FREETYPE=OFF  -DCMAKE_C_COMPILER=clang-19  -DCMAKE_CXX_COMPILER=clang++-19  -DCMAKE_C_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_C_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_EXE_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"  -DCMAKE_SHARED_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"",
         "commandProvenance": "literal",
         "options": {
           "CMAKE_BUILD_TYPE": "Debug",
@@ -24728,12 +25936,12 @@
           "ENABLE_SDL2": "OFF",
           "ENABLE_VULKAN": "OFF",
           "SPARK_IMGUI_ENABLE_FREETYPE": "OFF",
-          "CMAKE_C_COMPILER": "clang",
-          "CMAKE_CXX_COMPILER": "clang++",
+          "CMAKE_C_COMPILER": "clang-19",
+          "CMAKE_CXX_COMPILER": "clang++-19",
           "CMAKE_C_COMPILER_LAUNCHER": "ccache",
           "CMAKE_CXX_COMPILER_LAUNCHER": "ccache",
-          "CMAKE_CXX_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
-          "CMAKE_C_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
+          "CMAKE_CXX_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
+          "CMAKE_C_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
           "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi",
           "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi"
         },
@@ -29481,7 +30689,7 @@
       {
         "job": "validate-ci-tools",
         "step": "Generate and compare the deterministic build-matrix inventory",
-        "stepIndex": 58,
+        "stepIndex": 59,
         "matrix": {},
         "matrixResolved": true,
         "runnerOs": "linux",
@@ -29509,7 +30717,7 @@
       {
         "job": "validate-ci-tools",
         "step": "Compare reviewed build-matrix findings",
-        "stepIndex": 59,
+        "stepIndex": 60,
         "matrix": {},
         "matrixResolved": true,
         "runnerOs": "linux",
@@ -29975,11 +31183,11 @@
       "gating": "advisory",
       "tool": "cmake",
       "kind": "configure",
-      "command": "cmake -G Ninja -S \"$MSAN_LLVM_SRC/runtimes\" -B \"$MSAN_LLVM_SRC/build-msan\"  -C \"${GITHUB_WORKSPACE}/.github/msan/libcxx-runtime.cmake\"  -DCMAKE_C_COMPILER=clang  -DCMAKE_CXX_COMPILER=clang++  -DCMAKE_INSTALL_PREFIX=\"$MSAN_LIBCXX_PREFIX\"",
+      "command": "cmake -G Ninja -S \"$MSAN_LLVM_SRC/runtimes\" -B \"$MSAN_LLVM_SRC/build-msan\"  -C \"${GITHUB_WORKSPACE}/.github/msan/libcxx-runtime.cmake\"  -DCMAKE_C_COMPILER=clang-19  -DCMAKE_CXX_COMPILER=clang++-19  -DCMAKE_INSTALL_PREFIX=\"$MSAN_LIBCXX_PREFIX\"",
       "commandProvenance": "literal",
       "options": {
-        "CMAKE_C_COMPILER": "clang",
-        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_COMPILER": "clang-19",
+        "CMAKE_CXX_COMPILER": "clang++-19",
         "CMAKE_INSTALL_PREFIX": "$MSAN_LIBCXX_PREFIX"
       },
       "generator": "Ninja",
@@ -30002,7 +31210,7 @@
       "gating": "advisory",
       "tool": "cmake",
       "kind": "configure",
-      "command": "cmake -B build  -DCMAKE_BUILD_TYPE=Debug  -DBUILD_TESTS=ON  -DENABLE_SDL2=OFF  -DENABLE_VULKAN=OFF  -DSPARK_IMGUI_ENABLE_FREETYPE=OFF  -DCMAKE_C_COMPILER=clang  -DCMAKE_CXX_COMPILER=clang++  -DCMAKE_C_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_C_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_EXE_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"  -DCMAKE_SHARED_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"",
+      "command": "cmake -B build  -DCMAKE_BUILD_TYPE=Debug  -DBUILD_TESTS=ON  -DENABLE_SDL2=OFF  -DENABLE_VULKAN=OFF  -DSPARK_IMGUI_ENABLE_FREETYPE=OFF  -DCMAKE_C_COMPILER=clang-19  -DCMAKE_CXX_COMPILER=clang++-19  -DCMAKE_C_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_COMPILER_LAUNCHER=ccache  -DCMAKE_CXX_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_C_FLAGS=\"-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt\"  -DCMAKE_EXE_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"  -DCMAKE_SHARED_LINKER_FLAGS=\"-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi\"",
       "commandProvenance": "literal",
       "options": {
         "CMAKE_BUILD_TYPE": "Debug",
@@ -30010,12 +31218,12 @@
         "ENABLE_SDL2": "OFF",
         "ENABLE_VULKAN": "OFF",
         "SPARK_IMGUI_ENABLE_FREETYPE": "OFF",
-        "CMAKE_C_COMPILER": "clang",
-        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_COMPILER": "clang-19",
+        "CMAKE_CXX_COMPILER": "clang++-19",
         "CMAKE_C_COMPILER_LAUNCHER": "ccache",
         "CMAKE_CXX_COMPILER_LAUNCHER": "ccache",
-        "CMAKE_CXX_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
-        "CMAKE_C_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=1 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
+        "CMAKE_CXX_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
+        "CMAKE_C_FLAGS": "-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=memory -stdlib=libc++ -L${MSAN_LIBCXX_PREFIX}/lib -Wl,-rpath,${MSAN_LIBCXX_PREFIX}/lib -lc++abi"
       },

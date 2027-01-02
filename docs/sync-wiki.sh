@@ -76,7 +76,7 @@ update_auto_section() {
     if ! diff -q "$file" "$tmpfile" > /dev/null 2>&1; then
         cp "$tmpfile" "$file"
         CHANGES_MADE=$((CHANGES_MADE + 1))
-        log_info "  Updated [$section] in $(basename "$file")"
+        log_info "  Updated [$section] in ${file##*/}"
     fi
 
     rm -f "$tmpfile"
@@ -86,9 +86,42 @@ update_auto_section() {
 # ============================================================================
 # Collect codebase inventory
 # ============================================================================
+# One awk process per inventory, even on Git Bash. Reading the sorted file
+# list avoids command-line limits and keeps empty test files in the table.
+scan_inventory() {
+    awk -v mode="$1" -v root_length="${#PROJECT_ROOT}" '
+        {
+            path = $0
+            count = 0
+            while ((status = getline line < path) > 0) {
+                if (mode == "tests") {
+                    if (line ~ /^[[:space:]]*TEST(_F)?[[:space:]]*\(/) count++
+                    continue
+                }
+                if (mode == "components") {
+                    if (line !~ /^[[:space:]]*struct[[:space:]]+[A-Z][A-Za-z0-9]+/) continue
+                    sub(/.*struct[[:space:]]+/, "", line)
+                } else {
+                    if (mode == "systems" && line !~ /^[[:space:]]*class[[:space:]]+[A-Z][A-Za-z0-9]*System/) continue
+                    if (mode == "panels" && line !~ /^[[:space:]]*class[[:space:]]+[A-Z][A-Za-z0-9]*Panel/) continue
+                    sub(/.*class[[:space:]]+/, "", line)
+                }
+                sub(/[:{; ].*/, "", line)
+                sub(/\r$/, "", line)
+                print line "|" substr(path, root_length + 2)
+                if (mode == "panels") break
+            }
+            close(path)
+            if (status < 0) {
+                print "Cannot read inventory source: " path > "/dev/stderr"
+                exit 1
+            }
+            if (mode == "tests") print count "\t" path
+        }
+    ' "$2"
+}
+
 collect_inventory() {
-    # --- Components ---
-    COMPONENT_LIST=""
     local tmpfile
     tmpfile=$(mktemp)
 
@@ -97,65 +130,29 @@ collect_inventory() {
     # lifecycle bookkeeping rather than an ECS component.
     find "$PROJECT_ROOT/SparkEngine/Source/Engine/ECS/Components" \
         -type f -name '*Components.h' 2>/dev/null | sort > "$tmpfile"
-    while IFS= read -r cfile; do
-        [ -z "$cfile" ] && continue
-        local rel="${cfile#$PROJECT_ROOT/}"
-        local structs
-        # Strip CRLF carriage returns before using names as table sort keys.
-        structs=$(grep -E '^\s*struct\s+[A-Z][A-Za-z0-9]+' "$cfile" 2>/dev/null | \
-            sed 's/.*struct\s\+//' | sed 's/[:{; ].*//' | tr -d ' \r' | sort)
-        [ -z "$structs" ] && continue
-        while IFS= read -r s; do
-            [ -z "$s" ] && continue
-            COMPONENT_LIST="${COMPONENT_LIST}${s}|${rel}\n"
-        done <<< "$structs"
-    done < "$tmpfile"
+    COMPONENT_LIST=$(scan_inventory components "$tmpfile")
 
-    # --- Systems ---
-    SYSTEM_LIST=""
     find "$PROJECT_ROOT/SparkEngine/Source" \( -name '*Systems*.h' -o -name '*System.h' \) 2>/dev/null | sort > "$tmpfile"
-    while IFS= read -r sfile; do
-        [ -z "$sfile" ] && continue
-        local rel="${sfile#$PROJECT_ROOT/}"
-        local classes
-        classes=$(grep -E '^\s*class\s+[A-Z][A-Za-z0-9]*System' "$sfile" 2>/dev/null | \
-            sed 's/.*class\s\+//' | sed 's/[:{; ].*//' | tr -d ' \r' | sort)
-        [ -z "$classes" ] && continue
-        while IFS= read -r c; do
-            [ -z "$c" ] && continue
-            SYSTEM_LIST="${SYSTEM_LIST}${c}|${rel}\n"
-        done <<< "$classes"
-    done < "$tmpfile"
+    SYSTEM_LIST=$(scan_inventory systems "$tmpfile")
 
-    # --- Editor Panels ---
-    PANEL_LIST=""
     find "$PROJECT_ROOT/SparkEditor/Source/Panels" -name '*.h' 2>/dev/null | sort > "$tmpfile"
-    while IFS= read -r pfile; do
-        [ -z "$pfile" ] && continue
-        local rel="${pfile#$PROJECT_ROOT/}"
-        local pname
-        pname=$(grep -E '^\s*class\s+[A-Z][A-Za-z0-9]*Panel' "$pfile" 2>/dev/null | \
-            sed 's/.*class\s\+//' | sed 's/[:{; ].*//' | tr -d ' ' | head -1)
-        [ -z "$pname" ] && continue
-        PANEL_LIST="${PANEL_LIST}${pname}|${rel}\n"
-    done < "$tmpfile"
+    PANEL_LIST=$(scan_inventory panels "$tmpfile")
 
-    # --- Tests ---
+    # Compute both totals and the published rows from the same read of each file.
     TEST_DEFINITION_COUNT=0
-    TEST_FILES=""
+    TEST_FILE_COUNT=0
+    TEST_ROWS=""
     find "$PROJECT_ROOT/Tests" -type f \( -name 'Test*.cpp' -o -name 'Test*.mm' \) \
         ! -name 'TestFramework*' 2>/dev/null | sort > "$tmpfile"
-    while IFS= read -r tfile; do
-        [ -z "$tfile" ] && continue
-        local tname
-        tname=$(basename "$tfile")
-        tname=${tname%.*}
-        TEST_FILES="${TEST_FILES}${tname}\n"
-        local tc
-        tc=$(grep -Ec '^[[:space:]]*TEST(_F)?[[:space:]]*\(' "$tfile" 2>/dev/null) || tc=0
+    local counts tc tfile tname
+    counts=$(scan_inventory tests "$tmpfile")
+    while IFS=$'\t' read -r tc tfile; do
+        [ -n "$tfile" ] || continue
+        tname=${tfile##*/}
+        TEST_ROWS+="| \`${tname%.*}\` | $tc |\n"
+        TEST_FILE_COUNT=$((TEST_FILE_COUNT + 1))
         TEST_DEFINITION_COUNT=$((TEST_DEFINITION_COUNT + tc))
-    done < "$tmpfile"
-    TEST_FILE_COUNT=$(echo -e "$TEST_FILES" | grep -c '[A-Z]' || true)
+    done <<< "$counts"
 
     rm -f "$tmpfile"
 
@@ -244,16 +241,7 @@ sync_testing_page() {
     local test_content=""
     test_content="*${TEST_FILE_COUNT} test-bearing \`.cpp\`/\`.mm\` files, ${TEST_DEFINITION_COUNT} source-level test definitions*\n\n"
     test_content+="| Test File | Test Definitions |\n|-----------|------------------|\n"
-    test_content+=$(find "$PROJECT_ROOT/Tests" -type f \( -name 'Test*.cpp' -o -name 'Test*.mm' \) \
-        ! -name 'TestFramework*' 2>/dev/null | \
-        sort | while IFS= read -r tfile; do
-            local tname
-            tname=$(basename "$tfile")
-            tname=${tname%.*}
-            local tc
-            tc=$(grep -Ec '^[[:space:]]*TEST(_F)?[[:space:]]*\(' "$tfile" 2>/dev/null) || tc=0
-            echo "| \`$tname\` | $tc |"
-        done)
+    test_content+="$TEST_ROWS"
 
     update_auto_section "$page" "test_inventory" "$(echo -e "$test_content")"
 }
@@ -337,7 +325,7 @@ check_stale_references() {
     while IFS=: read -r wfile line ref_path; do
         [ -n "$ref_path" ] || continue
         if [ ! -f "$PROJECT_ROOT/$ref_path" ]; then
-            log_warning "  $(basename "$wfile"):$line references missing file \`$ref_path\`"
+            log_warning "  ${wfile##*/}:$line references missing file \`$ref_path\`"
             WARNINGS=$((WARNINGS + 1))
         fi
     done < <(
@@ -357,11 +345,12 @@ sync_sidebar() {
     [ -f "$sidebar" ] || return 0
 
     # Check if any wiki .md files exist that aren't in the sidebar
-    local missing=0
+    local page_name sidebar_text
+    sidebar_text=$(< "$sidebar")
     while IFS= read -r wfile; do
-        local page_name
-        page_name=$(basename "$wfile" .md)
-        if ! grep -qF "$page_name" "$sidebar" 2>/dev/null; then
+        page_name=${wfile##*/}
+        page_name=${page_name%.md}
+        if [[ "$sidebar_text" != *"$page_name"* ]]; then
             log_warning "  Wiki page '$page_name' is not listed in _Sidebar.md"
             WARNINGS=$((WARNINGS + 1))
         fi

@@ -232,9 +232,14 @@ def copy_snapshot(destination: Path, tracked: list[str], modes: dict[str, str]) 
     for raw in tracked:
         rel = safe_relative(raw)
         target = destination.joinpath(*rel.parts)
-        copied += 1
-        if copied > MAX_COPY_FILES:
-            raise CurrentnessError("isolated documentation input exceeds file-count bound")
+        # Keep the entire Git inventory in the manifest and validate every input.
+        # Mesh, material and media assets have no source text for the generators.
+        # Counting empty replicas of those files exhausted the snapshot budget.
+        manifest_only = rel.parts[0] == "Assets" and not should_copy(rel) and modes.get(raw) != "160000"
+        if not manifest_only:
+            copied += 1
+            if copied > MAX_COPY_FILES:
+                raise CurrentnessError("isolated documentation input exceeds file-count bound")
         if modes.get(raw) == "160000":
             target.mkdir(parents=True, exist_ok=True)
             continue
@@ -248,6 +253,8 @@ def copy_snapshot(destination: Path, tracked: list[str], modes: dict[str, str]) 
             )
         except docs_contract.ContractError as exc:
             raise CurrentnessError(str(exc)) from exc
+        if manifest_only:
+            continue
         if should_copy(rel):
             total += len(payload)
         else:

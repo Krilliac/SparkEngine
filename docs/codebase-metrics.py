@@ -43,7 +43,7 @@ CATEGORIES = {
     # SparkUI is the shared UI library (tokens, kit) linked by the engine and its tools.
     "engine": ("SparkEngine/Source", "SparkEngine/Runtime", "SparkSDK", "SparkUI"),
     "editor": ("SparkEditor",),
-    "game": ("GameModules", "Templates"),
+    "game": ("GameModules", "Templates", "Examples"),
     "services": ("SparkServer", "SparkGateway", "SparkDaemon"),
     "pipeline": (
         "SparkAssetPipelineCore",

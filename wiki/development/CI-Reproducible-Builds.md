@@ -201,14 +201,18 @@ A `ci-linux-tsan` CMake preset bundles these flags as well.
 
 ## Linux Clang MemorySanitizer — Debug (job `build-linux-msan`, `continue-on-error`)
 
-MSan requires every linked C++ object, including the runtime, to be instrumented. CI therefore first builds an MSan-instrumented libc++/libc++abi from the LLVM 18.1.3 release tarball (hash-pinned in `build.yml`) with the recipe `.github/msan/libcxx-runtime.cmake`, caches that prefix by recipe hash and runner clang version, and then builds only the `SparkTests` target against it (`cmake --build build --parallel $(nproc) --target SparkTests`).
+MSan requires every linked C++ object, including the runtime, to be instrumented. CI builds libc++ and libc++abi from the hash-pinned LLVM 19.1.1 source archive with `.github/msan/libcxx-runtime.cmake`, caches the installation by recipe and compiler version, and builds `SparkTests` with the same Clang 19 toolchain.
+
+In [run 52220814663](https://github.com/Krilliac/SparkEngine/actions/runs/52220814663/job/161487106470), LLVM 18 exhausted its 1,048,576 stack-origin slots before the suite finished. Both origin tracking levels use that table. LLVM 19 provides 4,194,304 slots on x86-64. The link check verifies the table size in the test executable, and the suite keeps full allocation and store history with `-fsanitize-memory-track-origins=2`.
 
 ```bash
-# 1. Instrumented runtime (once; CI caches the prefix). llvm-project-18.1.3.src.tar.xz from the llvmorg-18.1.3 release.
+# 1. On Ubuntu 24.04 with noble-updates, install the matching compiler and runtime.
+sudo apt-get install -y clang-19 libclang-rt-19-dev
+# Use llvm-project-19.1.1.src.tar.xz from llvmorg-19.1.1 after checking the hashes in build.yml.
 PREFIX=$PWD/msan-libcxx
-cmake -G Ninja -S llvm-project-18.1.3.src/runtimes -B build-msan \
+cmake -G Ninja -S llvm-project-19.1.1.src/runtimes -B build-msan \
   -C .github/msan/libcxx-runtime.cmake \
-  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 \
   -DCMAKE_INSTALL_PREFIX=$PREFIX
 cmake --build build-msan --target install-cxx install-cxxabi
 
@@ -219,14 +223,14 @@ cmake -B build \
   -DENABLE_SDL2=OFF \
   -DENABLE_VULKAN=OFF \
   -DSPARK_IMGUI_ENABLE_FREETYPE=OFF \
-  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 \
   -DCMAKE_CXX_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem $PREFIX/include/c++/v1 -fsanitize-ignorelist=$(pwd)/Tests/msan_ignorelist.txt" \
   -DCMAKE_C_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -fsanitize-ignorelist=$(pwd)/Tests/msan_ignorelist.txt" \
   -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=memory -stdlib=libc++ -L$PREFIX/lib -Wl,-rpath,$PREFIX/lib -lc++abi" \
   -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=memory -stdlib=libc++ -L$PREFIX/lib -Wl,-rpath,$PREFIX/lib -lc++abi"
 cmake --build build --parallel $(nproc) --target SparkTests
 cd build
-MSAN_OPTIONS=halt_on_error=1 ./bin/SparkTests --warn-is-error --shuffle 123
+MSAN_OPTIONS=halt_on_error=1:print_stats=1:dedup_token_length=3 ./bin/SparkTests --warn-is-error --shuffle 123
 cd ..
 ```
 

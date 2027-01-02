@@ -115,7 +115,12 @@ collect_metrics() {
 
     # Use the same bounded, symlink-safe collector as README badges and CI.
     # This avoids xargs command-line batching changing totals across platforms.
-    eval "$("${PYTHON[@]}" "$PROJECT_ROOT/docs/codebase-metrics.py" --shell)"
+    metrics=$("${PYTHON[@]}" "$PROJECT_ROOT/docs/codebase-metrics.py" --shell) || exit 1
+    if [[ -z "$metrics" ]]; then
+        echo "Missing repository metrics" >&2
+        exit 1
+    fi
+    eval "$metrics"
     LINES_ENGINE="$ENGINE_LINES"
     LINES_EDITOR="$EDITOR_LINES"
     LINES_GAME="$GAME_LINES"

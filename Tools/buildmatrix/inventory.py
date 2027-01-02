@@ -1182,6 +1182,35 @@ def _classify_target(command_name: str, args: list[str]) -> str:
     return _LIBRARY_TYPE_KEYWORDS.get(keyword, "library")
 
 
+def _literal_wrapper_loop(commands: list[dict[str, Any]], index: int, target: str) -> list[str]:
+    """Resolve only adjacent foreach(IN ITEMS), set(alias prefix_${item}), wrapper(${alias}) calls."""
+    if index < 2 or not re.fullmatch(r"\$\{[A-Za-z_][A-Za-z_0-9]*\}", target):
+        return []
+    loop, assignment, call = commands[index - 2:index + 1]
+    if loop["name"] != "foreach" or assignment["name"] != "set":
+        return []
+    for key in ("file", "conditionFrames", "definitionScope"):
+        if not loop[key] == assignment[key] == call[key]:
+            return []
+
+    # Read the raw spelling. The ordinary tokenizer strips bracket quotes,
+    # which would turn a non-expanding literal into a variable reference.
+    if not re.match(r"\s*" + re.escape(target) + r"(?:\s|$)", call["body"]):
+        return []
+    items = re.fullmatch(
+        r"\s*([A-Za-z_][A-Za-z_0-9]*)\s+IN\s+ITEMS((?:\s+[A-Za-z0-9_.+-]+)+)\s*", loop["body"]
+    )
+    if not items:
+        return []
+    alias = target[2:-1]
+    variable = re.escape("${" + items[1] + "}")
+    pattern = r"\s*" + alias + r"\s+([A-Za-z0-9_.+-]*)" + variable + r"([A-Za-z0-9_.+-]*)\s*"
+    value = re.fullmatch(pattern, assignment["body"])
+    if not value:
+        return []
+    return [value[1] + item + value[2] for item in items[2].split()]
+
+
 def extract_cmake_targets(paths: Iterable[Path] | None = None) -> list[dict[str, Any]]:
     """Every target declaration across CMakeLists and .cmake module inputs.
 
@@ -1200,7 +1229,7 @@ def extract_cmake_targets(paths: Iterable[Path] | None = None) -> list[dict[str,
     wrappers = _wrapper_definitions(parsed)
     declarations: list[dict[str, Any]] = []
     required_references: list[dict[str, Any]] = []
-    for command in parsed:
+    for index, command in enumerate(parsed):
         name = command["name"]
         scope = command.get("definitionScope") or []
         if name in _REQUIRED_TARGET_REFERENCE_COMMANDS and not scope:
@@ -1221,6 +1250,13 @@ def extract_cmake_targets(paths: Iterable[Path] | None = None) -> list[dict[str,
                 continue
             target = args[0]
             if "${" in target or "$<" in target:
+                expanded = _literal_wrapper_loop(parsed, index, target)
+                if expanded:
+                    declarations.extend(
+                        _target_record(item, wrappers[name]["kind"], command, scope, origin="wrapper-call")
+                        for item in expanded
+                    )
+                    continue
                 declarations.append(
                     _target_record(target, "unresolved", command, scope, origin="wrapper-call", resolved=False)
                 )

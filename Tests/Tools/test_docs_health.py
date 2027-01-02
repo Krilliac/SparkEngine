@@ -223,6 +223,25 @@ class DocsGenerationHostileTests(unittest.TestCase):
             with self.assertRaises(docs_contract.ContractError):
                 docs_contract.source_inventory_snapshot()
 
+    def test_art_inventory_does_not_consume_snapshot_file_slots(self) -> None:
+        with MiniContract() as fixture:
+            names = ["Assets/Models/rock.obj", "Assets/Models/rock.mtl", "Assets/Models/rock.json"]
+            for name in names:
+                write(fixture.root / name, "{}")
+            with mock.patch.object(docs_currentness, "REPO_ROOT", fixture.root), \
+                 mock.patch.object(docs_currentness, "MAX_COPY_FILES", 1):
+                dest = fixture.root / "snapshot"
+                dest.mkdir()
+                manifest = docs_currentness.copy_snapshot(dest, names, {})
+                self.assertEqual(manifest.read_bytes().split(b"\0"), [n.encode() for n in names] + [b""])
+                self.assertFalse((dest / names[0]).exists())
+                self.assertEqual((dest / names[2]).read_text(), "{}")
+                with self.assertRaisesRegex(docs_currentness.CurrentnessError, "file-count bound"):
+                    docs_currentness.copy_snapshot(dest, names + ["SparkEngine/Fixture.h"], {})
+                (fixture.root / names[0]).unlink()
+                with self.assertRaises(docs_currentness.CurrentnessError):
+                    docs_currentness.copy_snapshot(dest, names, {})
+
     def test_source_replacement_between_identity_and_open_is_rejected(self) -> None:
         with MiniContract() as fixture:
             rel = PurePosixPath("SparkEngine/Fixture.h")

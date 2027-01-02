@@ -4452,6 +4452,51 @@ class TargetInventoryTests(unittest.TestCase):
             self.assertTrue(self.targets[name]["buildable"])
             self.assertIn("wrapper-call", self.targets[name]["origins"])
 
+    def test_starter_module_loop_has_ten_concrete_shared_libraries(self) -> None:
+        expected = {
+            "Blank3D", "Cinematic", "EmptyProject", "FPSStarter", "MMOStarter",
+            "MultiplayerArena", "PlatformerKit", "RPGStarter", "ThirdPersonStarter", "TopDownStarter",
+        }
+        starters = {name for name in self.targets if name.startswith("SparkStarter_")}
+        self.assertEqual(starters, {"SparkStarter_" + name for name in expected})
+        for name in starters:
+            self.assertTrue(self.targets[name]["buildable"])
+            self.assertEqual(self.targets[name]["kind"], "shared_library")
+            self.assertEqual(self.targets[name]["origins"], ["wrapper-call"])
+
+    def test_wrapper_loop_rejects_dynamic_or_ambiguous_assignments(self) -> None:
+        source = """function(add_game target)
+    add_library(${target} SHARED game.cpp)
+endfunction()
+if(ENABLE_EDITOR)
+    foreach(item IN ITEMS One Two)
+        set(alias Starter_${item})
+        add_game(${alias})
+    endforeach()
+endif()
+"""
+        with tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as directory:
+            path = Path(directory) / "CMakeLists.txt"
+
+            def calls(text):
+                path.write_text(text, encoding="utf-8")
+                return [item for item in inventory.extract_cmake_targets([path]) if item["origin"] == "wrapper-call"]
+
+            resolved = calls(source)
+            self.assertEqual([item["target"] for item in resolved], ["Starter_One", "Starter_Two"])
+            self.assertTrue(all(item["conditionFrames"][0]["branches"] == ["ENABLE_EDITOR"] for item in resolved))
+            for original, changed in (
+                ("One Two", "One ${item_list}"),
+                ("IN ITEMS One Two", "IN LISTS items"),
+                ("Starter_${item}", "Starter_${other}"),
+                ("Starter_${item}", "[[Starter_${item}]]"),
+                ("set(alias Starter_${item})", "if(READY)\nset(alias Starter_${item})\nendif()"),
+                ("add_game(${alias})", "unset(alias)\nadd_game(${alias})"),
+            ):
+                with self.subTest(changed=changed):
+                    result = calls(source.replace(original, changed))
+                    self.assertEqual([(item["target"], item["resolved"]) for item in result], [("${alias}", False)])
+
     def test_required_external_targets_are_corroborated_without_becoming_products(self) -> None:
         for target in ("Jolt", "angelscript"):
             with self.subTest(target=target):

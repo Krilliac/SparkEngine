@@ -21,6 +21,7 @@
       "SparkAutomation",
       "GameModules",
       "Templates",
+      "Examples",
       "Tests",
       "tools",
       "cmake"
