@@ -118,21 +118,61 @@ int main(int argc, char** argv)
 
     bool aliasedOutputPassed = true;
 #if !defined(_WIN32)
+    // Host aliases above the temporary directory are allowed. A symlink below it must be
+    // rejected before canonicalization, whether the caller supplies the manifest or not.
+    namespace fs = std::filesystem;
+    const auto canonicalRoot = fs::canonical(root);
     const auto aliasedRoot = root / "aliased-root";
     std::error_code aliasError;
-    std::filesystem::create_directory_symlink(root, aliasedRoot, aliasError);
-    if (!aliasError)
+    fs::create_directory_symlink(canonicalRoot, aliasedRoot, aliasError);
+    if (aliasError)
     {
-        const auto aliasedOutput = aliasedRoot / "aliased-output";
-        const auto aliasedManifest = aliasedOutput / "metadata" / "manifest.json";
-        const auto aliasedResult = Spark::AssetPipeline::CookAssets({source, aliasedOutput, aliasedManifest, false});
-        const auto aliasedDefaultOutput = aliasedRoot / "aliased-default-output";
-        const auto aliasedDefaultResult = Spark::AssetPipeline::CookAssets({source, aliasedDefaultOutput, {}, false});
-        aliasedOutputPassed =
-            aliasedResult.Succeeded() && aliasedDefaultResult.Succeeded() &&
-            std::filesystem::is_regular_file(root / "aliased-output" / "nested" / "asset.txt") &&
-            std::filesystem::is_regular_file(root / "aliased-output" / "metadata" / "manifest.json") &&
-            std::filesystem::is_regular_file(root / "aliased-default-output" / "spark-cook-manifest.json");
+        std::cerr << "Could not create output alias fixture: " << aliasError.message() << '\n';
+        aliasedOutputPassed = false;
+    }
+    else
+    {
+        const auto checkOutput = [&](const fs::path& name, const fs::path& relativeManifest)
+        {
+            const auto cook = [&](const fs::path& directory)
+            {
+                const auto path = relativeManifest.empty() ? fs::path{} : directory / relativeManifest;
+                return Spark::AssetPipeline::CookAssets({source, directory, path, false});
+            };
+            const auto direct = canonicalRoot / name;
+            const auto rejected = cook(aliasedRoot / name);
+            auto lock = direct;
+            lock += ".spark-cook.lock";
+            if (rejected.Succeeded() || rejected.error != "unsafe or missing source, output or manifest path" ||
+                rejected.updatedCount != 0 || rejected.unchangedCount != 0 || !rejected.manifestSha256.empty() ||
+                !rejected.records.empty() || fs::symlink_status(direct).type() != fs::file_type::not_found ||
+                fs::symlink_status(lock).type() != fs::file_type::not_found || HasStagedSibling(direct))
+            {
+                std::cerr << "Expected alias rejection for " << name << ", error='" << rejected.error << "'\n";
+                return false;
+            }
+
+            // The identical payload and manifest must publish through the real parent.
+            const auto accepted = cook(direct);
+            const auto published =
+                relativeManifest.empty() ? direct / "spark-cook-manifest.json" : direct / relativeManifest;
+            if (!accepted.Succeeded() || accepted.updatedCount != 2 || accepted.unchangedCount != 0 ||
+                accepted.records.size() != 2 || accepted.manifestSha256 != afterStaleRemoval.manifestSha256 ||
+                manifestAfterStaleRemoval.empty() || !fs::is_regular_file(published) ||
+                ReadFile(published) != manifestAfterStaleRemoval ||
+                !fs::is_regular_file(direct / "nested" / "asset.txt") ||
+                ReadFile(direct / "nested" / "asset.txt") != "deterministic asset" ||
+                !fs::is_regular_file(direct / "alpha.bin") || ReadFile(direct / "alpha.bin") != "a" ||
+                HasStagedSibling(direct))
+            {
+                std::cerr << "Canonical output mismatch for " << name << ", error='" << accepted.error << "'\n";
+                return false;
+            }
+            return true;
+        };
+        const bool explicitPassed = checkOutput("aliased-output", "metadata/manifest.json");
+        const bool defaultPassed = checkOutput("aliased-default-output", {});
+        aliasedOutputPassed = explicitPassed && defaultPassed;
     }
 #endif
 
