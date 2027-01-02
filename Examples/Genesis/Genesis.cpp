@@ -23,7 +23,7 @@ namespace Genesis
         UINT flags = 0, profileCount = 0;
         fs::path profile;
         float turbulence = 1, exposure = 1, weather = .35f;
-        bool pipe = false;
+        bool pipe = false, streamBenchmark = false, baseline = false;
         UINT Frame(UINT i) const { return proof ? ProofSeconds.at(i) * fps : start + i; }
     };
     Settings Parse(int argc, wchar_t** argv)
@@ -103,7 +103,11 @@ namespace Genesis
         if (o.hdr)
             throw std::invalid_argument("HDR requires a live display");
         o.pipe = mode == L"--pipe";
-        o.benchmark = mode == L"--benchmark";
+        o.baseline = mode == L"--stream-baseline";
+        o.streamBenchmark = o.baseline || mode == L"--stream-benchmark";
+        o.benchmark = mode == L"--benchmark" || o.streamBenchmark;
+        if (o.streamBenchmark)
+            o.native = true;
         const size_t offset = (o.pipe || o.benchmark) ? 1 : 2;
         if (mode == L"--proof" && (args.size() == 2 || args.size() == 3))
         {
@@ -127,7 +131,8 @@ namespace Genesis
         }
         else
             throw std::invalid_argument(
-                "Genesis [--proof DIR | (--capture DIR | --benchmark) START COUNT FPS WIDTH HEIGHT [1]]");
+                "Genesis [--proof DIR | (--capture DIR | --benchmark | --stream-benchmark | --stream-baseline) "
+                "START COUNT FPS WIDTH HEIGHT [1]]");
         if (!o.benchmark && !o.pipe)
         {
             o.directory = args[1];
@@ -345,7 +350,7 @@ namespace Genesis
                 throw std::runtime_error("Broken capture pipe");
         }
     };
-    constexpr size_t MaxVertices = 1650000;
+    constexpr size_t MaxVertices = World::Budget;
     struct Slot
     {
         UINT number = 0;
@@ -571,8 +576,10 @@ namespace Genesis
                 slot = std::make_unique<Slot>(spark, o.benchmark ? nullptr : m_output.get());
         }
 
-        void Draw(float time, UINT number, Texture* preview = nullptr, const Constants* custom = nullptr)
+        void Draw(float time, UINT number, Texture* preview = nullptr, const Constants* custom = nullptr,
+                  const XMFLOAT3* velocity = nullptr, bool walking = false)
         {
+            const auto start = Clock::now();
             if (!m_submitted && m_options.benchmark)
             {
                 Check(m_spark.GetAdapter()->QueryInterface(IID_PPV_ARGS(&m_adapter)), "Benchmark adapter");
@@ -590,7 +597,12 @@ namespace Genesis
             auto* resource = Resource(*target);
             auto values = custom ? *custom : Camera(time, float(m_options.width), float(m_options.height), m_options);
             auto* list = slot.commands.Begin();
-            m_trace.Build(list, slot, values, !preview);
+            const bool live = preview || m_options.streamBenchmark;
+            const auto build = Clock::now();
+            if (live && !m_options.baseline)
+                Predict(values, velocity, walking);
+            m_trace.Build(list, slot, values, !live);
+            const auto built = Clock::now();
             const auto& stats = m_trace.world.stats;
             m_peakResident = std::max(m_peakResident, unsigned(stats.resident));
             m_peakFallback = std::max(m_peakFallback, unsigned(stats.fallback));
@@ -643,6 +655,23 @@ namespace Genesis
             else
                 Transition(list, resource, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
             slot.commands.Submit();
+            if (m_options.streamBenchmark || m_options.profileCount)
+            {
+                // Keep the established six-column presentation CSV and GPU samples unchanged.
+                // Live profiles use the one-based CSV frame index. Offscreen IDs match --benchmark.
+                const double interval = m_submitted
+                                            ? std::chrono::duration<double, std::milli>(start - m_lastStart).count()
+                                            : 0.;
+                const double buildMs = std::chrono::duration<double, std::milli>(built - build).count();
+                std::cout << std::format(
+                    "stream id={} pages={} resident={} fallback={} hits={} prefetched={} queued={} cache={} "
+                    "generated={} evicted={} vertices={} trees={} buildings={} flowers={} culled={} "
+                    "build_ms={:.6f} spare_bytes={} interval_ms={:.6f}\n",
+                    preview ? number + 1 : number, stats.pages, stats.resident, stats.fallback, stats.hits,
+                    stats.prefetched, stats.queued, stats.cache, stats.generated, stats.evicted, stats.vertices,
+                    stats.trees, stats.buildings, stats.flowers, stats.culled, buildMs, stats.spareBytes, interval);
+                m_lastStart = start;
+            }
             ++m_submitted;
         }
 
@@ -663,6 +692,32 @@ namespace Genesis
         }
 
       private:
+        void Predict(const Constants& c, const XMFLOAT3* velocity, bool walking)
+        {
+            // Closely spaced near samples catch short-lived edge stitch variants. Farther
+            // samples give the worker time to build the expensive harbour and forest pages.
+            constexpr std::array leads{1, 2, 3, 4, 6, 9, 14, 21};
+            static_assert(leads.size() == World::ForecastSteps);
+            for (int lead : leads)
+            {
+                const double dt = lead / 60.;
+                if (!velocity)
+                {
+                    const auto future = Camera(float(std::fmod(c.time + dt, 48.)), c.width, c.height, m_options);
+                    m_trace.world.Predict(future.x, future.y, future.z);
+                }
+                else
+                {
+                    const double x = c.x + dt * velocity->x, z = c.z + dt * velocity->z;
+                    const double ground = std::max(0., Ground(x, z));
+                    const double y = walking ? ground + 1.72 : std::max(ground + 1., c.y + dt * velocity->y);
+                    m_trace.world.Predict(x, y, z);
+                    if (velocity->x == 0 && velocity->y == 0 && velocity->z == 0)
+                        break;
+                }
+            }
+        }
+
         void Retire()
         {
             auto& slot = *m_slots[m_retired % m_slots.size()];
@@ -697,7 +752,7 @@ namespace Genesis
         }
         unsigned m_peakResident = 0, m_peakFallback = 0;
         uint64_t m_totalFallback = 0, m_totalPages = 0;
-        Clock::time_point m_last;
+        Clock::time_point m_last, m_lastStart;
         ComPtr<IDXGIAdapter3> m_adapter;
         D3D12Device& m_spark;
         const Settings& m_options;
@@ -715,9 +770,24 @@ namespace Genesis
 
     void Offscreen(Renderer& renderer, const Settings& opts)
     {
+        if (opts.streamBenchmark)
+            std::cout << std::format("stream policy={} start={} count={} target_fps={}\n",
+                                     opts.baseline ? "demand" : "predictive", opts.start, opts.count, opts.fps);
         const auto begin = Clock::now();
+        auto deadline = begin;
+        const auto cadence = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1. / opts.fps));
         for (UINT i = 0; i < opts.count; ++i)
         {
+            if (opts.streamBenchmark)
+            {
+                // Pace the fixed-index tour without skipping IDs or catching up in a burst
+                // after a hitch. Neither streaming policy waits for a page to become ready.
+                std::this_thread::sleep_until(deadline);
+                const auto now = Clock::now();
+                if (now >= deadline + cadence)
+                    deadline = now;
+                deadline += cadence;
+            }
             const UINT frame = opts.Frame(i);
             renderer.Draw(float(frame) / float(opts.fps), frame);
         }
@@ -867,6 +937,7 @@ namespace Genesis
             float dt = std::min(.05f, std::chrono::duration<float>(now - last).count());
             last = now;
             custom.flags ^= toggles;
+            XMFLOAT3 velocity{};
             if (freeCam)
             {
                 auto held = [&](int k)
@@ -894,6 +965,10 @@ namespace Genesis
                 if (!walking)
                     floor = std::max(floor, 4600 * Alpine::Ease((radius - 16600) / 3600));
                 position.y = walking ? floor + 1.72f : std::clamp(position.y, floor + 1.f, 800000.f);
+                if (dt > 0)
+                    XMStoreFloat3(&velocity, XMVectorScale(XMVectorSubtract(XMLoadFloat3(&position),
+                                                                         XMLoadFloat3(&oldPosition)),
+                                                           1.f / dt));
                 custom.Move(position.x, position.y, position.z);
                 custom.tanHalf = fov;
                 XMStoreFloat3(&custom.forward, f);
@@ -901,7 +976,7 @@ namespace Genesis
                 XMStoreFloat3(&custom.up, XMVector3Cross(f, r));
             }
             const auto submit = Clock::now();
-            renderer.Draw(time, frame++, chain->GetBackBuffer(), &custom);
+            renderer.Draw(time, frame++, chain->GetBackBuffer(), &custom, freeCam ? &velocity : nullptr, walking);
             const auto present = Clock::now();
             if (!chain->Present(true))
                 throw std::runtime_error("Spark presentation failed");

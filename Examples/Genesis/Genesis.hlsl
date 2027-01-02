@@ -65,8 +65,12 @@ bool Keep(uint id,float2 uv)
     float taper=1-abs(frac(shoot)*2-1);
     float feather=1-abs(frac(4.75*shoot-.77*y)*2-1);
     float limit=.048+.49*taper+.34*feather;
-    float fade=smoothstep(12,330,dist);
-    return y < lerp(limit,1.05,fade);
+    // Keep the branch spine continuous as unresolved needles merge into sprays.
+    float fade=smoothstep(12,170,dist);
+    float tufts=abs(frac(4.7*x+seed*3.4+.38*y)-.5)*2;
+    float silhouette=.44+.32*tufts+.18*taper;
+    float extent=lerp(limit,silhouette,fade);
+    return y < lerp(extent,1.01,smoothstep(360,790,dist));
 }
 float SunVisibility(float3 p,float3 n,float3 l,float dist)
 {
@@ -82,52 +86,304 @@ float SunVisibility(float3 p,float3 n,float3 l,float dist)
     return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT?.035:1;
 }
 
-// Directional swells down to capillary ripples. The ray footprint limits
-// the highest visible frequency and conserves the width of the glint.
-float3 Sea(float3 d,float3 p,float depth)
+// Resolve the wave along its travel direction. A pixel covers a long strip of
+// sea at grazing angles. Carry unresolved slope variance into the sun lobe.
+float3 WaveNormal(float3 d, float2 p, float pixel, out float roughness)
 {
-    float2 slope=0;
-    float2 axis=float2(.852,.524);
-    float freq=.172;
-    float amplitude=.032;
-    float2 warp=9.8*float2(Noise(float3(p.xz*.023,.15*Time)),Noise(float3(.029*p.zx,.17*Time)));
-    float footprint=depth/Resolution.y;
-    [unroll]for(int k=0;k<9;++k){
-        float a=dot(p.xz+warp*(1+.28*k),axis)*freq+1.74*sin(dot(axis.yx,p.xz)*freq*.67+.56*Time)+Time*sqrt(freq*9.81)*(.72+.28*Wind);
-        slope+=axis*amplitude*cos(a+.26*sin(a))*saturate(1.65-freq*footprint);
-        axis=mul(float2x2(.541,-.841,.841,.541),axis);
-        amplitude*=.826;freq*=1.959;
+    float wind = saturate(Wind * .54);
+    float2 slope = 0;
+    float2 axis = float2(.852, .524);
+    float k = .22;
+    float amplitude = lerp(.031, .059, wind);
+    float variance = .0013;
+    float2 field = WeatherMap(p - float2(.77, -.26) * Time * Wind, 32).rg - .5;
+    float2 q = p + field * 4.3;
+    float projected = 1 / max(.017, -d.y);
+    [unroll] for (int i = 0; i < 9; ++i)
+    {
+        float stretch = (abs(dot(axis, d.xz)) + .19) * projected;
+        float span = k * pixel * sqrt(1 + stretch * stretch);
+        float resolved = 1 - smoothstep(.57, 2.41, span);
+        float speed = sqrt(9.81 * k) * (.72 + .28 * Wind);
+        float crossPhase = dot(q, float2(axis.y, -axis.x)) * k * .41 + .36 * speed * Time;
+        float phase = dot(axis, q) * k - speed * Time + 1.13 * sin(crossPhase);
+        slope += amplitude * resolved * axis * (cos(phase) + .21 * cos(2 * phase));
+        variance += .5 * amplitude * amplitude * (1 - resolved * resolved);
+        axis = mul(float2x2(.376, -.927, .927, .376), axis);
+        amplitude *= .922;
+        k *= 1.976;
     }
-    float3 n=normalize(float3(-slope.x,1,-slope.y));
-    float3 refl=reflect(d,n);refl.y=abs(refl.y);
-    float3 sky=SkyReflection(refl);
-    if(depth<5500 && Eye.y<600){
-        RayDesc reflected={p-Eye+float3(0,.08,0),.085,refl,10500};
+    roughness = sqrt(variance);
+    slope *= .94 + .57 * field.y;
+    return normalize(float3(-slope.x, 1, -slope.y));
+}
+
+float3 BayReflection(float3 p, float3 reflected, float depth)
+{
+    float3 sky = min(SkyReflection(reflected), 3);
+    float weight = (1 - smoothstep(380, 640, Eye.y)) * (1 - smoothstep(3900, 5500, depth));
+    if (weight <= 0)
+        return sky;
+    RayDesc ray = {p - Eye + float3(0, .05, 0), .055, reflected, 10500};
+    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> q;
+    q.TraceRayInline(Scene, 0, 255, ray);
+    while (q.Proceed())
+    {
+        if (Keep(q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics()))
+            q.CommitNonOpaqueTriangleHit();
+    }
+    if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+        return sky;
+    uint id = 3 * q.CommittedPrimitiveIndex();
+    float2 uv = q.CommittedTriangleBarycentrics();
+    Vertex a = Mesh[id], b = Mesh[id + 1], c = Mesh[id + 2];
+    float3 w = float3(1 - uv.x - uv.y, uv);
+    float3 land = Pigment(a.tint) * w.x + Pigment(b.tint) * w.y + Pigment(c.tint) * w.z;
+    float3 normal = a.n * w.x + b.n * w.y + c.n * w.z;
+    float t = q.CommittedRayT();
+    float lit = saturate(dot(normal, Sun)) * CloudShadow(p + t * reflected);
+    land *= float3(.34, .46, .65) + float3(2.92, 2.39, 1.65) * lit;
+    return lerp(sky, land, weight * exp(-.00013 * t));
+}
+
+// The submerged terrain is in the same camera-relative BLAS. A short
+// refracted ray measures the optical path and finds the moving foam edge.
+float3 BayFloor(float3 p, float3 d, float3 n, float depth, float visibility, float3 water, out float foam)
+{
+    foam = 0;
+    float weight = 1 - smoothstep(680, 1510, depth);
+    if (weight <= 0)
+        return water;
+    float3 transmitted = refract(d, n, .7502);
+    if (transmitted.y >= 0)
+        return water;
+    RayDesc ray = {p - Eye, .002, transmitted, 28};
+    RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
+    q.TraceRayInline(Scene, 0, 255, ray);
+    while (q.Proceed()) {}
+    if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+        return water;
+    float path = q.CommittedRayT();
+    float height = -transmitted.y * path;
+    float2 bottom = p.xz + path * transmitted.xz;
+    float4 sand = WeatherMap(bottom, 3.25);
+    float3 through = exp(-float3(.31, .134, .105) * (path + 1.37 * height));
+    float3 seabed = lerp(float3(.085, .105, .077), float3(.63, .49, .29), sand.r);
+    seabed *= (.29 + .95 * visibility) * (.88 + .36 * sand.g);
+    float4 wash = WeatherMap(p.xz - float2(.24, .13) * Time, 1.09);
+    float breaking = .33 + .19 * sin(Time * 2.3 + 6.2 * sand.g) + .41 * (wash.r - .5);
+    float edge = 1 - smoothstep(0, .46, abs(height - breaking));
+    edge *= 1 - smoothstep(.061, .52, depth * (2 * TanHalf / Resolution.y));
+    foam = weight * edge * (.14 + .65 * smoothstep(.41, .76, wash.g + .22 * wash.b));
+    return lerp(water, seabed, through * weight * (1 - smoothstep(19, 28, path)));
+}
+
+float3 Sea(float3 d, float3 p, float depth)
+{
+    float roughness;
+    float3 n = WaveNormal(d, p.xz, depth * (2 * TanHalf / Resolution.y), roughness);
+    float3 reflected = reflect(d, n);
+    reflected.y = abs(reflected.y);
+    float3 sky = BayReflection(p, reflected, depth);
+    float visibility = SunVisibility(p - Eye, n, Sun, depth) * CloudShadow(p);
+    float jade = WeatherMap(p.xz, 394).r;
+    float3 water = lerp(float3(.003, .022, .052), float3(.009, .137, .144), jade * jade);
+    float foam;
+    water = BayFloor(p, d, n, depth, visibility, water * (.56 + visibility), foam);
+
+    // GGX sun reflection with Smith masking at the grazing horizon.
+    float nv = saturate(dot(-d, n));
+    float nl = saturate(dot(Sun, n));
+    float3 h = normalize(Sun - d);
+    float nh = saturate(dot(n, h));
+    float a2 = roughness * roughness;
+    float den = 1 + (a2 - 1) * nh * nh;
+    float distribution = a2 / (3.14159 * den * den);
+    float mask = nl * sqrt(a2 + (1 - a2) * nv * nv) + nv * sqrt(a2 + (1 - a2) * nl * nl);
+    float glint = distribution * nl * WaterFresnel(dot(Sun, h)) / max(.01, 2 * mask);
+    float fresnel = WaterFresnel(nv) * (1 - .86 * roughness);
+    float3 surface = lerp(water, sky, fresnel) + float3(1, .79, .52) * visibility * min(14, 9 * glint);
+    return lerp(surface, float3(.67, .78, .81) * (.62 + .87 * visibility), foam);
+}
+
+// Perturb a shading normal only in its tangent plane. Each band fades as the
+// projected pixel grows larger than the stone chips, cracks or soil grains.
+void GroundDetail(float3 p, float3 d, float distanceToHit, uint m, inout float3 albedo, inout float3 n)
+{
+    float pixel = distanceToHit * (2 * TanHalf / Resolution.y);
+    float footprint = pixel / max(.18, dot(-d, n));
+    float3 bump = 0;
+    if (m == 2)
+    {
+        float coarse = Billow(p * float3(7, 1.4, 7)) - .5;
+        float bark = Billow(p * float3(31, 3.4, 31) + coarse);
+        float close = 1 - smoothstep(.007, .049, footprint);
+        float fissure = 1 - smoothstep(.016, .108, abs(bark - .51));
+        float lichen = smoothstep(.59, .86, Billow(p * 3.1) + .31 * coarse);
+        albedo *= 1 + coarse * .57 + close * (.12 - .56 * fissure);
+        albedo = lerp(albedo, float3(.109, .124, .045), lichen * .61);
+        bump = float3(bark - .5, coarse * .24, fissure - .27) * (.42 * close);
+    }
+    else
+    {
+        if (m == 0 && (p.y > 500 || n.y < .87))
+            AlpineSurface(p, float3(0, 1, 0), footprint, albedo, n);
+        float4 mottle = WeatherMap(p.xz + float2(.34, -.29) * p.y, 12);
+        float clumps = 1 - smoothstep(.61, 4.5, footprint);
+        albedo *= 1 + clumps * (.81 * (mottle.r - .5) + .34 * (mottle.b - .6));
+        if (m == 0)
+        {
+            // Darker wet sand on the same waterline used by Flight.
+            float wet = 1 - smoothstep(.14, 1.27, p.y + .95 * (mottle.g - .5));
+            albedo *= 1 - .44 * wet;
+        }
+        [branch] if (footprint < .63)
+        {
+            float3 q = p + .078 * (mottle.rgb - .5);
+            float3 grit = float3(Billow(q * 4.8), Billow(q * 14.1), Billow(q * 67.3)) - .5;
+            grit *= 1 - smoothstep(float3(.067, .022, .004), float3(.63, .109, .021), footprint);
+            float fracture = 1 - smoothstep(.016, .096, abs(grit.x + .24 * grit.y));
+            float stone = m == 1 ? 1 : 1 - smoothstep(.46, .86, n.y);
+            float chip = stone * (1 - smoothstep(.03, .25, footprint));
+            albedo *= clamp(1 + dot(grit, float3(.49, .54, .61)) - .39 * chip * fracture, .29, 1.71);
+            bump = float3(grit.y + grit.z, chip * (fracture - .28), grit.x - grit.z) * (.32 + .18 * stone);
+        }
+        [branch] if (m == 0 && footprint < .094 && abs(p.x) < 5 && abs(p.z) < 85)
+        {
+            // Follow Alpine::Path. Let small gravel and moss interrupt the
+            // interpolated dirt edge between the actual scattered rocks.
+            float2 uv = p.xz + .146 * (mottle.rg - .5);
+            float4 gravel = WeatherMap(uv, .124);
+            float center = p.x - .18 * sin(p.z * .54) - .1 * sin(p.z * .13);
+            float edge = abs(center) + .33 * (gravel.r - .5);
+            float trail = (1 - smoothstep(.48, 1.08, edge)) * (1 - smoothstep(17, 32, p.z));
+            float close = (1 - smoothstep(.017, .094, footprint)) * (1 - smoothstep(73, 85, abs(p.z)));
+            close *= 1 - smoothstep(2.7, 5, abs(p.x));
+            float pebble = smoothstep(.71, .87, gravel.b + .19 * (gravel.g - .5));
+            float rim = smoothstep(.57, .69, gravel.b) - smoothstep(.68, .80, gravel.b);
+            float3 loam = lerp(float3(.092, .062, .039), float3(.48, .31, .164), gravel.g);
+            albedo = lerp(albedo, loam, .41 * close * trail);
+            albedo *= 1 + close * (.91 * (gravel.r - .5) - .27 * rim + .18 * pebble);
+            float2 grad = float2(WeatherMap(uv + float2(.009, 0), .124).b,
+                                 WeatherMap(uv + float2(0, .009), .124).b) - gravel.b;
+            bump.xz -= grad * close * (1.27 + 1.54 * pebble);
+        }
+    }
+    n = normalize(n + bump - n * dot(bump, n));
+}
+
+// Directional sky occlusion at the scale of the object. Use fixed directions
+// rather than screen-space samples so contacts survive camera motion.
+float LocalSky(float3 pos,float3 n,float depth,uint m)
+{
+    float range=m>=6?52:(m==4||m==5?.72:4.8);
+    float weight=1-smoothstep(.6,1.,depth/(m>=6?680:68));
+    if(weight<=0)return 1;
+    float bias=max(.003,depth*.00006);
+    float occlusion=0;
+    [unroll] for(int i=0;i<2;++i){
+        float3 axis=i==0?float3(.69,.65,-.32):float3(-.51,.76,.39);
+        axis=normalize(axis+n*(.42+max(0,-dot(axis,n))));
+        RayDesc ray={pos+n*bias,bias,axis,range};
         RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> q;
-        q.TraceRayInline(Scene,0,255,reflected);
+        q.TraceRayInline(Scene,0,255,ray);
         while(q.Proceed()){
             if(Keep(q.CandidatePrimitiveIndex(),q.CandidateTriangleBarycentrics()))
                 q.CommitNonOpaqueTriangleHit();
         }
-        if(q.CommittedStatus()==COMMITTED_TRIANGLE_HIT){
-            Vertex v=Mesh[3*q.CommittedPrimitiveIndex()];
-            float3 reflectedLand=Pigment(v.tint)*(.42+1.4*abs(dot(v.n,normalize(Sun))));
-            float visibility=(1-smoothstep(380,600,Eye.y))*(1-smoothstep(3800,5500,depth));
-            sky=lerp(sky,reflectedLand,visibility*exp(-.00013*q.CommittedRayT()));
+        if(q.CommittedStatus()==COMMITTED_TRIANGLE_HIT)
+            occlusion+=1-smoothstep(0,range,q.CommittedRayT());
+    }
+    return 1-weight*.285*occlusion;
+}
+
+// The downtown street centres run between 59 m building lots. Filter
+// markings individually so distant intersections remain stable on approach.
+void StreetDetail(float3 p,float depth,inout float3 albedo)
+{
+    if(p.z < -4040 || p.z > -975 || p.x < -1480 || p.x > 1120 || p.y<15 || p.y>65)return;
+    float pixel=clamp(depth*TanHalf/Resolution.y,.035,6);
+    float2 block=(p.xz-3)/59;
+    float2 road=abs(frac(block)-.5)*59;
+    float across=min(road.x,road.y),along=max(road.x,road.y);
+    float lane=1-smoothstep(4.3-pixel,4.3+pixel,across);
+    float kerb=1-smoothstep(6.3-pixel,6.3+pixel,across);
+    float wear=Noise(p*.23);
+    float3 asphalt=float3(.034,.041,.048)*(.65+.55*wear);
+    float intersections=smoothstep(5,7,along);
+    float stripe=(1-smoothstep(.085,.085+pixel,across))*saturate(.14/pixel);
+    float zebra=(1-smoothstep(.8,1.3,abs(along-6.7)))*smoothstep(.23,.34,abs(frac(across)-.5));
+    asphalt+=float3(.68,.48,.23)*stripe*intersections+.48*zebra*(1-smoothstep(.12,.55,pixel));
+    float lot=Hash(float3(floor(block+.5),.77));
+    float3 plaza=lerp(albedo,float3(.046,.094,.035),.74*smoothstep(.71,.93,lot));
+    float3 sidewalk=lerp(plaza,float3(.23,.225,.21)*(.79+.38*wear),kerb);
+    albedo=lerp(albedo,lerp(sidewalk,asphalt,lane),1-smoothstep(2,6,pixel));
+}
+
+float3 PortSurface(float3 pos,float3 p,float3 d,float3 n,float3 l,uint m,
+                   float depth,float3 body,float3 albedo,float vis,float occlusion)
+{
+    float footprint=depth*TanHalf*2/Resolution.y;
+    float3 bounce=reflect(d,n);
+    float facing=pow(1-saturate(-dot(d,n)),4);
+    float detail=1-smoothstep(.7,3.7,footprint);
+    bool wall=abs(n.y)<.35 && p.y>36 && m!=9;
+    float2 plane=float2(abs(n.x)>.5?p.z:p.x,p.y-32);
+    float2 grid=plane/float2(m==6?3.2:2.13,3.6);
+    float2 st=frac(grid)-.5;
+    float2 cell=floor(grid);
+    float facade=floor(dot(p,n)*3+.5);
+    float room=Hash(float3(cell,facade));
+    float floorStyle=Hash(float3(cell.y,facade,9));
+    float2 halfSize=m==6?float2(.32,.30):float2(.469,.405);
+    float2 aa=clamp(footprint/float2(3.1,4.6),.008,.32);
+    float2 edge=1-smoothstep(halfSize-aa,halfSize+aa,abs(st));
+    float glass=wall?lerp(m==6?.23:.78,edge.x*edge.y,detail):0;
+    float grunge=Noise(p*.123);
+    body*=.85+.26*grunge;
+    if(!wall){
+        // Zinc seams, patched tar and scuppers on flat roofs.
+        float2 seam=abs(frac(p.xz/float2(2.7,5.3))-.5);
+        float joint=smoothstep(.44,.495,max(seam.x,seam.y));
+        if(n.y>.85 && p.y>36)body*=1-.25*joint*detail;
+        if(m!=9)return body;
+    }
+    float3 sky=SkyReflection(float3(bounce.x,abs(bounce.y),bounce.z));
+    float3 exterior=lerp(float3(.049,.058,.065),sky,smoothstep(-.32,.3,bounce.y));
+    if(glass>.015 && depth<780){
+        float bias=max(.025,depth*.0002);
+        RayDesc r={pos+n*bias,bias,bounce,2600};
+        RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> reflected;
+        reflected.TraceRayInline(Scene,0,255,r);
+        while(reflected.Proceed()){
+            if(Keep(reflected.CandidatePrimitiveIndex(),reflected.CandidateTriangleBarycentrics()))
+                reflected.CommitNonOpaqueTriangleHit();
+        }
+        if(reflected.CommittedStatus()==COMMITTED_TRIANGLE_HIT){
+            Vertex v=Mesh[3*reflected.CommittedPrimitiveIndex()];
+            float3 nearby=Pigment(v.tint)*(.39+1.5*saturate(dot(v.n,l)));
+            exterior=lerp(exterior,nearby,(1-smoothstep(460,780,depth))*exp(-.00055*reflected.CommittedRayT()));
         }
     }
-    float3 l=normalize(Sun);
-    float vis=SunVisibility(p-Eye,n,l,depth)*CloudShadow(p);
-    float fresnel=.025+.94*pow(1-saturate(dot(-d,n)),5);
-    float broad=saturate(dot(reflect(d,float3(0,1,0)),l));
-    float glitter=pow(saturate(dot(refl,l)),390)*6+pow(broad,85)*.42;
-    float jade=Noise(float3(p.xz*.0023,1));
-    float3 water=lerp(float3(.003,.03,.068),float3(.008,.161,.176),jade*jade);
-    float3 col=lerp(water*(.52+vis),min(sky,3)*float3(.38,.57,.72),fresnel);
-    col+=.12*water*Noise(float3(p.xz*.22,.17*Time));
-    col+=float3(1,.73,.42)*vis*glitter;
-    return col;
+    float glint=vis*pow(saturate(dot(bounce,l)),m==9?72:370);
+    if(m==9)return lerp(body,exterior*occlusion,.10+.26*facing)+float3(1,.82,.57)*glint*.86;
+    // Project each window onto a recessed blind or a dark room. The glazing
+    // reflects the actual facing tower independently of the interior.
+    float recess=(abs(n.x)>.5?d.z:d.x)*.18/max(.26,abs(dot(d,n)));
+    float blind=smoothstep(-.04,.04,st.y+.9*room-.64);
+    float reveal=smoothstep(.31,.46,abs(st.x+recess));
+    float light=room>.93 && floorStyle>.41?1:0;
+    float3 interior=lerp(float3(.011,.024,.036),float3(.19,.164,.13),blind);
+    interior*=1-.76*reveal;
+    interior+=float3(.76,.46,.21)*(m==8?1.6:light)*(.46+.54*blind);
+    interior=lerp(float3(.062,.068,.072),interior,detail);
+    float3 pane=lerp(interior,exterior*float3(.68,.89,.98),.32+.57*facing);
+    pane+=float3(1,.8,.5)*glint*8;
+    float rim=smoothstep(.26,.43,st.y)*detail;
+    float3 spandrel=m==7?body*.46:body;
+    return lerp(spandrel*(1-.27*rim),pane,glass);
 }
+
 float3 Shade(float3 d,float3 pos,uint k,float2 uv,float distanceToHit)
 {
     Vertex a=Mesh[k],b=Mesh[k+1],c=Mesh[k+2];
@@ -140,26 +396,8 @@ float3 Shade(float3 d,float3 pos,uint k,float2 uv,float distanceToHit)
     if(dot(n,d)>0)n=-n;
     float3 l=normalize(Sun);
     bool foliage=m>=3 && m<=5;
-    float micro=0;
-    if(m<=2){
-        float3 st=p*(m==2?float3(9,1.6,9):float3(.83,1.2,.83));
-        float stone=Noise(st*.038)+.73*Noise(st*.32);
-        float nearFade=1-smoothstep(43,430,distanceToHit);
-        float grain=Noise(st*8.3)+.33*Noise(st*42)-.665;
-        micro=stone-.86+nearFade*grain;
-        float vein=sin(p.y*3.1+stone*12+3*micro);
-        albedo*=max(.27,1+micro*.68+vein*.09);
-        if(m==0 && p.y>280) {
-            float rock=1-smoothstep(.43,.84,n.y);
-            albedo=lerp(albedo,float3(.135,.114,.092)*max(.22,.95+micro),rock*.68);
-        }
-        n=normalize(n+float3(grain,.18*vein,Noise(st*12)-.5)*(.05+.36*nearFade));
-    }
-    if(m==2){
-        float furrow=abs(Noise(p*float3(27,2.6,27))-.51);
-        float lichen=smoothstep(.58,.84,Noise(p*3.1)+.27*micro);
-        albedo=lerp(albedo*(.54+.75*smoothstep(.015,.10,furrow)),float3(.13,.16,.068),lichen*.67);
-    }
+    if(m<=2) GroundDetail(p,d,distanceToHit,m,albedo,n);
+    if(m==0 && !(Flags&1))StreetDetail(p,distanceToHit,albedo);
     float cloud=CloudShadow(p);
     float vis=SunVisibility(pos,n,l,distanceToHit)*cloud;
     float sky=saturate(n.y*.5+.5);
@@ -167,31 +405,35 @@ float3 Shade(float3 d,float3 pos,uint k,float2 uv,float distanceToHit)
     float wrap=foliage?.25:0;
     float3 direct=float3(1,.82,.57)*(3.7*vis)*(diffuse+wrap);
     float3 ambient=lerp(float3(.115,.101,.079),float3(.38,.57,.93),sky)*(.54+.46*cloud);
-    float3 radiance=albedo*(ambient+direct);
-    if(m==3){
-        float vein=Noise(p*6)+.63*Noise(p*22);
-        radiance*=.74+vein*.82;
-        radiance+=albedo*(.22+vein*.36);
-    }
+    float occlusion=(Flags&64)?1:LocalSky(pos,n,distanceToHit,m);
+    float3 radiance=albedo*(ambient*occlusion+direct);
+    if(m==2)radiance+=albedo*float3(.29,.25,.18)*occlusion;
     if(foliage){
-        float transmission=saturate(-dot(n,l))*.54+pow(saturate(dot(d,l)),5);
-        radiance+=albedo*float3(2.8,2.41,.91)*transmission*vis;
+        float footprint=distanceToHit*TanHalf*2/Resolution.y;
+        float detail=1-smoothstep(.017,.18,footprint);
+        float veins=0;
+        if(detail>0)veins=Noise(p*float3(13,6,13))-.5;
+        float root=saturate(uv.y);
+        float transmission=saturate(-dot(n,l))*.55+pow(saturate(dot(d,l)),5);
+        float3 backlit=albedo*float3(2.33,1.92,.72)*transmission*vis;
+        if(m==3){
+            float crown=Noise(p*.83);
+            float3 tips=lerp(float3(.64,.76,.82),float3(1.32,1.18,.84),crown);
+            float structure=1+veins*detail*.94;
+            radiance=(radiance+backlit*.65)*tips*structure;
+            radiance+=albedo*(.20+occlusion*(.21+.31*crown));
+        }else{
+            float3 pigment=m==4?lerp(float3(.65,.64,.48),float3(1.37,1.22,.89),sqrt(root)):1;
+            float ridge=1-smoothstep(.015,.16,abs(2*uv.x+uv.y-1));
+            float sheen=pow(saturate(dot(reflect(d,n),l)),28)*vis;
+            // Thin leaves collect diffuse sky on both sides, including in cast shadow.
+            float3 scatter=albedo*float3(.46,.61,.36)*(.67+.33*occlusion);
+            radiance=(radiance+backlit+scatter)*pigment*(1+detail*(veins*.49+ridge*.16));
+            radiance+=float3(.21,.19,.105)*sheen*occlusion;
+        }
     }
-    if(m==7||m==8||m==9){
-        float3 bounce=reflect(d,n);
-        float facing=pow(1-saturate(-dot(d,n)),4);
-        float3 skyCol=SkyReflection(float3(bounce.x,abs(bounce.y),bounce.z));
-        float3 horizon=lerp(float3(.027,.047,.062),skyCol,smoothstep(-.27,.18,bounce.y));
-        radiance=lerp(radiance,horizon,(m==9?.14:.32)+facing*.56);
-        radiance+=float3(1,.78,.52)*vis*12*pow(saturate(dot(bounce,l)),320);
-        float2 grid=float2(abs(n.x)>.5?p.z:p.x,p.y)/float2(2.6,3.75);
-        float2 seam=abs(frac(grid)-.5);
-        float pane=Hash(float3(floor(grid),floor(dot(n,p)*.05)));
-        float frame=smoothstep(.41,.48,max(seam.x,seam.y));
-        if(m==8)radiance+=albedo*(pane>.72?2.25:.13);
-        if(abs(n.y)<.45 && m!=9)
-            radiance=lerp(radiance,lerp(radiance*(.47+.71*pane),albedo*.34,frame),1-smoothstep(310,1350,distanceToHit));
-    }
+    if(m>=6)
+        radiance=PortSurface(pos,p,d,n,l,m,distanceToHit,radiance,albedo,vis,occlusion);
     return radiance;
 }
 

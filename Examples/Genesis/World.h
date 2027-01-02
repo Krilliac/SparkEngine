@@ -1,5 +1,6 @@
 #pragma once
 #include "Habitat.h"
+#include <chrono>
 #include <compare>
 #include <condition_variable>
 #include <cstring>
@@ -24,6 +25,10 @@ namespace Genesis::Alpine
     struct View
     {
         double x, z, clearance;
+        static View FromEye(double x, double y, double z)
+        {
+            return {x, z, .61 * std::abs(y - std::max(0., Ground(x, z)))};
+        }
         double Distance(int a, int b, int size) const
         {
             const double u = x - std::clamp(x, double(a), double(a + size));
@@ -55,12 +60,24 @@ namespace Genesis::Alpine
                 edges = 0; // Equal sample spacing across this transition.
             leaves.push_back({a, b, lod, edges});
         }
+        void Collect(std::vector<Tile>& leaves) const
+        {
+            for (int b : {-16384, 0})
+                for (int a : {-16384, 0})
+                    Select(a, b, 11, leaves);
+        }
     };
 
     struct Page
     {
         Mesh land, city, forest, flora;
         Habitat counts;
+
+        size_t Storage() const
+        {
+            return sizeof(Page) +
+                   (land.capacity() + city.capacity() + forest.capacity() + flora.capacity()) * sizeof(Vertex);
+        }
 
         // Cover the missing interior with one fan. Retain exactly the same boundary samples
         // and stitch as a resident page, including on partially streamed mixed-LOD frames.
@@ -228,36 +245,45 @@ namespace Genesis::Alpine
 
 namespace Genesis
 {
-    // One caller owns Build and Check. One background CPU worker generates immutable mesh pages.
-    // Only the current quadtree leaves and at most one superseded job are held. Selecting a new
-    // view cancels queued work for the previous view, including on an orbital/ground teleport.
+    // One render thread predicts and builds. One CPU worker fills immutable mesh pages.
+    // Rebuild the queue each frame, nearest demand first, then forecasts in arrival order.
+    // Only one superseded job can be in flight. Spare storage never displaces current leaves.
     class World
     {
+      public:
+        static constexpr size_t Budget = 1650000;
+        static constexpr size_t ForecastSteps = 8;
+
+      private:
         using Page = Alpine::Page;
         using Tile = Alpine::Tile;
-        static constexpr size_t Budget = 1650000;
+        static constexpr size_t SparePages = 96, SpareBytes = 24 * 1024 * 1024;
         // Four 16 km roots, eleven split levels, at most a 4x4 band of splitting nodes per level.
         static constexpr size_t Capacity = 4 + 11 * 16 * 3;
         struct Entry
         {
             std::unique_ptr<Page> page;
-            bool selected = false;
+            bool selected = false, demand = false, prefetched = false;
+            unsigned age = 0;
+            size_t bytes = 0;
         };
         struct Visible
         {
             Tile key;
             const Page* page;
         };
-        std::vector<Tile> m_leaves, m_queue;
+        std::vector<Tile> m_leaves, m_queue, m_future;
         std::vector<Visible> m_draw;
+        std::vector<std::unique_ptr<Page>> m_retired;
         std::map<Tile, Entry> m_cache;
+        size_t m_spareBytes = 0;
         Mesh m_cover;
         std::optional<Tile> m_active;
         std::mutex m_lock;
         std::condition_variable m_work, m_done;
         bool m_stop = false;
         std::exception_ptr m_error;
-        uint32_t m_generated = 0, m_evicted = 0;
+        uint32_t m_generated = 0, m_evicted = 0, m_prefetched = 0;
         std::thread m_worker;
 
         void Generate()
@@ -270,6 +296,14 @@ namespace Genesis
                     return;
                 const Tile key = m_queue.back();
                 m_queue.pop_back();
+                // Later reservations and earlier worker fills may have consumed
+                // space since this prediction was queued. Demand always wins.
+                if (const auto& job = m_cache.at(key); !job.demand && job.bytes > SpareBytes - m_spareBytes)
+                {
+                    if (m_queue.empty())
+                        m_done.notify_all();
+                    continue;
+                }
                 m_active = key;
                 guard.unlock();
                 std::unique_ptr<Page> page;
@@ -287,13 +321,87 @@ namespace Genesis
                 guard.lock();
                 if (auto it = m_cache.find(key); it != m_cache.end())
                 {
-                    it->second.page = std::move(page);
-                    ++m_generated;
+                    auto& e = it->second;
+                    e.bytes = page->Storage();
+                    if (e.demand || e.bytes <= SpareBytes - m_spareBytes)
+                    {
+                        if (!e.demand)
+                        {
+                            m_spareBytes += e.bytes;
+                            ++m_prefetched;
+                            e.prefetched = true;
+                        }
+                        e.page = std::move(page);
+                        ++m_generated;
+                    }
                 }
                 m_active.reset();
                 if (m_queue.empty())
                     m_done.notify_all();
+                if (page)
+                {
+                    guard.unlock();
+                    page.reset(); // Superseded or over budget.
+                    guard.lock();
+                }
             }
+        }
+
+        // Called under m_lock after demand is marked. First occurrence wins across
+        // all horizons. Only the worker publishes a new page after checking its size.
+        void QueueForecast()
+        {
+            size_t spare = 0;
+            m_spareBytes = 0;
+            for (const auto key : m_future)
+            {
+                if (spare == SparePages)
+                    break;
+                auto& e = m_cache[key];
+                if (e.selected)
+                    continue;
+                e.selected = true;
+                e.demand = false;
+                e.age = 0;
+                ++spare;
+                // Remember the measured allocation even after a rejected speculative fill.
+                // Never retry it every frame while it still cannot fit.
+                if (e.bytes > SpareBytes - m_spareBytes)
+                {
+                    if (e.page)
+                        Retire(e);
+                    continue;
+                }
+                if (e.page)
+                    m_spareBytes += e.bytes;
+                else if (m_active != key)
+                    m_queue.push_back(key);
+            }
+            for (auto i = m_cache.begin(); i != m_cache.end();)
+            {
+                auto& e = i->second;
+                if (!e.selected)
+                {
+                    // Absorb brief reversals and split-boundary jitter from the same spare pool.
+                    if (!m_future.empty() && e.page && ++e.age <= 8 && spare < SparePages &&
+                        e.bytes <= SpareBytes - m_spareBytes)
+                    {
+                        e.demand = false;
+                        ++spare;
+                        m_spareBytes += e.bytes;
+                    }
+                    else
+                    {
+                        if (e.page)
+                            Retire(e);
+                        i = m_cache.erase(i);
+                        continue;
+                    }
+                }
+                e.selected = false;
+                ++i;
+            }
+            m_future.clear();
         }
 
         void Request(bool wait)
@@ -302,27 +410,21 @@ namespace Genesis
             if (m_error)
                 std::rethrow_exception(m_error);
             m_queue.clear();
-            for (auto i = m_leaves.rbegin(); i != m_leaves.rend(); ++i)
+            for (const auto key : m_leaves)
             {
-                auto& e = m_cache[*i];
-                e.selected = true;
-                if (!e.page && m_active != *i)
-                    m_queue.push_back(*i);
-            }
-            for (auto i = m_cache.begin(); i != m_cache.end();)
-            {
-                if (!i->second.selected)
+                auto& e = m_cache[key];
+                e.demand = e.selected = true;
+                e.age = 0;
+                if (e.prefetched)
                 {
-                    if (i->second.page)
-                        ++m_evicted;
-                    i = m_cache.erase(i);
+                    ++stats.hits;
+                    e.prefetched = false;
                 }
-                else
-                {
-                    i->second.selected = false;
-                    ++i;
-                }
+                if (!e.page && m_active != key)
+                    m_queue.push_back(key);
             }
+            QueueForecast();
+            std::reverse(m_queue.begin(), m_queue.end());
             m_work.notify_one();
             if (wait)
                 m_done.wait(guard, [this] { return m_error || (!m_active && m_queue.empty()); });
@@ -340,9 +442,22 @@ namespace Genesis
             }
             stats.generated = m_generated;
             stats.evicted = m_evicted;
+            stats.prefetched = m_prefetched;
+            stats.cache = uint32_t(m_cache.size());
+            stats.queued = uint32_t(m_queue.size() + m_active.has_value());
+            stats.spareBytes = uint32_t(m_spareBytes);
             stats.pages = uint32_t(m_draw.size());
             stats.pending = stats.pages - stats.resident;
             stats.fallback = stats.pending;
+            guard.unlock();
+            m_retired.clear(); // Free large mesh allocations without blocking publication.
+        }
+
+        void Retire(Entry& e)
+        {
+            ++m_evicted;
+            e.prefetched = false;
+            m_retired.push_back(std::move(e.page));
         }
 
         static bool Append(Mesh& out, const Mesh& src, Tile key, double x, double y, double z)
@@ -364,6 +479,7 @@ namespace Genesis
         struct Stats
         {
             uint32_t pages = 0, resident = 0, pending = 0, fallback = 0, generated = 0, evicted = 0;
+            uint32_t hits = 0, prefetched = 0, cache = 0, queued = 0, spareBytes = 0;
             uint32_t minLod = 11, maxLod = 0, vertices = 0, trees = 0, buildings = 0, flowers = 0, culled = 0;
         } stats;
 
@@ -371,7 +487,9 @@ namespace Genesis
         {
             m_leaves.reserve(Capacity);
             m_draw.reserve(Capacity);
-            m_queue.reserve(Capacity);
+            m_queue.reserve(Capacity + SparePages);
+            m_retired.reserve(Capacity + SparePages);
+            m_future.reserve(Capacity * ForecastSteps);
             m_worker = std::thread(&World::Generate, this);
         }
         ~World()
@@ -384,15 +502,22 @@ namespace Genesis
             m_worker.join();
         }
 
+        // Submit future camera positions in chronological order for the next nonblocking Build.
+        void Predict(double x, double y, double z)
+        {
+            if (m_future.size() + Capacity <= Capacity * ForecastSteps)
+                Alpine::View::FromEye(x, y, z).Collect(m_future);
+        }
+
         void Build(Mesh& out, double x, double y, double z, float /*time*/, unsigned flags, bool wait)
         {
             stats = {};
             out.clear();
             m_leaves.clear();
-            const Alpine::View view{x, z, .61 * std::abs(y - std::max(0., Ground(x, z)))};
-            for (int b : {-16384, 0})
-                for (int a : {-16384, 0})
-                    view.Select(a, b, 11, m_leaves);
+            const auto view = Alpine::View::FromEye(x, y, z);
+            view.Collect(m_leaves);
+            if (wait)
+                m_future.clear();
             if (m_leaves.size() > Capacity)
                 throw std::runtime_error("Genesis page selection overflow");
             std::sort(m_leaves.begin(), m_leaves.end(),
@@ -462,8 +587,30 @@ namespace Genesis
             Build(other, 0, 270, -2800, 26, 0, true);
             if (!stats.buildings || stats.pending || !stats.minLod || stats.evicted <= walk.evicted)
                 return false;
+            // Hold the harbour view while predicting a jump to the trail. Synchronize only
+            // in this fixture so first-use hits are independent of the worker's CPU speed.
+            const auto port = stats;
+            Predict(0, eye, 0);
+            Build(other, 0, 270, -2800, 26, 0, false);
+            if (stats.fallback || stats.vertices != port.vertices || !stats.queued ||
+                stats.cache > stats.pages + SparePages)
+                return false;
+            {
+                std::unique_lock guard(m_lock);
+                if (!m_done.wait_for(guard, std::chrono::seconds(10),
+                                     [this] { return m_error || (!m_active && m_queue.empty()); }))
+                    return false;
+            }
+            Predict(0, eye, 0);
+            Build(other, 0, 270, -2800, 26, 0, false);
+            if (!stats.prefetched || !stats.spareBytes || stats.spareBytes > SpareBytes || stats.hits)
+                return false;
+            Build(other, 0, eye, 0, 40, 0, false);
+            if (!stats.hits || stats.hits > stats.resident || stats.pages != walk.pages ||
+                stats.resident + stats.fallback != walk.pages)
+                return false;
             Build(other, 0, eye, 0, 40, 0, true);
-            return !stats.pending && original.size() == other.size() &&
+            return !stats.pending && !stats.hits && stats.cache == stats.pages && original.size() == other.size() &&
                    std::memcmp(original.data(), other.data(), original.size() * sizeof(Vertex)) == 0;
         }
     };

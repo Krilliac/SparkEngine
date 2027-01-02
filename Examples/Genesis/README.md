@@ -36,7 +36,11 @@ The sky uses a spherical planet with a radius of 6,371 km and exponential
 density profiles. The local archipelago uses a tangent-plane approximation.
 Far islands use a ray-marched relief field. The ocean reflects the sky
 with a cheaper cloud estimate. Its surface normals combine wind-driven
-swells and ripples, with a distance filter for subpixel waves.
+swells and ripples, with a distance filter for subpixel waves. Nearby
+glazing traces the opposite skyline over recessed interiors. Street
+markings follow the same 59 m grid as the building lots. Two short
+visibility rays estimate contact shade near the camera. The same
+needle cutouts filter primary hits, shadows and reflections.
 
 A compute pass generates a periodic noise texture once. The pixel shader
 samples the moving cloud volume, integrates scattering, traces shadow
@@ -58,7 +62,11 @@ direct queue rebuilds acceleration structures with the current draw
 count. These are virtual mesh pages for this scene, with no disk-backed
 mesh archive or hardware sparse residency requirement.
 
-Interactive playback can draw coarse terrain until a page arrives.
+Interactive playback predicts the next 350 ms of the camera spline or
+extrapolates motion during exploration. Current requests take priority
+over future pages. Up to 96 extra entries share 24 MiB of mesh storage
+between predicted arrivals and recently visited tiles. An unexpected
+teleport can still draw coarse terrain until a page arrives.
 Offline captures wait for selected pages for reproducible seeking.
 The scene test teleports between scales and checks cache eviction,
 repeatability, camera-relative landmark placement and triangle heights
@@ -92,7 +100,17 @@ the soundtrack beside the executable. Use separate empty image directories.
 ./Genesis.exe --capture NEWDIR 2100 1 60 1920 1080
 ./Genesis.exe --benchmark 2100 120 60 1920 1080
 ./Genesis.exe --live-profile new.csv 600
+./Genesis.exe --stream-baseline 0 2880 60 1280 720
+./Genesis.exe --stream-benchmark 0 2880 60 1280 720
 ~~~
+
+The last two commands run the same paced, single-sample tour without
+presentation or readback. The baseline requests only current tiles.
+The benchmark enables prediction. Compare the number of frames with
+nonzero fallback, total fallback page draws, culling and frame intervals.
+Both modes start cold and record one stream row per frame. Neither waits
+for missing pages. A captured film waits, so it cannot establish live
+streaming performance.
 
 Capture, --pipe and benchmark take start frame, frame count, fps, width
 and height. Benchmark disables capture and presentation. Standard 1080p

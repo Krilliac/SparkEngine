@@ -158,6 +158,41 @@ float Relief(float2 xz)
                 smoothstep(20200, 31800, radius));
 }
 
+// Folded bedding crosses the slope while narrower gullies run downhill.
+// Shade the mesh and the outer height field in the same metre-scale strata.
+void AlpineSurface(float3 p, float3 up, float footprint, inout float3 base, inout float3 n)
+{
+    float slope = saturate(dot(n, up));
+    float2 fold = WeatherMap(p.xz, 491).rg - .5;
+    fold *= 1 - smoothstep(92, 580, footprint);
+    float2 warped = p.xz + fold * 104;
+    float4 scree = WeatherMap(warped, 108);
+    float clarity = 1 - smoothstep(9, 57, footprint);
+    float strata = dot(p, float3(.18, 1, -.09)) + 84 * fold.x + 11 * scree.g;
+    float bedding = Billow(float3(warped * .011, strata * .061)) - .5;
+    float2 cut = (scree.rg - .5) * clarity;
+    float cliff = 1 - smoothstep(.43, .85, slope + .29 * cut.x);
+    float rock = max(cliff, smoothstep(775, 1350, p.y + 418 * fold.y + 245 * cut.x));
+    float3 stone = lerp(float3(.082, .091, .107), float3(.29, .237, .174), saturate(.47 + 2.3 * fold.x));
+    float ravine = abs(cut.x) * 4;
+    stone *= clamp(.88 + .42 * ravine + .67 * bedding * clarity + .54 * cut.y, .37, 1.61);
+
+    // Snow stays in shaded channels and slides off the exposed faces.
+    float aspect = dot(n, Sun);
+    float accumulation = p.y + 585 * fold.y + 374 * cut.y - 163 * aspect - 610 * (1 - slope);
+    float snow = smoothstep(1250, 1430, accumulation) * smoothstep(.32, .71, slope + cut.x * .37);
+    float3 mineral = lerp(base, stone, rock);
+    base = lerp(mineral, float3(.78, .85, .94) * (1 + .34 * cut.y), snow);
+    float3 chips = float3(cut.x, bedding * clarity, cut.y) * (.83 * rock + .14) * (1 - .81 * snow);
+    n = normalize(n + chips - n * dot(chips, n));
+}
+
+float WaterFresnel(float cosine)
+{
+    // Unpolarized air-water interface, n = 1.333.
+    return .0204 + .9796 * pow(1 - saturate(cosine), 5);
+}
+
 float3 Planet(float3 d, out float hitDistance)
 {
     float2 sea = Shell(d, 0);
@@ -202,22 +237,25 @@ float3 Planet(float3 d, out float hitDistance)
     float4 detail = WeatherMap(pos.xz, 3260);
     if (h <= 0)
     {
-        float shelf = smoothstep(-730, 15, h + (detail.g - .5) * 160);
-        float3 ocean = lerp(float3(.008, .038, .085), float3(.025, .21, .22), shelf);
-        float glint = saturate(dot(reflect(d, up), Sun));
-        return ocean * (.55 + .77 * lit) + float3(1, .82, .55) * lit *
-               (1.9 * pow(glint, 154) + .19 * pow(glint, 17)) * (.48 + detail.b);
+        float shelf = smoothstep(-525, 8, h + (detail.g - .5) * 118);
+        float3 ocean = lerp(float3(.004, .031, .058), float3(.018, .175, .159), shelf);
+        float cosine = saturate(dot(-d, up));
+        float3 reflected = reflect(d, up);
+        float glint = saturate(dot(reflected, Sun));
+        float3 sky = lerp(float3(.27, .51, .85), float3(.93, 1.07, 1.23), pow(1 - cosine, 3));
+        float3 surface = lerp(ocean * (.58 + .75 * lit), sky, WaterFresnel(cosine));
+        return surface + float3(1, .82, .55) * lit *
+               (1.65 * pow(glint, 148) + .14 * pow(glint, 18)) * (.57 + .74 * detail.b);
     }
     float stepSize = clamp(hitDistance * .001, 65, 1750);
     float dx = Relief(pos.xz + float2(stepSize, 0)) - h;
     float dz = Relief(pos.xz + float2(0, stepSize)) - h;
     float3 n = normalize(up - float3(dx, 0, dz) / stepSize);
-    float slope = saturate(dot(n, up));
-    float3 forest = lerp(float3(.026, .073, .048), float3(.11, .19, .061), detail.r);
-    float3 rock = float3(.21, .18, .15) * (.57 + detail.g);
-    float3 land = lerp(forest, rock, smoothstep(810, 1520, h + (1 - slope) * 1670));
-    float snow = smoothstep(1690, 2090, h + (detail.g - .5) * 860 - 1260 * (1 - slope));
-    land = lerp(land, float3(.82, .88, .96), snow);
+    float3 land = lerp(float3(.022, .065, .045), float3(.092, .142, .055), detail.r);
+    float footprint = hitDistance * (2 * TanHalf / Resolution.y);
+    AlpineSurface(float3(pos.x, h, pos.z), up, footprint, land, n);
+    float beach = 1 - smoothstep(2, 33, h + 22 * (detail.r - .5));
+    land = lerp(land, float3(.31, .26, .18), beach);
     return land * (float3(.24, .34, .48) + float3(2.4, 2.02, 1.56) * saturate(dot(n, Sun)) * lit);
 }
 

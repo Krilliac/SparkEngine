@@ -111,7 +111,7 @@ namespace Genesis::Alpine
     {
         const float speckle = Noise(x * .05f, z * .05f);
         const float grass = Ramp(-.64f, .78f, Noise(x * .006f, z * .005f) + .22f * speckle);
-        uint32_t tint = Blend(0x294937, 0x89913d, grass);
+        uint32_t tint = Blend(0x364736, 0x8c8a4b, grass);
         if (h > 760 || slope < .87f)
         {
             const auto stone = Blend(0x464b50, 0xaba698, .5f + .5f * speckle);
@@ -124,106 +124,143 @@ namespace Genesis::Alpine
         if (std::abs(x) < 40 && std::abs(z) < 85)
         {
             tint =
-                Blend(tint, Blend(0x638237, 0xb4ad4c, .5f + .5f * Noise(x * .6f, z * .6f)), Ramp(38, 4, std::abs(x)));
+                Blend(tint, Blend(0x52632e, 0xaaa055, .5f + .5f * Noise(x * .6f, z * .6f)), Ramp(38, 4, std::abs(x)));
             tint = Blend(tint, Blend(0x877359, 0xc8a87a, .5f + .5f * Noise(x * 6, z * 5)),
                          Ramp(1.05f, .44f, Path(x, z)) * Ramp(32, 17, z));
         }
         return tint;
     }
 
-    // Stable world-cell placement keeps the same stem and crown where two LODs meet.
+    // The lip of each skirt is split into staggered boughs. Only the close
+    // mesh adds the woody spine and sprays, retaining the same branch tips.
+    inline void Bough(const Model& mesh, V start, V tip, V side, V dir, Surface bark, Surface leaf, uint32_t seed)
+    {
+        const V bend = (start + tip) * .5f - Y * (.14f * Sample(seed + 3)) + side * .033f;
+        const V wood = side * .018f;
+        mesh.Tri(start - wood, start + wood, bend, bark);
+        mesh.Tri(bend - wood * .54f, bend + wood * .54f, tip, bark);
+        for (int k = 0; k < 6; ++k)
+        {
+            const float t = .12f + .135f * k + .045f * Sample(seed + k + 6);
+            const V node = t < .5f ? start + (bend - start) * (2 * t) : bend + (tip - bend) * (2 * t - 1);
+            const V fringe = side * ((k % 2 ? 1.f : -1.f) * (.48f - .3f * t));
+            const V shoot = node + fringe + dir * .25f - Y * (.06f + .33f * Sample(seed + k + 27));
+            const V upturn = shoot + dir * .14f + Y * (.16f * Sample(seed + k + 43));
+            mesh.Tri(node, upturn, shoot - fringe * .49f, leaf);
+            mesh.Tri(node, upturn, shoot + fringe * .23f, Paint(3, Blend(leaf.tint, 0x98a75c, .19f)));
+        }
+    }
+
     inline void Pine(const Model& mesh, V base, float h, uint32_t seed, int lod)
     {
-        const float width = (.115f + .061f * Sample(seed + 7)) * h;
-        const V axis = Y + Radial(Tau * Sample(seed + 15)) * .046f;
-        const auto bark = Paint(2, Blend(0x41291e, 0x8f6140, Sample(seed + 33)));
-        const auto green = Blend(0x123528, 0x396440, Sample(seed + 1));
+        const float spread = Sample(seed + 7);
+        const float width = (.142f + .093f * spread) * h;
+        const V axis = Y + Radial(Tau * Sample(seed + 15)) * (.015f + .069f * Sample(seed + 16));
+        const auto bark = Paint(2, Blend(0x39271e, 0x795740, Sample(seed + 33)));
+        const auto green = Blend(0x18342e, 0x566338, Sample(seed + 1));
+        const float skirt = .176f + .174f * Sample(seed + 50);
+        const float trunk = h * (.013f + .006f * spread);
         if (lod <= 2)
-            mesh.Tube(base, base + axis * h * .96f, h * .021f, h * .003f, bark, lod == 0 ? 10 : 6, false);
-        const int levels = lod == 0 ? 14 : lod == 1 ? 9 : lod == 2 ? 5 : lod == 3 ? 3 : 2;
+        {
+            const V waist = base + axis * (.28f + 1.25f * trunk);
+            const int sides = lod == 0 ? 10 : 5;
+            mesh.Tube(base, waist, trunk * 1.46f, trunk, bark, sides, false);
+            mesh.Tube(waist, base + axis * h * .96f, trunk, h * .003f, bark, sides, false);
+            if (lod == 0)
+            {
+                for (int i = 0; i < 6; ++i)
+                {
+                    const V dir = Radial(2.4f * i + Tau * Sample(seed + 53));
+                    // Flare into the trunk with a filled ridge, never a free-standing strut.
+                    const float reach = Sample(seed + i + 83);
+                    const V foot = base + dir * (trunk * (1.47f + .95f * reach)) + Y * .13f;
+                    const V heel = base + dir * trunk;
+                    const V rim = Cross(dir, Y) * (trunk * (.36f + .32f * reach));
+                    const V crest = base + axis * (.31f + trunk * reach) + dir * (.91f * trunk);
+                    mesh.Tri(heel - rim, crest, foot, bark);
+                    mesh.Tri(heel + rim, foot, crest, bark);
+                    const V stub = base + axis * (h * skirt * (.55f + .068f * i));
+                    mesh.Tube(stub, stub + dir * (.17f * width) - Y * .08f, trunk * .15f, trunk * .06f, bark, 4);
+                }
+            }
+        }
+        else
+        {
+            const V top = base + axis * (h * .96f);
+            mesh.Tri(base - X * trunk, base + X * trunk, top, bark);
+            mesh.Tri(base - Z * trunk, base + Z * trunk, top, bark);
+        }
+
+        // Decimate whole whorls first. The coarsest crowns cost eight triangles.
+        const int levels = lod <= 1 ? 12 : lod <= 3 ? 6 : lod == 4 ? 3 : 2;
+        const int sprays = lod <= 1 ? 7 : lod == 2 ? 5 : 4;
         for (int i = 0; i < levels; ++i)
         {
-            const float f = levels == 2 && i ? .34f + .16f * Sample(seed + 28) : float(i) / levels;
-            const float a = Tau * Sample(seed + 60 + i);
-            const float r = width * (1 - .8f * f);
-            const float floor = lod < 2 ? .24f : lod == 2 ? .14f : 0.f;
-            const V heart = base + axis * (h * (floor + (.9f - floor) * f));
-            const V tip = i + 1 == levels ? base + axis * h : heart + axis * (h * (.16f + .72f / levels));
-            const int n = lod <= 1 ? 9 : lod == 2 ? 7 : lod == 3 ? 5 : 4;
-            V prev = heart + Radial(a) * r;
-            for (int j = 1; j <= n; ++j)
+            const int whorl = i * 12 / levels;
+            const float f = float(whorl) / 12;
+            const float r = width * (1 - .87f * f) * (.85f + .23f * Sample(seed + 90 + whorl));
+            const float a = Tau * Sample(seed + 60 + whorl);
+            const V heart = base + axis * (h * (skirt + (.93f - skirt) * f));
+            const V peak = i + 1 == levels ? base + axis * h : heart + axis * (h * (.067f + .65f / levels));
+            for (int j = 0; j < sprays; ++j)
             {
-                const uint32_t pick = seed + uint32_t(i * 700 + j * 13);
-                const V dir = Radial(a + Tau * float(j) / float(n));
-                const V outer =
-                    j == n ? heart + Radial(a) * r
-                           : heart + dir * (r * (.8f + .4f * Sample(pick))) - Y * (.09f * r * Sample(pick + 1));
-                const auto needles = Paint(3, Blend(green, 0x779745, .26f * f + .15f * Sample(pick + 2)));
-                if (lod >= 2 || f > .78f)
-                    mesh.Tri(prev, tip, outer, needles);
-                if (lod >= 2 && lod <= 4 && Sample(pick + 62) > .34f)
+                const auto pick = seed + uint32_t(whorl * 700 + j * 13);
+                const V dir = Radial(a + Tau * (float(j) + .26f * Sample(pick + 1)) / sprays);
+                const V side = Cross(dir, Y) * r;
+                const V tip =
+                    heart + dir * (r * (.74f + .45f * Sample(pick))) + Y * (r * (.17f * f - .31f * Sample(pick + 2)));
+                const V start = heart + Y * (.15f * r);
+                const auto leaf = Paint(3, Blend(green, 0x889e53, .24f * f + .14f * Sample(pick + 4)));
+                const V mid = (start + tip) * .5f - Y * (.085f * r);
+                if (lod <= 2)
                 {
-                    const V spray =
-                        outer + dir * (r * (.18f + .5f * Sample(pick + 9))) + Y * (r * (Sample(pick + 21) - .55f));
-                    mesh.Tri(prev, heart + axis * (.45f * r), spray, needles);
-                }
-                if (lod <= 1)
-                {
-                    // Drooping sprays with lifted tips, split again into individual lateral shoots up close.
-                    const V start = heart + Y * (.18f * r);
-                    const V end = outer + dir * (r * (.25f + .39f * Sample(pick + 3))) - Y * (.14f * r);
-                    const V side = Cross(dir, Y) * r;
-                    const V fork = end + dir * (.20f * r) + Y * (.1f * r);
-                    mesh.Tri(start, end + side * .12f, fork, needles);
-                    mesh.Tri(start, fork, end - side * .12f, needles);
+                    mesh.Tri(start, tip, mid + side * .36f, leaf);
+                    mesh.Tri(start, tip, mid - side * .34f, leaf);
                     if (lod == 0)
-                    {
-                        mesh.Tri(start + side * .04f, end, start - side * .04f, bark);
-                        for (int k = 1; k <= 5; ++k)
-                        {
-                            const V node = start + (end - start) * (.16f * float(k));
-                            const V fringe = side * ((k % 2 ? 1.f : -1.f) * (.44f - .05f * float(k)));
-                            const V point = node + fringe + dir * (r * .32f) - Y * (r * .17f * Sample(pick + 4 + k));
-                            mesh.Tri(node, node + dir * (r * .27f), point, Paint(3, Blend(green, 0xa3b455, .24f)));
-                            mesh.Tri(node, point, node + fringe * .56f - Y * (r * .08f), needles);
-                        }
-                    }
+                        Bough(mesh, start, tip, side, dir * r, bark, leaf, pick);
                 }
-                prev = outer;
+                // The folded lower edges leave gaps and break up the conical outline.
+                if (lod >= 3 || i + 1 == levels || (j + whorl) % 3 == 0)
+                {
+                    const V wing = heart - side * .63f + dir * (.29f * r) + Y * (.17f * r * Sample(pick + 5));
+                    mesh.Tri(peak, tip, wing, leaf);
+                }
             }
         }
     }
 
     inline void Boulder(Mesh& out, V base, float radius, uint32_t seed, bool nearView = false)
     {
-        // Weathered shoulders share normals across the silhouette. The small stones on
-        // the path use a single ring, while the nearest outcrops get three bevels.
-        const int sides = nearView ? 13 : 6;
+        // Use the same six fracture lines at both resolutions. Nearby stone
+        // gets an extra sample per face and a bevel along the bedding plane.
+        const int sides = nearView ? 12 : 6;
         const int rings = nearView ? 4 : 2;
         const V axis = Radial(Tau * Sample(seed + 20)), side = Cross(axis, Y);
-        const float aspect = .53f + .44f * Sample(seed + 21), lift = .32f + .57f * Sample(seed + 22);
-        const auto stone = Blend(0x423e3a, 0x7c7c72, Sample(seed + 34));
-        const auto cap = Blend(stone, 0x65683e, Sample(seed + 32) * .73f);
-        const Vertex top = {base + (Y * lift + axis * .17f) * radius, 1, Y, cap};
+        const float aspect = .48f + .49f * Sample(seed + 21), lift = .31f + .64f * Sample(seed + 22);
+        const float tilt = .54f * Sample(seed + 25) - .27f;
+        const auto stone = Blend(0x423e3a, 0x938977, Sample(seed + 34));
+        const auto cap = Blend(stone, 0x757646, Sample(seed + 32) * .78f);
+        const V normal = Unit(Y - axis * tilt);
+        const Vertex top = {base + (Y * lift + axis * .17f) * radius, 1, normal, cap};
         Vertex previous[4]{};
         for (int j = 0; j <= sides; ++j)
         {
-            const int i = j % sides;
-            const float theta = Tau * i / sides;
-            const float u = std::cos(theta), v = std::sin(theta);
+            const int i = (j % sides) * 12 / sides;
+            const V radial = Radial(Tau * float(i) / 12);
+            const float u = radial.x, v = radial.z;
             const V ray = axis * u + side * (v * aspect);
-            const float width = .85f + .26f * Sample(seed + i);
+            const float width = .73f + .42f * Sample(seed + i);
+            const float joint = Sample(seed + 14 + i) - .5f;
             Vertex current[4];
             for (int k = 0; k < rings; ++k)
             {
-                const float t = float(k) / (rings - 1);
-                const float h =
-                    k == 0 ? -.34f : ((nearView ? .84f : .62f) * t + .16f * (Sample(seed + 14 + i) - .5f)) * lift;
-                const float bevel = width * (1 - (nearView ? .5f : .29f) * t * t);
-                const auto point = base + (ray * bevel + Y * h + axis * (.17f * t)) * radius;
-                const auto normal = Unit(axis * u + side * (v / aspect) + Y * (1.8f * t * t));
+                const float t = nearView ? float(k) / 3 : float(k);
+                const float bevel = width * (1 - .24f * t * t + (nearView && k == 2 ? .09f : 0.f));
+                const float h = k == 0 ? -.45f : (.87f * t + .23f * joint) * lift + tilt * u * bevel;
+                const V point = base + (ray * bevel + Y * h + axis * (.17f * t)) * radius;
+                const V face = Unit(axis * u + side * (v / aspect) + normal * (.23f * joint + 1.43f * t * t * t));
                 const auto tint = Blend(stone, cap, t * Sample(seed + i + 81));
-                current[k] = {point, 1, normal, tint};
+                current[k] = {point, 1, face, tint};
                 if (j && k)
                     out.insert(out.end(),
                                {previous[k - 1], previous[k], current[k], current[k], current[k - 1], previous[k - 1]});
@@ -234,87 +271,174 @@ namespace Genesis::Alpine
         }
     }
 
-    inline void Tuft(const Model& mesh, V p, uint32_t seed, bool flower)
+    // Arching groundcover grows in the sheltered pockets between the grasses.
+    inline void Fern(const Model& mesh, V p, uint32_t seed)
     {
-        const float h = .14f + .28f * Sample(seed + 12);
+        const float size = .44f + .44f * Sample(seed + 65);
+        const float turn = Tau * Sample(seed + 66);
+        const auto stem = Paint(4, 0x8b9b45);
+        for (int j = 0; j < 6; ++j)
+        {
+            const V dir = Radial(turn + 2.4f * j);
+            const V side = Cross(dir, Y) * size;
+            const V bend = p + (dir * .32f + Y * (.37f + .24f * Sample(seed + 77 + j))) * size;
+            const V tip = bend + (dir * .43f - Y * (.23f * Sample(seed + 84 + j))) * size;
+            mesh.Tri(p - side * .009f, p + side * .009f, bend, stem);
+            mesh.Tri(bend - side * .008f, bend + side * .008f, tip, stem);
+            const auto leaf = Paint(4, Blend(0x294b1f, 0x85983e, Sample(seed + j + 90)));
+            for (int k = 0; k < 5; ++k)
+            {
+                const V node = k == 0 ? bend + (p - bend) * .26f : bend + (tip - bend) * (.21f * (k - 1));
+                const V reach = dir * (.17f * size);
+                const V blade = side * (.16f - .024f * k);
+                mesh.Tri(node, node + reach * .5f, node + reach + blade, leaf);
+                mesh.Tri(node, node + reach * .5f, node + reach - blade, leaf);
+            }
+        }
+    }
+
+    inline void Tuft(const Model& mesh, V p, uint32_t seed, float patch, bool flower)
+    {
+        const float h = .135f + .15f * Sample(seed + 12) + .061f * patch;
         const float orientation = Sample(seed + 13) * Tau;
-        for (int j = 0; j < 5; ++j)
+        const auto green = Blend(0x78883d, 0xc2bd66, .52f - .43f * patch);
+        for (int j = 0; j < 7; ++j)
         {
             const V dir = Radial(orientation + 2.4f * float(j));
-            const V stem = p + dir * .043f;
-            const V side = Cross(dir, Y) * .016f;
-            const V tip =
-                stem + Y * (h * (.45f + .56f * Sample(seed + 15 + j))) + dir * (.05f + .09f * Sample(seed + 26 + j));
-            const auto leaf = Paint(4, Blend(0x416820, 0xbac353, Sample(seed + 38 + j)));
-            mesh.Tri(stem - side, stem + side, tip, leaf);
+            const V stem = p + dir * (.029f + .09f * Sample(seed + 5 + j));
+            const V side = Cross(dir, Y) * (.007f + .009f * Sample(seed + 33 + j));
+            const float length = h * (.59f + .51f * Sample(seed + 15 + j));
+            const V tip = stem + (Y + dir * (.44f + .75f * Sample(seed + 26 + j)) + X * .21f) * length;
+            const auto leaf = Paint(4, Blend(0x677a35, green, Sample(seed + 38 + j)));
+            if (j == 0)
+            {
+                const V bend = stem + (Y * .83f + dir * .13f) * length;
+                mesh.Quad(stem - side, stem + side, bend + side * .65f, bend - side * .65f, leaf);
+                mesh.Tri(bend - side * .65f, bend + side * .65f, tip, Paint(4, green));
+            }
+            else
+                mesh.Tri(stem - side, stem + side, tip, leaf);
         }
         if (!flower)
             return;
-        const V end = p + Y * (h + .21f) + X * .049f;
-        mesh.Quad(p - X * .007f, p + X * .007f, end + X * .005f, end - X * .005f, Paint(4, 0x538635));
-        const auto tint = Sample(seed + 45);
-        const auto petal = Paint(5, tint < .30f   ? 0xffc434
-                                    : tint < .63f ? 0xf6f0df
-                                    : tint < .78f ? 0xff7056
-                                                  : 0x9c84e1);
-        const V up = Unit(Y + Radial(orientation) * 1.2f);
+        const V end = p + Y * (h + .09f + .18f * Sample(seed + 44)) + Radial(orientation) * .062f;
+        mesh.Quad(p - X * .005f, p + X * .005f, end + X * .004f, end - X * .004f, Paint(4, 0x538635));
+        const float tint = patch + .31f * Sample(seed + 45);
+        const auto petal = Paint(5, tint < -.12f  ? 0xffc434
+                                    : tint < .29f ? 0xf6f0df
+                                    : tint < .63f ? 0xa088dc
+                                                  : 0xfe7552);
+        const V up = Unit(Y + Radial(orientation) * (.5f + Sample(seed + 46)));
         const V side = Unit(Cross(up, Y));
         const V forward = Cross(up, side);
-        for (int j = 0; j < 6; ++j)
+        const int petals = tint < .29f ? 7 : 5;
+        const float radius = .032f + .032f * Sample(seed + 47);
+        for (int j = 0; j < petals; ++j)
         {
-            const float a = float(j) * Tau / 6;
+            const float a = float(j) * Tau / petals;
             const V dir = side * std::cos(a) + forward * std::sin(a);
-            const V width = Cross(dir, up) * .017f;
-            const V mid = end + dir * .035f;
-            mesh.Quad(end, mid + width, mid + dir * .02f + up * .013f, mid - width, petal);
-            mesh.Tri(end + up * .017f, end + dir * .017f + width * .59f, end + dir * .017f - width * .59f,
-                     Paint(5, 0xffad24));
+            const V width = Cross(dir, up) * (radius * .32f);
+            const V mid = end + dir * (radius * .64f);
+            mesh.Quad(end, mid + width, end + (dir + up * .21f) * radius, mid - width, petal);
+            mesh.Tri(end + up * (radius * .28f), end + dir * (radius * .28f) + width * .58f,
+                     end + dir * (radius * .28f) - width * .58f, Paint(5, 0xe49b25));
+        }
+    }
+
+    // An eight-sided shaft with a single roof plane. Chamfers catch the sky
+    // along the corners without paying for a high-resolution cylinder.
+    inline void Shaft(const Model& mesh, V base, float w, float d, float height, float inset, float rake, Surface wall,
+                      Surface roof)
+    {
+        const V center = base + Y * height;
+        const float a = .5f * w, b = .5f * d;
+        V last = X * -a - Z * (b - inset);
+        for (V corner :
+             {X * (-a + inset) - Z * b, X * (a - inset) - Z * b, X * a - Z * (b - inset), X * a + Z * (b - inset),
+              X * (a - inset) + Z * b, X * (-a + inset) + Z * b, X * -a + Z * (b - inset), X * -a - Z * (b - inset)})
+        {
+            const V p = center + last + Y * (rake * last.x);
+            const V q = center + corner + Y * (rake * corner.x);
+            mesh.Quad(base + last, p, q, base + corner, wall);
+            mesh.Tri(center, q, p, roof);
+            last = corner;
         }
     }
 
     inline void Tower(const Model& mesh, V base, float h, uint32_t seed, int lod)
     {
-        const float w = 22 + 21 * Sample(seed + 7), d = 21 + 20 * Sample(seed + 9);
-        const auto stone = Paint(6, Blend(0x687786, 0xe1d0af, Sample(seed + 10)));
-        const auto glass = Paint(7, Blend(0x295060, 0x88a7b1, Sample(seed + 18)));
-        const auto metal = Paint(9, 0xb8bdb9);
-        mesh.Box(base + Y * (h * .5f - 5), {w, h + 10, d}, h > 74 ? glass : stone);
-        if (lod >= 9)
-            return;
-        if (h > 95)
+        const float w = 21 + 20 * Sample(seed + 7), d = 18 + 22 * Sample(seed + 9);
+        const int style = int(6 * Sample(seed + 31));
+        const float side = Sample(seed + 32) > .5f ? 1.f : -1.f;
+        const auto stone = Paint(6, Blend(0x6a584e, 0xe3d6bd, Sample(seed + 10)));
+        const auto glass = Paint(7, Blend(style == 2 ? 0x215253 : 0x24384c, 0x91afb8, Sample(seed + 18)));
+        const auto metal = Paint(9, Blend(style == 4 ? 0x87442f : 0x3b4951, 0xc2bbaa, Sample(seed + 25)));
+        const auto wall = h > 80 || style == 1 || style == 3 ? glass : stone;
+        constexpr float floor = 3.6f;
+        h = floor * std::round((base.y + h - 32) / floor) + 32 - base.y;
+        const bool tall = h > 86;
+        const bool sloped = style == 1 || (style == 4 && tall);
+        const bool tier = tall && (style == 0 || style == 3 || style == 5);
+        const float rise = tier ? floor * std::round(h * (.14f + .13f * Sample(seed + 23)) / floor) : 0;
+        if (sloped || style == 2)
         {
-            mesh.Box(base + Y * (1.06f * h), {w * .77f, h * .13f, d * .76f}, stone);
-            mesh.Box(base + Y * (1.16f * h), {w * .54f, h * .07f, d * .53f}, glass);
-            if (Sample(seed + 14) > .44f)
-                mesh.Tube(base + Y * (h * 1.18f), base + Y * (h * 1.35f), 1.4f, .29f, metal, 5, false);
+            const float cut = std::min(w, d) * (style == 2 ? .28f : .13f);
+            Shaft(mesh, base - Y * 10, w, d, h + 10, cut, sloped ? side * (tall ? .57f : .22f) : 0, wall, metal);
         }
+        else
+            mesh.Box(base + Y * (.5f * (h - 10)), {w, h + 10, d}, wall);
+
+        V roof = base + Y * (h + rise);
+        if (tier)
+        {
+            const float ratio = style == 3 ? .57f : .74f;
+            roof = roof + X * (side * w * .115f);
+            mesh.Box(roof - Y * (.5f * rise), {w * ratio, rise, d * .76f}, style == 0 ? stone : glass);
+        }
+        if (tall && Sample(seed + 14) > .67f && !sloped)
+            mesh.Tube(roof, roof + Y * (h * .17f), 1.13f, .18f, metal, 4, false);
         if (lod >= 7)
             return;
-        mesh.Box(base + Y * h, {w + 1, 1.2f, d + 1}, metal);
-        if (h < 95)
+
+        // Stagger annexes, service cores and elevator overruns along the block.
+        if (style == 3 || style == 4)
         {
-            mesh.Box(base + Y * (h + 2.1f) - X * (w * .18f), {w * .42f, 3, d * .55f}, stone);
-            mesh.Box(base + Y * (h + 1.85f) + X * (w * .2f), {w * .15f, 2.5f, d * .36f}, metal);
+            const float annex = floor * std::round(h * .57f / floor);
+            mesh.Box(base + V{side * w * .43f, (annex - 5) * .5f, d * .08f}, {w * .29f, annex + 5, d * .68f},
+                     style == 3 ? stone : glass);
         }
-        if (lod < 6 || h > 68)
+        if (!sloped)
         {
-            for (float s : {-1.f, 1.f})
-                mesh.Box(base + V{s * w * .45f, h * .5f, -d * .5f}, {2, h, 1.5f}, stone);
-        }
-        const float stride = lod < 5 ? 5.f : 10.f;
-        for (float level = 6; level < h - 2; level += stride)
-        {
-            const bool light = Sample(seed + unsigned(level) * 374) > .84f;
-            const Surface finish = light ? Paint(8, 0xffcc88) : h > 74 ? stone : glass;
-            const float band = h > 74 ? 1.f : 2.6f;
-            for (float s : {-1.f, 1.f})
+            const float rw = tier ? .54f * w : w, rd = tier ? .72f * d : d;
+            const float lift = tall ? floor * 2 : floor;
+            mesh.Box(roof - X * (side * rw * .13f) + Y * (.5f * lift), {rw * .39f, lift, rd * .44f}, metal);
+            if (lod <= 5)
             {
-                const V a = base + V{-w * .46f * s, level, -(d * .5f + .08f) * s}, b = a + X * (w * .92f * s);
-                const V c = base + V{(w * .5f + .08f) * s, level, -d * .46f * s}, e = c + Z * (d * .92f * s);
-                mesh.Quad(a, a + Y * band, b + Y * band, b, finish);
-                mesh.Quad(c, c + Y * band, e + Y * band, e, finish);
+                for (int i = -1; i <= 1; ++i)
+                {
+                    const V fan = roof + X * (side * rw * .23f) + Z * (i * .21f * rd);
+                    mesh.Box(fan + Y * .86f, {rw * .17f, 1.72f, rd * .16f}, Paint(9, 0x778184));
+                    mesh.Box(fan + Y * 1.76f, {rw * .13f, .08f, rd * .13f}, Paint(9, 0x303641));
+                }
             }
         }
+        if (lod >= 6)
+            return;
+
+        const float podium = floor * (2 + int(3 * Sample(seed + 76)));
+        mesh.Box(base + Y * (.5f * podium - 2), {w + 4, podium + 4, d + 3}, tall ? stone : glass);
+        mesh.Box(base + Y * podium, {w + 5, .67f, d + 4}, metal);
+        if (tall && style != 2)
+        {
+            for (float s : {-1.f, 1.f})
+            {
+                const float column = h - (sloped ? w * .3f : 0.f);
+                mesh.Box(base + V{s * w * .32f, column * .5f, -d * .5f}, {1.25f, column, 1.35f}, metal);
+            }
+        }
+        if (style == 0 || style == 5)
+            for (float level = floor * 6; level < h; level += floor * 6)
+                mesh.Box(base + Y * level, {w + .78f, .81f, d + .78f}, metal);
     }
 
     inline void Harbour(const Model& mesh, V base)
@@ -459,24 +583,41 @@ namespace Genesis::Alpine
         {
             if (lod > 7)
                 return;
-            // Keep the flight corridor and the line of sight out of the grove clear.
-            Scatter(lod > 6   ? 48
-                    : lod > 5 ? 32
-                    : lod > 4 ? 16
-                              : 8,
-                    0x24a691u,
-                    [&](float a, float b, uint32_t seed)
+            // A coarse tile selects an actual descendant of each group of trees.
+            // Every step is aligned to a power-of-two page boundary, even west
+            // of the origin. Descend only one path, not all the discarded cells.
+            const int step = lod >= 6 ? 32 : lod == 5 ? 16 : 8;
+            const int stride = lod == 7 ? 64 : step;
+            for (int i = x; i < x + width; i += stride)
+                for (int j = z; j < z + width; j += step)
+                {
+                    int u = i, v = j;
+                    if (stride > step && Sample(Cell(i, j) + 79) > .5f)
+                        u += step;
+                    for (int size = step; size > 8; size /= 2)
                     {
-                        if (std::abs(a) < 5.7f || (b > 0 && b < 52 && std::abs(a) < 11) ||
-                            (std::abs(a) < 1550 && b < -930 && b > -4100))
-                            return;
-                        const float y = Root(a, b);
-                        if (y < 3 || y > 1150 || Noise(a / 86, b / 107) + Sample(seed + 23) < .32f)
-                            return;
-                        const float height = 9 + 12 * Sample(seed + 4);
-                        Pine(mesh, {a - x, y - (lod >= 3 ? .45f : .22f), b - z}, height, seed, lod);
-                        ++trees;
-                    });
+                        const auto choice = Cell(u, v) ^ uint32_t(size);
+                        if (Sample(choice + 91) > .5f)
+                            u += size / 2;
+                        if (Sample(choice + 92) > .5f)
+                            v += size / 2;
+                    }
+                    const uint32_t seed = Cell(u / 8, v / 8) ^ 0x24a691u;
+                    const float a = u + .88f + 6.24f * Sample(seed + 2);
+                    const float b = v + .88f + 6.24f * Sample(seed + 3);
+                    if (std::abs(a) < 5.7f || (b > 0 && b < 52 && std::abs(a) < 11) ||
+                        (std::abs(a) < 1550 && b < -930 && b > -4100))
+                        continue;
+                    const float y = Root(a, b);
+                    if (y < 3 || y > 1150)
+                        continue;
+                    const float grove = Noise(a / 86, b / 107) + .31f * Noise(a / 25, b / 31);
+                    if (grove + Sample(seed + 23) < .32f)
+                        continue;
+                    const float height = (7 + 14 * Sample(seed + 4) + 2 * grove) * (1 - .44f * Ramp(650, 1150, y));
+                    Pine(mesh, {a - x, y - .27f, b - z}, height, seed, lod);
+                    ++trees;
+                }
             // Individual close-up specimens framing both sides of the bay.
             for (const V p : {V{-4.5f, 11, 2}, V{5.3f, 17, 5}, V{-5.1f, 16, 10}, V{4.5f, 12, 14}, V{-7.1f, 21, 19},
                               V{6.3f, 15, 24}, V{5.2f, 14, -8}, V{-5.1f, 12, -12}})
@@ -500,7 +641,15 @@ namespace Genesis::Alpine
                         if (y > .6f && Path(a, b) > 1.72f && Sample(seed + 18) > threshold)
                         {
                             const float size = Sample(seed + 19);
-                            Boulder(mesh.out, {a - x, y - .045f, b - z}, .25f + 1.05f * size * size, seed, lod <= 1);
+                            const float radius = .25f + 1.05f * size * size;
+                            Boulder(mesh.out, {a - x, y - .045f, b - z}, radius, seed, lod <= 1);
+                            if (radius > .67f)
+                            {
+                                const V offset = Radial(Tau * Sample(seed + 20)) * radius;
+                                const float u = a + offset.x, v = b + offset.z;
+                                if (Owns(u, v) && Path(u, v) > 1.15f)
+                                    Boulder(mesh.out, {u - x, Root(u, v) - .04f, v - z}, radius * .41f, seed + 617);
+                            }
                         }
                     });
             if (lod > 1)
@@ -511,6 +660,7 @@ namespace Genesis::Alpine
                         const float h = Root(a, b);
                         if (h < 1.6f || h > 1150 || (b < -940 && b > -4100 && std::abs(a) < 1500))
                             return;
+                        const float patch = Noise(a * .44f, b * .52f);
                         const int clumps = lod == 0 ? 7 : 1;
                         for (int k = 0; k < clumps; ++k)
                         {
@@ -525,8 +675,10 @@ namespace Genesis::Alpine
                                     Boulder(mesh.out, p + Y * .025f, .046f + .056f * Sample(n + 6), n);
                                 continue;
                             }
-                            const bool flower = Sample(n + 7) < (.14f + .13f * Noise(a * .44f, b * .52f));
-                            Tuft(mesh, p, n, flower);
+                            if (k == 0 && path > 1.2f && Sample(n + 80) < .026f + .064f * patch)
+                                Fern(mesh, p, n);
+                            const bool flower = k < 5 && Sample(n + 7) < (.12f + .085f * patch);
+                            Tuft(mesh, p, n, patch, flower);
                             if (flower)
                                 ++flowers;
                         }
