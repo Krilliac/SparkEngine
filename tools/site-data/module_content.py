@@ -357,7 +357,7 @@ def _module_payload(module_dir: Path, repo_root: Path, applicability: dict[str, 
     else:
         roots, local_state = [], "unclassified"
         declaration_parse_error = False
-    integrity = _integrity_entries(repo_root)
+    integrity = _integrity_entries(repo_root) if roots else set()
     payload = {
         "name": name,
         "directory": module_dir.relative_to(repo_root).as_posix(),
@@ -755,6 +755,23 @@ def _files_under(directory: Path) -> list[tuple[Path, Path]]:
     return files
 
 
+def _manifest_listing(text: str) -> tuple[str | None, tuple[str, ...]] | None:
+    """Extract immutable path spellings. A package resolves them from its own directory."""
+    payload = json.loads(text)
+    if isinstance(payload, dict) and isinstance(payload.get("root"), str) and isinstance(payload.get("entries"), list):
+        root, listed = payload["root"], payload["entries"]
+    elif isinstance(payload, dict) and isinstance(payload.get("assets"), list):
+        root, listed = None, payload["assets"]
+    else:
+        return None
+    return root, tuple(entry["path"] for entry in listed if isinstance(entry, dict) and isinstance(entry.get("path"), str))
+
+
+# Multiple module roots point at the same large integrity manifest. Reuse only
+# the parse of identical text, bounded in both entry count and input length.
+_cached_manifest_listing = functools.lru_cache(maxsize=16)(_manifest_listing)
+
+
 def _asset_root_coverage(repo_root: Path, directory: Path, manifest: Path, location: str) -> list[tuple[str, str]]:
     """Require the named manifest to list every file under the asset root.
 
@@ -763,18 +780,15 @@ def _asset_root_coverage(repo_root: Path, directory: Path, manifest: Path, locat
     (``assets[].path`` relative to the manifest's directory).
     """
     try:
-        payload = json.loads(manifest.read_text(encoding="utf-8"))
+        text = manifest.read_text(encoding="utf-8")
+        listing = _cached_manifest_listing(text) if len(text) <= 1024 * 1024 else _manifest_listing(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         return [(f"{location}.manifest", f"asset manifest is not readable JSON: {error}")]
-    if isinstance(payload, dict) and isinstance(payload.get("root"), str) and isinstance(payload.get("entries"), list):
-        base, listed = repo_root / payload["root"], payload["entries"]
-    elif isinstance(payload, dict) and isinstance(payload.get("assets"), list):
-        base, listed = manifest.parent, payload["assets"]
-    else:
+    if listing is None:
         return [(f"{location}.manifest", "asset manifest must be an integrity manifest (root, entries) or a package manifest (assets)")]
-    covered = _resolved_entry_paths(
-        str(base), tuple(entry["path"] for entry in listed if isinstance(entry, dict) and isinstance(entry.get("path"), str))
-    )
+    root, paths = listing
+    base = repo_root / root if root is not None else manifest.parent
+    covered = _resolved_entry_paths(str(base), paths)
     uncovered = sorted(
         path.relative_to(repo_root).as_posix() for path, resolved in _files_under(directory)
         if path != manifest and resolved not in covered

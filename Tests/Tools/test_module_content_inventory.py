@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -104,6 +105,24 @@ class ModuleContentInventoryTests(unittest.TestCase):
 
     def test_generated_inventory_is_clean(self) -> None:
         self.assertEqual([], self.messages())
+
+    def test_repeated_manifest_validation_observes_rewrites_and_new_files(self) -> None:
+        manifest = self.root / "Assets" / "assets.integrity.json"
+        original = manifest.read_text(encoding="utf-8")
+        stamp = manifest.stat()
+        self.assertEqual([], self.messages())
+
+        manifest.write_text(original.replace("Models/model.obj", "Models/other.obj"), encoding="utf-8")
+        os.utime(manifest, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(manifest.stat().st_size, stamp.st_size)
+        self.assertTrue(any("asset manifest does not list" in message and "model.obj" in message
+                            for message in self.messages()))
+
+        manifest.write_text(original, encoding="utf-8")
+        self.assertEqual([], self.messages())
+        (self.root / "Assets" / "Models" / "added.obj").write_bytes(b"new")
+        self.assertTrue(any("asset manifest does not list" in message and "added.obj" in message
+                            for message in self.messages()))
 
     def test_missing_module_entry_is_rejected(self) -> None:
         payload = self.payload()

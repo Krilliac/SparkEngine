@@ -7,7 +7,9 @@ over the real documentation surface against the real CMakePresets.json, which
 is the gate that keeps README/wiki/CLAUDE.md quick starts aligned.
 """
 
+import os
 import sys
+import tempfile
 import textwrap
 import unittest
 from pathlib import Path
@@ -67,6 +69,41 @@ class DocumentedCommandRules(unittest.TestCase):
 
     def findings(self, text: str) -> list[str]:
         return [finding.message for finding in documented_commands.check_text("doc.md", text, self.index)]
+
+    def test_same_size_rewrite_and_new_documents_are_seen_on_the_next_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            doc = root / "docs" / "api-examples" / "quickstart.md"
+            doc.parent.mkdir(parents=True)
+            valid = fenced("cmake --preset windows-release")
+            invalid = fenced("cmake --preset windows-invalid")
+            doc.write_text(valid, encoding="utf-8")
+            stamp = doc.stat()
+            self.assertEqual(documented_commands.check_documents(root, self.index), [])
+            doc.write_text(invalid, encoding="utf-8")
+            os.utime(doc, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.assertEqual(doc.stat().st_size, stamp.st_size)
+            findings = documented_commands.check_documents(root, self.index)
+            self.assertEqual([issue.path for issue in findings], ["docs/api-examples/quickstart.md"])
+
+            doc.write_text(valid, encoding="utf-8")
+            generated = root / "docs" / "api" / "index.md"
+            generated.parent.mkdir()
+            generated.write_text(invalid, encoding="utf-8")
+            added = root / "docs" / "new.md"
+            added.write_text(invalid, encoding="utf-8")
+            findings = documented_commands.check_documents(root, self.index)
+            self.assertEqual([issue.path for issue in findings], ["docs/new.md"])
+            added.unlink()
+            self.assertEqual(documented_commands.check_documents(root, self.index), [])
+
+    def test_identical_text_rechecks_presets_and_returns_independent_blocks(self):
+        text = fenced("cmake --preset windows-release")
+        self.assertEqual(self.findings(text), [])
+        documented_commands.command_blocks(text).clear()
+        findings = documented_commands.check_text("other.md", text, CMakePresetIndex({}))
+        self.assertEqual([(issue.path, issue.line) for issue in findings], [("other.md", 4)])
+        self.assertEqual(self.findings(text), [])
 
     def test_preset_tree_with_matching_configuration_passes(self):
         text = fenced(
