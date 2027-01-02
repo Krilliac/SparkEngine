@@ -23,6 +23,9 @@ package includes an SDR film for machines without hardware ray tracing.
 | R, Esc | Restart or exit |
 
 The soundtrack stays on the 48-second timeline while exploring.
+Live playback targets 60 Hz using a per-viewer waitable timer with VSync.
+Use --uncapped to disable the timer and VSync. Display settings and scene
+cost can still limit the rate. Capture uses the requested frame times.
 Walking follows the analytic ground surface. It does not collide with
 trees or buildings. The tour compresses orbital and flight speeds for
 cinematic timing. The landing is a camera transition with sound effects.
@@ -62,6 +65,12 @@ direct queue rebuilds acceleration structures with the current draw
 count. These are virtual mesh pages for this scene, with no disk-backed
 mesh archive or hardware sparse residency requirement.
 
+The renderer writes each page into the mapped vertex buffer of a retired
+frame slot, applying wind while copying nearby vegetation. It skips the
+wind calculation for distant pages using bounds that include overhanging
+branches. The distant forest shading follows the crown distribution.
+Rock gradients break up cliff lighting and snow follows the gullies.
+
 Interactive playback predicts the next 350 ms of the camera spline or
 extrapolates motion during exploration. Current requests take priority
 over future pages. Up to 112 extra entries share 32 MiB of mesh storage
@@ -100,6 +109,8 @@ the soundtrack beside the executable. Use separate empty image directories.
 ./Genesis.exe --capture NEWDIR 2100 1 60 1920 1080
 ./Genesis.exe --benchmark 2100 120 60 1920 1080
 ./Genesis.exe --live-profile new.csv 600
+./Genesis.exe --live-profile paced.csv
+./Genesis.exe --legacy-pacing --live-profile previous-timing.csv
 ./Genesis.exe --stream-baseline 0 2880 60 1280 720
 ./Genesis.exe --stream-benchmark 0 2880 60 1280 720
 ~~~
@@ -111,6 +122,13 @@ nonzero fallback, total fallback page draws, culling and frame intervals.
 Both modes start cold and record one stream row per frame. Neither waits
 for missing pages. A captured film waits, so it cannot establish live
 streaming performance.
+
+Omit the count from --live-profile to measure a whole 48-second flight.
+The optional --legacy-pacing switch keeps VSync and disables the timer
+for comparison on the same build. The first CSV row records time from
+startup to the first Present return. Later rows measure intervals
+between application Present returns, including any wait. These numbers
+do not measure monitor scanout. Use fresh output paths for each run.
 
 Capture, --pipe and benchmark take start frame, frame count, fps, width
 and height. Benchmark disables capture and presentation. Standard 1080p

@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <thread>
 
 namespace Genesis::Alpine
@@ -72,6 +73,13 @@ namespace Genesis::Alpine
     {
         Mesh land, city, forest, flora;
         Habitat counts;
+        float minX = 0, minZ = 0, maxX = 0, maxZ = 0;
+
+        bool InWindRange(float dx, float dz) const
+        {
+            // Include overhanging crowns. Test in the same float space as the vertex shader input.
+            return minX + dx < 120 && maxX + dx > -120 && minZ + dz < 120 && maxZ + dz > -120;
+        }
 
         size_t Storage() const
         {
@@ -239,6 +247,15 @@ namespace Genesis::Alpine
             counts.Port({city, {}});
             counts.Woods({forest, {}});
             counts.Meadow({flora, {}});
+            // Compute conservative vegetation bounds once, on the page worker.
+            for (const Mesh* mesh : {&forest, &flora})
+                for (const auto& v : *mesh)
+                {
+                    minX = std::min(minX, v.p.x);
+                    minZ = std::min(minZ, v.p.z);
+                    maxX = std::max(maxX, v.p.x);
+                    maxZ = std::max(maxZ, v.p.z);
+                }
         }
     };
 } // namespace Genesis::Alpine
@@ -461,19 +478,42 @@ namespace Genesis
             m_retired.push_back(std::move(e.page));
         }
 
-        static bool Append(Mesh& out, const Mesh& src, Tile key, double x, double y, double z)
+        struct Wind
         {
-            if (out.size() + src.size() > Budget)
-                return false;
-            const DirectX::XMFLOAT3 offset{float(key.x - x), float(-y), float(key.z - z)};
+            DirectX::XMFLOAT3 eye;
+            float time, turbulence, fade;
+
+            void Apply(Vertex& v) const
+            {
+                if (v.material < 3 || v.material > 5)
+                    return;
+                auto& p = v.p;
+                const float distance2 = p.x * p.x + p.z * p.z;
+                if (distance2 >= 14400)
+                    return;
+                // World-space phase is continuous at page boundaries. The same vertex
+                // drives the visible cutout and its shadow in the BLAS.
+                const float phase = .39f * (p.x + eye.x) + .62f * (p.z + eye.z) + .32f * (p.y + eye.y);
+                const float gust = std::sin(phase + 2.4f * time) + .26f * std::sin(3.7f * phase + 4.4f * time);
+                const float strength = v.material == 3 ? .039f : .011f;
+                p.x += gust * strength * turbulence * Alpine::Ease(1 - distance2 / 14400) * fade;
+            }
+        };
+
+        template <bool Animate>
+        static void Copy(Vertex* dest, const Mesh& src, DirectX::XMFLOAT3 offset, const Wind& wind)
+        {
+            // Upload heaps can be write-combined. Finish all arithmetic in CPU locals
+            // and stream complete vertices to the destination without reading it back.
             for (auto v : src)
             {
                 v.p.x += offset.x;
                 v.p.y += offset.y;
                 v.p.z += offset.z;
-                out.push_back(v);
+                if constexpr (Animate)
+                    wind.Apply(v);
+                std::memcpy(dest++, &v, sizeof(v));
             }
-            return true;
         }
 
       public:
@@ -510,10 +550,20 @@ namespace Genesis
                 Alpine::View::FromEye(x, y, z).Collect(m_future);
         }
 
-        void Build(Mesh& out, double x, double y, double z, float /*time*/, unsigned flags, bool wait)
+        // CPU scene checks exercise the same assembler as the mapped upload path.
+        void Build(Mesh& out, double x, double y, double z, float time, unsigned flags, bool wait)
+        {
+            out.resize(Budget);
+            Build(std::span<Vertex>(out), x, y, z, time, flags, wait, 0);
+            out.resize(stats.vertices);
+        }
+
+        void Build(std::span<Vertex> out, double x, double y, double z, float time, unsigned flags, bool wait,
+                   float turbulence)
         {
             stats = {};
-            out.clear();
+            if (out.size() != Budget)
+                throw std::runtime_error("Genesis vertex buffer size mismatch");
             m_leaves.clear();
             const auto view = Alpine::View::FromEye(x, y, z);
             view.Collect(m_leaves);
@@ -530,13 +580,28 @@ namespace Genesis
                       });
             Request(wait);
 
+            const Wind wind{{float(x), float(y), float(z)}, time, turbulence, Alpine::Ease((180 - float(y)) / 85)};
+            auto append = [&](const Mesh& mesh, Tile key, const Page* vegetation = nullptr)
+            {
+                if (mesh.size() > out.size() - stats.vertices)
+                    return false;
+                const DirectX::XMFLOAT3 offset{float(key.x - x), float(-y), float(key.z - z)};
+                auto* dest = out.data() + stats.vertices;
+                if (vegetation && y < 180 && turbulence > 0 && vegetation->InWindRange(offset.x, offset.z))
+                    Copy<true>(dest, mesh, offset, wind);
+                else
+                    Copy<false>(dest, mesh, offset, wind);
+                stats.vertices += uint32_t(mesh.size());
+                return true;
+            };
+
             // Snapshot before assembly. The worker only fills empty cache entries while the
             // render thread reads these pages. Never let dense detail displace terrain.
             for (const auto& [key, page] : m_draw)
             {
                 if (!page)
                     Page::Cover(m_cover, key);
-                if (!Append(out, page ? page->land : m_cover, key, x, y, z))
+                if (!append(page ? page->land : m_cover, key))
                     throw std::runtime_error("Genesis terrain budget overflow");
             }
             for (const auto& [key, page] : m_draw)
@@ -547,7 +612,7 @@ namespace Genesis
                 {
                     if (!(flags & mask) && !mesh.empty())
                     {
-                        if (Append(out, mesh, key, x, y, z))
+                        if (append(mesh, key, mask == 1 ? nullptr : page))
                             total += count;
                         else
                             ++stats.culled;
@@ -557,7 +622,6 @@ namespace Genesis
                 draw(2, page->forest, page->counts.trees, stats.trees);
                 draw(4, page->flora, page->counts.flowers, stats.flowers);
             }
-            stats.vertices = uint32_t(out.size());
         }
 
         bool Check()

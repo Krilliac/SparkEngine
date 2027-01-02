@@ -24,6 +24,8 @@ namespace Genesis
         fs::path profile;
         float turbulence = 1, exposure = 1, weather = .35f;
         bool pipe = false, streamBenchmark = false, baseline = false;
+        bool uncapped = false, legacyPacing = false;
+        bool Profiling() const { return !profile.empty(); }
         UINT Frame(UINT i) const { return proof ? ProofSeconds.at(i) * fps : start + i; }
     };
     Settings Parse(int argc, wchar_t** argv)
@@ -50,6 +52,10 @@ namespace Genesis
                 o.checkScene = true;
             else if (arg == L"--native")
                 o.native = true;
+            else if (arg == L"--uncapped")
+                o.uncapped = true;
+            else if (arg == L"--legacy-pacing")
+                o.legacyPacing = true;
             else if (arg == L"--no-city")
                 o.flags |= 1;
             else if (arg == L"--no-forest")
@@ -73,6 +79,8 @@ namespace Genesis
             else
                 args.push_back(arg);
         }
+        if (o.legacyPacing && (o.uncapped || args.empty() || args[0] != L"--live-profile"))
+            throw std::invalid_argument("--legacy-pacing requires --live-profile without --uncapped");
         if (args.empty())
         {
             o.native = true;
@@ -89,17 +97,21 @@ namespace Genesis
                 throw std::invalid_argument("Argument out of range");
             return static_cast<UINT>(n);
         };
-        if (mode == L"--live-profile" && args.size() == 3)
+        if (mode == L"--live-profile" && (args.size() == 2 || args.size() == 3))
         {
             o.profile = args[1];
             if (o.profile.empty() || fs::exists(o.profile))
                 throw std::invalid_argument("Use a new live profile CSV path");
-            o.profileCount = read(2, 60, 6000);
+            // With no frame budget, profile one real-time flight on any refresh rate.
+            if (args.size() == 3)
+                o.profileCount = read(2, 60, 6000);
             o.native = true;
             o.width = 1280;
             o.height = 720;
             return o;
         }
+        if (o.uncapped)
+            throw std::invalid_argument("--uncapped requires a live display");
         if (o.hdr)
             throw std::invalid_argument("HDR requires a live display");
         o.pipe = mode == L"--pipe";
@@ -131,7 +143,8 @@ namespace Genesis
         }
         else
             throw std::invalid_argument(
-                "Genesis [--proof DIR | (--capture DIR | --benchmark | --stream-benchmark | --stream-baseline) "
+                "Genesis [--live-profile CSV [COUNT] [--uncapped | --legacy-pacing] | --proof DIR | "
+                "(--capture DIR | --benchmark | --stream-benchmark | --stream-baseline) "
                 "START COUNT FPS WIDTH HEIGHT [1]]");
         if (!o.benchmark && !o.pipe)
         {
@@ -356,13 +369,20 @@ namespace Genesis
         UINT number = 0;
         std::unique_ptr<MovieFrame> capture;
         ComPtr<ID3D12Resource> vertices;
+        Vertex* mapped = nullptr;
         Commands<1> commands;
         Slot(D3D12Device& spark, Texture* target) : commands(spark.GetD3D12Device(), spark.GetDirectQueue())
         {
             vertices = Buffer(spark.GetD3D12Device(), MaxVertices * sizeof(Vertex), true);
             if (target)
                 capture = std::make_unique<MovieFrame>(spark, Resource(*target));
+            // Each slot stays mapped. Draw retires its GPU fence before reuse.
+            D3D12_RANGE noReads{};
+            void* data = nullptr;
+            Check(vertices->Map(0, &noReads, &data), "Map vertex upload");
+            mapped = static_cast<Vertex*>(data);
         }
+        ~Slot() { vertices->Unmap(0, nullptr); }
     };
     // Inline ray queries require shader model 6.5 and DXR 1.1.
     std::vector<BYTE> Compile(const wchar_t* entry, const wchar_t* profile, const wchar_t* file = L"Genesis.hlsl")
@@ -655,7 +675,7 @@ namespace Genesis
             else
                 Transition(list, resource, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
             slot.commands.Submit();
-            if (m_options.streamBenchmark || m_options.profileCount)
+            if (m_options.streamBenchmark || m_options.Profiling())
             {
                 // Keep the established six-column presentation CSV and GPU samples unchanged.
                 // Live profiles use the one-based CSV frame index. Offscreen IDs match --benchmark.
@@ -768,26 +788,61 @@ namespace Genesis
         double m_gpuMs = 0;
     };
 
+    // Block on a local high-resolution timer without changing system timer resolution.
+    // Carry deadlines across short wake-up errors, but never repay a hitch in a burst.
+    class FramePacer
+    {
+      public:
+        explicit FramePacer(UINT fps)
+        {
+            if (!fps)
+                return;
+            m_period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1. / fps));
+#ifdef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+            m_timer.reset(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                                 TIMER_MODIFY_STATE | SYNCHRONIZE));
+#endif
+            std::cout << "frame timer=" << (m_timer ? "high-resolution" : "sleep_until") << '\n';
+        }
+
+        Clock::time_point Wait()
+        {
+            auto now = Clock::now();
+            if (m_period == Clock::duration::zero())
+                return now;
+            if (now < m_deadline)
+            {
+                using Tick = std::chrono::duration<LONGLONG, std::ratio<1, 10000000>>;
+                LARGE_INTEGER due{};
+                due.QuadPart = -std::chrono::ceil<Tick>(m_deadline - now).count();
+                if (!m_timer || !SetWaitableTimer(m_timer.get(), &due, 0, nullptr, nullptr, FALSE) ||
+                    WaitForSingleObject(m_timer.get(), INFINITE) != WAIT_OBJECT_0)
+                    std::this_thread::sleep_until(m_deadline);
+                now = Clock::now();
+            }
+            if (now - m_deadline > m_period / 8)
+                m_deadline = now;
+            m_deadline += m_period;
+            return now;
+        }
+
+      private:
+        std::unique_ptr<void, decltype(&CloseHandle)> m_timer{nullptr, &CloseHandle};
+        Clock::duration m_period{};
+        Clock::time_point m_deadline{};
+    };
+
     void Offscreen(Renderer& renderer, const Settings& opts)
     {
         if (opts.streamBenchmark)
             std::cout << std::format("stream policy={} start={} count={} target_fps={}\n",
                                      opts.baseline ? "demand" : "predictive", opts.start, opts.count, opts.fps);
+        FramePacer pacer(opts.streamBenchmark ? opts.fps : 0);
         const auto begin = Clock::now();
-        auto deadline = begin;
-        const auto cadence = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1. / opts.fps));
         for (UINT i = 0; i < opts.count; ++i)
         {
             if (opts.streamBenchmark)
-            {
-                // Pace the fixed-index tour without skipping IDs or catching up in a burst
-                // after a hitch. Neither streaming policy waits for a page to become ready.
-                std::this_thread::sleep_until(deadline);
-                const auto now = Clock::now();
-                if (now >= deadline + cadence)
-                    deadline = now;
-                deadline += cadence;
-            }
+                pacer.Wait();
             const UINT frame = opts.Frame(i);
             renderer.Draw(float(frame) / float(opts.fps), frame);
         }
@@ -831,6 +886,7 @@ namespace Genesis
         if (!window)
             throw std::runtime_error("Window creation failed");
         Spark::RHI::RHISwapChainDesc desc{window, opts.width, opts.height};
+        desc.vsync = !opts.uncapped;
         if (opts.hdr == 1)
             desc.format = Spark::RHI::PixelFormat::R10G10B10A2_UNORM;
         if (opts.hdr == 2)
@@ -843,21 +899,28 @@ namespace Genesis
         ConfigureHDR(dxgi, opts.hdr);
         std::ofstream profile;
         ComPtr<IDXGIAdapter3> adapter;
-        if (opts.profileCount)
+        const bool profiling = opts.Profiling();
+        const bool wholeFlight = profiling && !opts.profileCount;
+        if (profiling)
         {
             profile.exceptions(std::ios::failbit | std::ios::badbit);
             profile.open(opts.profile, std::ios::noreplace);
             profile << "frame,interval_ms,submit_ms,present_ms,local_bytes,budget_bytes\n";
             Check(spark.GetAdapter()->QueryInterface(IID_PPV_ARGS(&adapter)), "Profile adapter");
+            std::cout << std::format("live pacing={} vsync={} full_flight={}\n",
+                                     opts.uncapped ? "uncapped" : opts.legacyPacing ? "legacy" : "60hz",
+                                     desc.vsync, wholeFlight);
         }
-        ShowWindow(window, opts.profileCount ? SW_SHOWNOACTIVATE : SW_SHOW);
+        FramePacer pacer(opts.uncapped || opts.legacyPacing ? 0 : opts.fps);
+        ShowWindow(window, profiling ? SW_SHOWNOACTIVATE : SW_SHOW);
         auto start = Clock::now();
         UINT frame = 0;
+        bool completed = false;
         MSG message{};
         auto wav = ExecutableDirectory() / L"Genesis.wav";
         auto restart = [&]
         {
-            if (!opts.profileCount &&
+            if (!profiling &&
                 !PlaySoundW(wav.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_LOOP | SND_NODEFAULT))
                 std::cerr << "Missing Genesis.wav\n";
             start = Clock::now();
@@ -873,7 +936,7 @@ namespace Genesis
         {
             if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
             {
-                if (message.message == WM_KEYDOWN && !(message.lParam & (1u << 30)))
+                if (!wholeFlight && message.message == WM_KEYDOWN && !(message.lParam & (1u << 30)))
                 {
                     if (message.wParam == 'R')
                     {
@@ -922,6 +985,8 @@ namespace Genesis
             }
             if (IsIconic(window))
             {
+                if (wholeFlight)
+                    break; // A minimized window skips the tour. Reject incomplete full-flight profiles.
                 WaitMessage();
                 continue;
             }
@@ -931,9 +996,15 @@ namespace Genesis
                 renderer.Finish();
                 ConfigureHDR(dxgi, opts.hdr);
             }
-            const float time = float(std::fmod(std::chrono::duration<double>(Clock::now() - start).count(), 48.));
+            const auto now = pacer.Wait();
+            const double elapsed = std::chrono::duration<double>(now - start).count();
+            if (wholeFlight && elapsed >= 48.)
+            {
+                completed = true;
+                break;
+            }
+            const float time = float(std::fmod(elapsed, 48.));
             auto custom = Camera(time, float(opts.width), float(opts.height), opts);
-            const auto now = Clock::now();
             float dt = std::min(.05f, std::chrono::duration<float>(now - last).count());
             last = now;
             custom.flags ^= toggles;
@@ -978,9 +1049,9 @@ namespace Genesis
             const auto submit = Clock::now();
             renderer.Draw(time, frame++, chain->GetBackBuffer(), &custom, freeCam ? &velocity : nullptr, walking);
             const auto present = Clock::now();
-            if (!chain->Present(true))
+            if (!chain->Present(desc.vsync))
                 throw std::runtime_error("Spark presentation failed");
-            if (opts.profileCount)
+            if (profiling)
             {
                 const auto end = Clock::now();
                 DXGI_QUERY_VIDEO_MEMORY_INFO info{};
@@ -990,15 +1061,18 @@ namespace Genesis
                                        ms(present - submit), ms(end - present), info.CurrentUsage, info.Budget);
                 previous = end;
                 if (frame == opts.profileCount)
+                {
+                    completed = true;
                     break;
+                }
             }
         }
         renderer.Finish();
         if (profile.is_open())
             profile.close();
-        if (opts.profileCount && frame != opts.profileCount)
+        if (profiling && (!completed || !frame))
             throw std::runtime_error("Live profile interrupted before all frames were presented");
-        if (!opts.profileCount)
+        if (!profiling)
             PlaySoundW(nullptr, nullptr, 0);
         chain.reset();
         DestroyWindow(window);

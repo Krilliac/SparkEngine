@@ -253,24 +253,9 @@ void GroundDetail(float3 p, float3 d, float distanceToHit, uint m, inout float3 
     }
     else
     {
-        if (m == 0 && (p.y > 500 || n.y < .87))
+        if (m == 0) SubalpineForest(p, footprint, albedo, n);
+        if (m == 0 && (p.y > 260 || n.y < .87))
             AlpineSurface(p, float3(0, 1, 0), footprint, albedo, n);
-        if(m==0 && p.y>260){
-            // Jagged flutes on steep exposed bedrock. Vary the bedding
-            // direction with the cliffs, then blend to scree at their feet.
-            float crag=smoothstep(260,780,p.y)*(1-smoothstep(.63,.94,n.y));
-            float3 q=p*float3(.038,.014,.038);
-            float3 warp=float3(Billow(q*.62),Billow(q*.29),Billow(q*.41+12))-.5;
-            float3 g=q+warp*1.31;
-            float groove=abs(Billow(g)-.5);
-            float split=abs(Billow(g*2.32+warp)-.5);
-            float chips=Billow(g*5.64)-.5;
-            float3 lod=1-smoothstep(float3(4,2,.73),float3(32,13,6),footprint);
-            float3 grain=float3(groove-.18,split-.18,chips)*lod;
-            albedo*=clamp(1+crag*dot(grain,float3(1.62,1.32,.86)),.39,1.8);
-            float3 relief=float3(grain.x-grain.z,grain.z+grain.y,grain.y-grain.x);
-            n=normalize(n+crag*(relief-n*dot(n,relief)));
-        }
         float4 mottle = WeatherMap(p.xz + float2(.34, -.29) * p.y, 12);
         float clumps = 1 - smoothstep(.61, 4.5, footprint);
         albedo *= 1 + clumps * (.81 * (mottle.r - .5) + .34 * (mottle.b - .6));
@@ -365,35 +350,64 @@ void StreetDetail(float3 p,float depth,inout float3 albedo)
     float lot=Hash(float3(floor(block+.5),.77));
     float3 plaza=lerp(albedo,float3(.046,.094,.035),.74*smoothstep(.71,.93,lot));
     float3 sidewalk=lerp(plaza,float3(.23,.225,.21)*(.79+.38*wear),kerb);
-    albedo=lerp(albedo,lerp(sidewalk,asphalt,lane),1-smoothstep(2,6,pixel));
+    float border=min(min(p.x+1480,1120-p.x),min(p.z+4040,-975-p.z));
+    float edge=smoothstep(0,370,border);
+    float2 curb=frac(p.xz/1.85);
+    float grout=1-smoothstep(.01,.035,min(curb.x,curb.y));
+    sidewalk*=1-.17*grout*(1-smoothstep(.12,.54,pixel));
+    albedo=lerp(albedo,lerp(sidewalk,asphalt,lane),edge*(1-smoothstep(2,6,pixel)));
 }
 
 float3 PortSurface(float3 pos,float3 p,float3 d,float3 n,float3 l,uint m,
-                   float depth,float3 body,float3 albedo,float vis,float occlusion)
+                   float depth,float3 body,uint tint,float vis,float occlusion)
 {
     float footprint=depth*TanHalf*2/Resolution.y;
     float3 bounce=reflect(d,n);
     float facing=pow(1-saturate(-dot(d,n)),4);
     float detail=1-smoothstep(.7,3.7,footprint);
     bool wall=abs(n.y)<.35 && p.y>36 && m!=9;
-    float2 plane=float2(abs(n.x)>.5?p.z:p.x,p.y-32);
-    float2 grid=plane/float2(m==6?3.2:2.13,3.6);
+    // Keep a consistent module along chamfered corners. The packed
+    // material colour stays constant over all triangles of each facade.
+    float style=Hash(float3(tint&255u,(tint>>8)&255u,(tint>>16)&255u));
+    float2 tangent=float2(n.z,-n.x);
+    float2 plane=float2(dot(p.xz,tangent),p.y-32);
+    float width=m==6?lerp(2.76,3.61,style):lerp(1.53,2.68,style);
+    float2 grid=plane/float2(width,3.6);
     float2 st=frac(grid)-.5;
     float2 cell=floor(grid);
     float facade=floor(dot(p,n)*3+.5);
     float room=Hash(float3(cell,facade));
     float floorStyle=Hash(float3(cell.y,facade,9));
-    float2 halfSize=m==6?float2(.32,.30):float2(.469,.405);
+    float2 halfSize=m==6?float2(.24+.136*style,.33):float2(.462,.35+.10*style);
+    float vertical=step(.65,style);
+    float mechanical=1-smoothstep(.33,.5,abs(frac((cell.y+floor(style*8))/14)-.5)*14);
+    float sunShade=1-smoothstep(.06,.22,abs(st.y+.39));
+    float bay=step(.5,frac((cell.x+.5)/4));
     float2 aa=clamp(footprint/float2(3.1,4.6),.008,.32);
     float2 edge=1-smoothstep(halfSize-aa,halfSize+aa,abs(st));
     float glass=wall?lerp(m==6?.23:.78,edge.x*edge.y,detail):0;
-    float grunge=Noise(p*.123);
+    float grunge=Billow(p*.123);
     body*=.85+.26*grunge;
     if(!wall){
         // Zinc seams, patched tar and scuppers on flat roofs.
         float2 seam=abs(frac(p.xz/float2(2.7,5.3))-.5);
         float joint=smoothstep(.44,.495,max(seam.x,seam.y));
-        if(n.y>.85 && p.y>36)body*=1-.25*joint*detail;
+        if(n.y>.8 && p.y>36){
+            float grit=Billow(p*2.23)-.5;
+            float roofAge=Billow(p*.27);
+            body*=.72+.25*roofAge+detail*(.16*grit-.21*joint);
+            if(tint==0x303641u){
+                float slat=smoothstep(.5,.65,frac(p.x*3.2));
+                body*=lerp(1,.42+slat*.98,1-smoothstep(.05,.31,footprint));
+            }
+            else if(m==9){
+                // Standing seams on metal roofs and flush photovoltaic arrays.
+                float2 module=abs(frac(p.xz/float2(1.19,2.17))-.5);
+                float seal=smoothstep(.42,.49,max(module.x,module.y));
+                float arrayMask=smoothstep(.34,.48,style)*smoothstep(.3,.52,roofAge);
+                body=lerp(body,body*float3(.12,.195,.29),arrayMask*(1-.68*seal*detail));
+            }
+        }
         if(m!=9)return body;
     }
     float3 sky=SkyReflection(float3(bounce.x,abs(bounce.y),bounce.z));
@@ -417,18 +431,29 @@ float3 PortSurface(float3 pos,float3 p,float3 d,float3 n,float3 l,uint m,
     if(m==9)return lerp(body,exterior*occlusion,.10+.26*facing)+float3(1,.82,.57)*glint*.86;
     // Project each window onto a recessed blind or a dark room. The glazing
     // reflects the actual facing tower independently of the interior.
-    float recess=(abs(n.x)>.5?d.z:d.x)*.18/max(.26,abs(dot(d,n)));
-    float blind=smoothstep(-.04,.04,st.y+.9*room-.64);
+    float recess=dot(d.xz,tangent)*.38/max(.26,abs(dot(d,n)));
+    float parallax=st.y+d.y*.24/max(.26,abs(dot(d,n)));
+    float blind=smoothstep(-.04,.04,parallax+.9*room-.64);
+    float curtain=1-smoothstep(.08,.15,abs(st.x+recess-.27));
+    float topLight=smoothstep(.18,.28,parallax)*(1-smoothstep(.34,.45,parallax));
     float reveal=smoothstep(.31,.46,abs(st.x+recess));
     float light=room>.93 && floorStyle>.41?1:0;
     float3 interior=lerp(float3(.011,.024,.036),float3(.19,.164,.13),blind);
     interior*=1-.76*reveal;
+    interior+=float3(.057,.045,.032)*curtain*step(.65,room);
+    interior+=float3(.45,.42,.33)*topLight*step(.63,room);
     interior+=float3(.76,.46,.21)*(m==8?1.6:light)*(.46+.54*blind);
     interior=lerp(float3(.062,.068,.072),interior,detail);
-    float3 pane=lerp(interior,exterior*float3(.68,.89,.98),.32+.57*facing);
+    float3 coating=lerp(float3(.57,.78,.88),float3(.94,.82,.665),smoothstep(.56,.96,style));
+    float3 pane=lerp(interior,exterior*coating,.38+.52*facing);
+    pane*=1+detail*(.14*(floorStyle-.5)-.085*bay);
+    pane=lerp(pane,body*.34,.77*mechanical*detail);
     pane+=float3(1,.8,.5)*glint*8;
     float rim=smoothstep(.26,.43,st.y)*detail;
-    float3 spandrel=m==7?body*.46:body;
+    float3 spandrel=m==7?body*lerp(.34,.91,style):body;
+    float fin=smoothstep(.375,.48,abs(st.x));
+    spandrel*=1+detail*(.58*vertical*fin-.24*sunShade);
+    spandrel+=float3(.17,.144,.092)*vis*detail*fin*vertical;
     return lerp(spandrel*(1-.27*rim),pane,glass);
 }
 
@@ -444,10 +469,11 @@ float3 Shade(float3 d,float3 pos,uint k,float2 uv,float distanceToHit)
     if(dot(n,d)>0)n=-n;
     float3 l=normalize(Sun);
     bool foliage=m>=3 && m<=5;
+    float3 surfaceNormal=n;
     if(m<=2) GroundDetail(p,d,distanceToHit,m,albedo,n);
     if(m==0 && !(Flags&1))StreetDetail(p,distanceToHit,albedo);
     float cloud=CloudShadow(p);
-    float vis=SunVisibility(pos,n,l,distanceToHit)*cloud;
+    float vis=SunVisibility(pos,m==0?surfaceNormal:n,l,distanceToHit)*cloud;
     float sky=saturate(n.y*.5+.5);
     float diffuse=saturate(dot(n,l));
     float wrap=foliage?.25:0;
@@ -484,7 +510,7 @@ float3 Shade(float3 d,float3 pos,uint k,float2 uv,float distanceToHit)
         }
     }
     if(m>=6)
-        radiance=PortSurface(pos,p,d,n,l,m,distanceToHit,radiance,albedo,vis,occlusion);
+        radiance=PortSurface(pos,p,d,n,l,m,distanceToHit,radiance,a.tint,vis,occlusion);
     return radiance;
 }
 

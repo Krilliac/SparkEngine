@@ -107,6 +107,11 @@ namespace Genesis::Alpine
     {
         return std::abs(x - .18f * std::sin(z * .54f) - .1f * std::sin(z * .13f)) + .12f * Noise(x * 3, z * 2);
     }
+    // Match the fade of the street markings in StreetDetail.
+    inline float CityEdge(float x, float z)
+    {
+        return std::min({x + 1480, 1120 - x, z + 4040, -975 - z});
+    }
     inline uint32_t Earth(float x, float h, float z, float slope)
     {
         const float speckle = Noise(x * .05f, z * .05f);
@@ -119,8 +124,8 @@ namespace Genesis::Alpine
             tint = Blend(tint, 0xe0ecf4, Ramp(1200, 1540, h + 105 * speckle) * Ramp(.23f, .68f, slope));
         }
         tint = Blend(tint, 0xc1ab83, Ramp(3, .4f, h));
-        if (z < -975 && z > -4040 && x > -1480 && x < 1120 && h > 15 && h < 65)
-            tint = Blend(0x696762, 0x918b81, .5f + .5f * speckle);
+        if (h > 15 && h < 65 && CityEdge(x, z) > 0)
+            tint = Blend(tint, Blend(0x696762, 0x918b81, .5f + .5f * speckle), Ramp(0, 370, CityEdge(x, z)));
         if (std::abs(x) < 40 && std::abs(z) < 85)
         {
             tint =
@@ -217,11 +222,12 @@ namespace Genesis::Alpine
         if (site == PineSite::Landmark && lod <= 5)
             lod = 0;
         const float spread = Sample(seed + 7);
-        const float width = (.142f + .093f * spread) * h;
+        const bool forest = site == PineSite::Forest;
+        const float width = ((forest ? .17f : .142f) + .093f * spread) * h;
         const V axis = Y + Radial(Tau * Sample(seed + 15)) * (.015f + .069f * Sample(seed + 16));
         const auto bark = Paint(2, Blend(0x39271e, 0x795740, Sample(seed + 33)));
-        const auto green = Blend(0x18342e, 0x566338, Sample(seed + 1));
-        const float skirt = .176f + .174f * Sample(seed + 50);
+        const auto green = Blend(0x18342e, forest ? 0x465b41 : 0x566338, Sample(seed + 1));
+        const float skirt = forest ? .15f + .106f * Sample(seed + 50) : .176f + .174f * Sample(seed + 50);
         const float trunk = h * (.013f + .006f * spread);
         if (lod <= 2)
         {
@@ -260,39 +266,39 @@ namespace Genesis::Alpine
             return;
         }
 
-        // Decimate whole whorls first. The coarsest crowns cost eight triangles.
-        const int levels = lod <= 1 ? 12 : lod <= 3 ? 6 : lod == 4 ? 3 : 2;
-        const int sprays = lod <= 1 ? 7 : lod == 2 ? 5 : 4;
-        for (int i = 0; i < levels; ++i)
+        // Thin a single spiral of overlapping sprays. Retained branches keep their
+        // endpoints through every page split, including the eight-triangle crown.
+        const int sprays = lod <= 1 ? 7 : lod == 2 ? 3 : lod == 3 ? 2 : 1;
+        const float phase = Tau * Sample(seed + 60);
+        for (int i = 0; i < 12; ++i)
         {
-            const int whorl = i * 12 / levels;
-            const float f = float(whorl) / 12;
-            const float r = width * (1 - .87f * f) * (.85f + .23f * Sample(seed + 90 + whorl));
-            const float a = Tau * Sample(seed + 60 + whorl);
-            const V heart = base + axis * (h * (skirt + (.93f - skirt) * f));
-            const V peak = i + 1 == levels ? base + axis * h : heart + axis * (h * (.067f + .65f / levels));
+            if (lod >= 5 && i % 3 == 1)
+                continue;
+            const float f = float(i) / 11;
+            const float r = width * (1 - .88f * f) * (.89f + .21f * Sample(seed + 90 + i));
+            const float level = std::lerp(skirt, .922f, f);
+            const V heart = base + axis * (h * level);
             for (int j = 0; j < sprays; ++j)
             {
-                const auto pick = seed + uint32_t(whorl * 700 + j * 13);
-                const V dir = Radial(a + Tau * (float(j) + .26f * Sample(pick + 1)) / sprays);
+                const auto pick = seed + uint32_t(i * 701 + j * 13);
+                const V dir = Radial(phase + 2.4f * i + 2.72f * j + .54f * Sample(pick + 1));
                 const V side = Cross(dir, Y) * r;
-                const V tip =
-                    heart + dir * (r * (.74f + .45f * Sample(pick))) + Y * (r * (.17f * f - .31f * Sample(pick + 2)));
-                const V start = heart + Y * (.15f * r);
-                const auto leaf = Paint(3, Blend(green, 0x889e53, .24f * f + .14f * Sample(pick + 4)));
-                const V mid = (start + tip) * .5f - Y * (.085f * r);
+                const float sag = .12f + .28f * Sample(pick + 2) - .24f * f;
+                const V tip = heart + dir * (r * (.78f + .37f * Sample(pick))) - Y * (r * sag);
+                const float reach = std::min(.84f + .16f * f, level + .122f + .082f * Sample(pick + 3));
+                const V peak = base + axis * (h * reach);
+                // Carry the short, drooping side across the trunk. Even with one
+                // spray per turn, the next branch fills the inside of this fork.
+                const V wing = heart - dir * (.45f * r) - side * .61f - Y * (r * .26f * Sample(pick + 5));
+                const auto leaf = Paint(3, Blend(green, 0x79915e, .21f * f + .13f * Sample(pick + 4)));
+                mesh.Tri(peak, tip, wing, leaf);
                 if (lod <= 2)
                 {
-                    mesh.Tri(start, tip, mid + side * .36f, leaf);
-                    mesh.Tri(start, tip, mid - side * .34f, leaf);
+                    const V start = heart + Y * (.15f * r);
+                    const V drape = (start + tip) * .5f - Y * (.28f * r) + side * .46f;
+                    mesh.Tri(start, tip, drape, leaf);
                     if (lod == 0)
                         Bough(mesh, start, tip, side, dir * r, bark, leaf, pick);
-                }
-                // The folded lower edges leave gaps and break up the conical outline.
-                if (lod >= 3 || i + 1 == levels || (j + whorl) % 3 == 0)
-                {
-                    const V wing = heart - side * .63f + dir * (.29f * r) + Y * (.17f * r * Sample(pick + 5));
-                    mesh.Tri(peak, tip, wing, leaf);
                 }
             }
         }
@@ -434,17 +440,45 @@ namespace Genesis::Alpine
         }
     }
 
+    // A short ridge gives a hipped roof. Extending it to the end walls gives
+    // a gable with the same fourteen triangles, including the buried walls.
+    inline void LowRise(const Model& mesh, V base, float w, float d, float h, Surface wall, uint32_t seed)
+    {
+        const bool gable = Sample(seed + 41) < .44f;
+        const V along = w > d ? X * (.49f * w) : Z * (.49f * d);
+        const V across = w > d ? Z * (.37f * d) : X * (-.37f * w);
+        const V eaves = base + Y * h;
+        const V foundation = base - Y * 10;
+        const V ridge = eaves + Y * (std::min(w, d) * (.1f + .13f * Sample(seed + 42)));
+        const auto roof = Paint(9, Blend(0x343e49, Sample(seed + 43) < .38f ? 0x9f563a : 0x687878, Sample(seed + 44)));
+        for (float s : {-1.f, 1.f})
+        {
+            const V a = along * s, b = across * s;
+            const V end = a * (gable ? 1.f : .56f);
+            mesh.Quad(eaves + a + b, eaves - a + b, foundation - a + b, foundation + a + b, wall);
+            mesh.Quad(eaves + a - b, eaves + a + b, foundation + a + b, foundation + a - b, wall);
+            mesh.Quad(eaves - a + b, eaves + a + b, ridge + end, ridge - end, roof);
+            mesh.Tri(eaves + a + b, eaves + a - b, ridge + end, gable ? wall : roof);
+        }
+    }
+
     inline void Tower(const Model& mesh, V base, float h, uint32_t seed, int lod)
     {
         const float w = 21 + 20 * Sample(seed + 7), d = 18 + 22 * Sample(seed + 9);
         const int style = int(6 * Sample(seed + 31));
         const float side = Sample(seed + 32) > .5f ? 1.f : -1.f;
         const auto stone = Paint(6, Blend(0x6a584e, 0xe3d6bd, Sample(seed + 10)));
-        const auto glass = Paint(7, Blend(style == 2 ? 0x215253 : 0x24384c, 0x91afb8, Sample(seed + 18)));
+        const auto glass = style == 4 ? Paint(7, Blend(0x493d37, 0xb6a18c, Sample(seed + 18)))
+                                      : Paint(7, Blend(style == 2 ? 0x215253 : 0x24384c, 0x91afb8, Sample(seed + 18)));
         const auto metal = Paint(9, Blend(style == 4 ? 0x87442f : 0x3b4951, 0xc2bbaa, Sample(seed + 25)));
         const auto wall = h > 80 || style == 1 || style == 3 ? glass : stone;
         constexpr float floor = 3.6f;
         h = floor * std::round((base.y + h - 32) / floor) + 32 - base.y;
+        if (h < 23 || (h < 44 && style == 5))
+        {
+            LowRise(mesh, base, w, d, h, stone, seed);
+            return;
+        }
         const bool tall = h > 86;
         const bool sloped = style == 1 || (style == 4 && tall);
         const bool tier = tall && (style == 0 || style == 3 || style == 5);
@@ -452,7 +486,8 @@ namespace Genesis::Alpine
         if (sloped || style == 2)
         {
             const float cut = std::min(w, d) * (style == 2 ? .28f : .13f);
-            Shaft(mesh, base - Y * 10, w, d, h + 10, cut, sloped ? side * (tall ? .57f : .22f) : 0, wall, metal);
+            const float rake = (tall ? .33f : .13f) + .25f * Sample(seed + 27);
+            Shaft(mesh, base - Y * 10, w, d, h + 10, cut, sloped ? side * rake : 0, wall, metal);
         }
         else
             mesh.Box(base + Y * (.5f * (h - 10)), {w, h + 10, d}, wall);
@@ -460,9 +495,10 @@ namespace Genesis::Alpine
         V roof = base + Y * (h + rise);
         if (tier)
         {
-            const float ratio = style == 3 ? .57f : .74f;
-            roof = roof + X * (side * w * .115f);
-            mesh.Box(roof - Y * (.5f * rise), {w * ratio, rise, d * .76f}, style == 0 ? stone : glass);
+            const float ratio = style == 3 ? .57f : style == 5 ? .89f : .74f;
+            roof = roof + (style == 5 ? Z * (side * d * .15f) : X * (side * w * .115f));
+            mesh.Box(roof - Y * (.5f * rise), {w * ratio, rise, d * (style == 5 ? .61f : .76f)},
+                     style == 0 ? stone : glass);
         }
         if (tall && Sample(seed + 14) > .67f && !sloped)
             mesh.Tube(roof, roof + Y * (h * .17f), 1.13f, .18f, metal, 4, false);
@@ -478,14 +514,16 @@ namespace Genesis::Alpine
         }
         if (!sloped)
         {
-            const float rw = tier ? .54f * w : w, rd = tier ? .72f * d : d;
-            const float lift = tall ? floor * 2 : floor;
-            mesh.Box(roof - X * (side * rw * .13f) + Y * (.5f * lift), {rw * .39f, lift, rd * .44f}, metal);
+            const float rw = tier ? .54f * w : w, rd = tier ? (style == 5 ? .58f : .72f) * d : d;
+            const float lift = floor * (tall ? 1 + int(3 * Sample(seed + 35)) : 1);
+            const V core = roof - X * (side * rw * .13f) + Z * (rd * (.3f * Sample(seed + 36) - .15f));
+            mesh.Box(core + Y * (.5f * lift), {rw * (.28f + .19f * Sample(seed + 37)), lift, rd * .41f}, metal);
             if (lod <= 5)
             {
-                for (int i = -1; i <= 1; ++i)
+                const int fans = 1 + int(3 * Sample(seed + 38));
+                for (int i = 0; i < fans; ++i)
                 {
-                    const V fan = roof + X * (side * rw * .23f) + Z * (i * .21f * rd);
+                    const V fan = roof + X * (side * rw * .23f) + Z * ((i - .5f * (fans - 1)) * .21f * rd);
                     mesh.Box(fan + Y * .86f, {rw * .17f, 1.72f, rd * .16f}, Paint(9, 0x778184));
                     mesh.Box(fan + Y * 1.76f, {rw * .13f, .08f, rd * .13f}, Paint(9, 0x303641));
                 }
@@ -630,10 +668,16 @@ namespace Genesis::Alpine
                     if (!Owns(a, b) || i == 0 || j % 9 == 0 || i % 8 == 0)
                         continue;
                     const float h = Root(a, b);
-                    if (h < 13 || h > 65 || Sample(seed + 22) < .17f)
+                    if (h < 13 || h > 65)
+                        continue;
+                    // Vary the fringe by neighbourhood, independent of page size.
+                    const float district = Ramp(0, 370, CityEdge(a, b) + 120 * Noise(a / 256, b / 206));
+                    if (Sample(seed + 22) < std::lerp(.94f, .17f, district))
                         continue;
                     const float core = std::max(Hill(a + 390, b + 2220, 730, 865), Hill(a - 382, b + 1850, 475, 590));
-                    const float high = 20 + 51 * Sample(seed + 5) + core * core * (29 + 154 * Sample(seed + 13));
+                    const float floors = Sample(seed + 5);
+                    const float high = std::lerp(13 + 8 * floors, 20 + 51 * floors, district) +
+                                       core * core * (29 + 154 * Sample(seed + 13));
                     Tower(mesh, {a - x, h, b - z}, high, seed, lod);
                     ++buildings;
                 }

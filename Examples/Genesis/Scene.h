@@ -4,7 +4,6 @@ struct Trace
     ComPtr<ID3D12Resource> moving, instances, top, scratch;
     D3D12_RAYTRACING_GEOMETRY_DESC geometry[1]{};
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs[2]{};
-    Mesh animated;
     World world;
     static void Upload(ID3D12Resource* dest, const void* src, size_t n)
     {
@@ -21,7 +20,6 @@ struct Trace
         Check(d->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &opt, sizeof(opt)), "DXR capability");
         if (opt.RaytracingTier < D3D12_RAYTRACING_TIER_1_1)
             throw std::runtime_error("DXR 1.1 required");
-        animated.reserve(MaxVertices);
         UINT64 bytes = 0;
         for (int i = 0; i < 2; i++)
         {
@@ -65,31 +63,11 @@ struct Trace
     }
     void Build(ID3D12GraphicsCommandList* cmd, Slot& slot, const Constants& c, bool wait)
     {
-        animated.clear();
-        world.Build(animated, c.x, c.y, c.z, c.time, c.flags, wait);
-        if (animated.empty() || animated.size() % 3 || animated.size() > MaxVertices)
+        world.Build(std::span<Vertex>(slot.mapped, MaxVertices), c.x, c.y, c.z, c.time, c.flags, wait, c.turbulence);
+        const auto count = world.stats.vertices;
+        if (!count || count % 3 || count > MaxVertices)
             throw std::runtime_error("Bad streamed geometry size");
-        // Use world-space phase so the breeze travels through the grove without
-        // restarting at page boundaries. A cutout and its shadow share one BLAS.
-        if (c.y < 180 && c.turbulence > 0)
-        {
-            for (auto& vertex : animated)
-            {
-                if (vertex.material < 3 || vertex.material > 5)
-                    continue;
-                auto& p = vertex.p;
-                const float distance2 = p.x * p.x + p.z * p.z;
-                if (distance2 >= 14400)
-                    continue;
-                float phase = .39f * (p.x + c.eye.x) + .62f * (p.z + c.eye.z) + .32f * (p.y + c.eye.y);
-                float gust = std::sin(phase + 2.4f * c.time) + .26f * std::sin(3.7f * phase + 4.4f * c.time);
-                float strength = vertex.material == 3 ? .039f : .011f;
-                p.x += gust * strength * c.turbulence * Alpine::Ease(1 - distance2 / 14400) *
-                       Alpine::Ease((180 - c.eye.y) / 85);
-            }
-        }
-        geometry[0].Triangles.VertexCount = UINT(animated.size());
-        Upload(slot.vertices.Get(), animated.data(), animated.size() * sizeof(Vertex));
+        geometry[0].Triangles.VertexCount = count;
         geometry[0].Triangles.VertexBuffer.StartAddress = slot.vertices->GetGPUVirtualAddress();
         ComPtr<ID3D12GraphicsCommandList4> list;
         Check(cmd->QueryInterface(IID_PPV_ARGS(&list)), "DXR command list");

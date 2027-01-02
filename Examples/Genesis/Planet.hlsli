@@ -158,33 +158,122 @@ float Relief(float2 xz)
                 smoothstep(20200, 31800, radius));
 }
 
-// Folded bedding crosses the slope while narrower gullies run downhill.
-// Shade the mesh and the outer height field in the same metre-scale strata.
+// Match Alpine::Cell, Sample and Noise. The fine trees and their distant
+// understory must keep the same openings as the forest pages decimate.
+float GroveNoise(float2 p)
+{
+    uint2 i = asuint(int2(floor(p)));
+    uint4 h = ((i.x + uint4(0, 1, 0, 1)) * 0x9e3779b1u) ^
+              ((i.y + uint4(0, 0, 1, 1)) * 0xb5297a4du) ^ 0x85ebca6bu;
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    float4 v = float4((h ^ (h >> 16)) >> 8) / 8388608.0 - 1;
+    float2 f = smoothstep(0, 1, frac(p));
+    float2 row = lerp(v.xz, v.yw, f.x);
+    return lerp(row.x, row.y, f.y);
+}
+
+void SubalpineForest(float3 p, float footprint, inout float3 base, float3 n)
+{
+    if ((Flags & 2u) != 0 || p.y <= 3 || p.y >= 1150 || n.y <= .52)
+        return;
+    // Keep the harbour and the close trail clear. Fade in by world distance
+    // independently of the resolution used for live playback or capture.
+    float port = max(abs(p.x) - 1550, max(-4100 - p.z, p.z + 930));
+    float reach = smoothstep(95, 480, length(p - Eye)) * smoothstep(0, 105, port);
+    if (reach <= 0)
+        return;
+
+    float grove = GroveNoise(p.xz / float2(86, 107));
+    grove += .31 * GroveNoise(p.xz / float2(25, 31)) * (1 - smoothstep(6, 29, footprint));
+    float4 stand = WeatherMap(p.xz, 103);
+    float edge = stand.g - .5;
+    float cover = saturate(.68 + grove + .87 * edge);
+    cover *= smoothstep(3, 17, p.y) * (1 - smoothstep(825, 1150, p.y - 235 * edge));
+    cover *= smoothstep(.52, .83, n.y) * reach;
+    // A crown catches light on its sunward flank. Fade crowns into groups
+    // before they become subpixel, retaining the larger clearings above.
+    float crowns = 1 - smoothstep(.8, 5.4, footprint);
+    float2 q = p.xz + 26 * (stand.rg - .5);
+    float4 tuft = WeatherMap(q, 16);
+    float slope = tuft.b - WeatherMap(q + 2.6 * Sun.xz, 16).b;
+    float tip = (tuft.b - .61 + slope * .84) * crowns;
+    float groups = (stand.b - .61) * (1 - smoothstep(6, 34, footprint));
+    float3 pine = lerp(float3(.009, .027, .021), float3(.058, .112, .038),
+                       saturate(.43 + 1.35 * (stand.r - .5) + 1.3 * tip + .63 * groups));
+    pine *= clamp(.93 + 1.05 * tip + .68 * groups, .45, 1.45);
+    base = lerp(base, pine, .91 * cover);
+}
+
+// One atlas gather per horizontal slice yields both the noise and the
+// analytic slope. This keeps relief lighting stable across ray hit edges,
+// where screen-space derivatives would span unrelated surfaces.
+float4 RockField(float3 p)
+{
+    float3 i = floor(p), f = frac(p), w = f * f * (3 - 2 * f);
+    float2 scale = 1.0 / float2(512, 1024);
+    float2 shift = float2(37, 119);
+    float2 uv = i.xz + 1 + i.y * shift;
+    // Gather order is lower left, lower right, upper right, upper left.
+    float4 a = Field.GatherAlpha(WrapSampler, uv * scale).wzxy;
+    float4 b = Field.GatherAlpha(WrapSampler, (uv + shift) * scale).wzxy;
+    float4 v = lerp(a, b, w.y);
+    float2 rows = lerp(v.xz, v.yw, w.x);
+    float4 dy = b - a;
+    float2 yRows = lerp(dy.xz, dy.yw, w.x);
+    float3 grad = float3(lerp(v.y - v.x, v.w - v.z, w.z), lerp(yRows.x, yRows.y, w.z), rows.y - rows.x);
+    return float4(grad * (6 * f * (1 - f)), lerp(rows.x, rows.y, w.z) - .5);
+}
+
+// Eroded channels, intersecting joints and loose scree on the mesh and
+// outer height field. All bands use stationary world coordinates in metres.
 void AlpineSurface(float3 p, float3 up, float footprint, inout float3 base, inout float3 n)
 {
     float slope = saturate(dot(n, up));
-    float2 fold = WeatherMap(p.xz, 491).rg - .5;
-    fold *= 1 - smoothstep(92, 580, footprint);
-    float2 warped = p.xz + fold * 104;
-    float4 scree = WeatherMap(warped, 108);
-    float clarity = 1 - smoothstep(9, 57, footprint);
-    float strata = dot(p, float3(.18, 1, -.09)) + 84 * fold.x + 11 * scree.g;
-    float bedding = Billow(float3(warped * .011, strata * .061)) - .5;
-    float2 cut = (scree.rg - .5) * clarity;
-    float cliff = 1 - smoothstep(.43, .85, slope + .29 * cut.x);
-    float rock = max(cliff, smoothstep(775, 1350, p.y + 418 * fold.y + 245 * cut.x));
-    float3 stone = lerp(float3(.082, .091, .107), float3(.29, .237, .174), saturate(.47 + 2.3 * fold.x));
-    float ravine = abs(cut.x) * 4;
-    stone *= clamp(.88 + .42 * ravine + .67 * bedding * clarity + .54 * cut.y, .37, 1.61);
+    float4 lod = 1 - smoothstep(float4(24, 7, 2, .6), float4(110, 36, 13, 4), footprint);
+    float2 fold = (WeatherMap(p.xz + p.y * float2(.17, -.23), 474).rg - .5)
+                  * (1 - smoothstep(90, 450, footprint));
+    float3 q = p + float3(fold.x, fold.x - fold.y, fold.y) * 104;
+    float4 cut = RockField(q / float3(103, 281, 103));
+    // Rotate the narrower joints off the first lattice, then rotate their
+    // gradients back into world space before perturbing the shading normal.
+    float2 across = float2(.8 * q.x - .6 * q.z, .6 * q.x + .8 * q.z);
+    float4 joint = RockField(float3(across.x, q.y, across.y) / float3(34, 78, 34));
+    joint.xz = float2(.8 * joint.x + .6 * joint.z, -.6 * joint.x + .8 * joint.z);
+    float3 bed = q + float3(.31, 0, -.18) * p.y;
+    bed.y += dot(p.xz, float2(.29, -.16)) + 9 * joint.w;
+    float4 seam = RockField(bed / float3(21, 12, 23));
+    float grit = 0;
+    [branch] if (lod.w > 0)
+        grit = (Billow(q * .153 + seam.w) - .5) * lod.w;
 
-    // Snow stays in shaded channels and slides off the exposed faces.
-    float aspect = dot(n, Sun);
-    float accumulation = p.y + 585 * fold.y + 374 * cut.y - 163 * aspect - 610 * (1 - slope);
-    float snow = smoothstep(1250, 1430, accumulation) * smoothstep(.32, .71, slope + cut.x * .37);
-    float3 mineral = lerp(base, stone, rock);
-    base = lerp(mineral, float3(.78, .85, .94) * (1 + .34 * cut.y), snow);
-    float3 chips = float3(cut.x, bedding * clarity, cut.y) * (.83 * rock + .14) * (1 - .81 * snow);
-    n = normalize(n + chips - n * dot(chips, n));
+    float crack = joint.w + .23 * seam.w * lod.z;
+    float channel = (1 - smoothstep(.01, .17, abs(cut.w + .31 * crack * lod.y))) * lod.x;
+    float split = (1 - smoothstep(.012, .10, abs(crack))) * lod.y;
+    float ledge = seam.w * lod.z + .45 * grit;
+    float face = slope + .27 * joint.w * lod.y + .16 * ledge;
+    float cliff = 1 - smoothstep(.49, .85, face);
+    float rock = max(cliff, smoothstep(745, 1240, p.y + 430 * fold.y + 146 * ledge));
+    float talus = smoothstep(.51, .84, face) * (1 - smoothstep(1010, 1520, p.y));
+    float3 stone = lerp(float3(.078, .085, .097), float3(.29, .243, .19),
+                        saturate(.46 + 1.94 * fold.x + .82 * cut.w * lod.x));
+    stone = lerp(stone, float3(.22, .176, .129), talus * .61);
+    stone *= clamp(1.11 - .47 * channel - .33 * split + .83 * ledge + .72 * grit, .26, 1.69);
+
+    // Snow-filled couloirs descend below the main snowline. Exposed ribs
+    // shed their snow even above it. Smooth both boundaries at distance.
+    float shelter = channel + .42 * split;
+    float deposit = p.y + 415 * fold.y + 302 * shelter - 158 * dot(n, Sun) - 535 * (1 - face);
+    float edge = 58 + min(120, 3 * footprint);
+    float snow = smoothstep(1430 - edge, 1430 + edge, deposit) * smoothstep(.34, .71, face + .24 * shelter);
+    float3 ice = float3(.79, .845, .91) * (1 - .16 * channel + .13 * ledge);
+    base = lerp(lerp(base, stone, rock), ice, snow);
+
+    float3 relief = cut.xyz * float3(1, .37, 1) * (lod.x * .65 * clamp(9 * cut.w, -1, 1));
+    relief += joint.xyz * float3(1, .44, 1) * (lod.y * .54 * clamp(13 * crack, -1, 1));
+    relief += seam.xyz * float3(.25, .42, .23) * lod.z;
+    relief *= rock * (1 - .73 * snow) * (1 - .43 * talus);
+    n = normalize(n - (relief - n * dot(n, relief)));
 }
 
 float WaterFresnel(float cosine)
