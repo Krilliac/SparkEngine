@@ -341,8 +341,10 @@ namespace SparkEditor
                     {
                         continue;
                     }
-                    amount = std::min(strength, 1.f) * m_brushSettings.strength *
-                             m_brushSettings.EvaluateFalloff(static_cast<float>(distance));
+                    // Keep the brush product in float before quantizing the final weight.
+                    const float brushAmount = std::min(strength, 1.f) * m_brushSettings.strength *
+                                              m_brushSettings.EvaluateFalloff(static_cast<float>(distance));
+                    amount = static_cast<double>(brushAmount);
                 }
                 if (layer->useAutoPlacement)
                 {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace Spark::Graphics
 {
@@ -14,8 +15,19 @@ namespace Spark::Graphics
         {
             return 1;
         }
-        const double pixels = extent <= (1u << 24) ? static_cast<float>(extent) * scale * dynamicScale
-                                                   : static_cast<double>(extent) * scale * dynamicScale;
+        // Round each ordinary product as before, but multiply in double so finite
+        // scales cannot overflow before the final clamp.
+        double pixels = static_cast<double>(extent) * scale;
+        const bool roundToFloat = extent <= (1u << 24) && pixels <= (std::numeric_limits<float>::max)();
+        if (roundToFloat)
+        {
+            pixels = static_cast<float>(pixels);
+        }
+        pixels *= dynamicScale;
+        if (roundToFloat && pixels < UINT32_MAX)
+        {
+            pixels = static_cast<float>(pixels);
+        }
         return static_cast<uint32_t>(std::clamp(pixels, 1.0, static_cast<double>(UINT32_MAX)));
     }
 } // namespace Spark::Graphics

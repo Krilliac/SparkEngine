@@ -829,8 +829,10 @@ namespace Tempest
             {
                 const int cell = v.m_active[a];
                 const float residual = v.Divergence(cell);
-                before += v.m_rhs[cell] * v.m_rhs[cell];
-                after += residual * residual;
+                const float rhsSquared = v.m_rhs[cell] * v.m_rhs[cell];
+                const float residualSquared = residual * residual;
+                before += static_cast<double>(rhsSquared);
+                after += static_cast<double>(residualSquared);
             }
             std::cout << "Volume pressure cells, L2 divergence before/after (1/s): " << v.m_wet << ' '
                       << .5 * std::sqrt(before) << ' ' << .5 * std::sqrt(after) << '\n';

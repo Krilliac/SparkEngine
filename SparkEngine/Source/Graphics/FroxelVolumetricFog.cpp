@@ -307,9 +307,9 @@ namespace Spark::Graphics
                                 float fz = 1.0f - (dz / vol.extentZ);
                                 float falloff = fx * fy * fz;
 
+                                const float density = FogMath::NonNegative(vol.density) * falloff;
                                 froxel.extinction =
-                                    FogMath::SaturateNonNegative(static_cast<double>(froxel.extinction) +
-                                                                 FogMath::NonNegative(vol.density) * falloff);
+                                    FogMath::SaturateNonNegative(static_cast<double>(froxel.extinction) + density);
                                 float scatter = FogMath::NonNegative(vol.scattering) * falloff;
                                 froxel.inscatterR =
                                     FogMath::SaturateNonNegative(static_cast<double>(froxel.inscatterR) + scatter);

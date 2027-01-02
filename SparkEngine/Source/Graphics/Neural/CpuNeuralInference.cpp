@@ -302,7 +302,7 @@ namespace Spark::Graphics::Neural
                 static_cast<uint32_t>(info.activation) > static_cast<uint32_t>(ActivationType::None) ||
                 (l != 0 && info.inputSize != layout.layers[l - 1].outputSize) ||
                 info.weightOffset > layout.data.size() ||
-                info.paddedInputSize * info.outputSize > layout.data.size() - info.weightOffset ||
+                uint64_t{info.paddedInputSize} * info.outputSize > layout.data.size() - info.weightOffset ||
                 info.biasOffset > layout.data.size() || info.outputSize > layout.data.size() - info.biasOffset)
             {
                 return;

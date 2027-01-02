@@ -3682,7 +3682,7 @@
 | `CallUpdate` | function | Tests | [TestAngelScriptEngine.cpp:L147](../../Tests/TestAngelScriptEngine.cpp#L147) |  |
 | `calm` | function | Examples | [CheckFluid.h:L49](../../Examples/Tempest/CheckFluid.h#L49) |  |
 | `calm` | function | Examples | [TempestOffline.cpp:L75](../../Examples/Tempest/TempestOffline.cpp#L75) |  |
-| `calm` | function | Examples | [Volume.h:L907](../../Examples/Tempest/Volume.h#L907) |  |
+| `calm` | function | Examples | [Volume.h:L909](../../Examples/Tempest/Volume.h#L909) |  |
 | `cam` | function | Tests | [TestCameraInterpolation.cpp:L87](../../Tests/TestCameraInterpolation.cpp#L87) |  |
 | `cam` | function | Tests | [TestCameraInterpolation.cpp:L98](../../Tests/TestCameraInterpolation.cpp#L98) |  |
 | `cam` | function | Tests | [TestCameraInterpolation.cpp:L109](../../Tests/TestCameraInterpolation.cpp#L109) |  |
@@ -9281,8 +9281,8 @@
 | `dist` | function | SparkEngine | [RandomEngine.h:L106](../../SparkEngine/Source/Utils/RandomEngine.h#L106) | Generate a random boolean with given probability of true. |
 | `dist` | function | SparkEngine | [RandomEngine.h:L117](../../SparkEngine/Source/Utils/RandomEngine.h#L117) | Generate a normally distributed float. |
 | `dist` | function | SparkEngine | [RandomEngine.h:L118](../../SparkEngine/Source/Utils/RandomEngine.h#L118) | Generate a normally distributed float. |
-| `dist` | function | Tests | [TestCpuNeuralTraining.cpp:L211](../../Tests/TestCpuNeuralTraining.cpp#L211) |  |
-| `dist` | function | Tests | [TestCpuNeuralTraining.cpp:L236](../../Tests/TestCpuNeuralTraining.cpp#L236) |  |
+| `dist` | function | Tests | [TestCpuNeuralTraining.cpp:L212](../../Tests/TestCpuNeuralTraining.cpp#L212) |  |
+| `dist` | function | Tests | [TestCpuNeuralTraining.cpp:L237](../../Tests/TestCpuNeuralTraining.cpp#L237) |  |
 | `dist` | function | Tests | [TestExtendedSystems.cpp:L262](../../Tests/TestExtendedSystems.cpp#L262) |  |
 | `dist` | function | Tests | [TestExtendedSystems.cpp:L263](../../Tests/TestExtendedSystems.cpp#L263) |  |
 | `dist` | function | Tests | [TestExtendedSystems.cpp:L271](../../Tests/TestExtendedSystems.cpp#L271) |  |
@@ -12078,7 +12078,7 @@
 | `fcol` | function | GameModules | [TFScoreboard.cpp:L365](../../GameModules/SparkGameMMOFPS/Source/UI/TFScoreboard.cpp#L365) |  |
 | `featureName` | function | SparkEngine | [GraphicsConsoleOpsWindows.cpp:L119](../../SparkEngine/Source/Graphics/GraphicsConsoleOpsWindows.cpp#L119) |  |
 | `Feed` | function | Tests | [TestWave12GraphicsAndRhiPolish.cpp:L126](../../Tests/TestWave12GraphicsAndRhiPolish.cpp#L126) |  |
-| `FeedFrames` | function | Tests | [TestDynamicQualityScalerPhaseBB.cpp:L55](../../Tests/TestDynamicQualityScalerPhaseBB.cpp#L55) |  |
+| `FeedFrames` | function | Tests | [TestDynamicQualityScalerPhaseBB.cpp:L56](../../Tests/TestDynamicQualityScalerPhaseBB.cpp#L56) |  |
 | `FeedLocalCaptureHUD` | function | GameModules | [TFRegionSystem.h:L147](../../GameModules/SparkGameMMOFPS/Source/World/TFRegionSystem.h#L147) |  |
 | `feelBarSz` | function | GameModules | [Main.cpp:L470](../../GameModules/SparkGamePlatformer/Source/Core/Main.cpp#L470) |  |
 | `FeelerClearance` | function | GameModules | [TFBotSystem.h:L240](../../GameModules/SparkGameMMOFPS/Source/Game/TFBotSystem.h#L240) |  |
@@ -30210,7 +30210,7 @@
 | `NeuralSuperResolution::Shutdown` | method | SparkEngine | [NeuralPostProcessing.cpp:L287](../../SparkEngine/Source/Graphics/Neural/NeuralPostProcessing.cpp#L287) |  |
 | `NeuralSuperResolution::UpscaleCPU` | method | SparkEngine | [NeuralPostProcessing.cpp:L398](../../SparkEngine/Source/Graphics/Neural/NeuralPostProcessing.cpp#L398) |  |
 | `NeuralSuperResolution::UpscalePatch` | method | SparkEngine | [NeuralPostProcessing.cpp:L321](../../SparkEngine/Source/Graphics/Neural/NeuralPostProcessing.cpp#L321) |  |
-| `NeuralTestPath` | function | Tests | [TestCpuNeuralTraining.cpp:L36](../../Tests/TestCpuNeuralTraining.cpp#L36) |  |
+| `NeuralTestPath` | function | Tests | [TestCpuNeuralTraining.cpp:L37](../../Tests/TestCpuNeuralTraining.cpp#L37) |  |
 | `NeuralTextureCompressor::BuildBlockNetwork` | method | SparkEngine | [NeuralTextureCompressor.cpp:L65](../../SparkEngine/Source/Graphics/Neural/NeuralTextureCompressor.cpp#L65) |  |
 | `NeuralTextureCompressor::Compress` | method | SparkEngine | [NeuralTextureCompressor.cpp:L251](../../SparkEngine/Source/Graphics/Neural/NeuralTextureCompressor.cpp#L251) |  |
 | `NeuralTextureCompressor::Console_GetStatus` | method | SparkEngine | [NeuralTextureCompressor.cpp:L435](../../SparkEngine/Source/Graphics/Neural/NeuralTextureCompressor.cpp#L435) |  |
@@ -38897,7 +38897,7 @@
 | `ResetRuntimeHandles` | function | Templates | [GameModule.h:L942](../../Templates/MultiplayerArena/Source/GameModule.h#L942) |  |
 | `ResetRuntimeHandles` | function | Templates | [GameModule.h:L669](../../Templates/PlatformerKit/Source/GameModule.h#L669) |  |
 | `ResetRuntimeHandles` | function | Templates | [GameModule.h:L1444](../../Templates/RPGStarter/Source/GameModule.h#L1444) |  |
-| `ResetScaler` | function | Tests | [TestDynamicQualityScalerPhaseBB.cpp:L36](../../Tests/TestDynamicQualityScalerPhaseBB.cpp#L36) |  |
+| `ResetScaler` | function | Tests | [TestDynamicQualityScalerPhaseBB.cpp:L37](../../Tests/TestDynamicQualityScalerPhaseBB.cpp#L37) |  |
 | `ResetSceneDefaults` | function | Templates | [GameModule.h:L1000](../../Templates/ThirdPersonStarter/Source/GameModule.h#L1000) |  |
 | `ResetSceneDefaults` | function | Templates | [GameModule.h:L1240](../../Templates/TopDownStarter/Source/GameModule.h#L1240) |  |
 | `ResetScheduler` | function | Tests | [TestAsyncComputeSchedulerPhaseCC.cpp:L35](../../Tests/TestAsyncComputeSchedulerPhaseCC.cpp#L35) |  |
@@ -39624,8 +39624,8 @@
 | `rng` | function | SparkEngine | [CpuNeuralTraining.cpp:L212](../../SparkEngine/Source/Graphics/Neural/CpuNeuralTraining.cpp#L212) |  |
 | `rng` | function | SparkEngine | [ScreenSpaceEffects.h:L228](../../SparkEngine/Source/Graphics/ScreenSpaceEffects.h#L228) |  |
 | `rng` | function | SparkEngine | [ScreenSpaceEffects.h:L263](../../SparkEngine/Source/Graphics/ScreenSpaceEffects.h#L263) |  |
-| `rng` | function | Tests | [TestCpuNeuralTraining.cpp:L210](../../Tests/TestCpuNeuralTraining.cpp#L210) |  |
-| `rng` | function | Tests | [TestCpuNeuralTraining.cpp:L235](../../Tests/TestCpuNeuralTraining.cpp#L235) |  |
+| `rng` | function | Tests | [TestCpuNeuralTraining.cpp:L211](../../Tests/TestCpuNeuralTraining.cpp#L211) |  |
+| `rng` | function | Tests | [TestCpuNeuralTraining.cpp:L236](../../Tests/TestCpuNeuralTraining.cpp#L236) |  |
 | `rng` | function | Tests | [TestInventorySystem.cpp:L356](../../Tests/TestInventorySystem.cpp#L356) |  |
 | `rng` | function | Tests | [TestMain.cpp:L720](../../Tests/TestMain.cpp#L720) |  |
 | `rng` | function | Tests | [TestNET100TransportReal.cpp:L365](../../Tests/TestNET100TransportReal.cpp#L365) |  |
@@ -40593,7 +40593,7 @@
 | `SamplerPointWrap` | function | SparkEngine | [MakeDesc.h:L242](../../SparkEngine/Source/Graphics/MakeDesc.h#L242) | Point filtering with wrap addressing |
 | `SamplerShadow` | function | SparkEngine | [MakeDesc.h:L268](../../SparkEngine/Source/Graphics/MakeDesc.h#L268) | Shadow map comparison sampler (PCF-friendly) |
 | `samples` | function | Examples | [Fracture.cpp:L281](../../Examples/Cinderfall/Fracture.cpp#L281) |  |
-| `samples` | function | Tests | [TestCpuNeuralTraining.cpp:L387](../../Tests/TestCpuNeuralTraining.cpp#L387) |  |
+| `samples` | function | Tests | [TestCpuNeuralTraining.cpp:L402](../../Tests/TestCpuNeuralTraining.cpp#L402) |  |
 | `SamplesBitwiseEqual` | function | Tests | [TestMOD380VehiclePhysicsReal.cpp:L226](../../Tests/TestMOD380VehiclePhysicsReal.cpp#L226) |  |
 | `SampleScale` | function | SparkEngine | [AnimationCompression.h:L113](../../SparkEngine/Source/Engine/Animation/AnimationCompression.h#L113) |  |
 | `SampleShadowMap` | function | SparkEngine | [PCSSshadows.h:L292](../../SparkEngine/Source/Graphics/PCSSshadows.h#L292) |  |
@@ -46568,7 +46568,7 @@
 | `std::abs` | method | Tests | [TestWave6PublicSdkRacing.cpp:L63](../../Tests/TestWave6PublicSdkRacing.cpp#L63) |  |
 | `std::abs` | method | Tests | [TestWave6PublicSdkRacing.cpp:L79](../../Tests/TestWave6PublicSdkRacing.cpp#L79) |  |
 | `std::accumulate` | method | Tests | [TestAutoLODPerformance.cpp:L61](../../Tests/TestAutoLODPerformance.cpp#L61) |  |
-| `std::acos` | method | SparkEditor | [TerrainEditorTools.cpp:L432](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L432) |  |
+| `std::acos` | method | SparkEditor | [TerrainEditorTools.cpp:L434](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L434) |  |
 | `std::acos` | method | SparkEngine | [FoliageSystem.cpp:L123](../../SparkEngine/Source/Graphics/FoliageSystem.cpp#L123) |  |
 | `std::all_of` | method | GameModules | [TFAccountSystem.cpp:L199](../../GameModules/SparkGameMMOFPS/Source/Account/TFAccountSystem.cpp#L199) |  |
 | `std::all_of` | method | GameModules | [TFSocialSystemStore.cpp:L124](../../GameModules/SparkGameMMOFPS/Source/Game/TFSocialSystemStore.cpp#L124) |  |
@@ -50002,21 +50002,21 @@
 | `TerrainEditor` | function | SparkEditor | [TerrainEditor.h:L24](../../SparkEditor/Source/Terrain/TerrainEditor.h#L24) | Professional terrain editing system with sculpting, painting, and generation tools. |
 | `TerrainEditor::ApplyDetailPlacementTool` | method | SparkEditor | [TerrainEditorTools.cpp:L240](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L240) |  |
 | `TerrainEditor::ApplyErosion` | method | SparkEditor | [TerrainEditorTools.cpp:L109](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L109) |  |
-| `TerrainEditor::ApplyHydraulicErosion` | method | SparkEditor | [TerrainEditorTools.cpp:L496](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L496) |  |
+| `TerrainEditor::ApplyHydraulicErosion` | method | SparkEditor | [TerrainEditorTools.cpp:L498](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L498) |  |
 | `TerrainEditor::ApplySculptingTool` | method | SparkEditor | [TerrainEditorTools.cpp:L145](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L145) |  |
 | `TerrainEditor::ApplyTexturePaintingTool` | method | SparkEditor | [TerrainEditorTools.cpp:L235](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L235) |  |
 | `TerrainEditor::ApplyToolAtPosition` | method | SparkEditor | [TerrainEditor.cpp:L696](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L696) |  |
 | `TerrainEditor::AutoGenerateTexturePlacement` | method | SparkEditor | [TerrainEditorTools.cpp:L138](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L138) |  |
 | `TerrainEditor::BeginTerrainOperation` | method | SparkEditor | [TerrainEditor.cpp:L793](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L793) |  |
-| `TerrainEditor::CalculateTerrainNormal` | method | SparkEditor | [TerrainEditorTools.cpp:L394](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L394) |  |
-| `TerrainEditor::CalculateTerrainSlope` | method | SparkEditor | [TerrainEditorTools.cpp:L428](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L428) |  |
+| `TerrainEditor::CalculateTerrainNormal` | method | SparkEditor | [TerrainEditorTools.cpp:L396](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L396) |  |
+| `TerrainEditor::CalculateTerrainSlope` | method | SparkEditor | [TerrainEditorTools.cpp:L430](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L430) |  |
 | `TerrainEditor::ClearPaintHistory` | method | SparkEditor | [TerrainEditor.cpp:L734](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L734) |  |
 | `TerrainEditor::CreateNewTerrain` | method | SparkEditor | [TerrainEditor.cpp:L266](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L266) |  |
 | `TerrainEditor::DefaultTerrainPath` | method | SparkEditor | [TerrainEditor.cpp:L483](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L483) |  |
 | `TerrainEditor::EndTerrainOperation` | method | SparkEditor | [TerrainEditor.cpp:L800](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L800) |  |
 | `TerrainEditor::ExchangePaint` | method | SparkEditor | [TerrainEditor.cpp:L745](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L745) |  |
 | `TerrainEditor::GenerateNoiseHeightmap` | method | SparkEditor | [TerrainEditorTools.cpp:L26](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L26) |  |
-| `TerrainEditor::GeneratePerlinNoise` | method | SparkEditor | [TerrainEditorTools.cpp:L459](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L459) |  |
+| `TerrainEditor::GeneratePerlinNoise` | method | SparkEditor | [TerrainEditorTools.cpp:L461](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L461) |  |
 | `TerrainEditor::HandleEvent` | method | SparkEditor | [TerrainEditor.cpp:L256](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L256) |  |
 | `TerrainEditor::Initialize` | method | SparkEditor | [TerrainEditor.cpp:L174](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L174) |  |
 | `TerrainEditor::LoadTerrain` | method | SparkEditor | [TerrainEditor.cpp:L302](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L302) |  |
@@ -50045,8 +50045,8 @@
 | `TerrainEditor::Update` | method | SparkEditor | [TerrainEditor.cpp:L181](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L181) |  |
 | `TerrainEditor::UpdateTerrainCollision` | method | SparkEditor | [TerrainEditor.cpp:L922](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L922) |  |
 | `TerrainEditor::UpdateTerrainMesh` | method | SparkEditor | [TerrainEditor.cpp:L851](../../SparkEditor/Source/Terrain/TerrainEditor.cpp#L851) |  |
-| `TerrainEditor::WorldToHeightmapCoords` | method | SparkEditor | [TerrainEditorTools.cpp:L435](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L435) |  |
-| `TerrainEditor::WorldToSplatmapCoords` | method | SparkEditor | [TerrainEditorTools.cpp:L447](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L447) |  |
+| `TerrainEditor::WorldToHeightmapCoords` | method | SparkEditor | [TerrainEditorTools.cpp:L437](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L437) |  |
+| `TerrainEditor::WorldToSplatmapCoords` | method | SparkEditor | [TerrainEditorTools.cpp:L449](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L449) |  |
 | `TerrainHeightAt` | function | GameModules | [TFWorldSetup.h:L93](../../GameModules/SparkGameMMOFPS/Source/World/TFWorldSetup.h#L93) |  |
 | `TerrainHeightmap::Generate` | method | SparkEditor | [TerrainData.cpp:L146](../../SparkEditor/Source/Terrain/TerrainData.cpp#L146) |  |
 | `TerrainHeightmap::GetHeight` | method | SparkEditor | [TerrainData.cpp:L54](../../SparkEditor/Source/Terrain/TerrainData.cpp#L54) |  |
@@ -52750,8 +52750,8 @@
 | `TrySpawnDaemon` | function | SparkEngine | [DaemonLifecycleSpawn.cpp:L150](../../SparkEngine/Source/Utils/DaemonLifecycleSpawn.cpp#L150) |  |
 | `TrySpawnDaemon` | function | SparkEngine | [DaemonLifecycleSpawn.h:L13](../../SparkEngine/Source/Utils/DaemonLifecycleSpawn.h#L13) |  |
 | `TryStartConnection` | function | SparkEditor | [VisualScriptPanel.h:L153](../../SparkEditor/Source/Panels/VisualScriptPanel.h#L153) |  |
-| `TryTerrainCoordinate` | function | SparkEditor | [TerrainEditorTools.cpp:L441](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L441) |  |
-| `TryTerrainCoordinate` | function | SparkEditor | [TerrainEditorTools.cpp:L453](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L453) |  |
+| `TryTerrainCoordinate` | function | SparkEditor | [TerrainEditorTools.cpp:L443](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L443) |  |
+| `TryTerrainCoordinate` | function | SparkEditor | [TerrainEditorTools.cpp:L455](../../SparkEditor/Source/Terrain/TerrainEditorTools.cpp#L455) |  |
 | `TryTerrainCoordinate` | function | SparkEditor | [TerrainValidation.h:L49](../../SparkEditor/Source/Terrain/TerrainValidation.h#L49) |  |
 | `TryUseAbilitySeam` | function | GameModules | [TFBotSystemInternal.h:L200](../../GameModules/SparkGameMMOFPS/Source/Game/TFBotSystemInternal.h#L200) |  |
 | `TryUseVehicle` | function | GameModules | [TFBotSystem.h:L214](../../GameModules/SparkGameMMOFPS/Source/Game/TFBotSystem.h#L214) |  |
@@ -56594,7 +56594,7 @@
 | `XPForTier` | function | GameModules | [TFRegionSystemCapture.cpp:L33](../../GameModules/SparkGameMMOFPS/Source/World/TFRegionSystemCapture.cpp#L33) |  |
 | `XPOf` | function | GameModules | [TFProgressionSystem.h:L112](../../GameModules/SparkGameMMOFPS/Source/Game/TFProgressionSystem.h#L112) |  |
 | `XPReasonForTier` | function | GameModules | [TFRegionSystemCapture.cpp:L43](../../GameModules/SparkGameMMOFPS/Source/World/TFRegionSystemCapture.cpp#L43) |  |
-| `xs` | function | Tests | [TestCpuNeuralTraining.cpp:L208](../../Tests/TestCpuNeuralTraining.cpp#L208) |  |
+| `xs` | function | Tests | [TestCpuNeuralTraining.cpp:L209](../../Tests/TestCpuNeuralTraining.cpp#L209) |  |
 | `xsgetn` | function | Tests | [TestEditorSubsystemsReal.cpp:L1027](../../Tests/TestEditorSubsystemsReal.cpp#L1027) |  |
 | `Yaw` | function | Examples | [Mech.h:L35](../../Examples/Ironclad/Mech.h#L35) |  |
 | `Yaw` | function | Examples | [Villa.h:L88](../../Examples/Sanctuary/Villa.h#L88) |  |
@@ -56616,7 +56616,7 @@
 | `yield_value` | function | SparkEngine | [CoroutineTypes.h:L211](../../SparkEngine/Source/Engine/Coroutine/CoroutineTypes.h#L211) |  |
 | `YieldAwaiter` | function | SparkEngine | [CoroutineTypes.h:L294](../../SparkEngine/Source/Engine/Coroutine/CoroutineTypes.h#L294) |  |
 | `YieldFrame` | function | SparkEngine | [CoroutineTypes.h:L408](../../SparkEngine/Source/Engine/Coroutine/CoroutineTypes.h#L408) | Add a yield-one-frame step. |
-| `ys` | function | Tests | [TestCpuNeuralTraining.cpp:L209](../../Tests/TestCpuNeuralTraining.cpp#L209) |  |
+| `ys` | function | Tests | [TestCpuNeuralTraining.cpp:L210](../../Tests/TestCpuNeuralTraining.cpp#L210) |  |
 | `z` | function | Examples | [Fracture.cpp:L300](../../Examples/Cinderfall/Fracture.cpp#L300) |  |
 | `z` | function | Examples | [Fracture.cpp:L302](../../Examples/Cinderfall/Fracture.cpp#L302) |  |
 | `z` | function | Examples | [Fracture.cpp:L303](../../Examples/Cinderfall/Fracture.cpp#L303) |  |

@@ -211,7 +211,7 @@ namespace Spark::Graphics
             }
             const double x = p.m[0][0];
             const double y = p.m[1][1];
-            const double depth = p.m[2][2] * p.m[2][3];
+            const double depth = static_cast<double>(p.m[2][2]) * p.m[2][3];
             if (x <= 0.0 || y < 1.0e-4 || y > 1.0e4 || depth <= 1.0)
             {
                 return false;
