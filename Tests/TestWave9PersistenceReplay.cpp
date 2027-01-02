@@ -1167,12 +1167,28 @@ TEST(Wave9PersistenceReplay_AsyncDatabaseSyncReadersRaceClose)
             ++failures;
     };
     {
-        std::vector<std::jthread> readers;
-        for (int i = 0; i < kReaders; ++i)
-            readers.emplace_back(read);
-        phase.arrive_and_wait();
-        pool.Close();
-        phase.arrive_and_wait();
+        std::vector<std::thread> readers;
+        readers.reserve(kReaders);
+        try
+        {
+            for (int i = 0; i < kReaders; ++i)
+                readers.emplace_back(read);
+            phase.arrive_and_wait();
+            pool.Close();
+            phase.arrive_and_wait();
+        }
+        catch (...)
+        {
+            // Release the readers if thread creation or Close throws. Drop any
+            // unstarted participants and the coordinator from the current phase.
+            for (std::size_t i = readers.size(); i <= kReaders; ++i)
+                phase.arrive_and_drop();
+            for (auto& reader : readers)
+                reader.join();
+            throw;
+        }
+        for (auto& reader : readers)
+            reader.join();
     }
     EXPECT_EQ(failures.load(), 0);
     EXPECT_FALSE(pool.IsOpen());

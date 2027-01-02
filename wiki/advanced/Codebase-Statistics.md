@@ -16,10 +16,10 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 | **GameModules** | 221379 |
 | **External services** | 13845 |
 | **Asset pipeline** | 6965 |
-| **Tests** | 370729 |
+| **Tests** | 370755 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1173350** |
+| **Total C++ (excl. ThirdParty)** | **~1173376** |
 
 ### File Counts
 

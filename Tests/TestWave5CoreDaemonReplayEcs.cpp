@@ -100,7 +100,7 @@ TEST(Wave5Core_ReplayThreadSnapshotsSurviveConcurrentReplacement)
     std::barrier rendezvous(2);
     bool intact = true;
     constexpr uint32_t rounds = 64;
-    std::jthread reader(
+    std::thread reader(
         [&]()
         {
             for (uint32_t i = 0; i < rounds; ++i)
@@ -113,18 +113,28 @@ TEST(Wave5Core_ReplayThreadSnapshotsSurviveConcurrentReplacement)
                          snapshot->entities.front().entityId == i && snapshot->timestamp == static_cast<float>(i);
             }
         });
-    for (uint32_t i = 0; i < rounds; ++i)
+    try
     {
-        Spark::ReplayEntityState actor;
-        actor.entityId = i;
-        replay.StartRecording();
-        replay.RecordFrame({actor}, static_cast<float>(i));
-        rendezvous.arrive_and_wait();
-        rendezvous.arrive_and_wait();
-        replay.StartRecording();
-        replay.RecordFrame({}, 1000.0f);
-        (void)replay.GetCurrentFrame();
-        rendezvous.arrive_and_wait();
+        for (uint32_t i = 0; i < rounds; ++i)
+        {
+            Spark::ReplayEntityState actor;
+            actor.entityId = i;
+            replay.StartRecording();
+            replay.RecordFrame({actor}, static_cast<float>(i));
+            rendezvous.arrive_and_wait();
+            rendezvous.arrive_and_wait();
+            replay.StartRecording();
+            replay.RecordFrame({}, 1000.0f);
+            (void)replay.GetCurrentFrame();
+            rendezvous.arrive_and_wait();
+        }
+    }
+    catch (...)
+    {
+        // If recording throws, let the reader finish its remaining phases before unwinding.
+        rendezvous.arrive_and_drop();
+        reader.join();
+        throw;
     }
     reader.join();
     EXPECT_TRUE(intact);

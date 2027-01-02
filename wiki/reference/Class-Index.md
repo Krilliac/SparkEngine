@@ -579,7 +579,7 @@
 | `BridgedTriggerVolume` | struct | SparkEngine | [GameplayLifecycleShared.cpp:L1162](../../SparkEngine/Source/Core/Lifecycle/GameplayLifecycleShared.cpp#L1162) |  |
 | `BridgeEntityIndex` | struct | SparkEngine | [EngineSdkNetwork.cpp:L24](../../SparkEngine/Source/Core/EngineSdkNetwork.cpp#L24) |  |
 | `BroadPhaseLayerInterface` | class | SparkEngine | [PhysicsSystem.h:L49](../../SparkEngine/Source/Physics/PhysicsSystem.h#L49) |  |
-| `BrushSession` | struct | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L246](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L246) |  |
+| `BrushSession` | struct | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L256](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L256) |  |
 | `BTNode` | struct | SparkEditor | [AIEditorPanel.h:L45](../../SparkEditor/Source/Panels/AIEditorPanel.h#L45) |  |
 | `BTNode` | class | SparkSDK | [BehaviorTreeTypes.h:L206](../../SparkSDK/Include/Spark/BehaviorTreeTypes.h#L206) |  |
 | `BTNode` | class | Tests | [TestAIBehaviorTree.cpp:L50](../../Tests/TestAIBehaviorTree.cpp#L50) |  |
@@ -1778,7 +1778,7 @@
 | `FieldInfo` | struct | SparkEngine | [Reflection.h:L78](../../SparkEngine/Source/Core/Reflection.h#L78) | Runtime metadata for a single struct/class field. |
 | `FieldInfo` | struct | Tests | [TestReflection.cpp:L47](../../Tests/TestReflection.cpp#L47) |  |
 | `FieldReportContext` | struct | SparkEngine | [ReflectedSceneSerializer.cpp:L113](../../SparkEngine/Source/SceneManager/ReflectedSceneSerializer.cpp#L113) |  |
-| `Fields` | struct | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L314](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L314) |  |
+| `Fields` | struct | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L324](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L324) |  |
 | `FieldSnapshot` | struct | SparkEngine | [DeltaSnapshotManager.h:L35](../../SparkEngine/Source/Engine/Networking/DeltaSnapshotManager.h#L35) | Snapshot of a single replicated field's serialized state. |
 | `FieldSnapshot` | struct | SparkEngine | [AngelScriptEngine.h:L538](../../SparkEngine/Source/Engine/Scripting/AngelScriptEngine.h#L538) |  |
 | `FieldSnapshot` | struct | Tests | [TestExtendedSystems.cpp:L25](../../Tests/TestExtendedSystems.cpp#L25) |  |
@@ -2676,7 +2676,7 @@
 | `JointDef` | struct | SparkEngine | [RagdollSystem.h:L131](../../SparkEngine/Source/Engine/Animation/RagdollSystem.h#L131) | Get all joint definitions. |
 | `JoltScope` | struct | Examples | [Fracture.cpp:L45](../../Examples/Cinderfall/Fracture.cpp#L45) |  |
 | `JournalMutation` | struct | SparkDaemon | [OrchestrationJournal.h:L24](../../SparkDaemon/src/OrchestrationJournal.h#L24) |  |
-| `JournalProbe` | struct | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L429](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L429) |  |
+| `JournalProbe` | struct | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L439](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L439) |  |
 | `JournalProcess` | struct | SparkDaemon | [OrchestrationJournal.h:L16](../../SparkDaemon/src/OrchestrationJournal.h#L16) |  |
 | `Json` | struct | Tests | [TestWave10ProceduralAssetsAndTemplates.cpp:L138](../../Tests/TestWave10ProceduralAssetsAndTemplates.cpp#L138) |  |
 | `JsonLimits` | struct | SparkSDK | [JsonUtils.h:L69](../../SparkSDK/Include/Spark/JsonUtils.h#L69) |  |

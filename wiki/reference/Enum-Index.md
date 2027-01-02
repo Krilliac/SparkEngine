@@ -163,7 +163,7 @@
 | `ClassId` | enum | GameModules | [MMOCharacterSystem.h:L38](../../GameModules/SparkGameMMO/Source/Character/MMOCharacterSystem.h#L38) | Playable class ID |
 | `ClassId` | enum | GameModules | [TFTypes.h:L35](../../GameModules/SparkGameMMOFPS/Source/Core/TFTypes.h#L35) |  |
 | `ClearFlags` | enum | SparkEngine | [GraphicsEnums.h:L77](../../SparkEngine/Source/Enums/GraphicsEnums.h#L77) | Viewport clear flags |
-| `Code` | enum | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L302](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L302) |  |
+| `Code` | enum | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L312](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L312) |  |
 | `CodeSigningType` | enum | SparkEditor | [BuildSystemEnums.h:L94](../../SparkEditor/Source/Enums/BuildSystemEnums.h#L94) | Code signing types |
 | `CollaborationMessage` | enum | SparkDaemon | [CollaborationProtocol.h:L26](../../SparkDaemon/src/CollaborationProtocol.h#L26) |  |
 | `CollectibleType` | enum | GameModules | [PlatformerEnums.h:L55](../../GameModules/SparkGamePlatformer/Source/Enums/PlatformerEnums.h#L55) | Types of collectible items |

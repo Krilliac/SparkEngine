@@ -322,7 +322,7 @@
 | `AddAsset` | function | Tests | [TestAssetPipelineCache.cpp:L92](../../Tests/TestAssetPipelineCache.cpp#L92) |  |
 | `AddAssetReference` | function | SparkEditor | [SceneFile.h:L64](../../SparkEditor/Source/SceneSystem/SceneFile.h#L64) | Add asset reference if not already present |
 | `AddAudioCueTrack` | function | SparkEngine | [Sequencer.h:L237](../../SparkEngine/Source/Engine/Cinematic/Sequencer.h#L237) |  |
-| `AddAutoBody` | function | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L135](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L135) |  |
+| `AddAutoBody` | function | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L145](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L145) |  |
 | `AddBlockedFunction` | function | SparkEngine | [ScriptSandbox.h:L119](../../SparkEngine/Source/Engine/Scripting/ScriptSandbox.h#L119) |  |
 | `AddBody` | function | SparkEngine | [Physics2D.h:L233](../../SparkEngine/Source/Engine/2D/Physics2D.h#L233) |  |
 | `AddBone` | function | SparkEngine | [RagdollSystem.h:L117](../../SparkEngine/Source/Engine/Animation/RagdollSystem.h#L117) | Add a bone to the ragdoll. |
@@ -4170,7 +4170,7 @@
 | `checker` | function | Tests | [TestRHI240OpenGLGoldenReal.cpp:L790](../../Tests/TestRHI240OpenGLGoldenReal.cpp#L790) |  |
 | `CheckerAlbedo` | function | Tests | [TestRHI210D3D11FrameGoldenReal.cpp:L176](../../Tests/TestRHI210D3D11FrameGoldenReal.cpp#L176) |  |
 | `CheckerIsA` | function | Tests | [TestRHI210D3D11FrameGoldenReal.cpp:L169](../../Tests/TestRHI210D3D11FrameGoldenReal.cpp#L169) |  |
-| `CheckFaces` | function | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L253](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L253) |  |
+| `CheckFaces` | function | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L263](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L263) |  |
 | `CheckFailed` | function | SparkEngine | [SparkError.h:L110](../../SparkEngine/Source/Utils/SparkError.h#L110) |  |
 | `CheckFallback` | function | Tests | [TestWave19Breakwater.cpp:L128](../../Tests/TestWave19Breakwater.cpp#L128) |  |
 | `CheckFallback` | function | Tests | [TestWave4PublicSdkTemplatesB.cpp:L101](../../Tests/TestWave4PublicSdkTemplatesB.cpp#L101) |  |
@@ -11102,7 +11102,7 @@
 | `ExecScriptPlayer::SetAuditPath` | method | SparkEngine | [ExecScript.cpp:L64](../../SparkEngine/Source/Core/ExecScript.cpp#L64) |  |
 | `ExecScriptPlayer::TestSecondsLimitReached` | method | SparkEngine | [ExecScript.cpp:L88](../../SparkEngine/Source/Core/ExecScript.cpp#L88) |  |
 | `Executable` | function | Tests | [TestLauncherProcess.cpp:L31](../../Tests/TestLauncherProcess.cpp#L31) |  |
-| `executable` | function | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L471](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L471) |  |
+| `executable` | function | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L481](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L481) |  |
 | `ExecutableDirectory` | function | Examples | [CinderPipelines.h:L26](../../Examples/Cinderfall/CinderPipelines.h#L26) |  |
 | `ExecutableDirectory` | function | Examples | [Eleven.cpp:L35](../../Examples/Cinderfall/Eleven.cpp#L35) |  |
 | `ExecutableDirectory` | function | GameModules | [FPSAssetPaths.cpp:L24](../../GameModules/SparkGameFPS/Source/Game/FPSAssetPaths.cpp#L24) |  |
@@ -21460,7 +21460,7 @@
 | `image` | function | Tests | [TestModuleABIDiagnostics.cpp:L118](../../Tests/TestModuleABIDiagnostics.cpp#L118) |  |
 | `image` | function | Tests | [TestModuleVersion.cpp:L184](../../Tests/TestModuleVersion.cpp#L184) |  |
 | `image` | function | Tests | [TestWave3GamesAndEditorPolish.cpp:L476](../../Tests/TestWave3GamesAndEditorPolish.cpp#L476) |  |
-| `image` | function | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L475](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L475) |  |
+| `image` | function | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L485](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L485) |  |
 | `ImageData` | function | Tests | [TestWave3AssetCookingAndSpirv.cpp:L64](../../Tests/TestWave3AssetCookingAndSpirv.cpp#L64) |  |
 | `ImClamp` | function | SparkEditor | [EditorDockLayout.h:L77](../../SparkEditor/Source/Core/EditorDockLayout.h#L77) |  |
 | `ImFloor` | function | SparkEditor | [EditorDockLayout.h:L65](../../SparkEditor/Source/Core/EditorDockLayout.h#L65) |  |
@@ -40642,17 +40642,17 @@
 | `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1035](../../Tests/TestWave9PersistenceReplay.cpp#L1035) |  |
 | `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1084](../../Tests/TestWave9PersistenceReplay.cpp#L1084) |  |
 | `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1136](../../Tests/TestWave9PersistenceReplay.cpp#L1136) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1183](../../Tests/TestWave9PersistenceReplay.cpp#L1183) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1211](../../Tests/TestWave9PersistenceReplay.cpp#L1211) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1266](../../Tests/TestWave9PersistenceReplay.cpp#L1266) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1293](../../Tests/TestWave9PersistenceReplay.cpp#L1293) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1371](../../Tests/TestWave9PersistenceReplay.cpp#L1371) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1491](../../Tests/TestWave9PersistenceReplay.cpp#L1491) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1628](../../Tests/TestWave9PersistenceReplay.cpp#L1628) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1695](../../Tests/TestWave9PersistenceReplay.cpp#L1695) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1738](../../Tests/TestWave9PersistenceReplay.cpp#L1738) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1851](../../Tests/TestWave9PersistenceReplay.cpp#L1851) |  |
-| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1922](../../Tests/TestWave9PersistenceReplay.cpp#L1922) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1199](../../Tests/TestWave9PersistenceReplay.cpp#L1199) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1227](../../Tests/TestWave9PersistenceReplay.cpp#L1227) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1282](../../Tests/TestWave9PersistenceReplay.cpp#L1282) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1309](../../Tests/TestWave9PersistenceReplay.cpp#L1309) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1387](../../Tests/TestWave9PersistenceReplay.cpp#L1387) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1507](../../Tests/TestWave9PersistenceReplay.cpp#L1507) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1644](../../Tests/TestWave9PersistenceReplay.cpp#L1644) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1711](../../Tests/TestWave9PersistenceReplay.cpp#L1711) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1754](../../Tests/TestWave9PersistenceReplay.cpp#L1754) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1867](../../Tests/TestWave9PersistenceReplay.cpp#L1867) |  |
+| `sandbox` | function | Tests | [TestWave9PersistenceReplay.cpp:L1938](../../Tests/TestWave9PersistenceReplay.cpp#L1938) |  |
 | `Sandbox` | function | Tests | [Test_scripting_hardening.cpp:L274](../../Tests/harden/Test_scripting_hardening.cpp#L274) |  |
 | `sandbox` | function | Tests | [Test_scripting_hardening.cpp:L305](../../Tests/harden/Test_scripting_hardening.cpp#L305) |  |
 | `SaneEditorDockScale` | function | SparkEditor | [EditorDockLayout.h:L56](../../SparkEditor/Source/Core/EditorDockLayout.h#L56) |  |
@@ -42410,7 +42410,7 @@
 | `service` | function | Tests | [TestGatewayAreaControl.cpp:L840](../../Tests/TestGatewayAreaControl.cpp#L840) |  |
 | `service` | function | Tests | [TestGatewayAreaControl.cpp:L1085](../../Tests/TestGatewayAreaControl.cpp#L1085) |  |
 | `service` | function | Tests | [TestGatewayAreaControl.cpp:L1142](../../Tests/TestGatewayAreaControl.cpp#L1142) |  |
-| `service` | function | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L531](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L531) |  |
+| `service` | function | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L541](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L541) |  |
 | `service` | function | Tests | [TestWave9AssetDaemonLauncher.cpp:L460](../../Tests/TestWave9AssetDaemonLauncher.cpp#L460) |  |
 | `ServiceIdName` | function | SparkEngine | [DaemonDiagnostics.cpp:L74](../../SparkEngine/Source/Utils/DaemonDiagnostics.cpp#L74) |  |
 | `Services::EscapeJson` | method | SparkGateway | [GatewayApplication.cpp:L43](../../SparkGateway/src/GatewayApplication.cpp#L43) |  |

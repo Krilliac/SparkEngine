@@ -478,7 +478,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `AddAsset` | function | Tests | `Tests/TestAssetPipelineCache.cpp:L92` |  |
 | `AddAssetReference` | function | SparkEditor | `SparkEditor/Source/SceneSystem/SceneFile.h:L64` | Add asset reference if not already present |
 | `AddAudioCueTrack` | function | SparkEngine | `SparkEngine/Source/Engine/Cinematic/Sequencer.h:L237` |  |
-| `AddAutoBody` | function | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L135` |  |
+| `AddAutoBody` | function | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L145` |  |
 | `AddBlockedFunction` | function | SparkEngine | `SparkEngine/Source/Engine/Scripting/ScriptSandbox.h:L119` |  |
 | `AddBody` | function | SparkEngine | `SparkEngine/Source/Engine/2D/Physics2D.h:L233` |  |
 | `AddBone` | function | SparkEngine | `SparkEngine/Source/Engine/Animation/RagdollSystem.h:L117` | Add a bone to the ragdoll. |
@@ -3962,7 +3962,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `BrowseForFolder` | function | SparkEditor | `SparkEditor/Source/Utils/FolderDialog.cpp:L80` |  |
 | `BrowseForFolder` | function | SparkEditor | `SparkEditor/Source/Utils/FolderDialog.h:L19` |  |
 | `BrowseNewProjectLocation` | function | SparkLauncher | `SparkLauncher/src/LauncherApp.h:L206` | Browse for the parent folder of the new project. |
-| `BrushSession` | struct | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L246` |  |
+| `BrushSession` | struct | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L256` |  |
 | `BrushShape` | enum | SparkEngine | `SparkEngine/Source/Engine/LevelDesign/CSGSystem.h:L70` | Primitive shape types for CSG brushes |
 | `BruteForceSphereQuery` | function | SparkEngine | `SparkEngine/Source/Engine/AI/ParallelPerception.cpp:L212` | Brute-force sphere query over the perceivable entity list. |
 | `bs` | function | Tests | `Tests/TestBlendSpaceReal.cpp:L11` | Real-class tests for Spark::Animation::BlendSpace2D |
@@ -5292,7 +5292,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `checker` | function | Tests | `Tests/TestRHI240OpenGLGoldenReal.cpp:L790` |  |
 | `CheckerAlbedo` | function | Tests | `Tests/TestRHI210D3D11FrameGoldenReal.cpp:L176` |  |
 | `CheckerIsA` | function | Tests | `Tests/TestRHI210D3D11FrameGoldenReal.cpp:L169` |  |
-| `CheckFaces` | function | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L253` |  |
+| `CheckFaces` | function | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L263` |  |
 | `CheckFailed` | function | SparkEngine | `SparkEngine/Source/Utils/SparkError.h:L110` |  |
 | `CheckFallback` | function | Tests | `Tests/TestWave19Breakwater.cpp:L128` |  |
 | `CheckFallback` | function | Tests | `Tests/TestWave4PublicSdkTemplatesB.cpp:L101` |  |
@@ -6357,7 +6357,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `code` | function | Tests | `Tests/TestCollaborativeEditing.cpp:L747` |  |
 | `code` | function | Tests | `Tests/TestGLSLPipelineIntegration.cpp:L336` |  |
 | `code` | function | Tests | `Tests/TestGLSLPipelineIntegration.cpp:L364` |  |
-| `Code` | enum | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L302` |  |
+| `Code` | enum | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L312` |  |
 | `Codec` | struct | SparkEditor | `SparkEditor/Source/SceneSystem/SceneComponentCodec.cpp:L27` |  |
 | `Codecs` | function | SparkEditor | `SparkEditor/Source/SceneSystem/SceneComponentCodec.cpp:L383` |  |
 | `CodeOnly` | function | Tests | `Tests/TestWave5VulkanMetalRhi.cpp:L403` |  |
@@ -13603,7 +13603,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `ExecScriptPlayer::SetAuditPath` | method | SparkEngine | `SparkEngine/Source/Core/ExecScript.cpp:L64` |  |
 | `ExecScriptPlayer::TestSecondsLimitReached` | method | SparkEngine | `SparkEngine/Source/Core/ExecScript.cpp:L88` |  |
 | `Executable` | function | Tests | `Tests/TestLauncherProcess.cpp:L31` |  |
-| `executable` | function | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L471` |  |
+| `executable` | function | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L481` |  |
 | `ExecutableDirectory` | function | Examples | `Examples/Cinderfall/CinderPipelines.h:L26` |  |
 | `ExecutableDirectory` | function | Examples | `Examples/Cinderfall/Eleven.cpp:L35` |  |
 | `ExecutableDirectory` | function | GameModules | `GameModules/SparkGameFPS/Source/Game/FPSAssetPaths.cpp:L24` |  |
@@ -14741,7 +14741,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `fields` | function | Tests | `Tests/TestTF120Travel.cpp:L315` |  |
 | `fields` | function | Tests | `Tests/TestThirdPersonMistral.cpp:L97` |  |
 | `fields` | function | Tests | `Tests/TestTopDownSwitchyard.cpp:L269` |  |
-| `Fields` | struct | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L314` |  |
+| `Fields` | struct | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L324` |  |
 | `FieldSerializer` | alias | SparkEngine | `SparkEngine/Source/Engine/Networking/EntityReplicator.h:L41` | Callback to serialize a single field into a byte buffer. |
 | `FieldSnapshot` | struct | SparkEngine | `SparkEngine/Source/Engine/Networking/DeltaSnapshotManager.h:L35` | Snapshot of a single replicated field's serialized state. |
 | `FieldSnapshot` | struct | SparkEngine | `SparkEngine/Source/Engine/Scripting/AngelScriptEngine.h:L538` |  |
@@ -25116,7 +25116,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `image` | function | Tests | `Tests/TestModuleABIDiagnostics.cpp:L118` |  |
 | `image` | function | Tests | `Tests/TestModuleVersion.cpp:L184` |  |
 | `image` | function | Tests | `Tests/TestWave3GamesAndEditorPolish.cpp:L476` |  |
-| `image` | function | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L475` |  |
+| `image` | function | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L485` |  |
 | `ImageComparisonResult` | struct | SparkEngine | `SparkEngine/Source/Utils/GoldenImageTest.h:L91` | Result of comparing a captured screenshot against a golden image. |
 | `ImageData` | function | Tests | `Tests/TestWave3AssetCookingAndSpirv.cpp:L64` |  |
 | `Images` | struct | Examples | `Examples/Abyss/Images.h:L2` |  |
@@ -28402,7 +28402,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `JoltTraceImpl` | function | SparkEngine | `SparkEngine/Source/Physics/PhysicsSystem.cpp:L321` |  |
 | `JournalMutation` | struct | SparkDaemon | `SparkDaemon/src/OrchestrationJournal.h:L24` |  |
 | `JournalMutex` | function | SparkDaemon | `SparkDaemon/src/OrchestrationJournal.cpp:L37` |  |
-| `JournalProbe` | struct | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L429` |  |
+| `JournalProbe` | struct | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L439` |  |
 | `JournalProcess` | struct | SparkDaemon | `SparkDaemon/src/OrchestrationJournal.h:L16` |  |
 | `JPH::RotatedTranslatedShape` | method | SparkEngine | `SparkEngine/Source/Physics/CharacterController.cpp:L121` |  |
 | `JPH::Vec3` | method | SparkEngine | `SparkEngine/Source/Physics/SoftBodyPhysics.cpp:L59` |  |
@@ -47416,17 +47416,17 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1035` |  |
 | `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1084` |  |
 | `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1136` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1183` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1211` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1266` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1293` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1371` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1491` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1628` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1695` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1738` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1851` |  |
-| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1922` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1199` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1227` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1282` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1309` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1387` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1507` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1644` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1711` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1754` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1867` |  |
+| `sandbox` | function | Tests | `Tests/TestWave9PersistenceReplay.cpp:L1938` |  |
 | `Sandbox` | struct | Tests | `Tests/harden/Test_scripting_hardening.cpp:L181` |  |
 | `Sandbox` | struct | Tests | `Tests/harden/Test_scripting_hardening.cpp:L268` |  |
 | `Sandbox` | function | Tests | `Tests/harden/Test_scripting_hardening.cpp:L274` |  |
@@ -49629,7 +49629,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `service` | function | Tests | `Tests/TestGatewayAreaControl.cpp:L840` |  |
 | `service` | function | Tests | `Tests/TestGatewayAreaControl.cpp:L1085` |  |
 | `service` | function | Tests | `Tests/TestGatewayAreaControl.cpp:L1142` |  |
-| `service` | function | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L531` |  |
+| `service` | function | Tests | `Tests/TestWave5CoreDaemonReplayEcs.cpp:L541` |  |
 | `service` | function | Tests | `Tests/TestWave9AssetDaemonLauncher.cpp:L460` |  |
 | `ServiceBase` | class | SparkDaemon | `SparkDaemon/src/ServiceBase.h:L39` | Base class for a daemon-side service. |
 | `ServiceId` | enum | SparkEngine | `SparkEngine/Source/Utils/DaemonProtocol.h:L38` |  |
