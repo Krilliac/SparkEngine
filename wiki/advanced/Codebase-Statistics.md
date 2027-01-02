@@ -11,15 +11,15 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 392183 |
+| **SparkEngine/Source** | 392210 |
 | **SparkEditor/Source** | 133342 |
 | **GameModules** | 221313 |
 | **External services** | 13845 |
 | **Asset pipeline** | 6965 |
-| **Tests** | 370556 |
+| **Tests** | 370583 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1173059** |
+| **Total C++ (excl. ThirdParty)** | **~1173113** |
 
 ### File Counts
 
@@ -49,7 +49,7 @@ Graphics contains 135897 lines, or 34% of `SparkEngine/Source`. This is a source
 | Core | 40226 | 10.2% |
 | Physics | 13234 | 3.3% |
 | Audio | 7506 | 1.9% |
-| Input | 4227 | 1.0% |
+| Input | 4254 | 1.0% |
 | SceneManager | 4078 | 1.0% |
 | Enums | 1025 | 0.2% |
 | Game | 3054 | 0.7% |
@@ -111,7 +111,7 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | Test files | 860 |
-| TEST() definitions | 11559 |
+| TEST() definitions | 11560 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics

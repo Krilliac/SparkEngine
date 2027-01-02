@@ -2485,10 +2485,10 @@
 | `InjectedContextReset` | struct | Tests | [TestEcsCameraConsole.cpp:L10](../../Tests/TestEcsCameraConsole.cpp#L10) |  |
 | `InjectionPoint` | struct | Tests | [TestLIFE200LifecycleLoopReal.cpp:L375](../../Tests/TestLIFE200LifecycleLoopReal.cpp#L375) |  |
 | `InMemoryAssetFixture` | struct | Tests | [TestAssetServiceClient.cpp:L70](../../Tests/TestAssetServiceClient.cpp#L70) |  |
-| `InputAction` | struct | SparkEngine | [PlatformInput.h:L171](../../SparkEngine/Source/Input/PlatformInput.h#L171) | A named input action bound to one or two physical keys/buttons. |
+| `InputAction` | struct | SparkEngine | [PlatformInput.h:L174](../../SparkEngine/Source/Input/PlatformInput.h#L174) | A named input action bound to one or two physical keys/buttons. |
 | `InputAction` | struct | SparkSDK | [InputTypes.h:L86](../../SparkSDK/Include/Spark/InputTypes.h#L86) | Input action binding result |
 | `InputActionEvent` | struct | SparkSDK | [EventSystem.h:L238](../../SparkSDK/Include/Spark/EventSystem.h#L238) | Fired when a named input action is pressed or released. |
-| `InputActionMap` | class | SparkEngine | [PlatformInput.h:L287](../../SparkEngine/Source/Input/PlatformInput.h#L287) | Maps named actions to physical key bindings with frame-edge detection. |
+| `InputActionMap` | class | SparkEngine | [PlatformInput.h:L290](../../SparkEngine/Source/Input/PlatformInput.h#L290) | Maps named actions to physical key bindings with frame-edge detection. |
 | `InputActionSystem` | class | SparkEngine | [InputActionSystem.h:L131](../../SparkEngine/Source/Input/InputActionSystem.h#L131) | Data-driven input action system with rebindable controls |
 | `InputBinding` | struct | SparkEngine | [InputActionSystem.h:L78](../../SparkEngine/Source/Input/InputActionSystem.h#L78) | A single key/button binding to an action |
 | `InputBinding` | struct | SparkEngine | [InputBindings.h:L45](../../SparkEngine/Source/Input/InputBindings.h#L45) | Represents a single input binding — a key or button mapped to an action. |
@@ -2576,7 +2576,7 @@
 | `IPhysicsShape` | class | SparkEngine | [JoltPhysicsInterface.h:L228](../../SparkEngine/Source/Engine/Physics/JoltPhysicsInterface.h#L228) | Abstract collision shape |
 | `IPhysicsWorld` | class | SparkEngine | [JoltPhysicsInterface.h:L42](../../SparkEngine/Source/Engine/Physics/JoltPhysicsInterface.h#L42) |  |
 | `IPhysicsWorld` | class | SparkEngine | [JoltPhysicsInterface.h:L339](../../SparkEngine/Source/Engine/Physics/JoltPhysicsInterface.h#L339) | Abstract physics simulation world |
-| `IPlatformInputBackend` | class | SparkEngine | [PlatformInput.h:L192](../../SparkEngine/Source/Input/PlatformInput.h#L192) | Abstract interface for platform-specific input backends. |
+| `IPlatformInputBackend` | class | SparkEngine | [PlatformInput.h:L195](../../SparkEngine/Source/Input/PlatformInput.h#L195) | Abstract interface for platform-specific input backends. |
 | `IPoseModifier` | class | SparkEngine | [PoseModifier.h:L86](../../SparkEngine/Source/Engine/Animation/PoseModifier.h#L86) | Abstract interface for a single pose modification operation. |
 | `IQuestPolicy` | class | SparkEngine | [QuestSystem.h:L132](../../SparkEngine/Source/Engine/Gameplay/QuestSystem.h#L132) | Strategy interface for module-specific quest policy decisions. |
 | `IQuestTypeExtension` | class | SparkEngine | [GameplaySystemExtension.h:L66](../../SparkEngine/Source/Engine/Gameplay/GameplaySystemExtension.h#L66) | Base class for game-specific quest type extensions |
@@ -3469,7 +3469,7 @@
 | `NullDeviceStats` | struct | Tests | [TestNullRHIDevice.cpp:L12](../../Tests/TestNullRHIDevice.cpp#L12) |  |
 | `NullEngineContext` | class | Tests | [TestModuleABI.cpp:L76](../../Tests/TestModuleABI.cpp#L76) |  |
 | `NullEngineContext` | class | Tests | [TestModuleLifecycleReal.cpp:L60](../../Tests/TestModuleLifecycleReal.cpp#L60) |  |
-| `NullInputBackend` | class | SparkEngine | [PlatformInput.h:L250](../../SparkEngine/Source/Input/PlatformInput.h#L250) | No-op input backend for headless mode and unit tests. |
+| `NullInputBackend` | class | SparkEngine | [PlatformInput.h:L253](../../SparkEngine/Source/Input/PlatformInput.h#L253) | No-op input backend for headless mode and unit tests. |
 | `NullOnlinePlatform` | class | SparkEngine | [OnlineServices.h:L205](../../SparkEngine/Source/Engine/OnlineServices/OnlineServices.h#L205) | Fully functional offline platform implementation |
 | `NullPipelineState` | class | SparkEngine | [NullRHIResources.h:L196](../../SparkEngine/Source/Graphics/RHI/NullRHIResources.h#L196) | Interface-only stub pipeline state. |
 | `nullptr` | class | SparkEngine | [RHIResources.h:L43](../../SparkEngine/Source/Graphics/RHI/RHIResources.h#L43) |  |
@@ -3941,7 +3941,7 @@
 | `PlatformerRouteRunner` | class | GameModules | [PlatformerRouteRunner.h:L29](../../GameModules/SparkGamePlatformer/Source/Player/PlatformerRouteRunner.h#L29) | Scripted level 0 player that drives the controller's input API from observable state. |
 | `PlatformerSaveBridge` | class | Tests | [TestMOD340PlatformerProgressReal.cpp:L137](../../Tests/TestMOD340PlatformerProgressReal.cpp#L137) |  |
 | `PlatformerSaveContext` | class | Tests | [TestMOD340PlatformerProgressReal.cpp:L99](../../Tests/TestMOD340PlatformerProgressReal.cpp#L99) |  |
-| `PlatformInputFactory` | class | SparkEngine | [PlatformInput.h:L563](../../SparkEngine/Source/Input/PlatformInput.h#L563) | Factory that creates the appropriate input backend for the current platform. |
+| `PlatformInputFactory` | class | SparkEngine | [PlatformInput.h:L590](../../SparkEngine/Source/Input/PlatformInput.h#L590) | Factory that creates the appropriate input backend for the current platform. |
 | `PlatformRuntime` | struct | GameModules | [PlatformerLevelSystem.h:L216](../../GameModules/SparkGamePlatformer/Source/Level/PlatformerLevelSystem.h#L216) | Simulation state for one platform of the loaded level |
 | `Playback` | class | Examples | [Spatial.h:L240](../../Examples/Tempest/Spatial.h#L240) |  |
 | `Playback` | struct | SparkEngine | [GameplayLifecycleShared.cpp:L512](../../SparkEngine/Source/Core/Lifecycle/GameplayLifecycleShared.cpp#L512) |  |

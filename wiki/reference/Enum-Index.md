@@ -654,7 +654,7 @@
 | `PlacementMode` | enum | SparkEditor | [ObjectPlacementPanel.h:L22](../../SparkEditor/Source/Panels/ObjectPlacementPanel.h#L22) | Editor panel for placing, scattering, and snapping objects in the scene. |
 | `PlaneIndex` | enum | SparkEngine | [D3D11FrustumCulling.h:L38](../../SparkEngine/Source/Graphics/D3D11FrustumCulling.h#L38) |  |
 | `PlaneIndex` | enum | SparkEngine | [FrustumCulling.h:L124](../../SparkEngine/Source/Graphics/FrustumCulling.h#L124) | Plane indices for readability. |
-| `PlatformKeyCode` | enum | SparkEngine | [PlatformInput.h:L53](../../SparkEngine/Source/Input/PlatformInput.h#L53) | Unified key/button codes across all input devices. |
+| `PlatformKeyCode` | enum | SparkEngine | [PlatformInput.h:L56](../../SparkEngine/Source/Input/PlatformInput.h#L56) | Unified key/button codes across all input devices. |
 | `PlatformType` | enum | GameModules | [PlatformerEnums.h:L40](../../GameModules/SparkGamePlatformer/Source/Enums/PlatformerEnums.h#L40) | Types of platforms with different behaviors |
 | `PlaybackCamera` | enum | SparkEngine | [ReplaySystem.h:L31](../../SparkEngine/Source/Engine/Replay/ReplaySystem.h#L31) |  |
 | `PlaybackState` | enum | SparkEngine | [ReplaySystem.h:L40](../../SparkEngine/Source/Engine/Replay/ReplaySystem.h#L40) |  |

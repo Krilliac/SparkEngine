@@ -27,6 +27,8 @@
 
 #pragma once
 
+#include <Spark/StringUtils.h>
+
 #include <cstdint>
 #include <charconv>
 #include <cmath>
@@ -35,6 +37,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 
 namespace Spark::Input
@@ -479,14 +482,38 @@ namespace Spark::Input
                 {
                     return false;
                 }
-                const char* first = json.data() + pos;
-                const char* last = json.data() + json.size();
-                const auto result = std::from_chars(first, last, value);
-                if (result.ec != std::errc{} || result.ptr == first || result.ptr[-1] == '.')
+                using Number = std::remove_reference_t<decltype(value)>;
+                if constexpr (std::is_floating_point_v<Number>)
                 {
-                    return false;
+                    // libc++ lacks floating-point from_chars. The portable reader consumes a
+                    // whole token, but JSON also requires a digit after a decimal point.
+                    const auto end = json.find_first_not_of("-+0123456789.eE", pos);
+                    const auto token = json.substr(pos, end - pos);
+                    const auto point = token.find('.');
+                    if (point != std::string_view::npos &&
+                        (point + 1 == token.size() || token[point + 1] < '0' || token[point + 1] > '9'))
+                    {
+                        return false;
+                    }
+                    const auto parsed = Spark::StringUtils::ParseFloatingExact<Number>(token);
+                    if (!parsed)
+                    {
+                        return false;
+                    }
+                    value = *parsed;
+                    pos += token.size();
                 }
-                pos = static_cast<size_t>(result.ptr - json.data());
+                else
+                {
+                    const char* first = json.data() + pos;
+                    const char* last = json.data() + json.size();
+                    const auto result = std::from_chars(first, last, value);
+                    if (result.ec != std::errc{} || result.ptr == first)
+                    {
+                        return false;
+                    }
+                    pos = static_cast<size_t>(result.ptr - json.data());
+                }
                 return true;
             };
             const auto validKey = [](unsigned int key)

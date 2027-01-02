@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*862 test-bearing `.cpp`/`.mm` files, 11559 source-level test definitions*
+*862 test-bearing `.cpp`/`.mm` files, 11560 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1575,7 +1575,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestPhysicsSystem` | 29 |
 | `TestPhysicsTeardownGuard` | 7 |
 | `TestPlaneObjectFallbackReal` | 2 |
-| `TestPlatformInput` | 11 |
+| `TestPlatformInput` | 12 |
 | `TestPlayModeManager` | 34 |
 | `TestPluginABI` | 17 |
 | `TestPortalCulling` | 14 |
