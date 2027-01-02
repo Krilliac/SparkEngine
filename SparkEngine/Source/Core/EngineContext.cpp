@@ -43,12 +43,18 @@ const std::unique_ptr<EngineContext>& EngineContext::GetOwned()
 
 void EngineContext::SetOwned(std::unique_ptr<EngineContext> ctx)
 {
+    // A shared runtime can inject its own context. Drop that alias before
+    // destroying the owner, but keep an independent host override intact.
+    if (g_injectedContext == g_engineContext.get())
+    {
+        g_injectedContext = nullptr;
+    }
     g_engineContext = std::move(ctx);
 }
 
 void EngineContext::ResetOwned()
 {
-    g_engineContext.reset();
+    SetOwned(nullptr);
 }
 
 EngineContext::EngineContext(GraphicsEngine* graphics, InputManager* input, Timer* timer, Spark::EventBus* eventBus)

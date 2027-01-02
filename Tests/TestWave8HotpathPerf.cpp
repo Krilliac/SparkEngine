@@ -661,8 +661,7 @@ TEST(Wave8HotpathPerf_AISystemSanitizesInvalidDeltaAndPrunesDestroyedTarget)
     world.AddComponent<Transform>(liveTarget);
 
     const EntityID agentA = world.CreateEntity("AgentWithDestroyedTarget");
-    auto& tfA = world.AddComponent<Transform>(agentA);
-    tfA.position = {0.0f, 0.0f, 0.0f};
+    world.AddComponent<Transform>(agentA).position = {0.0f, 0.0f, 0.0f};
     auto& aiA = world.AddComponent<AIComponent>(agentA);
     aiA.state = AIComponent::State::Alert;
     aiA.targetEntity = deadTarget;
@@ -672,8 +671,7 @@ TEST(Wave8HotpathPerf_AISystemSanitizesInvalidDeltaAndPrunesDestroyedTarget)
     aiA.config.moveSpeed = 5.0f;
 
     const EntityID agentB = world.CreateEntity("AgentWithLiveTargetAndBadSpeed");
-    auto& tfB = world.AddComponent<Transform>(agentB);
-    tfB.position = {1.0f, 2.0f, 3.0f};
+    world.AddComponent<Transform>(agentB).position = {1.0f, 2.0f, 3.0f};
     auto& aiB = world.AddComponent<AIComponent>(agentB);
     aiB.state = AIComponent::State::Alert;
     aiB.targetEntity = liveTarget;
@@ -684,6 +682,12 @@ TEST(Wave8HotpathPerf_AISystemSanitizesInvalidDeltaAndPrunesDestroyedTarget)
 
     world.DestroyEntity(deadTarget);
 
+    // Erasing a Transform can move the last packed component into its slot.
+    const auto* tfA = world.GetComponent<Transform>(agentA);
+    const auto* tfB = world.GetComponent<Transform>(agentB);
+    ASSERT_TRUE(tfA != nullptr);
+    ASSERT_TRUE(tfB != nullptr);
+
     Spark::ECS::AIUpdateSystem aiSys;
     const float invalidDts[] = {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
                                 -std::numeric_limits<float>::infinity(), -1.0f};
@@ -692,19 +696,19 @@ TEST(Wave8HotpathPerf_AISystemSanitizesInvalidDeltaAndPrunesDestroyedTarget)
         aiSys.Update(world, dt);
         EXPECT_TRUE(aiA.targetEntity == entt::null);
         EXPECT_NEAR(aiA.alertTimer, 1.0f, 1.0e-5f);
-        EXPECT_NEAR(tfA.position.x, 0.0f, 1.0e-5f);
+        EXPECT_NEAR(tfA->position.x, 0.0f, 1.0e-5f);
         EXPECT_TRUE(aiB.targetEntity == liveTarget);
         EXPECT_NEAR(aiB.alertTimer, 0.5f, 1.0e-5f);
         EXPECT_NEAR(aiB.timeSinceLastSeen, 0.25f, 1.0e-5f);
-        EXPECT_TRUE(std::isfinite(tfB.position.x));
+        EXPECT_TRUE(std::isfinite(tfB->position.x));
     }
 
     // Valid tick advances timers and moves agentA without poisoning agentB.
     aiSys.Update(world, 0.5f);
     EXPECT_NEAR(aiA.alertTimer, 1.5f, 1.0e-5f);
-    EXPECT_NEAR(tfA.position.x, 2.5f, 1.0e-4f);
+    EXPECT_NEAR(tfA->position.x, 2.5f, 1.0e-4f);
     EXPECT_NEAR(aiB.timeSinceLastSeen, 0.75f, 1.0e-5f);
-    EXPECT_NEAR(tfB.position.x, 1.0f, 1.0e-5f);
+    EXPECT_NEAR(tfB->position.x, 1.0f, 1.0e-5f);
 }
 
 TEST(Wave8HotpathPerf_SplineFollowerSanitizesInvalidDeltaSpeedAndDestroyedSpline)

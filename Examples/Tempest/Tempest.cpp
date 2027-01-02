@@ -1,5 +1,7 @@
 // Full-screen Spark D3D12 pass using Cinderfall's fenced queue and lossless BMP reader.
-#include <algorithm>
+#include "TempestFrame.h"
+#include "TempestOffline.h"
+
 #include <array>
 #include <chrono>
 #include <climits>
@@ -9,24 +11,16 @@
 #include <memory>
 #include <stdexcept>
 #include <vector>
+#include "Graphics/RHI/D3D12/D3D12Device.h"
+#include <dxcapi.h>
 #include "../Cinderfall/CinderFrames.h"
-#include "TempestOffline.h"
-#include "TempestControls.h"
 
 namespace Tempest
 {
     using namespace CinderDX12;
-    using Clock = std::chrono::steady_clock;
 
-    // HLSL b0 is eleven packed float4s, passed inline instead of a descriptor.
-    struct Constants
-    {
-        float shot[4];
-        std::array<float, 16> motion;
-        float controls[4], eye[4], view[4], position[4], right[4], forward[4];
-    };
     constexpr UINT ConstantCount = sizeof(Constants) / sizeof(float);
-    static_assert(ConstantCount == 44);
+
     ComPtr<ID3D12RootSignature> SceneRoot(ID3D12Device* device)
     {
         D3D12_ROOT_PARAMETER parameters[2]{};
@@ -51,7 +45,6 @@ namespace Tempest
     {
         UINT number = 0;
         std::unique_ptr<Readback> capture;
-        static_assert(Fluid::Width == 80 && Fluid::Height == 128, "Update HLSL cell indexing with the solver");
         // One upload per in-flight slot. Destroy the commands first so the
         // submission fence guards both buffers even during stack unwinding.
         std::unique_ptr<Spark::RHI::IRHIBuffer> surface;
@@ -61,8 +54,7 @@ namespace Tempest
             if (target)
                 capture = std::make_unique<Readback>(spark, Resource(*target));
             Spark::RHI::RHIBufferDesc desc;
-            static_assert(Dynamics::DeckCount == 4305 && Fluid::Hz == 30, "Update Ship.hlsli rail and history offsets");
-            desc.size = (Fluid::Count + Dynamics::DeckCount + WaterPlayback::Count) * sizeof(float);
+            desc.size = SurfaceFloatCount() * sizeof(float);
             desc.stride = sizeof(float);
             desc.usage = Spark::RHI::RHIBufferUsage::Structured;
             desc.access = Spark::RHI::RHIBufferAccess::Dynamic;
@@ -72,19 +64,12 @@ namespace Tempest
                 throw std::runtime_error("Cannot allocate Spark surface upload");
         }
 
-        D3D12_GPU_VIRTUAL_ADDRESS Upload(D3D12Device& spark, const Dynamics& dynamics, float time,
-                                         const WaterPlayback* water, bool spray) const
+        D3D12_GPU_VIRTUAL_ADDRESS Upload(D3D12Device& spark, const Scene& scene, float time, bool spray) const
         {
             auto* mapped = spark.MapBuffer(surface.get());
             if (!mapped)
                 throw std::runtime_error("Cannot map Spark surface upload");
-            dynamics.Surface(time, static_cast<float*>(mapped));
-            dynamics.Deck(time, static_cast<float*>(mapped) + Fluid::Count);
-            auto* field = static_cast<float*>(mapped) + Fluid::Count + Dynamics::DeckCount;
-            if (water)
-                water->Write(time, field, spray);
-            else
-                std::fill_n(field, WaterPlayback::Count, 0.f);
+            WriteSurface(scene, time, static_cast<float*>(mapped), spray);
             spark.UnmapBuffer(surface.get());
             return static_cast<ID3D12Resource*>(surface->GetNativeHandle())->GetGPUVirtualAddress();
         }
@@ -169,13 +154,6 @@ namespace Tempest
                 slot = std::make_unique<Slot>(spark, o.benchmark ? nullptr : m_output.get());
         }
 
-        void PrepareWater(float time)
-        {
-            const auto& c = m_scene.controls;
-            if (!m_options.surfaceOnly)
-                m_scene.water->Prepare(*m_scene.dynamics, c.sea, c.wind, c.buoyancy, m_scene.feedback, time);
-        }
-
         void Draw(float time, UINT number, Texture* preview = nullptr)
         {
             if (m_submitted - m_retired == m_slots.size())
@@ -187,23 +165,9 @@ namespace Tempest
                 Resource(*target)->GetDesc().Format != DXGI_FORMAT_R8G8B8A8_UNORM)
                 throw std::runtime_error("Invalid Spark RGBA8 target");
             auto* resource = Resource(*target);
-            const auto& c = m_scene.controls;
-            const auto& cam = m_scene.camera;
-            const auto& dynamics = *m_scene.dynamics;
-            PrepareWater(time);
-            const auto address = slot.Upload(m_spark, dynamics, time, m_scene.water.get(), !m_options.noSpray);
-            const auto listener =
-                cam.active ? FreeListener(cam.x, cam.y, cam.z, cam.yaw, cam.pitch) : FilmListener(time, dynamics);
-            const auto motion = dynamics.Sample(time);
-            const Constants values{{time, float(m_options.width), float(m_options.height), float(m_options.quality)},
-                                   motion,
-                                   {c.sea, c.wind, c.buoyancy, float(cam.active)},
-                                   {cam.x, cam.y, cam.z, cam.yaw},
-                                   {cam.pitch, dynamics.CargoPitch(time),
-                                    motion[8] < 0 ? 0.f : dynamics.ImpactSurface(), m_options.surfaceOnly ? 0.f : 1.f},
-                                   {listener.position[0], listener.position[1], listener.position[2], 0},
-                                   {listener.right[0], listener.right[1], listener.right[2], float(m_scene.section)},
-                                   {listener.forward[0], listener.forward[1], listener.forward[2], 0}};
+            PrepareWater(m_scene, time);
+            const auto address = slot.Upload(m_spark, m_scene, time, !m_options.noSpray);
+            const Constants values = SampleFrame(m_scene, m_options, time);
             auto* list = slot.commands.Begin();
             const D3D12_VIEWPORT viewport{0, 0, values.shot[1], values.shot[2], 0, 1};
             const D3D12_RECT rect{0, 0, LONG(m_options.width), LONG(m_options.height)};
@@ -286,104 +250,26 @@ namespace Tempest
                                  opts.count / elapsed);
     }
 
-    LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM data)
-    {
-        if (message == WM_CLOSE || (message == WM_KEYDOWN && key == VK_ESCAPE))
-        {
-            PostQuitMessage(0);
-            return 0;
-        }
-        auto* editor = reinterpret_cast<Editor*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-        if (editor && editor->Input(window, message, key, data))
-            return 0;
-        return DefWindowProcW(window, message, key, data);
-    }
-
     void Preview(D3D12Device& spark, Renderer& renderer, const Settings& opts, Scene& scene)
     {
-        SetProcessDPIAware();
-        WNDCLASSW wc{};
-        wc.hInstance = GetModuleHandleW(nullptr);
-        wc.lpszClassName = L"Tempest";
-        wc.lpfnWndProc = WindowProc;
-        wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
-        if (!RegisterClassW(&wc))
-            throw std::runtime_error("Window registration failed");
-        constexpr DWORD style = WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
-        RECT rect{0, 0, static_cast<LONG>(opts.width), static_cast<LONG>(opts.height)};
-        AdjustWindowRect(&rect, style, FALSE);
-        HWND window =
-            CreateWindowExW(0, wc.lpszClassName, L"Tempest | SparkEngine D3D12", style, CW_USEDEFAULT, CW_USEDEFAULT,
-                            rect.right - rect.left, rect.bottom - rect.top, nullptr, nullptr, wc.hInstance, nullptr);
-        if (!window)
-            throw std::runtime_error("Window creation failed");
-        Spark::RHI::RHISwapChainDesc desc{window, opts.width, opts.height};
+        PreviewWindow window(scene, opts);
+        Spark::RHI::RHISwapChainDesc desc{window.Handle(), opts.width, opts.height};
         auto chain = spark.CreateSwapChain(desc);
         if (!chain)
             throw std::runtime_error("Spark could not create a swap chain");
-        Editor editor(scene, ExecutableDirectory(), opts.mute);
-        SetLastError(ERROR_SUCCESS);
-        if (!SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&editor)) &&
-            GetLastError() != ERROR_SUCCESS)
-            throw std::runtime_error("Could not attach editor");
-        ShowWindow(window, SW_SHOW);
-        auto last = Clock::now();
+        window.Show(ExecutableDirectory(), opts.mute);
         UINT frame = 0;
-        MSG message{};
-        while (message.message != WM_QUIT)
+        while (const auto time = window.NextFrame())
         {
-            if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
-            {
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
-                continue;
-            }
-            if (IsIconic(window))
-            {
-                WaitMessage();
-                continue;
-            }
-            const auto now = Clock::now();
-            // Seek and physics edits can require replaying from a checkpoint.
-            // Finish that work before restarting audio and advancing the shot clock.
-            const double elapsed = std::chrono::duration<double>(now - last).count();
-            last = now;
-            const float time = editor.Tick(window, elapsed,
-                                           [&](float target)
-                                           {
-                                               renderer.PrepareWater(target);
-                                               last = Clock::now();
-                                           });
-            renderer.Draw(time, frame++, chain->GetBackBuffer());
+            renderer.Draw(*time, frame++, chain->GetBackBuffer());
             if (!chain->Present(true))
                 throw std::runtime_error("Spark presentation failed");
         }
         renderer.Finish();
-        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
-        chain.reset();
-        DestroyWindow(window);
     }
-} // namespace Tempest
 
-int wmain(int argc, wchar_t** argv)
-{
-    try
+    void Render(const Settings& options, Scene& scene, Clock::time_point start)
     {
-        using namespace Tempest;
-        const auto start = Clock::now();
-        const auto options = Parse(argc, argv);
-        if (options.checkPreview)
-        {
-            RunPreviewChecks();
-            return 0;
-        }
-        if (RunChecks(options))
-            return 0;
-        Scene scene(options.controls, !options.oneWay, !options.noPressure);
-        scene.section = options.section;
-        scene.hasVolume = !options.surfaceOnly;
-        if (WriteOutput(options, *scene.dynamics))
-            return 0;
         D3D12Device spark;
         Spark::RHI::RHIDeviceDesc desc;
         desc.applicationName = "Tempest";
@@ -396,7 +282,7 @@ int wmain(int argc, wchar_t** argv)
         if (spark.IsSoftwareDevice() || (adapter.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
             throw std::runtime_error("Tempest requires hardware D3D12, software adapter rejected");
         if (!options.surfaceOnly)
-            scene.water = std::make_unique<WaterPlayback>();
+            InitializeWater(scene);
         Renderer renderer(spark, options, scene);
         const double setup = std::chrono::duration<double>(Clock::now() - start).count();
         std::cout << std::format("{}x{} quality {}  startup {:.3f} s\n", options.width, options.height, options.quality,
@@ -406,11 +292,5 @@ int wmain(int argc, wchar_t** argv)
             Offscreen(renderer, options);
         else
             Preview(spark, renderer, options, scene);
-        return 0;
     }
-    catch (const std::exception& error)
-    {
-        std::cerr << "Tempest: " << error.what() << '\n';
-        return 1;
-    }
-}
+} // namespace Tempest

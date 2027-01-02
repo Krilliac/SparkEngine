@@ -243,7 +243,8 @@ namespace Tempest
             return true;
         }
 
-        float Tick(HWND window, double elapsed, auto&& prepareWater)
+        template <typename Prepare>
+        float Tick(HWND window, double elapsed, Prepare&& prepareWater)
         {
             // The visible scene stays coherent while edits are being solved.
             // Catch up to a moving playhead in bounded slices before swapping.

@@ -1826,6 +1826,17 @@ def check_codemodel_provenance(data: dict[str, Any]) -> list[Finding]:
 
         for entry in evidence.get("targets", []):
             name = str(entry.get("target"))
+            # The helper's object library is an intermediate target outside the product list.
+            # A same-name utility has no linkable objects and cannot corroborate the FPS build.
+            if name == "SparkGameFPSObjects" and entry.get("kind") != "object_library":
+                findings.append(
+                    Finding(
+                        "configured-target-kind-mismatch",
+                        "error",
+                        f"Configured target '{name}' is {entry.get('kind')}, expected object_library",
+                        f"Build profile: {identifier}.",
+                    )
+                )
             if corroborated and name not in corroborated:
                 findings.append(
                     Finding(

@@ -2984,7 +2984,7 @@ jobs:
         if-no-files-found: error
 
     # VS 18 ships an independent MSVC toolset. When its fail-closed ISA scan
-    # rejects unreviewed CRT/STL ranges, retain one broad and one small image
+    # rejects unreviewed CRT/STL ranges, retain the engine, console and starter images
     # with their build PDBs so the guard-dominance review can be performed
     # without weakening the x86-64-v2 floor or guessing from truncated logs.
     - name: Upload bounded VS2026 CPU-floor review inputs
@@ -2997,6 +2997,8 @@ jobs:
           build/bin/Release/SparkEngine.pdb
           build/bin/Release/SparkConsole.exe
           build/bin/Release/SparkConsole.pdb
+          build/bin/Release/Starters/*.dll
+          build/bin/Release/Starters/*.pdb
           build/CMakeCache.txt
           build/ctest-junit.xml
         retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}

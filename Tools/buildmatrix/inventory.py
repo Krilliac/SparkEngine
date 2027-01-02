@@ -1333,6 +1333,63 @@ def reviewed_required_target_references(
     return reviewed
 
 
+def _reviewed_in_tree_fps_call(profile: str, cache: dict[str, Any]) -> bool:
+    """Bind the in-tree object library to the reviewed FPS module selection and invocation."""
+    if profile not in {"windows-shipping", "windows-validation"}:
+        return False
+    shipping = profile == "windows-shipping"
+    required = {
+        "CMAKE_GENERATOR": "Visual Studio 17 2022",
+        "CMAKE_GENERATOR_PLATFORM": "x64",
+        "CMAKE_GENERATOR_TOOLSET": "v143,host=x64,version=14.44.35207" if shipping else "v143",
+        "CMAKE_BUILD_TYPE": "MinSizeRel" if shipping else "Release",
+        "SPARK_TOOLCHAIN_CXX_COMPILER_ID": "MSVC",
+        "SPARK_TOOLCHAIN_CXX_ARCHITECTURE": "x64",
+        "BUILD_GAME_MODULES": "ON",
+        # An explicit empty selector discovers all modules. A missing cache entry proves nothing.
+        "SPARK_GAME_MODULES": "SparkGameFPS" if shipping else "",
+    }
+    if any(cache.get(name) != value for name, value in required.items()):
+        return False
+
+    source = "GameModules/SparkGameFPS/CMakeLists.txt"
+    try:
+        text = (REPO_ROOT / source).read_text(encoding="utf-8", errors="strict")
+        commands = list(_commands_with_conditions(text, source))
+    except (OSError, UnicodeError, InventoryError):
+        return False
+
+    # The installed standalone branch returns before the in-tree path. Neither
+    # that call alone nor a second guarded or nested call proves the object target.
+    calls = [i for i, cmd in enumerate(commands) if cmd["name"] == "spark_add_installed_fps"]
+    if len(calls) != 2:
+        return False
+    standalone, objects = calls
+    if standalone < 1 or objects <= standalone + 2 or objects + 1 >= len(commands):
+        return False
+    frames = commands[standalone]["conditionFrames"]
+    if (len(frames) != 1 or frames[0]["branch"] != 0 or frames[0]["branches"] != [
+        "SPARK_GAME_FPS_STANDALONE AND (DEFINED SparkEngine_DIR OR NOT SPARK_ENGINE_DIR)"
+    ]):
+        return False
+    if [i for i, cmd in enumerate(commands) if cmd["name"] == "return"] != [standalone + 1]:
+        return False
+    expected = (
+        (standalone - 1, "include", ["cmake/InstalledFPS.cmake"], frames),
+        (standalone, "spark_add_installed_fps", [], frames),
+        (standalone + 1, "return", [], frames),
+        (objects - 1, "include", ["${CMAKE_CURRENT_LIST_DIR}/cmake/InstalledFPS.cmake"], []),
+        (objects, "spark_add_installed_fps", ["OBJECTS_ONLY"], []),
+        (objects + 1, "spark_add_game_module", ["SparkGameFPS", "$<TARGET_OBJECTS:SparkGameFPSObjects>"], []),
+    )
+    return all(
+        commands[i]["name"] == name and not commands[i]["definitionScope"]
+        and commands[i]["conditionFrames"] == conditions
+        and _tokenize_cmake_arguments(commands[i]["body"]) == args
+        for i, name, args, conditions in expected
+    )
+
+
 def reviewed_configured_function_targets(
     declarations: list[dict[str, Any]],
     profile: str,
@@ -1345,7 +1402,13 @@ def reviewed_configured_function_targets(
             continue
         target = declaration.get("target")
         contract = _REVIEWED_CONFIGURED_FUNCTION_TARGET_CONTRACTS.get(str(target))
-        if contract is None or profile not in contract["profiles"]:
+        if contract is None or declaration != contract["record"]:
+            continue
+        if target == "SparkGameFPSObjects" and profile in {"windows-shipping", "windows-validation"}:
+            if _reviewed_in_tree_fps_call(profile, cache_variables):
+                reviewed.add(target)
+            continue
+        if profile not in contract["profiles"]:
             continue
         if not all(
             str(cache_variables.get(name, "")).upper() == required
@@ -1372,8 +1435,7 @@ def reviewed_configured_function_targets(
                 or _tokenize_cmake_arguments(invocation["body"]) != call["arguments"]
             ):
                 continue
-        if declaration == contract["record"]:
-            reviewed.add(str(target))
+        reviewed.add(str(target))
     return reviewed
 
 

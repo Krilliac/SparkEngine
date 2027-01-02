@@ -251,7 +251,7 @@
 | `Clock` | alias | Examples | [Ironclad.cpp:L16](../../Examples/Ironclad/Ironclad.cpp#L16) |  |
 | `Clock` | alias | Examples | [NeonDivide.cpp:L14](../../Examples/NeonDivide/NeonDivide.cpp#L14) |  |
 | `Clock` | alias | Examples | [Sanctuary.cpp:L14](../../Examples/Sanctuary/Sanctuary.cpp#L14) |  |
-| `Clock` | alias | Examples | [Tempest.cpp:L19](../../Examples/Tempest/Tempest.cpp#L19) |  |
+| `Clock` | alias | Examples | [TempestFrame.h:L13](../../Examples/Tempest/TempestFrame.h#L13) |  |
 | `Clock` | alias | Examples | [Audio.h:L283](../../Examples/Verdant/Audio.h#L283) |  |
 | `Clock` | alias | Examples | [Verdant.cpp:L15](../../Examples/Verdant/Verdant.cpp#L15) |  |
 | `Clock` | alias | GameModules | [FPSLog.h:L48](../../GameModules/SparkGameFPS/Source/Core/FPSLog.h#L48) |  |

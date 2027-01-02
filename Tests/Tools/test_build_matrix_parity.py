@@ -3627,6 +3627,114 @@ class CodemodelProvenanceTests(unittest.TestCase):
                 ), set(),
             )
 
+    def test_in_tree_fps_objects_require_exact_profile_cache_and_declaration(self) -> None:
+        record = next(item for item in self.data["cmakeTargetDeclarations"]
+                      if item["target"] == "SparkGameFPSObjects")
+        for profile, toolset, configuration, modules in (
+            ("windows-shipping", "v143,host=x64,version=14.44.35207", "MinSizeRel", "SparkGameFPS"),
+            ("windows-validation", "v143", "Release", ""),
+        ):
+            cache = {
+                "CMAKE_GENERATOR": "Visual Studio 17 2022",
+                "CMAKE_GENERATOR_PLATFORM": "x64",
+                "CMAKE_GENERATOR_TOOLSET": toolset,
+                "CMAKE_BUILD_TYPE": configuration,
+                "SPARK_TOOLCHAIN_CXX_COMPILER_ID": "MSVC",
+                "SPARK_TOOLCHAIN_CXX_ARCHITECTURE": "x64",
+                "BUILD_GAME_MODULES": "ON",
+                "SPARK_GAME_MODULES": modules,
+            }
+            with self.subTest(profile=profile):
+                reviewed = inventory.reviewed_configured_function_targets
+                self.assertEqual(reviewed([record], profile, cache), {"SparkGameFPSObjects"})
+                self.assertEqual(reviewed([record], "unknown", cache), set())
+                for name in cache:
+                    altered = cache.copy()
+                    del altered[name]
+                    self.assertEqual(reviewed([record], profile, altered), set(), name)
+                    altered[name] = "unexpected"
+                    self.assertEqual(reviewed([record], profile, altered), set(), name)
+                for selector in ("SparkGameRPG", "sparkgamefps", "SparkGameFPS;SparkGameRPG",
+                                 "" if modules else "SparkGameFPS"):
+                    altered = dict(cache, SPARK_GAME_MODULES=selector)
+                    self.assertEqual(reviewed([record], profile, altered), set(), selector)
+                for key, value in (("line", 16), ("kind", "static_library"), ("file", "Invented.cmake"),
+                                   ("origin", "declaration"), ("definitionScope", []), ("resolved", False),
+                                   ("conditionFrames", [{"branches": ["FALSE"]}])):
+                    self.assertEqual(reviewed([{**record, key: value}], profile, cache), set(), key)
+
+    def test_in_tree_fps_objects_require_object_library_in_the_file_api_reply(self) -> None:
+        for profile, preset, configuration in (
+            ("windows-shipping", "windows-shipping", "MinSizeRel"),
+            ("windows-validation", "windows-release", "Release"),
+        ):
+            resolved = inventory.resolve_configure_preset(self.data["cmakePresets"], preset)
+            cache = {name: str(value) for name, value in resolved["cacheVariables"].items()}
+            cache.setdefault("BUILD_GAME_MODULES", "ON")
+            cache.setdefault("SPARK_GAME_MODULES", "")
+            for kind in ("OBJECT_LIBRARY", "UTILITY"):
+                with self.subTest(profile=profile, kind=kind), tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as raw:
+                    directory = Path(raw)
+                    write_codemodel_reply(
+                        directory, source_dir=REPO_ROOT.as_posix(), build_dir=directory.as_posix(),
+                        configuration=configuration, cache=cache,
+                        targets=(("SparkEngine", "EXECUTABLE"), ("SparkGameFPSObjects", kind)),
+                    )
+                    write_synthetic_transaction_provenance(directory, profile, repository_root=REPO_ROOT.as_posix())
+                    with (
+                        synthetic_capture_contract(directory, profile),
+                        mock.patch.dict(os.environ, synthetic_ci_environment(), clear=False),
+                    ):
+                        evidence = inventory.extract_codemodel_targets(directory, profile, "0" * 40)
+                    target = next(item for item in evidence["targets"] if item["target"] == "SparkGameFPSObjects")
+                    self.assertEqual(target["kind"], kind.lower())
+                    findings = check_parity.check_codemodel_provenance(self.bound_data(evidence))
+                    self.assertNotIn("configured-target-undeclared", finding_categories(findings))
+                    self.assertIn("codemodel-producer-authority-unavailable", finding_categories(findings))
+                    mismatches = [item for item in findings if item.category == "configured-target-kind-mismatch"]
+                    if kind == "UTILITY":
+                        self.assertEqual(len(mismatches), 1)
+                        self.assertEqual(mismatches[0].severity, "error")
+                        self.assertIn("SparkGameFPSObjects", mismatches[0].message)
+                        self.assertIn("object_library", mismatches[0].message)
+                    else:
+                        self.assertEqual(mismatches, [])
+
+    def test_in_tree_fps_objects_require_the_real_objects_only_invocation(self) -> None:
+        with tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as raw:
+            evidence = self.shipping_evidence(
+                Path(raw), targets=(("SparkEngine", "EXECUTABLE"), ("SparkGameFPSObjects", "OBJECT_LIBRARY")),
+            )
+        data = self.bound_data(evidence)
+        findings = check_parity.check_codemodel_provenance(data)
+        self.assertNotIn("configured-target-undeclared", finding_categories(findings))
+        self.assertIn("codemodel-producer-authority-unavailable", finding_categories(findings))
+
+        source = (REPO_ROOT / "GameModules/SparkGameFPS/CMakeLists.txt").read_text(encoding="utf-8")
+        call = "spark_add_installed_fps(OBJECTS_ONLY)"
+        self.assertEqual(source.count(call), 1)
+        mutations = [
+            source.replace(call, replacement)
+            for replacement in ("", "spark_add_installed_fps()", "spark_add_installed_fps(OBJECTS_ONLY EXTRA)",
+                                f"if(UNKNOWN_GUARD)\n{call}\nendif()", f"function(unused)\n{call}\nendfunction()",
+                                f"macro(unused)\n{call}\nendmacro()", f"{call}\n{call}", "# " + call,
+                                "spark_add_installed_fps(")
+        ]
+        mutations.extend((
+            source.replace("SPARK_GAME_FPS_STANDALONE AND", "UNKNOWN_GUARD AND"),
+            source.replace("    spark_add_installed_fps()", "    " + call),
+            source.replace("    return()", ""),
+            source.replace("cmake/InstalledFPS.cmake", "cmake/Invented.cmake"),
+            source.replace("$<TARGET_OBJECTS:SparkGameFPSObjects>", "Other.cpp"),
+        ))
+        record = next(item for item in data["cmakeTargetDeclarations"] if item["target"] == "SparkGameFPSObjects")
+        for index, mutated in enumerate(mutations):
+            with self.subTest(mutation=index), mock.patch.object(Path, "read_text", return_value=mutated):
+                self.assertNotEqual(mutated, source)
+                self.assertEqual(inventory.reviewed_configured_function_targets(
+                    [record], "windows-shipping", evidence["cacheVariables"]
+                ), set())
+
     def test_real_isa_utility_is_corroborated_without_granting_producer_authority(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as raw:
             cache = dict(self.shipping_cache)

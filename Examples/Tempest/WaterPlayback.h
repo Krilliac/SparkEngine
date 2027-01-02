@@ -69,7 +69,7 @@ namespace Tempest
         {
             const float target = std::clamp(seconds, 0.f, 50.f) * Fluid::Hz;
             const int left = std::min(int(target), End - 1);
-            const std::array inputs{sea, wind, buoyancy, float(feedback)};
+            const std::array<float, 4> inputs{sea, wind, buoyancy, float(feedback)};
             if (inputs != m_inputs || !m_keys[0])
             {
                 m_state.water.Reset(d, sea, 0.f);
