@@ -29,6 +29,9 @@ namespace Spark::Daemon
         uint32_t restartBackoffMilliseconds = 500;
         uint32_t maximumCrashesPerMinute = 5;
         std::filesystem::path journalPath;
+        // Opt in only for ephemeral children. Durable journal adoption requires
+        // children to survive an abrupt daemon exit and its job-handle closure.
+        bool killOnDaemonExit = false;
 #if !defined(_WIN32)
         // Test seam invoked after a launch identity is durably published but
         // before the waiting child is released into exec. Production leaves
@@ -119,6 +122,7 @@ namespace Spark::Daemon
         std::unordered_map<std::string, Record> m_records;
         mutable std::unordered_map<std::string, ClientMutationState> m_mutations;
         bool m_stopping = false;
+        bool m_journalHealthy = true; ///< Invalid durable state disables mutations instead of resetting replay history.
         std::thread m_monitorThread;
     };
 } // namespace Spark::Daemon

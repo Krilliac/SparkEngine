@@ -85,7 +85,7 @@ float SceneSDFDistance(float3 p)
 float3 EstimateSceneNormal(float3 p)
 {
     float e = SDFBias;
-    return normalize(float3(SceneSDFDistance(p + float3(e, 0, 0)) - SceneSDFDistance(p - float3(e, 0, 0)),
+    return SafeSDFNormal(float3(SceneSDFDistance(p + float3(e, 0, 0)) - SceneSDFDistance(p - float3(e, 0, 0)),
                             SceneSDFDistance(p + float3(0, e, 0)) - SceneSDFDistance(p - float3(0, e, 0)),
                             SceneSDFDistance(p + float3(0, 0, e)) - SceneSDFDistance(p - float3(0, 0, e))));
 }
@@ -111,7 +111,7 @@ TraceResult SphereTrace(float3 origin, float3 dir, int maxSteps, float maxDist)
     result.hit = false;
 
     float t = 0.02; // Start with small offset to avoid self-intersection
-    for (int i = 0; i < maxSteps; i++)
+    for (int i = 0; i < clamp(maxSteps, 0, 256); i++)
     {
         float3 p = origin + dir * t;
         float3 albedo;
@@ -137,11 +137,11 @@ TraceResult SphereTrace(float3 origin, float3 dir, int maxSteps, float maxDist)
 
             // Fresnel-Schlick approximation for metallic surfaces
             float3 viewDir = -dir;
-            float3 halfVec = normalize(viewDir + (-LightDir));
+            float3 halfVec = SafeSDFNormal(viewDir + (-LightDir));
             float ndoth = saturate(dot(result.hitNormal, halfVec));
             float3 f0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
             float3 fresnel = f0 + (1.0 - f0) * pow(1.0 - ndoth, 5.0);
-            float3 specular = fresnel * pow(ndoth, lerp(32.0, 256.0, 1.0 - roughness));
+            float3 specular = fresnel * pow(ndoth, lerp(32.0, 256.0, 1.0 - saturate(roughness)));
 
             result.color = float4(ambient + diffuse + specular, 1.0);
             return result;
@@ -161,11 +161,12 @@ TraceResult SphereTrace(float3 origin, float3 dir, int maxSteps, float maxDist)
 
 [numthreads(8, 8, 1)] void CSTraceReflections(uint3 dtid : SV_DispatchThreadID)
 {
-    if (dtid.x >= (uint)OutputWidth || dtid.y >= (uint)OutputHeight)
+    if (!(OutputWidth >= 1.0 && OutputWidth <= 16384.0 && OutputHeight >= 1.0 && OutputHeight <= 16384.0) ||
+        dtid.x >= OutputWidth || dtid.y >= OutputHeight)
         return;
 
     float depth = g_GBufferDepth[dtid.xy];
-    if (depth >= 1.0)
+    if (!(depth >= 0.0 && depth < 1.0))
     {
         g_Output[dtid.xy] = float4(0, 0, 0, 0);
         return;
@@ -173,8 +174,8 @@ TraceResult SphereTrace(float3 origin, float3 dir, int maxSteps, float maxDist)
 
     float2 uv = (dtid.xy + 0.5) / float2(OutputWidth, OutputHeight);
     float3 worldPos = ReconstructWorldPos(uv, depth, InvViewProj);
-    float3 normal = normalize(g_GBufferNormals[dtid.xy].xyz * 2.0 - 1.0);
-    float3 viewDir = normalize(worldPos - CameraPos);
+    float3 normal = SafeSDFNormal(g_GBufferNormals[dtid.xy].xyz * 2.0 - 1.0);
+    float3 viewDir = SafeSDFNormal(worldPos - CameraPos);
     float3 reflectDir = reflect(viewDir, normal);
 
     // Offset ray origin along normal to prevent self-intersection
@@ -198,11 +199,12 @@ float Hash(uint2 pixel)
 
 [numthreads(8, 8, 1)] void CSTraceGI(uint3 dtid : SV_DispatchThreadID)
 {
-    if (dtid.x >= (uint)OutputWidth || dtid.y >= (uint)OutputHeight)
+    if (!(OutputWidth >= 1.0 && OutputWidth <= 16384.0 && OutputHeight >= 1.0 && OutputHeight <= 16384.0) ||
+        dtid.x >= OutputWidth || dtid.y >= OutputHeight)
         return;
 
     float depth = g_GBufferDepth[dtid.xy];
-    if (depth >= 1.0)
+    if (!(depth >= 0.0 && depth < 1.0))
     {
         g_Output[dtid.xy] = float4(0, 0, 0, 0);
         return;
@@ -210,7 +212,7 @@ float Hash(uint2 pixel)
 
     float2 uv = (dtid.xy + 0.5) / float2(OutputWidth, OutputHeight);
     float3 worldPos = ReconstructWorldPos(uv, depth, InvViewProj);
-    float3 normal = normalize(g_GBufferNormals[dtid.xy].xyz * 2.0 - 1.0);
+    float3 normal = SafeSDFNormal(g_GBufferNormals[dtid.xy].xyz * 2.0 - 1.0);
     float3 surfaceAlbedo = g_GBufferAlbedo[dtid.xy].rgb;
 
     // Cosine-weighted hemisphere sample using per-pixel hash
@@ -221,8 +223,8 @@ float Hash(uint2 pixel)
     float phi = 6.28318530718 * r2;
 
     // Build tangent space from normal
-    float3 tangent = abs(normal.y) < 0.999 ? normalize(cross(float3(0, 1, 0), normal))
-                                            : normalize(cross(float3(1, 0, 0), normal));
+    float3 tangent = abs(normal.y) < 0.999 ? SafeSDFNormal(cross(float3(0, 1, 0), normal))
+                                            : SafeSDFNormal(cross(float3(1, 0, 0), normal));
     float3 bitangent = cross(normal, tangent);
     float3 sampleDir = tangent * (sinTheta * cos(phi)) + bitangent * (sinTheta * sin(phi)) + normal * cosTheta;
 
@@ -240,11 +242,12 @@ float Hash(uint2 pixel)
 
 [numthreads(8, 8, 1)] void CSTraceShadows(uint3 dtid : SV_DispatchThreadID)
 {
-    if (dtid.x >= (uint)OutputWidth || dtid.y >= (uint)OutputHeight)
+    if (!(OutputWidth >= 1.0 && OutputWidth <= 16384.0 && OutputHeight >= 1.0 && OutputHeight <= 16384.0) ||
+        dtid.x >= OutputWidth || dtid.y >= OutputHeight)
         return;
 
     float depth = g_GBufferDepth[dtid.xy];
-    if (depth >= 1.0)
+    if (!(depth >= 0.0 && depth < 1.0))
     {
         g_Output[dtid.xy] = float4(1, 1, 1, 1);
         return;
@@ -252,7 +255,7 @@ float Hash(uint2 pixel)
 
     float2 uv = (dtid.xy + 0.5) / float2(OutputWidth, OutputHeight);
     float3 worldPos = ReconstructWorldPos(uv, depth, InvViewProj);
-    float3 normal = normalize(g_GBufferNormals[dtid.xy].xyz * 2.0 - 1.0);
+    float3 normal = SafeSDFNormal(g_GBufferNormals[dtid.xy].xyz * 2.0 - 1.0);
 
     float3 rayOrigin = worldPos + normal * 0.02;
     float shadow = SDFSoftShadow(rayOrigin, -LightDir, MaxDistance * 0.5, ShadowSoftness,

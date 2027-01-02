@@ -1,8 +1,7 @@
 # Visual Scripting
 
-## Status: Active (Reimplemented April 2026)
-
-SparkEngine now includes a **unified visual scripting system** — a single, properly wired implementation that compiles node graphs to AngelScript source code.
+The Visual Script panel turns editable node graphs into AngelScript source files for scene objects.
+Start with a message, a movement control or a score counter, then edit the nodes to change the behavior.
 
 ### Architecture
 
@@ -12,14 +11,33 @@ SparkEngine now includes a **unified visual scripting system** — a single, pro
 | `VisualScriptGraphIO` | `SparkEngine/Source/Engine/Scripting/VisualScriptGraphIO.h` | `.vscript` graph files: fail-closed parse, canonical save |
 | `VisualScriptPanel` | `SparkEditor/Source/Panels/VisualScriptPanel.h` | ImGui node graph editor |
 
-### How It Works
+### Create and play a graph
 
-1. Non-coders build gameplay logic by connecting nodes in the Visual Script panel
-2. **Save**/**Load** read and write the graph as a `.vscript` file through the engine's `VisualScriptGraphIO`
-3. Clicking **Compile** runs `VisualScriptCompiler::Compile()` which generates a `.as` file
-4. The generated file is written to `Assets/Scripts/Generated/`
-5. The existing `ScriptHotReload` system detects the change and recompiles automatically
-6. **No new runtime** — visual scripts use the same AngelScript pipeline as hand-written scripts
+1. Open a project and choose **New...** in the Visual Script panel. Pick a blank graph or a starter.
+   In the movement starter, select **On Key Press** to change the key or **Add** to change the step along X.
+2. Give the script a name such as `VS_Move`. Use `VS_` followed by 1 to 64 ASCII letters, digits or underscores.
+   **Save graph** writes `Assets/Scripts/VS_Move.vscript` in the active project. A draft save leaves the last
+   generated script unchanged.
+3. Select one scene object with a transform and no other script. **Compile & Attach** saves the graph, generates
+   `Assets/Scripts/VS_Move.as` and adds a Script component to the selected object. Save the scene to keep the
+   attachment. **Compile** alone publishes the files without changing the selection or attaching anything.
+4. Press **F5** to start the game. For a project whose code you trust, open **Script Editor > Hot Reload** and
+   select **Run trusted scripts this session**. The running game compiles and runs attached scripts. The graph
+   editor only generates source. With the default movement starter, each press of **D** moves the object one
+   unit along X and preserves Y and Z.
+5. To apply later compilations during play, turn on **Enable Hot Reload** in that tab. Check the script status
+   there for errors. **Shift+F5** ends the play session. Each new session requires its own trust decision.
+
+### Open a saved graph or import an older one
+
+Use **Load...** and enter the name without the extension, for example `VS_Move`. A failed load keeps the
+current graph. Save any unsaved work before confirming a replacement.
+
+For older projects, check **Import a copy from Generated** and enter the original name, for example
+`MyScript` for `Assets/Scripts/Generated/MyScript.vscript`. The panel opens an unsaved copy named
+`VS_MyScript`. It keeps an existing `VS_` prefix and limits the rest of the proposed name to 64 characters.
+Check the name before saving. Choose another name if the destination exists. The original graph and script
+stay in `Generated`. Save and compile the copy in `Assets/Scripts` to use it with F5.
 
 ### Node Types (~60 types across 8 categories)
 
@@ -40,7 +58,7 @@ SparkEngine now includes a **unified visual scripting system** — a single, pro
 - **Left sidebar**: Node palette organized by category
 - **Center**: Canvas with pan (middle-mouse), zoom (scroll), node dragging, bezier connections
 - **Right sidebar**: Variable definitions + selected node properties
-- **Bottom bar**: Compile button, error display
+- **Top bar** holds file actions, compilation, attachment and diagnostics.
 
 ### Example
 
@@ -152,7 +170,7 @@ Open the Visual Script panel from the editor menu. The panel is divided into fou
 - **Left sidebar** -- Node Palette organized by category (Events, Flow Control, Actions, Math, Logic, Getters, Constants, Variables)
 - **Center** -- Canvas with pan (middle-mouse), zoom (scroll wheel), node dragging, and bezier connection drawing
 - **Right sidebar** -- Variable definitions and selected node properties
-- **Bottom bar** -- Compile button, error display, generated script path
+- **Top bar** holds file actions, compilation, attachment and diagnostics.
 
 ### Step 2: Add Nodes
 
@@ -214,7 +232,7 @@ struct VariableDecl
 
 ### Step 5: Compile
 
-Click the **Compile** button. The compiler performs:
+Click **Compile** to generate source. The panel uses the following steps.
 
 1. **Find event entry points** -- Scans for `OnStart`, `OnUpdate`, `OnTriggerEnter`, etc.
 2. **Walk execution wires** -- Each event's chain is emitted in order. Branch, Sequence and ForLoop emit their
@@ -225,20 +243,23 @@ Click the **Compile** button. The compiler performs:
    new value. Execution or data cycles, and variable defaults that are not a literal of the variable's type, fail
    the compile with an error.
 4. **Code emission** -- Generates AngelScript class with member variables and lifecycle methods
-5. **Write to disk** -- Saves `.as` file to `Assets/Scripts/Generated/` (binary, so the bytes match on every platform)
-6. **Hot reload** -- `ScriptHotReload` detects the file change and recompiles automatically
+5. **Publish files** using `VisualScriptDocument`. Each write replaces a complete file atomically. A script
+   write failure can leave a newer graph draft on disk. Resolve the reported problem and compile again.
+   The panel refuses to overwrite unrelated or hand-edited scripts.
+6. **Play the scene** with F5 and authorize scripts for that session only if you trust the project. The game
+   watches attached files for subsequent changes when hot reload is enabled.
 
 ```cpp
 // Programmatic compilation
 Spark::Scripting::VisualScriptGraph graph;
-graph.className = "PlayerController";
+graph.className = "VS_PlayerController";
 // ... add nodes, connections, variables ...
 
 auto result = Spark::Scripting::VisualScriptCompiler::Compile(graph);
 if (result.success)
 {
     // result.angelScriptSource contains the generated code
-    // Write it to Assets/Scripts/Generated/PlayerController.as
+    // The editor publishes Assets/Scripts/VS_PlayerController.as through VisualScriptDocument.
 }
 else
 {
@@ -402,7 +423,7 @@ The `VisualScriptPanel` has a `m_debugCompile` flag that can be toggled in the U
 
 ## Undo/Redo Support
 
-All graph operations support undo/redo through the editor command system:
+Attaching a graph is an undoable scene edit. Save graph drafts explicitly before switching graphs. The panel also defines commands for node and connection edits.
 
 ```cpp
 // AddNodeCommand -- undoable node creation
@@ -496,7 +517,7 @@ lists. The module README covers both.
 
 1. **No runtime overhead** -- Visual scripts compile to the same AngelScript as hand-written code. There is no visual script interpreter or VM.
 2. **Compile-time cost** -- Code generation walks each execution chain once and each statement's data inputs once. Measure compilation time on representative graphs before assigning a latency budget.
-3. **Hot reload latency** -- After compilation, `ScriptHotReload` detects the file change within one frame and triggers AngelScript recompilation. Total turnaround is typically under 100ms.
+3. **Hot reload latency** depends on file polling and compilation time in the running game.
 4. **Graph size** -- Large graphs may slow canvas rendering in the editor. Consider splitting logic across multiple scripts attached to different entities.
 
 ## Integration with AngelScript

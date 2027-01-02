@@ -567,7 +567,17 @@ def _redact_structured_line(line: str) -> tuple[str, int]:
                 val_pos += 1
                 consumed += 1
             raw_value = "".join(value_chars)
-            if _is_placeholder(raw_value):
+            truncated = consumed >= MAX_REDACT_VALUE_BYTES
+            if truncated:
+                while val_pos < length:
+                    if escaped:
+                        escaped = False
+                    elif line[val_pos] == '\\':
+                        escaped = True
+                    elif line[val_pos] == quote_char:
+                        break
+                    val_pos += 1
+            if not truncated and _is_placeholder(raw_value):
                 result.append(raw_value)
                 if val_pos < length and line[val_pos] == quote_char:
                     result.append(quote_char)
@@ -591,7 +601,11 @@ def _redact_structured_line(line: str) -> tuple[str, int]:
                 val_pos += 1
                 consumed += 1
             raw_value_uq = "".join(value_chars_uq)
-            if _is_placeholder(raw_value_uq.strip()):
+            truncated = consumed >= MAX_REDACT_VALUE_BYTES
+            if truncated:
+                while val_pos < length and line[val_pos] not in ',;\n\r}{':
+                    val_pos += 1
+            if not truncated and _is_placeholder(raw_value_uq.strip()):
                 result.append(raw_value_uq)
             else:
                 result.append("<redacted>")
@@ -612,17 +626,21 @@ def _redact_text_inner(text: str) -> tuple[str, list[SecretFinding]]:
     total_secrets = 0
     for i, line in enumerate(lines):
         if i >= MAX_REDACT_LINES:
-            redacted_lines.append(line)
-            continue
+            redacted_lines.append('<redacted:ceiling-exceeded>')
+            findings.append(SecretFinding('redaction-line-count-ceiling', 'input'))
+            break
         if len(line) > MAX_REDACT_LINE_LENGTH:
-            redacted_lines.append(line[:MAX_REDACT_LINE_LENGTH])
+            redacted_lines.append('<redacted:ceiling-exceeded>')
+            findings.append(SecretFinding('redaction-line-length-ceiling', 'input'))
             continue
         if total_secrets < MAX_REDACT_SECRETS:
             new_line, count = _redact_structured_line(line)
             total_secrets += count
             redacted_lines.append(new_line)
         else:
-            redacted_lines.append(line)
+            redacted_lines.append('<redacted:ceiling-exceeded>')
+            findings.append(SecretFinding('redaction-secret-count-ceiling', 'input'))
+            break
 
     redacted = '\n'.join(redacted_lines)
 

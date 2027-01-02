@@ -23,9 +23,11 @@
 
 #include "SparkUI/Enums.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,6 +49,23 @@ namespace SparkEditor
     /// @brief User UI scale step (12.5 %).
     inline constexpr float kEditorUiScaleStep = 0.125f;
 
+    /// @brief Optional Ctrl+Shift+F1 through F12 bindings. Built-in shortcuts remain available.
+    enum class EditorShortcut : std::uint8_t
+    {
+        Play,
+        Stop,
+        PlayControl,
+        SaveScene,
+        Appearance,
+        UndoHistory,
+        AssetBrowser,
+        FirstPlayableScene,
+        Count
+    };
+
+    inline constexpr int kMaxEditorFunctionKey = 12;
+    inline constexpr std::size_t kEditorShortcutCount = static_cast<std::size_t>(EditorShortcut::Count);
+
     /// @brief Editor UI preferences. Defaults are what a first run uses.
     struct EditorPreferences
     {
@@ -61,8 +80,20 @@ namespace SparkEditor
         std::string lastLayout;
         std::vector<std::string> recentScenes; ///< Newest first, at most kMaxEditorRecentScenes.
 
+        std::string workspacePreset;
+        bool statusLabels = false;
+        bool statusPatterns = false;
+        std::array<int, kEditorShortcutCount> secondaryShortcuts{}; ///< Indexed by EditorShortcut, 0 = unassigned.
+
         friend bool operator==(const EditorPreferences&, const EditorPreferences&) = default;
     };
+
+    /// @brief Look up the command bound to Ctrl+Shift+F<number>. Invalid or unassigned keys have no command.
+    [[nodiscard]] std::optional<EditorShortcut> FindEditorShortcut(const EditorPreferences& prefs,
+                                                                   int functionKey) noexcept;
+
+    /// @brief Bind a function key (1..12) or clear a binding (0). Reject invalid or occupied keys without changes.
+    bool SetEditorShortcut(EditorPreferences& prefs, EditorShortcut command, int functionKey) noexcept;
 
     /// @brief Parse preferences text.
     /// @param text File contents.

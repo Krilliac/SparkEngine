@@ -4,6 +4,7 @@
  */
 
 #include "TerrainData.h"
+#include "TerrainValidation.h"
 #include "Graphics/TerrainRenderer.h"
 #include "Utils/LogMacros.h"
 
@@ -19,20 +20,32 @@ namespace SparkEditor
 
     float TerrainBrush::EvaluateFalloff(float distance) const
     {
-        float d = std::clamp(distance, 0.0f, 1.0f);
+        if (!std::isfinite(distance) || !std::isfinite(falloff) || falloff < 0.f || falloff > 1.f || distance >= 1.f)
+        {
+            return 0.f;
+        }
+        if (falloff == 0.f)
+        {
+            return 1.f;
+        }
+        const float d = std::clamp(1.f - (1.f - std::max(distance, 0.f)) / falloff, 0.f, 1.f);
         switch (falloffType)
         {
         case LINEAR:
             return 1.0f - d;
         case SMOOTH:
-            return 1.0f - (3.0f * d * d - 2.0f * d * d * d); // smoothstep
+            return (1.f - d) * (1.f - d) * (1.f + 2.f * d);
         case SPHERE:
             return std::sqrt(std::max(0.0f, 1.0f - d * d));
         case SHARP:
             return (1.0f - d) * (1.0f - d);
         case CUSTOM:
+        {
+            const float t = 1.f - d;
+            return std::clamp(t * t * t * (10.f + t * (6.f * t - 15.f)), 0.f, 1.f);
+        }
         default:
-            return 1.0f - d;
+            return 0.f;
         }
     }
 
@@ -40,29 +53,37 @@ namespace SparkEditor
 
     float TerrainHeightmap::GetHeight(int x, int y) const
     {
-        if (x < 0 || x >= width || y < 0 || y >= height)
+        size_t count = 0;
+        if (!CheckedHeightmapSampleCount(width, height, count) || heights.size() != count || x < 0 || x >= width ||
+            y < 0 || y >= height)
+        {
             return 0.0f;
-        if (heights.empty())
-            return 0.0f;
+        }
         return heights[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
     }
 
     void TerrainHeightmap::SetHeight(int x, int y, float h)
     {
-        if (x < 0 || x >= width || y < 0 || y >= height)
+        size_t count = 0;
+        if (!CheckedHeightmapSampleCount(width, height, count) || heights.size() != count || !std::isfinite(h) ||
+            x < 0 || x >= width || y < 0 || y >= height)
+        {
             return;
-        if (heights.empty())
-            return;
+        }
         heights[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = h;
     }
 
     float TerrainHeightmap::GetHeightInterpolated(float worldX, float worldZ, float terrainSize) const
     {
-        if (heights.empty() || terrainSize <= 0.0f)
+        size_t count = 0;
+        if (!CheckedHeightmapSampleCount(width, height, count) || heights.size() != count || !std::isfinite(worldX) ||
+            !std::isfinite(worldZ) || !std::isfinite(terrainSize) || !std::isfinite(scale) || terrainSize <= 0.0f)
+        {
             return 0.0f;
+        }
 
-        float u = (worldX / terrainSize + 0.5f) * static_cast<float>(width - 1);
-        float v = (worldZ / terrainSize + 0.5f) * static_cast<float>(height - 1);
+        const double u = std::clamp(static_cast<double>(worldX) / terrainSize + 0.5, 0.0, 1.0) * (width - 1);
+        const double v = std::clamp(static_cast<double>(worldZ) / terrainSize + 0.5, 0.0, 1.0) * (height - 1);
 
         int x0 = static_cast<int>(std::floor(u));
         int y0 = static_cast<int>(std::floor(v));
@@ -71,29 +92,39 @@ namespace SparkEditor
         x0 = std::clamp(x0, 0, width - 1);
         y0 = std::clamp(y0, 0, height - 1);
 
-        float fx = u - std::floor(u);
-        float fy = v - std::floor(v);
+        auto fx = static_cast<float>(u - std::floor(u));
+        auto fy = static_cast<float>(v - std::floor(v));
 
         float h00 = GetHeight(x0, y0);
         float h10 = GetHeight(x1, y0);
         float h01 = GetHeight(x0, y1);
         float h11 = GetHeight(x1, y1);
 
-        float top = h00 + (h10 - h00) * fx;
-        float bot = h01 + (h11 - h01) * fx;
-        return (top + (bot - top) * fy) * scale;
+        const double top = h00 + (static_cast<double>(h10) - h00) * fx;
+        const double bot = h01 + (static_cast<double>(h11) - h01) * fx;
+        const double result = (top + (bot - top) * fy) * scale;
+        if (!std::isfinite(result) || std::abs(result) > (std::numeric_limits<float>::max)())
+        {
+            return 0.0f;
+        }
+        return static_cast<float>(result);
     }
 
     void TerrainHeightmap::Resize(int newWidth, int newHeight, bool preserveData)
     {
-        if (newWidth <= 0 || newHeight <= 0)
+        size_t count = 0;
+        if (!CheckedHeightmapSampleCount(newWidth, newHeight, count))
+        {
             return;
+        }
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Resizing heightmap to %dx%d (preserve=%s)", newWidth, newHeight,
                        preserveData ? "true" : "false");
 
-        std::vector<float> newHeights(static_cast<size_t>(newWidth) * static_cast<size_t>(newHeight), 0.0f);
+        std::vector<float> newHeights(count, 0.0f);
 
-        if (preserveData && !heights.empty())
+        size_t previousCount = 0;
+        if (preserveData && CheckedHeightmapSampleCount(width, height, previousCount) &&
+            heights.size() == previousCount)
         {
             int copyW = std::min(width, newWidth);
             int copyH = std::min(height, newHeight);
@@ -114,14 +145,19 @@ namespace SparkEditor
 
     void TerrainHeightmap::Generate(std::function<float(int, int)> generator)
     {
-        if (!generator)
+        size_t count = 0;
+        if (!generator || !CheckedHeightmapSampleCount(width, height, count))
+        {
             return;
-        heights.resize(static_cast<size_t>(width) * static_cast<size_t>(height));
+        }
+        heights.resize(count);
         for (int y = 0; y < height; ++y)
         {
             for (int x = 0; x < width; ++x)
             {
-                heights[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = generator(x, y);
+                const float value = generator(x, y);
+                heights[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] =
+                    std::isfinite(value) ? value : 0.0f;
             }
         }
     }
@@ -132,28 +168,38 @@ namespace SparkEditor
         if (!file.is_open())
             return false;
 
-        auto fileSize = static_cast<size_t>(file.tellg());
-        file.seekg(0);
+        const std::streamoff length = file.tellg();
+        if (length <= 0 || width <= 0 || height <= 0 || !file.seekg(0))
+            return false;
+        const auto fileSize = static_cast<size_t>(length);
 
-        size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
+        size_t pixelCount = 0;
+        if (!CheckedHeightmapSampleCount(width, height, pixelCount) || !std::isfinite(minHeight) ||
+            !std::isfinite(maxHeight) || !std::isfinite(maxHeight - minHeight) || minHeight > maxHeight)
+        {
+            return false;
+        }
 
         bool is16Bit = (fileSize >= pixelCount * 2);
         bool is8Bit = (fileSize >= pixelCount);
         if (!is16Bit && !is8Bit)
             return false;
 
-        heights.resize(pixelCount);
         if (is16Bit)
         {
             std::vector<uint16_t> raw(pixelCount);
-            file.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(pixelCount * 2));
+            if (!file.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(pixelCount * 2)))
+                return false;
+            heights.resize(pixelCount);
             for (size_t i = 0; i < pixelCount; ++i)
                 heights[i] = minHeight + (static_cast<float>(raw[i]) / 65535.0f) * (maxHeight - minHeight);
         }
         else
         {
             std::vector<uint8_t> raw(pixelCount);
-            file.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(pixelCount));
+            if (!file.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(pixelCount)))
+                return false;
+            heights.resize(pixelCount);
             for (size_t i = 0; i < pixelCount; ++i)
                 heights[i] = minHeight + (static_cast<float>(raw[i]) / 255.0f) * (maxHeight - minHeight);
         }
@@ -162,8 +208,14 @@ namespace SparkEditor
 
     bool TerrainHeightmap::SaveToImage(const std::string& filePath) const
     {
-        if (heights.empty())
+        size_t count = 0;
+        if (!CheckedHeightmapSampleCount(width, height, count) || heights.size() != count ||
+            !std::isfinite(minHeight) || !std::isfinite(maxHeight) || !std::isfinite(maxHeight - minHeight) ||
+            minHeight > maxHeight ||
+            std::any_of(heights.begin(), heights.end(), [](float value) { return !std::isfinite(value); }))
+        {
             return false;
+        }
 
         std::ofstream file(filePath, std::ios::binary);
         if (!file.is_open())
@@ -214,29 +266,47 @@ namespace SparkEditor
 
     void TerrainData::RemoveTextureLayer(int index)
     {
-        if (index < 0 || index >= static_cast<int>(textureLayers.size()))
+        if (index < 0 || index >= static_cast<int>(textureLayers.size()) ||
+            (textureLayers[static_cast<size_t>(index)] && textureLayers[static_cast<size_t>(index)]->isLocked))
+        {
             return;
+        }
+
+        // A layer's paint is indexed by channel. Compact the matching channels with the list,
+        // preserving the remaining paint even when a locked layer changes ordinal.
+        if (index < 4)
+        {
+            const size_t end = std::min(size_t{4}, textureLayers.size());
+            for (size_t start = 0; start + 3 < splatmaps.size(); start += 4)
+            {
+                for (auto channel = static_cast<size_t>(index); channel < end - 1; ++channel)
+                {
+                    splatmaps[start + channel] = splatmaps[start + channel + 1];
+                }
+                splatmaps[start + end - 1] = 0;
+            }
+        }
         textureLayers.erase(textureLayers.begin() + index);
     }
 
     uint8_t TerrainData::GetSplatmapWeight(int x, int y, int layer) const
     {
-        if (layer < 0 || layer >= 4)
+        if (x < 0 || x >= splatmapResolution || y < 0 || y >= splatmapResolution || layer < 0 || layer >= 4)
             return 0;
-        int idx = (y * splatmapResolution + x) * 4 + layer;
-        if (idx < 0 || idx >= static_cast<int>(splatmaps.size()))
+        const size_t idx = (static_cast<size_t>(y) * splatmapResolution + x) * 4 + layer;
+        if (idx >= splatmaps.size())
             return 0;
-        return splatmaps[static_cast<size_t>(idx)];
+        return splatmaps[idx];
     }
 
     void TerrainData::SetSplatmapWeight(int x, int y, int layer, uint8_t weight)
     {
-        if (layer < 0 || layer >= 4)
+        if (x < 0 || x >= splatmapResolution || y < 0 || y >= splatmapResolution || layer < 0 || layer >= 4)
             return;
-        int idx = (y * splatmapResolution + x) * 4 + layer;
-        if (idx < 0 || idx >= static_cast<int>(splatmaps.size()))
+        const size_t idx = (static_cast<size_t>(y) * splatmapResolution + x) * 4 + layer;
+        if (idx >= splatmaps.size())
             return;
-        splatmaps[static_cast<size_t>(idx)] = weight;
+        splatmaps[idx] = weight;
     }
 
 } // namespace SparkEditor

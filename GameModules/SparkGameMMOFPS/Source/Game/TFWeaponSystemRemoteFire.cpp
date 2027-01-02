@@ -10,7 +10,7 @@
 #include "Game/TFPlayerSystem.h"
 #include "Game/TFWeaponMath.h"
 
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/SparkEngineCamera.h>
 #include "Spark/IEngineContext.h"
 
 #include <algorithm>

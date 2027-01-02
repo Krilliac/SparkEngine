@@ -9,28 +9,21 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <map>
+#include <tuple>
+#include <limits>
+
+#include "HLODMesh.h"
+#include "../ECS/Components.h"
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "Utils/LogMacros.h"
 
 namespace Spark::HLOD
 {
-
-    /// @brief Minimal 3D vector used within the HLOD/WorldPartition system
-    struct Vec3
-    {
-        float x = 0.0f;
-        float y = 0.0f;
-        float z = 0.0f;
-
-        Vec3 operator+(const Vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
-        Vec3 operator-(const Vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
-        Vec3 operator*(float s) const { return {x * s, y * s, z * s}; }
-        float LengthSquared() const { return x * x + y * y + z * z; }
-        float Length() const { return std::sqrt(LengthSquared()); }
-    };
 
     /// @brief Unique entity identifier (matches ECS convention)
     using EntityID = uint32_t;
@@ -59,6 +52,8 @@ namespace Spark::HLOD
         HLODLevel lodLevel = HLODLevel::LOD0;           ///< Current active LOD level
         uint32_t triangleCounts[HLOD_LEVEL_COUNT] = {}; ///< Per-LOD triangle counts
         float screenSizeThreshold = 0.05f;              ///< Screen fraction for LOD switching
+        bool hasProxyGeometry = false;
+        bool proxyVisible = false; ///< Persistent hysteresis state.
     };
 
     /// @brief Simplified mesh data representing a cluster at a specific LOD
@@ -70,6 +65,7 @@ namespace Spark::HLOD
         uint32_t vertexCount = 0;     ///< Simplified mesh vertex count
         uint32_t indexCount = 0;      ///< Simplified mesh index count
         uint32_t imposterAtlasId = 0; ///< Texture atlas for LOD3 billboards (0 = none)
+        HLODProxyMesh mesh;
     };
 
     /// @brief Configuration for the HLOD build process
@@ -83,9 +79,14 @@ namespace Spark::HLOD
         float screenSizeThresholdLOD1 = 0.10f;
         float screenSizeThresholdLOD2 = 0.03f;
         float screenSizeThresholdLOD3 = 0.01f;
+        float targetReductionRatio = 0.5f; ///< Fraction of source triangles retained by real proxies.
+        float lodDistance = 100.0f;        ///< Distance at the middle of the hysteresis band.
+        float hysteresis = 0.10f;          ///< Total band width as a fraction of lodDistance.
     };
 
-    /// @brief Build-time tool for generating HLOD clusters and proxy meshes
+    /// @brief Build-time tool owning source snapshots, clusters, and generated CPU meshes.
+    /// Single build-thread affinity. Builds allocate maps/vectors. Default vector moves are noexcept.
+    /// Source entries are copied into world-space geometry and can be discarded after BuildClusters.
     class HLODBuilder
     {
       public:
@@ -96,6 +97,9 @@ namespace Spark::HLOD
             Vec3 position;
             float boundingRadius = 1.0f;
             uint32_t triangleCount = 0;
+            // Owned mesh input. Positions are entity-local, with rotation/scale baked by the caller.
+            std::vector<HLODVertex> vertices;
+            std::vector<uint32_t> indices;
         };
 
         /// @brief Build clusters from entities using grid-based spatial grouping
@@ -104,29 +108,37 @@ namespace Spark::HLOD
             m_clusters.clear();
             m_proxies.clear();
             m_settings = settings;
+            m_mergedMeshes.clear();
 
-            std::unordered_map<uint64_t, std::vector<const EntityEntry*>> grid;
+            std::map<std::tuple<int32_t, int32_t, int32_t>, std::vector<const EntityEntry*>> grid;
             for (const auto& entity : entities)
             {
-                auto cellX = static_cast<int32_t>(std::floor(entity.position.x / settings.clusterSize));
-                auto cellZ = static_cast<int32_t>(std::floor(entity.position.z / settings.clusterSize));
-                uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) |
-                               static_cast<uint64_t>(static_cast<uint32_t>(cellZ));
-                grid[key].push_back(&entity);
+                if (!Detail::IsFinite(entity.position))
+                {
+                    continue;
+                }
+                grid[{Detail::CellCoordinate(entity.position.x, settings.clusterSize),
+                      Detail::CellCoordinate(entity.position.y, settings.clusterSize),
+                      Detail::CellCoordinate(entity.position.z, settings.clusterSize)}]
+                    .push_back(&entity);
             }
 
             uint32_t nextClusterId = 1;
-            for (const auto& [key, cellEntities] : grid)
+            for (auto& [key, cellEntities] : grid)
             {
                 if (cellEntities.empty())
                     continue;
 
+                std::sort(cellEntities.begin(), cellEntities.end(),
+                          [](const EntityEntry* a, const EntityEntry* b) { return a->entityId < b->entityId; });
+                HLODProxyMesh merged;
                 HLODCluster cluster;
                 cluster.clusterId = nextClusterId++;
 
                 Vec3 bMin = cellEntities[0]->position;
                 Vec3 bMax = cellEntities[0]->position;
                 uint32_t totalTris = 0;
+                bool complete = true;
 
                 for (const auto* e : cellEntities)
                 {
@@ -138,19 +150,81 @@ namespace Spark::HLOD
                     bMax.y = std::max(bMax.y, e->position.y + e->boundingRadius);
                     bMax.z = std::max(bMax.z, e->position.z + e->boundingRadius);
                     totalTris += e->triangleCount;
+                    if (complete)
+                    {
+                        complete = AppendMesh(merged, *e);
+                    }
                 }
 
                 cluster.boundsMin = bMin;
                 cluster.boundsMax = bMax;
-                cluster.center = (bMin + bMax) * 0.5f;
-                cluster.radius = (bMax - bMin).Length() * 0.5f;
+                cluster.center = bMin * 0.5f + bMax * 0.5f;
+                cluster.radius = (bMax * 0.5f - bMin * 0.5f).Length();
                 cluster.triangleCounts[0] = totalTris;
                 cluster.triangleCounts[1] = std::min(totalTris, settings.lod1TargetTriangles);
                 cluster.triangleCounts[2] = std::min(totalTris, settings.lod2TargetTriangles);
                 cluster.triangleCounts[3] = 2; // Billboard quad
                 cluster.screenSizeThreshold = settings.screenSizeThresholdLOD1;
 
+                // Switching hides all members. Never publish a partial mesh that would
+                // make members without geometry disappear at distance.
+                if (!complete)
+                    merged = {};
+                if (!merged.indices.empty())
+                {
+                    Detail::SetBounds(merged);
+                    merged.sourceTriangleCount = static_cast<uint32_t>(merged.indices.size() / 3);
+                    merged.triangleCount = merged.sourceTriangleCount;
+                    cluster.triangleCounts[0] = merged.sourceTriangleCount;
+                    cluster.boundsMin.x = std::min(cluster.boundsMin.x, merged.boundsMin.x);
+                    cluster.boundsMin.y = std::min(cluster.boundsMin.y, merged.boundsMin.y);
+                    cluster.boundsMin.z = std::min(cluster.boundsMin.z, merged.boundsMin.z);
+                    cluster.boundsMax.x = std::max(cluster.boundsMax.x, merged.boundsMax.x);
+                    cluster.boundsMax.y = std::max(cluster.boundsMax.y, merged.boundsMax.y);
+                    cluster.boundsMax.z = std::max(cluster.boundsMax.z, merged.boundsMax.z);
+                    cluster.center = cluster.boundsMin * 0.5f + cluster.boundsMax * 0.5f;
+                    cluster.radius = (cluster.boundsMax * 0.5f - cluster.boundsMin * 0.5f).Length();
+                }
+                m_mergedMeshes.push_back(std::move(merged));
                 m_clusters.push_back(std::move(cluster));
+            }
+            GenerateProxies(settings);
+        }
+
+        bool HasProxySettings(const HLODBuildSettings& settings) const
+        {
+            return m_settings.lod1TargetTriangles == settings.lod1TargetTriangles &&
+                   m_settings.lod2TargetTriangles == settings.lod2TargetTriangles &&
+                   m_settings.targetReductionRatio == settings.targetReductionRatio;
+        }
+
+        /// @brief Rebuild owned real proxy geometry using the requested reduction settings.
+        void GenerateProxies(const HLODBuildSettings& settings)
+        {
+            m_settings = settings;
+            m_proxies.clear();
+            for (auto& cluster : m_clusters)
+            {
+                cluster.hasProxyGeometry = false;
+                cluster.proxyVisible = false;
+                cluster.lodLevel = HLODLevel::LOD0;
+                for (uint32_t level = 1; level <= 2; ++level)
+                {
+                    auto proxy = GenerateProxy(cluster, level == 1 ? settings.lod1TargetTriangles
+                                                                   : settings.lod2TargetTriangles);
+                    proxy.lodLevel = static_cast<HLODLevel>(level);
+                    proxy.proxyId = cluster.clusterId * 10 + level;
+                    if (!proxy.mesh.indices.empty())
+                    {
+                        cluster.hasProxyGeometry = true;
+                        cluster.triangleCounts[level] = proxy.mesh.triangleCount;
+                        m_proxies.push_back(std::move(proxy));
+                    }
+                    else
+                    {
+                        cluster.triangleCounts[level] = 0;
+                    }
+                }
             }
         }
 
@@ -161,8 +235,25 @@ namespace Spark::HLOD
             proxy.proxyId = cluster.clusterId * 10 + 1;
             proxy.sourceClusterId = cluster.clusterId;
             proxy.lodLevel = (targetTriCount <= m_settings.lod2TargetTriangles) ? HLODLevel::LOD2 : HLODLevel::LOD1;
+            // Preserve the legacy metadata-only query for callers without mesh input.
+            // Empty geometry is never registered as a renderable proxy by GenerateProxies.
             proxy.vertexCount = targetTriCount;
-            proxy.indexCount = targetTriCount * 3;
+            proxy.indexCount = targetTriCount > std::numeric_limits<uint32_t>::max() / 3 ? 0 : targetTriCount * 3;
+            if (cluster.clusterId > 0 && cluster.clusterId <= m_mergedMeshes.size())
+            {
+                const auto& source = m_mergedMeshes[cluster.clusterId - 1];
+                if (!source.indices.empty())
+                {
+                    const float ratio = std::isfinite(m_settings.targetReductionRatio)
+                                            ? std::clamp(m_settings.targetReductionRatio, 0.0f, 1.0f)
+                                            : 0.5f;
+                    const auto ratioTarget = static_cast<uint32_t>(
+                        std::max(1.0, std::floor(static_cast<double>(source.triangleCount) * ratio)));
+                    proxy.mesh = Detail::Simplify(source, std::min(targetTriCount, ratioTarget));
+                    proxy.vertexCount = static_cast<uint32_t>(proxy.mesh.vertices.size());
+                    proxy.indexCount = static_cast<uint32_t>(proxy.mesh.indices.size());
+                }
+            }
             return proxy;
         }
 
@@ -186,6 +277,51 @@ namespace Spark::HLOD
         const std::vector<HLODProxy>& GetProxies() const { return m_proxies; }
 
       private:
+        static bool AppendMesh(HLODProxyMesh& merged, const EntityEntry& entity)
+        {
+            if (entity.vertices.empty() || entity.indices.empty() || (entity.indices.size() % 3) != 0 ||
+                entity.vertices.size() > std::numeric_limits<uint32_t>::max() - merged.vertices.size())
+            {
+                return false;
+            }
+            for (const auto& vertex : entity.vertices)
+            {
+                if (!Detail::IsFinite(vertex.position + entity.position) || !Detail::IsFinite(vertex.normal) ||
+                    !std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y))
+                {
+                    return false;
+                }
+            }
+            for (const auto index : entity.indices)
+            {
+                if (index >= entity.vertices.size())
+                {
+                    return false;
+                }
+            }
+            const auto offset = static_cast<uint32_t>(merged.vertices.size());
+            const auto previousIndices = merged.indices.size();
+            for (const auto& vertex : entity.vertices)
+            {
+                auto transformed = vertex;
+                transformed.position = vertex.position + entity.position;
+                merged.vertices.push_back(transformed);
+            }
+            for (size_t i = 0; i + 2 < entity.indices.size(); i += 3)
+            {
+                const auto a = entity.indices[i];
+                const auto b = entity.indices[i + 1];
+                const auto c = entity.indices[i + 2];
+                if (Detail::IsTriangleValid(merged.vertices[offset + a].position, merged.vertices[offset + b].position,
+                                            merged.vertices[offset + c].position))
+                {
+                    merged.indices.insert(merged.indices.end(), {offset + a, offset + b, offset + c});
+                }
+            }
+            return merged.indices.size() > previousIndices;
+        }
+
+        std::vector<HLODProxyMesh> m_mergedMeshes;
         std::vector<HLODCluster> m_clusters;
         std::vector<HLODProxy> m_proxies;
         HLODBuildSettings m_settings;
@@ -226,7 +362,7 @@ namespace Spark::HLOD
         /// @brief Create the grid over the given world bounds with given cell size
         void Initialize(const WorldBounds& bounds, float cellSize)
         {
-            if (cellSize <= 0.0f)
+            if (!std::isfinite(cellSize) || cellSize <= 0.0f)
             {
                 SPARK_LOG_ERROR(Spark::LogCategory::Scene,
                                 "WorldPartitionGrid::Initialize: cellSize must be > 0 (got %f), defaulting to 256",
@@ -242,6 +378,7 @@ namespace Spark::HLOD
             }
             m_bounds = bounds;
             m_cellSize = cellSize;
+            m_loadedCells.clear();
             m_cells.clear();
             m_entityToCell.clear();
         }
@@ -251,6 +388,13 @@ namespace Spark::HLOD
         {
             auto [cx, cz] = PositionToCell(position);
             uint64_t key = CellKey(cx, cz);
+
+            if (auto previous = m_entityToCell.find(entityId); previous != m_entityToCell.end())
+            {
+                if (previous->second == key)
+                    return;
+                RemoveEntity(entityId);
+            }
 
             auto it = m_cells.find(key);
             if (it == m_cells.end())
@@ -333,7 +477,7 @@ namespace Spark::HLOD
         /// @brief Change the grid cell size (clears all cells)
         void SetCellSize(float cellSize)
         {
-            m_cellSize = cellSize;
+            m_cellSize = std::isfinite(cellSize) && cellSize > 0.0f ? cellSize : 256.0f;
             m_cells.clear();
             m_entityToCell.clear();
             m_loadedCells.clear();
@@ -345,8 +489,8 @@ namespace Spark::HLOD
       private:
         std::pair<int32_t, int32_t> PositionToCell(const Vec3& pos) const
         {
-            int32_t cx = static_cast<int32_t>(std::floor((pos.x - m_bounds.min.x) / m_cellSize));
-            int32_t cz = static_cast<int32_t>(std::floor((pos.z - m_bounds.min.z) / m_cellSize));
+            int32_t cx = Detail::CellCoordinate(static_cast<double>(pos.x) - m_bounds.min.x, m_cellSize);
+            int32_t cz = Detail::CellCoordinate(static_cast<double>(pos.z) - m_bounds.min.z, m_cellSize);
             return {cx, cz};
         }
 
@@ -363,7 +507,9 @@ namespace Spark::HLOD
         std::vector<const WorldPartitionCell*> m_loadedCells;
     };
 
-    /// @brief Singleton managing HLOD generation and world-partition streaming
+    /// @brief Game-thread singleton owning cluster/proxy data and non-owning ECS entity bindings.
+    /// BuildHLOD copies geometry and allocates. UpdateVisibility performs linear scans without allocations.
+    /// Renderer upload and entity lifetimes remain owned by the caller.
     class HLODSystem
     {
       public:
@@ -392,12 +538,17 @@ namespace Spark::HLOD
             }
             m_lastViewerPosition = viewerPosition;
             m_grid.UpdateStreaming(viewerPosition, m_loadRadius, m_unloadRadius);
+            UpdateVisibility(viewerPosition);
         }
 
         /// @brief Shut down and release all HLOD and partition data
         void Shutdown()
         {
             m_clusters.clear();
+            m_proxies.clear();
+            m_proxyEntities.clear();
+            m_hlodHiddenEntities.clear();
+            m_builder = HLODBuilder{};
             m_grid = WorldPartitionGrid{};
             m_initialized = false;
         }
@@ -406,9 +557,121 @@ namespace Spark::HLOD
         void BuildHLOD(const HLODBuildSettings& settings)
         {
             m_buildSettings = settings;
+            if (!m_builder.HasProxySettings(settings))
+            {
+                m_builder.GenerateProxies(settings);
+            }
             m_clusters = m_builder.GetClusters();
+            m_proxies = m_builder.GetProxies();
+            m_proxyEntities.clear();
+            m_hlodHiddenEntities.clear();
+            size_t totalSourceEntities = 0;
+            for (const auto& cluster : m_clusters)
+            {
+                totalSourceEntities += cluster.sourceEntities.size();
+            }
+            m_hlodHiddenEntities.reserve(totalSourceEntities);
             SPARK_LOG_INFO(Spark::LogCategory::Scene, "HLODSystem: built HLOD with %zu clusters", m_clusters.size());
         }
+
+        /// @brief Bind a caller-owned render entity after uploading a generated proxy mesh.
+        /// Game-thread only. Binding can allocate. The full EnTT entity value preserves its generation.
+        bool BindProxyEntity(uint32_t clusterId, EntityID entity)
+        {
+            if (std::none_of(m_clusters.begin(), m_clusters.end(),
+                             [clusterId](const auto& c) { return c.clusterId == clusterId; }))
+            {
+                return false;
+            }
+            m_proxyEntities[clusterId] = entity;
+            return true;
+        }
+
+        bool BindProxyEntity(uint32_t clusterId, entt::entity entity)
+        {
+            return BindProxyEntity(clusterId, entt::to_integral(entity));
+        }
+
+        /// @brief Allocation-free game-thread visibility update with a symmetric distance band.
+        /// Only clusters with generated geometry can enter proxy mode.
+        void UpdateVisibility(const Vec3& viewerPosition)
+        {
+            if (!Detail::IsFinite(viewerPosition))
+            {
+                return;
+            }
+            const float distance =
+                std::isfinite(m_buildSettings.lodDistance) ? std::max(0.0f, m_buildSettings.lodDistance) : 100.0f;
+            const float halfBand = std::isfinite(m_buildSettings.hysteresis)
+                                       ? std::clamp(m_buildSettings.hysteresis, 0.0f, 1.0f) * 0.5f
+                                       : 0.05f;
+            for (auto& cluster : m_clusters)
+            {
+                const float threshold = distance * (cluster.proxyVisible ? 1.0f - halfBand : 1.0f + halfBand);
+                const double x = static_cast<double>(viewerPosition.x) - cluster.center.x;
+                const double y = static_cast<double>(viewerPosition.y) - cluster.center.y;
+                const double z = static_cast<double>(viewerPosition.z) - cluster.center.z;
+                cluster.proxyVisible =
+                    cluster.hasProxyGeometry && x * x + y * y + z * z > static_cast<double>(threshold) * threshold;
+                cluster.lodLevel = cluster.proxyVisible ? HLODLevel::LOD1 : HLODLevel::LOD0;
+            }
+        }
+
+        /// @brief Apply visibility to live ECS renderers. Caller owns mesh upload and proxy lifetime.
+        /// Game-thread only, no allocation. Missing or destroyed proxies keep source renderers visible.
+        void UpdateVisibility(::World& world, const Vec3& viewerPosition)
+        {
+            UpdateVisibility(viewerPosition);
+            auto& registry = world.GetRegistry();
+            for (auto& cluster : m_clusters)
+            {
+                MeshRenderer* proxyRenderer = nullptr;
+                const auto bound = m_proxyEntities.find(cluster.clusterId);
+                if (bound != m_proxyEntities.end())
+                {
+                    const auto entity = static_cast<entt::entity>(bound->second);
+                    if (registry.valid(entity))
+                    {
+                        proxyRenderer = registry.try_get<MeshRenderer>(entity);
+                    }
+                }
+                const bool useProxy = cluster.proxyVisible && proxyRenderer != nullptr;
+                if (proxyRenderer)
+                {
+                    proxyRenderer->visible = useProxy;
+                }
+                for (const auto id : cluster.sourceEntities)
+                {
+                    const auto entity = static_cast<entt::entity>(id);
+                    if (!registry.valid(entity))
+                    {
+                        m_hlodHiddenEntities.erase(id);
+                        continue;
+                    }
+                    auto* renderer = registry.try_get<MeshRenderer>(entity);
+                    if (!renderer)
+                    {
+                        m_hlodHiddenEntities.erase(id);
+                        continue;
+                    }
+                    if (useProxy)
+                    {
+                        if (renderer->visible)
+                        {
+                            renderer->visible = false;
+                            m_hlodHiddenEntities.insert(id);
+                        }
+                    }
+                    else if (m_hlodHiddenEntities.erase(id) > 0)
+                    {
+                        renderer->visible = true;
+                    }
+                }
+            }
+        }
+
+        const std::vector<HLODCluster>& GetClusters() const { return m_clusters; }
+        const std::vector<HLODProxy>& GetProxies() const { return m_proxies; }
 
         /// @brief Get clusters visible from a position within a view distance
         std::vector<const HLODCluster*> GetVisibleClusters(const Vec3& viewerPos, float viewDistance) const
@@ -462,6 +725,9 @@ namespace Spark::HLOD
         HLODBuilder m_builder;
         WorldPartitionGrid m_grid;
         std::vector<HLODCluster> m_clusters;
+        std::vector<HLODProxy> m_proxies;
+        std::unordered_map<uint32_t, EntityID> m_proxyEntities;
+        std::unordered_set<EntityID> m_hlodHiddenEntities;
         HLODBuildSettings m_buildSettings;
         Vec3 m_lastViewerPosition;
         float m_loadRadius = 1000.0f;

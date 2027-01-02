@@ -42,7 +42,9 @@ are not resolvable and are skipped rather than guessed.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import functools
+import os
 import re
 import shlex
 import sys
@@ -133,23 +135,27 @@ class _DocumentState:
 
 def documented_markdown(root: Path = REPO_ROOT) -> list[Path]:
     """The Markdown documents whose build commands are checked, in stable order."""
-    paths: set[Path] = set(root.glob(DOCUMENT_ROOT_GLOB))
-    paths.update(root / relative for relative in DOCUMENT_FILES)
-    paths = {path for path in paths if path.is_file() and not path.is_symlink()}
-    for relative in DOCUMENT_ROOTS:
-        base = root / relative
-        if not base.is_dir():
-            continue
-        for candidate in base.rglob("*.md"):
-            if candidate.is_file() and not candidate.is_symlink():
-                paths.add(candidate)
-    selected = []
-    for path in paths:
-        posix = path.relative_to(root).as_posix()
-        if any(posix == prefix or posix.startswith(prefix) for prefix in EXCLUDED_PREFIXES):
-            continue
-        selected.append(path)
-    return sorted(selected, key=lambda path: path.relative_to(root).as_posix())
+    paths: dict[Path, str] = {}
+    for path in (*root.glob(DOCUMENT_ROOT_GLOB), *(root / name for name in DOCUMENT_FILES)):
+        relative = path.relative_to(root).as_posix()
+        if not relative.startswith(EXCLUDED_PREFIXES) and path.is_file() and not path.is_symlink():
+            paths[path] = relative
+
+    # Enumerate afresh, but prune already-excluded subtrees before walking generated
+    # documents. Carry each repository-relative spelling through to the stable sort.
+    pending = [(root / name, name) for name in DOCUMENT_ROOTS if (root / name).is_dir()]
+    while pending:
+        directory, prefix = pending.pop()
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                relative = f"{prefix}/{entry.name}"
+                if entry.is_dir(follow_symlinks=False):
+                    if not (relative + "/").startswith(EXCLUDED_PREFIXES):
+                        pending.append((directory / entry.name, relative))
+                elif (fnmatch.fnmatch(entry.name, "*.md") and not relative.startswith(EXCLUDED_PREFIXES)
+                      and not entry.is_symlink() and entry.is_file()):
+                    paths[directory / entry.name] = relative
+    return sorted(paths, key=paths.__getitem__)
 
 
 @dataclass(frozen=True)
@@ -185,6 +191,19 @@ def _join_continuations(body: list[tuple[int, str]]) -> tuple[tuple[int, str], .
 
 def command_blocks(text: str) -> list[CommandBlock]:
     """Fenced shell blocks and inline ``cmake``/``ctest``/``cpack`` code spans, in document order."""
+    # Only immutable syntax is reusable. The caller still reads stable bytes, constructs a
+    # fresh checker and evaluates each command against its current presets and selectors.
+    if len(text) > 64 * 1024:
+        return list(_parse_blocks(text, frozenset(SHELL_LANGUAGES)))
+    return list(_cached_blocks(text, frozenset(SHELL_LANGUAGES)))
+
+
+@functools.lru_cache(maxsize=512)
+def _cached_blocks(text: str, languages: frozenset[str]) -> tuple[CommandBlock, ...]:
+    return _parse_blocks(text, languages)
+
+
+def _parse_blocks(text: str, languages: frozenset[str]) -> tuple[CommandBlock, ...]:
     blocks: list[CommandBlock] = []
     lines = text.splitlines()
     index = 0
@@ -210,11 +229,11 @@ def command_blocks(text: str) -> list[CommandBlock]:
             body.append((index + 1, lines[index]))
             index += 1
         index += 1
-        if language in SHELL_LANGUAGES:
+        if language in languages:
             commands = _join_continuations(body)
             if commands:
                 blocks.append(CommandBlock(language, commands))
-    return blocks
+    return tuple(blocks)
 
 
 def _segments(line: str) -> list[list[str]]:

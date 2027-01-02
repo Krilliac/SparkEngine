@@ -6,9 +6,11 @@ cmake_minimum_required(VERSION 3.25)
 # SparkGameFPS compiles as a shared library (DLL on Windows, .so on Linux)
 # that the SparkEngine executable loads at runtime via ModuleManager.
 #
-# This CMakeLists.txt can be used in two ways:
+# This CMakeLists.txt can be used in three ways:
 #   1. As a subdirectory of the main SparkEngine build (typical dev workflow)
-#   2. Standalone: generates its own solution files independently
+#   2. Standalone with the installed SDK (no engine source checkout)
+#      cmake -B build -DCMAKE_PREFIX_PATH=<installed-sdk-prefix>
+#   3. Standalone with an engine source tree
 #      cmake -B build -DSPARK_ENGINE_DIR=<path-to-engine>
 #
 # Similar to how Unreal Engine game projects generate their own solution
@@ -27,11 +29,22 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(SPARK_GAME_FPS_STANDALONE AND (DEFINED SparkEngine_DIR OR NOT SPARK_ENGINE_DIR))
+    find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
+    include(cmake/InstalledFPS.cmake)
+    spark_add_installed_fps()
+    return()
+endif()
+
 # ---------------------------------------------------------------------
-# Standalone mode: locate SparkEngine
+# Unified pure-SDK build path (in-tree and -DSPARK_ENGINE_DIR standalone)
+#
+# Both modes compile all FPS sources strictly through spark_add_installed_fps()
+# against the isolated SparkSDK/Include headers and link via
+# spark_add_game_module() (Spark::SparkRuntime on Windows, Spark::SparkPublicSDK
+# on POSIX) with zero SparkEngine/Source or private third-party linkage.
 # ---------------------------------------------------------------------
 if(SPARK_GAME_FPS_STANDALONE)
-    # User must provide the engine path, or we assume it's the parent directory
     if(NOT SPARK_ENGINE_DIR)
         set(SPARK_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH
             "Path to SparkEngine root directory")
@@ -39,7 +52,6 @@ if(SPARK_GAME_FPS_STANDALONE)
 
     message(STATUS "SparkGameFPS standalone build - Engine at: ${SPARK_ENGINE_DIR}")
 
-    # Output directories
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
@@ -51,7 +63,6 @@ if(SPARK_GAME_FPS_STANDALONE)
         set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_${CONFIG_UPPER} ${CMAKE_BINARY_DIR}/lib)
     endforeach()
 
-    # Compiler settings for standalone
     if(MSVC)
         set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
         add_compile_options(/W3 /MP /bigobj /wd4005 /wd4996 /wd4244 /wd4267)
@@ -60,154 +71,53 @@ if(SPARK_GAME_FPS_STANDALONE)
         add_compile_options(-Wall -Wextra -Wno-unused-parameter -fPIC)
     endif()
 
-    # Third-party include directories
-    set(THIRDPARTY_INCLUDE_DIRS "")
-    if(EXISTS "${SPARK_ENGINE_DIR}/ThirdParty/ECS/entt/single_include")
-        list(APPEND THIRDPARTY_INCLUDE_DIRS "${SPARK_ENGINE_DIR}/ThirdParty/ECS/entt/single_include")
+    set(SPARK_ENGINE_INCLUDE_DIR "${SPARK_ENGINE_DIR}/SparkSDK/Include")
+    if(NOT TARGET Spark::SparkPublicSDK AND NOT TARGET SparkPublicSDK)
+        add_library(SparkPublicSDK INTERFACE)
+        target_include_directories(SparkPublicSDK INTERFACE "${SPARK_ENGINE_INCLUDE_DIR}")
+        target_compile_features(SparkPublicSDK INTERFACE cxx_std_23)
+        if(APPLE)
+            target_link_options(SparkPublicSDK INTERFACE "LINKER:-undefined,dynamic_lookup")
+        endif()
     endif()
-    if(EXISTS "${SPARK_ENGINE_DIR}/ThirdParty/UI/imgui")
-        list(APPEND THIRDPARTY_INCLUDE_DIRS "${SPARK_ENGINE_DIR}/ThirdParty/UI/imgui")
-    endif()
-
-    set(ENGINE_SOURCE_DIR "${SPARK_ENGINE_DIR}/SparkEngine/Source")
+    set(SPARK_ENGINE_LIBRARIES SparkPublicSDK)
 else()
-    # Sub-project mode: engine source dir is relative to root
-    set(ENGINE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/SparkEngine/Source")
+    set(SPARK_ENGINE_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/SparkSDK/Include")
+    if(WIN32)
+        set(SPARK_ENGINE_LIBRARIES SparkRuntime)
+    else()
+        set(SPARK_ENGINE_LIBRARIES SparkPublicSDK)
+    endif()
 endif()
 
-# ---------------------------------------------------------------------
-# Collect SparkGameFPS source files
-# ---------------------------------------------------------------------
+if(NOT COMMAND spark_add_game_module)
+    include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/SparkGameModule.cmake")
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/InstalledFPS.cmake")
+spark_add_installed_fps(OBJECTS_ONLY)
+
+# Top-level module target declaration so build-matrix inventory sees SparkGameFPS
+# as a concrete shared_library target while object compilation remains isolated in
+# SparkGameFPSObjects (public SDK headers only).
+spark_add_game_module(SparkGameFPS $<TARGET_OBJECTS:SparkGameFPSObjects>)
+
+# Negative boundary guard: ensure SparkGameFPS never inherits SparkEngine/Source.
+get_target_property(_fps_target_includes SparkGameFPS INCLUDE_DIRECTORIES)
+foreach(_inc IN LISTS _fps_target_includes)
+    if(_inc MATCHES "SparkEngine/Source" OR _inc MATCHES "include/SparkEngine")
+        message(FATAL_ERROR
+            "SparkGameFPS must link only the public SDK; private engine include path leaked: ${_inc}")
+    endif()
+endforeach()
+
+# Collect sources for IDE source_group organization only (compilation uses SparkGameFPSObjects).
 file(GLOB_RECURSE SPARK_GAME_FPS_SOURCES
     CONFIGURE_DEPENDS
     "Source/*.cpp"
     "Source/*.h"
     "Source/*.hpp"
 )
-spark_exclude_sources_matching(SPARK_GAME_FPS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}" ".*[Tt]est.*")
-spark_exclude_sources_matching(SPARK_GAME_FPS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}" ".*[Ee]xample.*")
-
-# ---------------------------------------------------------------------
-# Create the game as a SHARED library (DLL)
-# ---------------------------------------------------------------------
-add_library(SparkGameFPS SHARED ${SPARK_GAME_FPS_SOURCES})
-
-if(NOT COMMAND spark_configure_module_abi)
-    include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/SparkGameModule.cmake")
-endif()
-spark_configure_module_abi(SparkGameFPS)
-
-# Mark this as a game DLL so SPARK_GAME_API and SPARK_MODULE_API export symbols
-target_compile_definitions(SparkGameFPS PRIVATE SPARK_GAME_DLL SPARK_MODULE_DLL)
-
-# ---------------------------------------------------------------------
-# Link against SparkEngineLib static library (when built as sub-project)
-# SparkEngineLib contains all engine systems; SparkEngine is the exe host.
-# In standalone mode, the game must provide its own engine lib path.
-# ---------------------------------------------------------------------
-if(NOT SPARK_GAME_FPS_STANDALONE AND TARGET SparkEngineLib)
-    if(WIN32)
-        target_link_libraries(SparkGameFPS PRIVATE SparkEngineLib)
-    elseif(TARGET SparkEngineInterface)
-        # Headers + defines only; symbols resolve from exe via ENABLE_EXPORTS
-        target_link_libraries(SparkGameFPS PRIVATE SparkEngineInterface)
-    endif()
-endif()
-
-# ---------------------------------------------------------------------
-# Include directories
-# ---------------------------------------------------------------------
-# SparkSDK includes (new module system headers)
-if(SPARK_GAME_FPS_STANDALONE)
-    set(SPARK_SDK_INCLUDE_DIR "${SPARK_ENGINE_DIR}/SparkSDK/Include")
-else()
-    set(SPARK_SDK_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/SparkSDK/Include")
-endif()
-
-target_include_directories(SparkGameFPS PRIVATE
-    "Source"
-    "${ENGINE_SOURCE_DIR}"
-    "${SPARK_SDK_INCLUDE_DIR}"
-    ${THIRDPARTY_INCLUDE_DIRS}
-)
-
-# ---------------------------------------------------------------------
-# Platform-specific libraries
-# ---------------------------------------------------------------------
-if(WIN32)
-    target_link_libraries(SparkGameFPS PRIVATE
-        d3d11 dxgi d3dcompiler dxguid
-        kernel32 user32 gdi32 winspool
-        shell32 comdlg32 advapi32
-        ole32 oleaut32 uuid
-        winmm
-        $<$<BOOL:${ENABLE_NETWORKING}>:ws2_32>
-        $<$<BOOL:${ENABLE_NETWORKING}>:wsock32>
-        $<$<BOOL:${ENABLE_NETWORKING}>:crypt32>
-        $<$<BOOL:${ENABLE_NETWORKING}>:wldap32>
-        $<$<BOOL:${ENABLE_NETWORKING}>:normaliz>
-    )
-
-    target_compile_definitions(SparkGameFPS PRIVATE
-        WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS SPARK_PLATFORM_WINDOWS
-    )
-else()
-    find_package(Threads REQUIRED)
-    target_link_libraries(SparkGameFPS PRIVATE
-        Threads::Threads
-        ${CMAKE_DL_LIBS}
-    )
-    if(APPLE)
-        target_compile_definitions(SparkGameFPS PRIVATE SPARK_PLATFORM_MACOS)
-    else()
-        target_compile_definitions(SparkGameFPS PRIVATE SPARK_PLATFORM_LINUX)
-    endif()
-endif()
-
-if(MSVC)
-    target_link_libraries(SparkGameFPS PRIVATE legacy_stdio_definitions)
-endif()
-
-# On Linux, static third-party libs resolve from the exe (ENABLE_EXPORTS)
-if(WIN32)
-    # Link Jolt Physics if available
-    if(TARGET Jolt)
-        target_link_libraries(SparkGameFPS PRIVATE Jolt)
-    endif()
-
-    # Link third-party libraries
-    if(TARGET miniz)
-        target_link_libraries(SparkGameFPS PRIVATE miniz)
-    endif()
-    if(TARGET tinyobjloader)
-        target_link_libraries(SparkGameFPS PRIVATE tinyobjloader)
-    endif()
-endif()
-
-# Vulkan backend
-if(SPARK_VULKAN_AVAILABLE)
-    target_compile_definitions(SparkGameFPS PRIVATE SPARK_VULKAN_SUPPORT)
-    if(Vulkan_FOUND)
-        target_link_libraries(SparkGameFPS PRIVATE Vulkan::Vulkan)
-    else()
-        target_include_directories(SparkGameFPS PRIVATE ${Vulkan_INCLUDE_DIR})
-        target_link_libraries(SparkGameFPS PRIVATE ${Vulkan_LIBRARY})
-    endif()
-endif()
-
-# OpenGL backend
-if(SPARK_OPENGL_AVAILABLE)
-    target_compile_definitions(SparkGameFPS PRIVATE SPARK_OPENGL_SUPPORT)
-    target_link_libraries(SparkGameFPS PRIVATE OpenGL::GL)
-    if(TARGET glad)
-        target_link_libraries(SparkGameFPS PRIVATE glad)
-    endif()
-endif()
-
-# Apply feature definitions (inherited from root CMakeLists.txt via FEATURE_DEFINITIONS)
-if(FEATURE_DEFINITIONS)
-    target_compile_definitions(SparkGameFPS PRIVATE ${FEATURE_DEFINITIONS})
-endif()
 
 # ---------------------------------------------------------------------
 # Post-build: Copy the game DLL next to the engine executable
@@ -221,17 +131,17 @@ endif()
 # ---------------------------------------------------------------------
 spark_stage_game_module_content(SparkGameFPS DIRECTORIES Shaders Assets)
 
-# Copy the shared model and scene assets the FPS module loads
+# In-tree builds use SparkRuntimeContent. Standalone builds stage their own assets.
 set(ASSET_ROOT "${CMAKE_SOURCE_DIR}")
 if(SPARK_GAME_FPS_STANDALONE)
     set(ASSET_ROOT "${SPARK_ENGINE_DIR}")
 endif()
 
-if(EXISTS "${ASSET_ROOT}/Assets/Models")
+if(SPARK_GAME_FPS_STANDALONE AND EXISTS "${ASSET_ROOT}/Assets/Models")
     spark_stage_game_module_content(SparkGameFPS COPY_DIRECTORIES "${ASSET_ROOT}/Assets/Models" Assets/Models)
 endif()
 
-if(EXISTS "${ASSET_ROOT}/Assets/Scenes")
+if(SPARK_GAME_FPS_STANDALONE AND EXISTS "${ASSET_ROOT}/Assets/Scenes")
     spark_stage_game_module_content(SparkGameFPS COPY_DIRECTORIES "${ASSET_ROOT}/Assets/Scenes" Assets/Scenes)
 endif()
 

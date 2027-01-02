@@ -13,10 +13,10 @@
 #include "Net/TFRepProtocol.h" // QuantAim::WrapPi
 #include "World/TFWorldSetup.h"
 
-#include "Camera/SparkEngineCamera.h"
-#include "Core/Platform.h"
-#include "Input/InputManager.h"
-#include "Physics/PhysicsSystem.h"
+#include <Spark/SparkEngineCamera.h>
+#include <Spark/NativeTypes.h>
+#include <Spark/NativeInput.h>
+#include <Spark/NativePhysics.h>
 #include "Spark/IEngineContext.h"
 
 #include <algorithm>
@@ -101,7 +101,7 @@ namespace Terrafront
         // Wall pullback — only with a live Jolt world (GetJoltSystem probe: the
         // no-Jolt stub hands out valid dummies, so a null-check is not enough).
         ::PhysicsSystem* phys = m_ctx->engine ? m_ctx->engine->GetPhysics() : nullptr;
-        if (phys && phys->GetJoltSystem())
+        if (phys && Spark::NativePhysics(*phys).HasJoltBackend())
         {
             const float rx = desired[0] - eye[0];
             const float ry = desired[1] - eye[1];
@@ -111,7 +111,8 @@ namespace Terrafront
             {
                 const DirectX::XMFLOAT3 origin{eye[0], eye[1], eye[2]};
                 const DirectX::XMFLOAT3 dir{rx / rlen, ry / rlen, rz / rlen};
-                const RaycastHit hit = phys->RaycastFiltered(origin, dir, rlen, CollisionLayers::MovementMask);
+                const Spark::NativeRaycastHit hit = Spark::NativePhysics(*phys).RaycastFiltered(
+                    origin, dir, rlen, Spark::NativeCollisionLayers::MovementMask);
                 if (hit.hasHit)
                 {
                     const float travel = std::max(kTFSpectMinPullbackM, hit.distance - kTFSpectWallSkinM);
@@ -169,10 +170,11 @@ namespace Terrafront
         InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
         if (input && !inputBlocked)
         {
+            const Spark::NativeInput controls(*input);
             // Hold-RMB drag look (cursor stays free for the DEPLOY/MAP buttons).
-            if (input->IsMouseButtonDown(1) && !m_uiWantsMouse)
+            if (controls.IsMouseButtonDown(1) && !m_uiWantsMouse)
             {
-                const auto [mdx, mdy] = input->GetMouseDelta();
+                const auto [mdx, mdy] = controls.GetMouseDelta();
                 if (mdx != 0)
                     cam.Yaw(static_cast<float>(mdx) * kMouseSens);
                 if (mdy != 0)
@@ -182,13 +184,13 @@ namespace Terrafront
             // W/S along the view direction, A/D horizontal strafe. SPACE stays
             // the HUD's deploy key and M the map key — deliberately untouched.
             float mf = 0.0f, mr = 0.0f;
-            if (input->IsKeyDown('W'))
+            if (controls.IsKeyDown('W'))
                 mf += 1.0f;
-            if (input->IsKeyDown('S'))
+            if (controls.IsKeyDown('S'))
                 mf -= 1.0f;
-            if (input->IsKeyDown('D'))
+            if (controls.IsKeyDown('D'))
                 mr += 1.0f;
-            if (input->IsKeyDown('A'))
+            if (controls.IsKeyDown('A'))
                 mr -= 1.0f;
             if (mf != 0.0f || mr != 0.0f)
             {

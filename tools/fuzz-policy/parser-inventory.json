@@ -823,7 +823,8 @@
       "description": "Shared strict JSON helper layer.",
       "trust_boundary": "untrusted-file",
       "source_files": [
-        "SparkEngine/Source/Utils/JsonUtils.h"
+        "SparkEngine/Source/Utils/JsonUtils.h",
+        "SparkSDK/Include/Spark/JsonUtils.h"
       ],
       "formats": [
         ".json"
@@ -890,7 +891,8 @@
       "description": "Standalone shader source compiler input reader.",
       "trust_boundary": "untrusted-file",
       "source_files": [
-        "SparkShaderCompiler/src/main.cpp"
+        "SparkShaderCompiler/src/main.cpp",
+        "SparkShaderCompiler/src/OfflineShaderCompiler.h"
       ],
       "formats": [
         ".hlsl",
@@ -970,6 +972,30 @@
         "entry_symbol": "Spark::AssetPipeline::CookAssets",
         "binding_source": "FuzzerTests/FuzzAssetCookerProduction.cpp",
         "harness_entry_symbol": "SparkFuzzCookAssetTree"
+      }
+    },
+    {
+      "id": "asset-cooker-format-processors",
+      "description": "Asset cooker texture (PNG/BMP/TGA/HDR/RGBA) and mesh (OBJ/glTF/GLB) format processors.",
+      "trust_boundary": "untrusted-file",
+      "source_files": [
+        "SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp",
+        "SparkAssetPipelineCore/src/TextureImage.cpp"
+      ],
+      "formats": [
+        ".obj",
+        ".gltf",
+        ".glb",
+        ".png",
+        ".bmp",
+        ".tga",
+        ".hdr",
+        ".rgba"
+      ],
+      "status": "blocked",
+      "blocker": {
+        "reason": "No production-entry-point fuzz harness and bounded seed corpus are committed for non-passthrough texture and mesh cook processors.",
+        "ticket": "SEC-120"
       }
     },
     {
@@ -1760,6 +1786,7 @@
       "trust_boundary": "untrusted-file",
       "source_files": [
         "GameModules/SparkGameMMOFPS/Source/Data/TFDataTables.cpp",
+        "GameModules/SparkGameMMOFPS/Source/Data/TFDataTablesInternal.h",
         "GameModules/SparkGameMMOFPS/Source/Data/TFDataTablesParseRoster.cpp"
       ],
       "formats": [
@@ -1918,10 +1945,12 @@
     },
     {
       "id": "editor-obj-lod-loader",
-      "description": "Editor OBJ mesh loader used for LOD generation.",
+      "description": "Editor OBJ mesh loader used for LOD generation and selected mesh bounds.",
       "trust_boundary": "untrusted-file",
       "source_files": [
-        "SparkEditor/Source/AssetPipeline/AssetProcessors.cpp"
+        "SparkEditor/Source/AssetPipeline/AssetProcessors.cpp",
+        "SparkEditor/Source/AssetPipeline/ObjMeshLoader.h",
+        "SparkEditor/Source/Panels/SceneSelection.h"
       ],
       "formats": [
         ".obj"
@@ -1969,7 +1998,8 @@
       "description": "Binary world/tile streaming file reader.",
       "trust_boundary": "untrusted-file",
       "source_files": [
-        "SparkEditor/Source/LevelStreaming/LevelStreamingSystem.cpp"
+        "SparkEditor/Source/LevelStreaming/LevelStreamingSystem.cpp",
+        "SparkEditor/Source/LevelStreaming/StreamingTileIO.h"
       ],
       "formats": [
         "world",
@@ -2944,21 +2974,48 @@
         "binding_source": "FuzzerTests/FuzzMaterialEditorFilesProduction.cpp",
         "harness_entry_symbol": "SparkFuzzParseMaterialEditorFiles"
       }
+    },
+    {
+      "id": "editor-capture-wav",
+      "description": "PCM WAV reader for project audio cues mixed into a cinematic recording.",
+      "trust_boundary": "untrusted-file",
+      "source_files": [
+        "SparkEditor/Source/Capture/CaptureAudio.cpp"
+      ],
+      "formats": [
+        ".wav"
+      ],
+      "status": "blocked",
+      "blocker": {
+        "reason": "No production-entry-point fuzz harness and bounded seed corpus are committed.",
+        "ticket": "SEC-120"
+      }
+    },
+    {
+      "id": "editor-asset-preview",
+      "description": "Selection preview reads project images and extracts wireframe attributes and indices from glTF buffers.",
+      "trust_boundary": "untrusted-file",
+      "source_files": [
+        "SparkEditor/Source/Panels/AssetBrowserPreview.h"
+      ],
+      "formats": [
+        ".gltf",
+        ".glb",
+        ".obj",
+        ".png",
+        ".hdr",
+        ".bmp",
+        ".tga"
+      ],
+      "status": "blocked",
+      "blocker": {
+        "reason": "No production-entry-point fuzz harness and bounded seed corpus are committed.",
+        "ticket": "SEC-120"
+      }
     }
   ],
   "deferred_candidates": [],
   "exempt_candidates": [
-    {
-      "source_file": "GameModules/SparkGame/Source/Core/ShowcaseLocalization.cpp",
-      "classification": "delegating-call-site",
-      "justification": "LoadShowcaseStrings passes the fixed kShowcaseLanguageFiles paths (Assets/Localization/SparkGame/showcase_en.json and showcase_fr.json under the content root) to the engine StringTable::LoadFromFile and LocalizationSystem::LoadLanguage, then only checks the decoded tables with HasEntry against the compiled-in key list; the file decodes no localization bytes itself, so the catalog-parsing risk stays with the localization-system record.",
-      "detected_by": [
-        "parse-entry"
-      ],
-      "delegates_to": [
-        "localization-system"
-      ]
-    },
     {
       "source_file": "GameModules/SparkGameFPS/Source/Core/HeadlessArena.cpp",
       "classification": "delegating-call-site",
@@ -2980,6 +3037,17 @@
       "delegates_to": [
         "scene-manager-text",
         "replay-system"
+      ]
+    },
+    {
+      "source_file": "GameModules/SparkGameFPS/Source/Game/FPSPalette.h",
+      "classification": "delegating-call-site",
+      "justification": "LoadOptional resolves a module asset path and passes it to Mesh::LoadFromFile. The mesh-obj-tinyobj loader decodes the OBJ data.",
+      "detected_by": [
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "mesh-obj-tinyobj"
       ]
     },
     {
@@ -3018,12 +3086,14 @@
     {
       "source_file": "GameModules/SparkGameFPS/Source/Game/ModelObject.cpp",
       "classification": "delegating-call-site",
-      "justification": "Calls Model::LoadObj with the object's model path; OBJ decoding happens in the inventoried Model loader.",
+      "justification": "ModelObject delegates OBJ decoding to Model::LoadObj for legacy models and Mesh::LoadFromFile for authored palette meshes.",
       "detected_by": [
-        "load-format-entry"
+        "load-format-entry",
+        "parse-entry"
       ],
       "delegates_to": [
-        "game-model-obj"
+        "game-model-obj",
+        "mesh-obj-tinyobj"
       ]
     },
     {
@@ -3209,14 +3279,6 @@
       ]
     },
     {
-      "source_file": "SparkAutomation/src/main.cpp",
-      "classification": "not-a-parser",
-      "justification": "QA harness that substring-searches the captured log of the engine child it launched and reads kernel-owned /proc/<pid>/stat; it extracts no fields from any user, mod, or network input.",
-      "detected_by": [
-        "stream-slurp"
-      ]
-    },
-    {
       "source_file": "SparkBuild/src/DownloadSecurity.cpp",
       "classification": "helper",
       "justification": "Streams a file through SHA-256 and compares the digest; it interprets no structure. The downloaded archive itself is the inventoried sparkbuild-archive-download boundary.",
@@ -3304,9 +3366,21 @@
     {
       "source_file": "SparkEditor/Source/Core/EditorDocument.cpp",
       "classification": "delegating-call-site",
-      "justification": "EditorDocument::Restore passes undo/redo and play-mode snapshots, produced by Spark::SerializeWorld in this same process, to Spark::DeserializeInto (ReflectedSceneSerializer) in TrustedSnapshot mode; the file decodes no scene bytes itself, so the reader risk stays with the scene-serializer record.",
+      "justification": "EditorDocument::Restore and EditorDocument::LoadFromFile forward undo/redo snapshots and scene file loads directly to Spark::DeserializeInto and Spark::LoadWorld (ReflectedSceneSerializer); the file decodes no scene bytes itself, so reader coverage stays with the scene-serializer record.",
       "detected_by": [
-        "deserialize"
+        "deserialize",
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "scene-serializer"
+      ]
+    },
+    {
+      "source_file": "SparkEditor/Source/Core/EditorDocument.h",
+      "classification": "delegating-call-site",
+      "justification": "Declares EditorDocument::LoadFromFile and SaveToFile, implemented in the inventoried EditorDocument.cpp over Spark::LoadWorld / Spark::TrySerializeWorld (scene-serializer).",
+      "detected_by": [
+        "parse-entry"
       ],
       "delegates_to": [
         "scene-serializer"
@@ -3425,14 +3499,27 @@
       ]
     },
     {
-      "source_file": "SparkEditor/Source/Panels/VisualScriptPanel.cpp",
-      "classification": "delegating-call-site",
-      "justification": "VisualScriptPanel::LoadGraph hands the chosen .vscript path to VisualScriptGraphIO::LoadFile, which size-caps the file (kMaxFileBytes) and decodes it with VisualScriptGraphIO::Parse (the fuzzed visual-script-graph record); the panel only copies the decoded nodes, connections and variables into its UI state, and its remaining props.find calls are std::map lookups on that decoded graph. The panel decodes no file bytes itself (no atoi/strtol/stoi/substr on file text, no input stream); its one std::ofstream writes the compiled .as script.",
+      "source_file": "SparkEditor/Source/Panels/StandaloneArchive.cpp",
+      "classification": "same-process-data",
+      "justification": "The exporter reads the ZIP directory it just wrote in its private staging directory to verify the entries and executable permissions. Project payload files are copied as opaque bytes.",
       "detected_by": [
-        "parse-entry"
-      ],
-      "delegates_to": [
-        "visual-script-graph"
+        "parser-like-filename"
+      ]
+    },
+    {
+      "source_file": "SparkEditor/Source/Panels/StandaloneArchive.h",
+      "classification": "not-a-parser",
+      "justification": "Declares the standalone ZIP and installer writer. The header contains no readers or decoding logic.",
+      "detected_by": [
+        "parser-like-filename"
+      ]
+    },
+    {
+      "source_file": "SparkEditor/Source/Panels/UndoHistoryCheckpoints.h",
+      "classification": "same-process-data",
+      "justification": "The checkpoint comparison reads in-memory snapshots written by TrySerializeWorld from the active document. It has no file import path.",
+      "detected_by": [
+        "json-parse"
       ]
     },
     {
@@ -3556,6 +3643,17 @@
       ]
     },
     {
+      "source_file": "SparkEngine/Source/Core/EngineSdkDiagnostics.cpp",
+      "classification": "delegating-call-site",
+      "justification": "NativeDiagnostics::ValidateStringTableKeys constructs a StringTable and calls StringTable::LoadFromFile, the inventoried localization-system parser.",
+      "detected_by": [
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "localization-system"
+      ]
+    },
+    {
       "source_file": "SparkEngine/Source/Core/FileIntegrity.cpp",
       "classification": "helper",
       "justification": "Self-contained streaming SHA-256 over file bytes before native image mapping; it hashes bytes without interpreting any structure.",
@@ -3637,6 +3735,14 @@
       "justification": "The only matches are documentation comments naming AnimationManager::LoadSkeleton; the header declares the Skeleton type only.",
       "detected_by": [
         "load-format-entry"
+      ]
+    },
+    {
+      "source_file": "SparkEngine/Source/Engine/Build/GamePackager.cpp",
+      "classification": "not-a-parser",
+      "justification": "GamePackager::CompressAssetsToPak reads already-staged asset files as raw uninterpreted byte buffers to append into SparkPakWriter::AddFile during build-time game packaging; no format structure or fields are decoded.",
+      "detected_by": [
+        "binary-stream-read"
       ]
     },
     {
@@ -3899,6 +4005,14 @@
       ]
     },
     {
+      "source_file": "SparkEngine/Source/Graphics/HybridRT/HybridRTComputeBindings.h",
+      "classification": "not-a-parser",
+      "justification": "CreateHybridRTComputeShader slurps shipped engine HLSL shader source files verbatim into RHIShaderDesc::sourceCode and hands them to the OS/driver shader compiler via IRHIDevice::CreateShader; it decodes no user, mod, package, or network input.",
+      "detected_by": [
+        "stream-slurp"
+      ]
+    },
+    {
       "source_file": "SparkEngine/Source/Graphics/Neural/NeuralFunctionApproximator.cpp",
       "classification": "delegating-call-site",
       "justification": "Loads a trained network through Neural::LoadWeights, the fuzzed neural-weights-nnw entry.",
@@ -3948,6 +4062,14 @@
       ]
     },
     {
+      "source_file": "SparkEngine/Source/Graphics/RHI/OpenGL/LinuxGLContextLoader.h",
+      "classification": "not-a-parser",
+      "justification": "Opens fixed libGL and libEGL sonames with dlopen and resolves EGL or GLX entry points with dlsym. The dynamic linker handles the library format, and this header decodes no input bytes.",
+      "detected_by": [
+        "parser-like-filename"
+      ]
+    },
+    {
       "source_file": "SparkEngine/Source/Graphics/RHI/RHIFactory.h",
       "classification": "delegating-call-site",
       "justification": "Declares LoadPrecompiledShader, implemented in the inventoried RHIFactory.cpp.",
@@ -3956,6 +4078,22 @@
       ],
       "delegates_to": [
         "rhi-shader-bytecode"
+      ]
+    },
+    {
+      "source_file": "SparkEngine/Source/Graphics/RHI/Vulkan/VulkanLoader.cpp",
+      "classification": "not-a-parser",
+      "justification": "VulkanLoader probes the OS system Vulkan loader library (LoadLibraryExW LOAD_LIBRARY_SEARCH_SYSTEM32 / dlopen) and resolves vkGetInstanceProcAddr function pointers; no file, archive, or network bytes are parsed.",
+      "detected_by": [
+        "parser-like-filename"
+      ]
+    },
+    {
+      "source_file": "SparkEngine/Source/Graphics/RHI/Vulkan/VulkanLoader.h",
+      "classification": "not-a-parser",
+      "justification": "VulkanLoader probes the OS system Vulkan loader library (LoadLibraryExW LOAD_LIBRARY_SEARCH_SYSTEM32 / dlopen) and resolves vkGetInstanceProcAddr function pointers; no file, archive, or network bytes are parsed.",
+      "detected_by": [
+        "parser-like-filename"
       ]
     },
     {
@@ -3997,17 +4135,6 @@
       ],
       "delegates_to": [
         "texture-stex-compressor"
-      ]
-    },
-    {
-      "source_file": "SparkEngine/Source/SceneManager/SceneManager.h",
-      "classification": "delegating-call-site",
-      "justification": "Declares SceneManager::LoadScene, implemented in the inventoried SceneManager.cpp; other matches are usage comments.",
-      "detected_by": [
-        "parse-entry"
-      ],
-      "delegates_to": [
-        "scene-manager-text"
       ]
     },
     {
@@ -4099,6 +4226,17 @@
       ]
     },
     {
+      "source_file": "SparkSDK/Include/Spark/IReplayService.h",
+      "classification": "delegating-call-site",
+      "justification": "Public SDK service interface declaring pure-virtual IReplayService::LoadFromFile, implemented by the inventoried ReplaySystem.",
+      "detected_by": [
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "replay-system"
+      ]
+    },
+    {
       "source_file": "SparkSDK/Include/Spark/Mesh.h",
       "classification": "delegating-call-site",
       "justification": "Installed-SDK copy of the Mesh declarations (moved from SparkEngine/Source/Graphics/Mesh.h for SDK ABI 11); declares Mesh::LoadFromFile, implemented in the inventoried MeshLinux.cpp and MeshWindows.cpp.",
@@ -4134,6 +4272,17 @@
       "justification": "SparkValidatePluginDescriptor checks fields of an in-memory C struct returned by a native plugin that is already mapped and executing in the process; no bytes are decoded.",
       "detected_by": [
         "binary-magic-compare"
+      ]
+    },
+    {
+      "source_file": "SparkSDK/Include/Spark/SceneManager.h",
+      "classification": "delegating-call-site",
+      "justification": "Public SDK header declaring SceneManager::LoadScene, implemented by the inventoried SceneManager.",
+      "detected_by": [
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "scene-manager-text"
       ]
     },
     {

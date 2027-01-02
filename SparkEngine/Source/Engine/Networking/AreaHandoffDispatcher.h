@@ -12,6 +12,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <thread>
 
 #ifdef ENABLE_NETWORKING
 namespace Spark::Net
@@ -54,8 +55,11 @@ namespace Spark::Net
         };
 
         mutable std::mutex m_mutex;
+        std::condition_variable m_callbackDone;
         std::deque<std::shared_ptr<Pending>> m_pending;
         IAreaHandoffParticipant* m_participant = nullptr;
+        size_t m_inFlightCallbacks = 0;
+        std::thread::id m_callbackThread{};
         bool m_stopped = false;
         Spark::SubscriptionHandle m_participantEvents;
         static constexpr size_t kMaxPending = 1024;

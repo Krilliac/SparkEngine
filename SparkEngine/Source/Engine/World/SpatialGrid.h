@@ -97,6 +97,9 @@ namespace Spark::World
  * Entities are assigned to cells based on their XZ position. Queries such as
  * VisitNearby() only inspect cells overlapping the search radius, making
  * spatial lookups proportional to the query area rather than total entity count.
+ * The owning game thread must serialize access. Visits allocate an entity-ID snapshot,
+ * allowing callbacks to change membership without invalidating iteration. Very large
+ * ranges scan stored cells so work is bounded by the occupied grid.
  */
     class SpatialGrid
     {
@@ -199,6 +202,9 @@ namespace Spark::World
 
       private:
         Cell& GetOrCreateCell(const CellCoord& coord);
+
+        /// Collect IDs before calling user code. Game-thread only, owns the returned allocation.
+        std::vector<entt::entity> SnapshotEntitiesInCells(const CellCoord& minCell, const CellCoord& maxCell) const;
 
         float m_cellSize;
         float m_unloadDelay;

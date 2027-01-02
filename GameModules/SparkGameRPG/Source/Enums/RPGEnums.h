@@ -61,6 +61,29 @@ namespace RPG
         Count = 9
     };
 
+    // SDK v16 encodes these as bytes in NativeQuestObjective and NativeQuestProgress.
+    // The local ObjectiveType below uses a different vocabulary (notably Escort).
+    namespace QuestCode
+    {
+        enum Objective : uint8_t
+        {
+            Kill = 0,
+            Collect = 1,
+            Talk = 2,
+            Reach = 3,
+            Interact = 4,
+            Custom = 5
+        };
+
+        enum State : uint8_t
+        {
+            NotStarted = 0,
+            Active = 1,
+            Completed = 2,
+            Failed = 3
+        };
+    } // namespace QuestCode
+
     /**
      * @brief Quest progression states
      */

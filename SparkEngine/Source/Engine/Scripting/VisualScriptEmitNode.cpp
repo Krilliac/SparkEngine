@@ -170,7 +170,7 @@ namespace Spark::Scripting::Detail
             break;
         }
         case ScriptNodeType::GetDeltaTime:
-            line("float " + out(0) + " = dt;");
+            line(std::string("float ") + out(0) + (m_hasDeltaTimeParam ? " = dt;" : " = getDeltaTime();"));
             break;
         case ScriptNodeType::GetSelf:
             line("uint " + out(0) + " = selfEntity;");

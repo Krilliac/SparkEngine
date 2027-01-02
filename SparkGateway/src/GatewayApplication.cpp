@@ -7,7 +7,10 @@
 #include "GatewayAreaControl.h"
 #include "GatewayLocalAdapters.h"
 #include "GatewaySecurity.h"
+#include "ServiceConfigValidation.h"
+#include "ServiceJson.h"
 
+#include "Engine/Networking/GatewayWireProtocol.h"
 #include "Utils/SaveFileDurability.h"
 #include "Utils/ConfigParser.h"
 
@@ -17,6 +20,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <locale>
 #include <sstream>
 #include <thread>
 
@@ -36,35 +40,7 @@ namespace Spark::Gateway
 
         std::string EscapeJson(std::string_view value)
         {
-            std::ostringstream stream;
-            for (const unsigned char character : value)
-            {
-                switch (character)
-                {
-                case '"':
-                    stream << "\\\"";
-                    break;
-                case '\\':
-                    stream << "\\\\";
-                    break;
-                case '\n':
-                    stream << "\\n";
-                    break;
-                case '\r':
-                    stream << "\\r";
-                    break;
-                case '\t':
-                    stream << "\\t";
-                    break;
-                default:
-                    if (character < 0x20)
-                        stream << "\\u" << std::hex << std::setw(4) << std::setfill('0')
-                               << static_cast<unsigned int>(character) << std::dec;
-                    else
-                        stream << static_cast<char>(character);
-                }
-            }
-            return stream.str();
+            return Services::EscapeJson(value);
         }
 
         bool ApplyConfig(const std::filesystem::path& path, GatewayOptions& options, std::string& error)
@@ -77,12 +53,14 @@ namespace Spark::Gateway
             }
 
             options.world.worldName = config.GetString("Gateway", "world_name", options.world.worldName);
-            const int port = config.GetInt("Gateway", "port", options.world.port);
-            const int interServerPort = config.GetInt("Gateway", "inter_server_port", options.world.interServerPort);
-            const int maxClients = config.GetInt("Gateway", "max_total_clients", options.world.maxTotalClients);
-            const float tickRate = config.GetFloat("Gateway", "tick_rate", options.world.tickRate);
-            if (port < 1 || port > 65535 || interServerPort < 1 || interServerPort > 65535 || maxClients < 1 ||
-                maxClients > 1000000 || !std::isfinite(tickRate) || tickRate < 1.0f || tickRate > 1000.0f)
+            int port = options.world.port;
+            int interServerPort = options.world.interServerPort;
+            int maxClients = options.world.maxTotalClients;
+            float tickRate = options.world.tickRate;
+            if (!Services::ReadConfigNumber(config, "Gateway", "port", 1, 65535, port) ||
+                !Services::ReadConfigNumber(config, "Gateway", "inter_server_port", 1, 65535, interServerPort) ||
+                !Services::ReadConfigNumber(config, "Gateway", "max_total_clients", 1, 1000000, maxClients) ||
+                !Services::ReadConfigNumber(config, "Gateway", "tick_rate", 1.0f, 1000.0f, tickRate))
             {
                 error = "Gateway config contains an out-of-range port, capacity, or tick_rate";
                 return false;
@@ -93,8 +71,12 @@ namespace Spark::Gateway
             options.world.tickRate = tickRate;
             options.world.enableLoadBalancing =
                 config.GetBool("Gateway", "load_balancing", options.world.enableLoadBalancing);
-            options.world.loadBalanceInterval =
-                config.GetFloat("Gateway", "load_balance_interval", options.world.loadBalanceInterval);
+            if (!Services::ReadConfigNumber(config, "Gateway", "load_balance_interval", 0.001f, 3600.0f,
+                                            options.world.loadBalanceInterval))
+            {
+                error = "Invalid Gateway.load_balance_interval";
+                return false;
+            }
             options.ingressEndpoint = config.GetString("Gateway", "ingress_endpoint");
 
             options.areas.clear();
@@ -107,10 +89,16 @@ namespace Spark::Gateway
                 endpoint.area.areaName = section.substr(prefix.size());
                 endpoint.host = config.GetString(section, "host", "127.0.0.1");
                 endpoint.area.scenePath = config.GetString(section, "scene");
-                const int areaPort = config.GetInt(section, "port", 0);
-                const int areaInterPort = config.GetInt(section, "inter_server_port", 0);
-                endpoint.area.maxClients = config.GetInt(section, "max_clients", endpoint.area.maxClients);
-                endpoint.area.tickRate = config.GetFloat(section, "tick_rate", endpoint.area.tickRate);
+                int areaPort = 0;
+                int areaInterPort = 0;
+                if (!Services::ReadConfigNumber(config, section, "port", 1, 65535, areaPort) ||
+                    !Services::ReadConfigNumber(config, section, "inter_server_port", 1, 65535, areaInterPort) ||
+                    !Services::ReadConfigNumber(config, section, "max_clients", 1, 1000000, endpoint.area.maxClients) ||
+                    !Services::ReadConfigNumber(config, section, "tick_rate", 1.0f, 1000.0f, endpoint.area.tickRate))
+                {
+                    error = "Invalid numeric endpoint value in config section [" + section + "]";
+                    return false;
+                }
                 endpoint.area.enableAI = config.GetBool(section, "enable_ai", endpoint.area.enableAI);
                 endpoint.area.enablePhysics = config.GetBool(section, "enable_physics", endpoint.area.enablePhysics);
                 endpoint.area.enableScripting =
@@ -150,9 +138,8 @@ namespace Spark::Gateway
             const std::string stopFile = config.GetString("Status", "stop_file");
             if (!stopFile.empty())
                 options.stopFile = stopFile;
-            const int interval =
-                config.GetInt("Status", "interval_ms", static_cast<int>(options.statusInterval.count()));
-            if (interval < 100 || interval > 3600000)
+            int interval = static_cast<int>(options.statusInterval.count());
+            if (!Services::ReadConfigNumber(config, "Status", "interval_ms", 100, 3600000, interval))
             {
                 error = "Status.interval_ms must be between 100 and 3600000";
                 return false;
@@ -369,6 +356,8 @@ namespace Spark::Gateway
         while (true)
         {
             const auto now = std::chrono::steady_clock::now();
+            if (m_options.externalStopRequested && m_options.externalStopRequested->load(std::memory_order_acquire))
+                RequestStop();
             if (!m_options.stopFile.empty())
             {
                 std::error_code stopError;
@@ -459,13 +448,17 @@ namespace Spark::Gateway
     {
         const GatewayHealth health = GetHealth();
         std::ostringstream stream;
+        stream.imbue(std::locale::classic());
         stream << "{\"live\":" << (health.live ? "true" : "false") << ",\"ready\":" << (health.ready ? "true" : "false")
                << ",\"stopping\":" << (health.stopping ? "true" : "false")
                << ",\"authenticationReady\":" << (health.authenticationReady ? "true" : "false")
                << ",\"controlPlaneReady\":" << (health.controlPlaneReady ? "true" : "false")
                << ",\"ingressReady\":" << (health.ingressReady ? "true" : "false") << ",\"port\":" << health.port
                << ",\"activeAreas\":" << health.activeAreas << ",\"players\":" << health.players
-               << ",\"sessions\":" << health.sessions;
+               << ",\"sessions\":" << health.sessions << ",\"udpProtocolVersion\":" << Net::NETWORK_PROTOCOL_VERSION
+               << ",\"udpPacketMagic\":" << Net::NETWORK_PACKET_MAGIC
+               << ",\"udpHeaderBytes\":" << Net::NETWORK_WIRE_HEADER_SIZE
+               << ",\"udpMaxPayloadBytes\":" << Net::MAX_NETWORK_MESSAGE_PAYLOAD_SIZE;
         const GatewayAuthenticatorHealth& auth = health.authentication;
         stream << ",\"authentication\":{\"accepted\":" << auth.accepted << ",\"rejected\":" << auth.rejected
                << ",\"faults\":" << auth.faults << ",\"budgetOverruns\":" << auth.budgetOverruns

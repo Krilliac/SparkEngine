@@ -5,7 +5,6 @@
 
 #include "FogSystem.h"
 #include "../Utils/LogMacros.h"
-#include "../Utils/SparkConsole.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,6 +37,10 @@ namespace Spark
 
         void FogSystem::SetMode(FogMode mode)
         {
+            if (mode < FogMode::None || mode > FogMode::Volumetric)
+            {
+                mode = FogMode::None;
+            }
             if (m_mode != mode)
             {
                 static const char* modeNames[] = {"None",   "Linear",    "Exponential", "ExpSquared",
@@ -50,14 +53,29 @@ namespace Spark
 
         void FogSystem::SetDensity(float density)
         {
-            m_exponentialSettings.density = std::max(density, 0.0f);
-            m_heightSettings.baseDensity = std::max(density, 0.0f);
+            m_exponentialSettings.density = FogMath::NonNegative(density);
+            m_heightSettings.baseDensity = m_exponentialSettings.density;
         }
 
         void FogSystem::SetLinearRange(float start, float end)
         {
-            m_linearSettings.start = start;
-            m_linearSettings.end = std::max(end, start + 0.01f);
+            m_linearSettings.start = FogMath::NonNegative(start);
+            m_linearSettings.end =
+                std::max(FogMath::NonNegative(end),
+                         FogMath::SaturateNonNegative(static_cast<double>(m_linearSettings.start) + 0.01));
+        }
+
+        void FogSystem::SetVolumetricSettings(const VolumetricFogSettings& settings)
+        {
+            m_volumetricSettings = settings;
+            m_volumetricSettings.rayMarchSteps = std::clamp(settings.rayMarchSteps, 1, 256);
+            m_volumetricSettings.maxDistance = FogMath::NonNegative(settings.maxDistance);
+            m_volumetricSettings.scatteringCoefficient = FogMath::NonNegative(settings.scatteringCoefficient);
+            m_volumetricSettings.absorptionCoefficient = FogMath::NonNegative(settings.absorptionCoefficient);
+            m_volumetricSettings.phaseG = FogMath::ClampPhaseG(settings.phaseG);
+            m_volumetricSettings.noiseScale = FogMath::NonNegative(settings.noiseScale);
+            m_volumetricSettings.noiseIntensity = std::clamp(FogMath::FiniteOr(settings.noiseIntensity), 0.0f, 1.0f);
+            m_volumetricSettings.temporalBlend = std::clamp(FogMath::FiniteOr(settings.temporalBlend), 0.0f, 0.98f);
         }
 
         // ============================================================================
@@ -102,7 +120,7 @@ namespace Spark
 
         FogColor FogSystem::ApplyFog(const FogColor& sceneColor, float fogFactor) const
         {
-            float f = std::clamp(fogFactor, 0.0f, 1.0f);
+            float f = std::clamp(FogMath::FiniteOr(fogFactor), 0.0f, 1.0f);
             return sceneColor.Lerp(m_color, f);
         }
 

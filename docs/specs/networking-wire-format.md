@@ -95,7 +95,7 @@ Each frame contains one `NetworkMessage`:
 | 11 | 4 | `uint32_t` | `sequence` | Reliability sequence (dedup, ACK, retransmit); 0 = untracked |
 | 15 | 4 | `float` | `timestamp` | Server time when created |
 | 19 | 4 | `uint32_t` | `payloadSize` | Length of payload in bytes |
-| 23 | 4 | `uint32_t` | `orderedSequence` | **ReliableOrdered (channel 2) only**: ordered-stream sequence; 0 = deliver unordered |
+| 23 | 4 | `uint32_t` | `orderedSequence` | **ReliableOrdered (channel 2) only**. Both sequence fields must be nonzero. |
 | 23 or 27 | N | `uint8_t[]` | `payload` | Raw serialized message body |
 
 **Total header size:** 23 bytes for Unreliable and Reliable, 27 bytes for ReliableOrdered, plus

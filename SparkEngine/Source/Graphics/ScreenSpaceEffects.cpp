@@ -10,17 +10,63 @@
  */
 
 #include "ScreenSpaceEffects.h"
-#include "../Utils/Validate.h"
+#include "../Utils/LogMacros.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 
 namespace Spark::Graphics
 {
+    namespace
+    {
+        uint16_t FloatToHalfBits(float value) noexcept
+        {
+            if (!std::isfinite(value))
+            {
+                return 0u;
+            }
+            value = std::clamp(value, -65504.0f, 65504.0f);
+            uint32_t bits = 0;
+            std::memcpy(&bits, &value, sizeof(bits));
+            const uint32_t sign = (bits >> 16) & 0x8000u;
+            int32_t exp = static_cast<int32_t>((bits >> 23) & 0xFFu) - 127 + 15;
+            uint32_t mantissa = bits & 0x007FFFFFu;
+            if (exp <= 0)
+            {
+                if (exp < -10)
+                {
+                    return static_cast<uint16_t>(sign);
+                }
+                mantissa |= 0x00800000u;
+                const auto shift = static_cast<uint32_t>(14 - exp);
+                return static_cast<uint16_t>(sign | ((mantissa + (1u << (shift - 1))) >> shift));
+            }
+            if (exp >= 31)
+            {
+                return static_cast<uint16_t>(sign | 0x7BFFu);
+            }
+            const uint32_t rounded = mantissa + 0x00001000u;
+            if (rounded & 0x00800000u)
+            {
+                ++exp;
+                return static_cast<uint16_t>(sign | ((exp >= 31) ? 0x7BFFu : (static_cast<uint32_t>(exp) << 10)));
+            }
+            return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) | (rounded >> 13));
+        }
+    } // namespace
 
     bool ScreenSpaceEffects::Initialize(uint32_t width, uint32_t height)
     {
-        if (width == 0 || height == 0)
+        if (width == 0 || height == 0 || width > 16384 || height > 16384)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "ScreenSpaceEffects::Initialize: invalid dimensions (%ux%u)",
                             width, height);
+            return false;
+        }
+
+        if (!ValidateSettings())
+        {
             return false;
         }
 
@@ -44,6 +90,10 @@ namespace Spark::Graphics
     void ScreenSpaceEffects::Shutdown()
     {
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "ScreenSpaceEffects shutting down");
+        m_gpuSSAOTexture.reset();
+        m_gpuKernelBuffer.reset();
+        m_gpuNoiseTexture.reset();
+        m_hasGPUResources = false;
         m_ssaoKernel.clear();
         m_noiseTexture.clear();
         m_initialized = false;
@@ -51,11 +101,12 @@ namespace Spark::Graphics
 
     void ScreenSpaceEffects::Resize(uint32_t width, uint32_t height)
     {
+        if (width == 0 || height == 0 || width > 16384 || height > 16384)
+        {
+            return;
+        }
         m_width = width;
         m_height = height;
-
-        // GPU: recreate render targets at new resolution
-        // If half-res SSAO, targets would be width/2 x height/2
     }
 
     // =========================================================================
@@ -69,17 +120,25 @@ namespace Spark::Graphics
 
     void ScreenSpaceEffects::SetSSAORadius(float radius)
     {
-        m_ssaoSettings.radius = std::max(radius, 0.01f);
+        if (std::isfinite(radius))
+        {
+            m_ssaoSettings.radius = std::clamp(radius, 0.01f, 1000000.0f);
+            m_ssaoSettings.bias = std::clamp(m_ssaoSettings.bias, 0.0f, m_ssaoSettings.radius);
+        }
     }
 
     void ScreenSpaceEffects::SetSSAOIntensity(float intensity)
     {
-        m_ssaoSettings.intensity = std::max(intensity, 0.0f);
+        if (std::isfinite(intensity))
+        {
+            m_ssaoSettings.intensity = std::clamp(intensity, 0.0f, 100.0f);
+        }
     }
 
     void ScreenSpaceEffects::SetSSAOQuality(SSAOQuality quality)
     {
-        m_ssaoSettings.quality = quality;
+        m_ssaoSettings.quality =
+            quality >= SSAOQuality::Low && quality <= SSAOQuality::Ultra ? quality : SSAOQuality::Medium;
         m_ssaoSettings.kernelSize = m_ssaoSettings.GetSampleCount();
         m_ssaoSettings.halfResolution = m_ssaoSettings.IsHalfRes();
 
@@ -121,7 +180,8 @@ namespace Spark::Graphics
 
     void ScreenSpaceEffects::SetSSRQuality(SSRQuality quality)
     {
-        m_ssrSettings.quality = quality;
+        m_ssrSettings.quality =
+            quality >= SSRQuality::Low && quality <= SSRQuality::Ultra ? quality : SSRQuality::Medium;
         m_ssrSettings.maxSteps = m_ssrSettings.GetStepCount();
 
         // GPU: update SSR constant buffer with new step count
@@ -186,16 +246,23 @@ namespace Spark::Graphics
             return false;
         }
 
-        if (width == 0 || height == 0)
+        if (width == 0 || height == 0 || width > 16384 || height > 16384)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                             "ScreenSpaceEffects::CreateGPUResources: invalid dimensions (%ux%u)", width, height);
             return false;
         }
 
-        // SSAO render target at half resolution (R8_UNORM for single-channel occlusion)
-        uint32_t ssaoWidth = width / 2;
-        uint32_t ssaoHeight = height / 2;
+        if (!ValidateSettings())
+        {
+            return false;
+        }
+
+        m_hasGPUResources = false;
+
+        // SSAO render target (half-res or full-res according to m_ssaoSettings.halfResolution, clamped >= 1x1)
+        const uint32_t ssaoWidth = std::max(1u, m_ssaoSettings.halfResolution ? (width / 2) : width);
+        const uint32_t ssaoHeight = std::max(1u, m_ssaoSettings.halfResolution ? (height / 2) : height);
 
         Spark::RHI::RHITextureDesc ssaoDesc;
         ssaoDesc.width = ssaoWidth;
@@ -215,7 +282,7 @@ namespace Spark::Graphics
         }
 
         // Kernel constant buffer (each sample is 3 floats + 1 padding = 16 bytes)
-        if (m_ssaoKernel.empty())
+        if (m_ssaoKernel.size() != static_cast<size_t>(m_ssaoSettings.kernelSize))
         {
             m_ssaoKernel = SSAOKernel::GenerateKernel(m_ssaoSettings.kernelSize);
         }
@@ -250,20 +317,19 @@ namespace Spark::Graphics
         device->UpdateBuffer(m_gpuKernelBuffer.get(), kernelData.data(), kernelData.size() * sizeof(float));
 
         // Noise texture (noiseSize x noiseSize, R16G16_FLOAT for rotation vectors)
-        if (m_noiseTexture.empty())
+        const int noiseSize = m_ssaoSettings.noiseSize;
+        if (m_noiseTexture.size() != static_cast<size_t>(noiseSize) * noiseSize)
         {
-            m_noiseTexture = SSAOKernel::GenerateNoiseTexture(m_ssaoSettings.noiseSize);
+            m_noiseTexture = SSAOKernel::GenerateNoiseTexture(noiseSize);
         }
 
-        int noiseSize = m_ssaoSettings.noiseSize;
-
-        // Pack noise into R16G16 float-compatible data (store as R32G32 and let RHI convert)
-        std::vector<float> noiseData;
-        noiseData.reserve(static_cast<size_t>(noiseSize * noiseSize) * 2);
+        // Pack noise rotation vectors into true IEEE-754 R16G16_FLOAT (4 bytes/texel)
+        std::vector<uint16_t> noiseFp16;
+        noiseFp16.reserve(static_cast<size_t>(noiseSize) * noiseSize * 2);
         for (const auto& n : m_noiseTexture)
         {
-            noiseData.push_back(n.x);
-            noiseData.push_back(n.y);
+            noiseFp16.push_back(FloatToHalfBits(n.x));
+            noiseFp16.push_back(FloatToHalfBits(n.y));
         }
 
         Spark::RHI::RHITextureDesc noiseDesc;
@@ -284,6 +350,7 @@ namespace Spark::Graphics
             m_gpuNoiseTexture.reset();
             return false;
         }
+        device->UpdateTexture(m_gpuNoiseTexture.get(), noiseFp16.data());
 
         m_hasGPUResources = true;
         SPARK_LOG_INFO(Spark::LogCategory::Graphics,
@@ -294,19 +361,19 @@ namespace Spark::Graphics
 
     void ScreenSpaceEffects::ResizeGPUResources(Spark::RHI::IRHIDevice* device, uint32_t width, uint32_t height)
     {
-        if (!device || !m_hasGPUResources)
+        if (!device || !m_hasGPUResources || !ValidateSettings())
         {
             return;
         }
 
-        if (width == 0 || height == 0)
+        if (width == 0 || height == 0 || width > 16384 || height > 16384)
         {
             return;
         }
 
-        // Recreate only the SSAO render target at the new half resolution
-        uint32_t ssaoWidth = width / 2;
-        uint32_t ssaoHeight = height / 2;
+        // Recreate only the SSAO render target at the new resolution
+        const uint32_t ssaoWidth = std::max(1u, m_ssaoSettings.halfResolution ? (width / 2) : width);
+        const uint32_t ssaoHeight = std::max(1u, m_ssaoSettings.halfResolution ? (height / 2) : height);
 
         Spark::RHI::RHITextureDesc ssaoDesc;
         ssaoDesc.width = ssaoWidth;

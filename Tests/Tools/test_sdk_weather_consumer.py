@@ -90,7 +90,7 @@ class WeatherConsumerContracts(unittest.TestCase):
 
     def test_optional_route_preserves_headless_and_real_windowed_requirements(self):
         source=RUNNER.read_text(encoding='utf-8')
-        self.assertIn('NOT CMAKE_HOST_WIN32 OR NOT _sdk_version STREQUAL "11"',source)
+        self.assertIn('NOT CMAKE_HOST_WIN32 OR NOT _sdk_version STREQUAL "16"',source)
         self.assertIn('"${_engine}" -headless -game "${_images}" -require-game',source)
         windowed=source[source.index('# The real windowed host registers WeatherSystem'):]
         self.assertNotIn('-headless',windowed)
@@ -139,11 +139,11 @@ class WeatherConsumerContracts(unittest.TestCase):
                     for weather,available in (('',0),('-weather',1)):
                         (sdk/f'runtime{weather}-stdout.log').write_text(f'SPARK_SDK_WEATHER module=SparkGeneratedGame available={available} accepted={available} invalid_rejected={available} clear_accepted={available} callback=OnLoad\n')
                         (sdk/f'runtime{weather}-stderr.log').write_text('x'*20000)
-                    variables=dict(_sdk_version='11',_scanned='2',SPARK_TEST_ROOT=sdk.as_posix(),_module_name='SparkGeneratedGame',SPARK_WEATHER_SOURCE_SHA='a'*40,SPARK_WEATHER_WORKFLOW_SHA='b'*40,SPARK_WEATHER_RUN_ID='123',SPARK_WEATHER_RUN_ATTEMPT='1',_weather_consumer_sha256='d'*64,_weather_host_after='c'*64,_image_sha256='e'*64,_weather_sidecar_after='f'*64)
+                    variables=dict(_sdk_version='16',_scanned='2',SPARK_TEST_ROOT=sdk.as_posix(),_module_name='SparkGeneratedGame',SPARK_WEATHER_SOURCE_SHA='a'*40,SPARK_WEATHER_WORKFLOW_SHA='b'*40,SPARK_WEATHER_RUN_ID='123',SPARK_WEATHER_RUN_ATTEMPT='1',_weather_consumer_sha256='d'*64,_weather_host_after='c'*64,_image_sha256='e'*64,_weather_sidecar_after='f'*64)
                     self.cmake('\n'.join('set('+key+' '+bracket(value)+')' for key,value in variables.items())+'\n'+writer)
                     receipt=sdk/'weather-identity.json'
                     boundary=json.loads(receipt.read_text())
-                    self.assertEqual(boundary['sdk_version'],11)
+                    self.assertEqual(boundary['sdk_version'],16)
                     self.assertIs(type(boundary['boundary_scanned']),int)
                     self.assertEqual(boundary['boundary_scanned'],2)
                     self.assertIs(type(boundary['boundary_violations']),int)

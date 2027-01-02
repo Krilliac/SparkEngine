@@ -4,11 +4,14 @@
  */
 
 #include "Sequencer.h"
+#include "../ECS/Components.h"
 #include "../../Audio/IAudioBackend.h"
+#include "../../Core/EngineContext.h"
 #include "../../Core/SafeCast.h"
 #include "../../Utils/LogMacros.h"
 
 #include <sstream>
+#include <limits>
 
 namespace Spark::Cinematic
 {
@@ -53,11 +56,33 @@ namespace Spark::Cinematic
             return LerpVec3(a, b, s);
         }
 
+        // Property tracks have one value per timestamp. Cues, in contrast,
+        // can legitimately contain multiple events at the same time.
+        template <typename Key> void InsertKeyframe(std::vector<Key>& keys, const Key& key)
+        {
+            if (!std::isfinite(key.time) || key.time < 0.0f)
+            {
+                return;
+            }
+            const auto it = std::lower_bound(keys.begin(), keys.end(), key.time,
+                                             [](const Key& k, float time) { return k.time < time; });
+            if (it != keys.end() && it->time == key.time)
+            {
+                *it = key;
+            }
+            else
+            {
+                keys.insert(it, key);
+            }
+        }
+
         /// Normalized time between two keyframes
         float NormalizedTime(float time, float t0, float t1)
         {
             if (t1 <= t0)
-                return 0.0f;
+            {
+                return 1.0f;
+            }
             return std::clamp((time - t0) / (t1 - t0), 0.0f, 1.0f);
         }
 
@@ -65,11 +90,17 @@ namespace Spark::Cinematic
         XMFLOAT3 EvaluateVectorKeys(const std::vector<VectorKeyframe>& keys, float time, const XMFLOAT3& defaultVal)
         {
             if (keys.empty())
+            {
                 return defaultVal;
+            }
             if (time <= keys.front().time)
+            {
                 return keys.front().value;
+            }
             if (time >= keys.back().time)
+            {
                 return keys.back().value;
+            }
 
             // Find the two surrounding keyframes
             for (size_t i = 0; i + 1 < keys.size(); ++i)
@@ -105,25 +136,31 @@ namespace Spark::Cinematic
 
     void CameraPathTrack::AddKeyframe(const CameraKeyframe& kf)
     {
-        auto it = std::lower_bound(m_keyframes.begin(), m_keyframes.end(), kf.time,
-                                   [](const CameraKeyframe& k, float t) { return k.time < t; });
-        m_keyframes.insert(it, kf);
+        InsertKeyframe(m_keyframes, kf);
     }
 
     void CameraPathTrack::RemoveKeyframe(int index)
     {
         if (index >= 0 && index < static_cast<int>(m_keyframes.size()))
+        {
             m_keyframes.erase(m_keyframes.begin() + index);
+        }
     }
 
     CameraKeyframe CameraPathTrack::Evaluate(float time) const
     {
         if (m_keyframes.empty())
+        {
             return {};
+        }
         if (m_keyframes.size() == 1 || time <= m_keyframes.front().time)
+        {
             return m_keyframes.front();
+        }
         if (time >= m_keyframes.back().time)
+        {
             return m_keyframes.back();
+        }
 
         // Find surrounding keyframes
         size_t idx = 0;
@@ -190,33 +227,33 @@ namespace Spark::Cinematic
     {
         float dur = 0.0f;
         if (!m_positionKeys.empty())
+        {
             dur = std::max(dur, m_positionKeys.back().time);
+        }
         if (!m_rotationKeys.empty())
+        {
             dur = std::max(dur, m_rotationKeys.back().time);
+        }
         if (!m_scaleKeys.empty())
+        {
             dur = std::max(dur, m_scaleKeys.back().time);
+        }
         return dur;
     }
 
     void EntityTransformTrack::AddPositionKeyframe(const VectorKeyframe& kf)
     {
-        auto it = std::lower_bound(m_positionKeys.begin(), m_positionKeys.end(), kf.time,
-                                   [](const VectorKeyframe& k, float t) { return k.time < t; });
-        m_positionKeys.insert(it, kf);
+        InsertKeyframe(m_positionKeys, kf);
     }
 
     void EntityTransformTrack::AddRotationKeyframe(const VectorKeyframe& kf)
     {
-        auto it = std::lower_bound(m_rotationKeys.begin(), m_rotationKeys.end(), kf.time,
-                                   [](const VectorKeyframe& k, float t) { return k.time < t; });
-        m_rotationKeys.insert(it, kf);
+        InsertKeyframe(m_rotationKeys, kf);
     }
 
     void EntityTransformTrack::AddScaleKeyframe(const VectorKeyframe& kf)
     {
-        auto it = std::lower_bound(m_scaleKeys.begin(), m_scaleKeys.end(), kf.time,
-                                   [](const VectorKeyframe& k, float t) { return k.time < t; });
-        m_scaleKeys.insert(it, kf);
+        InsertKeyframe(m_scaleKeys, kf);
     }
 
     XMFLOAT3 EntityTransformTrack::EvaluatePosition(float time) const
@@ -245,19 +282,23 @@ namespace Spark::Cinematic
 
     void EntityPropertyTrack::AddKeyframe(const PropertyKeyframe& kf)
     {
-        auto it = std::lower_bound(m_keyframes.begin(), m_keyframes.end(), kf.time,
-                                   [](const PropertyKeyframe& k, float t) { return k.time < t; });
-        m_keyframes.insert(it, kf);
+        InsertKeyframe(m_keyframes, kf);
     }
 
     float EntityPropertyTrack::Evaluate(float time) const
     {
         if (m_keyframes.empty())
+        {
             return 0.0f;
+        }
         if (time <= m_keyframes.front().time)
+        {
             return m_keyframes.front().value;
+        }
         if (time >= m_keyframes.back().time)
+        {
             return m_keyframes.back().value;
+        }
 
         for (size_t i = 0; i + 1 < m_keyframes.size(); ++i)
         {
@@ -293,6 +334,10 @@ namespace Spark::Cinematic
 
     void AudioCueTrack::AddCue(const AudioCue& cue)
     {
+        if (!std::isfinite(cue.time) || cue.time < 0.0f)
+        {
+            return;
+        }
         auto it = std::lower_bound(m_cues.begin(), m_cues.end(), cue.time,
                                    [](const AudioCue& c, float t) { return c.time < t; });
         m_cues.insert(it, cue);
@@ -304,7 +349,9 @@ namespace Spark::Cinematic
         for (const auto& cue : m_cues)
         {
             if (cue.time > prevTime && cue.time <= currentTime)
+            {
                 triggered.push_back(&cue);
+            }
         }
         return triggered;
     }
@@ -320,6 +367,10 @@ namespace Spark::Cinematic
 
     void EventTrack::AddCue(const EventCue& cue)
     {
+        if (!std::isfinite(cue.time) || cue.time < 0.0f)
+        {
+            return;
+        }
         auto it = std::lower_bound(m_cues.begin(), m_cues.end(), cue.time,
                                    [](const EventCue& c, float t) { return c.time < t; });
         m_cues.insert(it, cue);
@@ -331,7 +382,9 @@ namespace Spark::Cinematic
         for (const auto& cue : m_cues)
         {
             if (cue.time > prevTime && cue.time <= currentTime)
+            {
                 triggered.push_back(&cue);
+            }
         }
         return triggered;
     }
@@ -344,13 +397,19 @@ namespace Spark::Cinematic
     {
         float dur = 0.0f;
         for (const auto& s : m_subtitles)
+        {
             dur = std::max(dur, s.endTime);
+        }
         return dur;
     }
 
     void SubtitleTrack::AddSubtitle(const SubtitleCue& cue)
     {
-        m_subtitles.push_back(cue);
+        if (std::isfinite(cue.startTime) && std::isfinite(cue.endTime) && cue.startTime >= 0.0f &&
+            cue.endTime >= cue.startTime)
+        {
+            m_subtitles.push_back(cue);
+        }
     }
 
     const SubtitleCue* SubtitleTrack::GetActiveSubtitle(float time) const
@@ -358,7 +417,9 @@ namespace Spark::Cinematic
         for (const auto& s : m_subtitles)
         {
             if (time >= s.startTime && time <= s.endTime)
+            {
                 return &s;
+            }
         }
         return nullptr;
     }
@@ -374,19 +435,23 @@ namespace Spark::Cinematic
 
     void FadeTrack::AddKeyframe(const FadeKeyframe& kf)
     {
-        auto it = std::lower_bound(m_keyframes.begin(), m_keyframes.end(), kf.time,
-                                   [](const FadeKeyframe& k, float t) { return k.time < t; });
-        m_keyframes.insert(it, kf);
+        InsertKeyframe(m_keyframes, kf);
     }
 
     FadeKeyframe FadeTrack::Evaluate(float time) const
     {
         if (m_keyframes.empty())
+        {
             return {0.0f, 0.0f, {0, 0, 0}, InterpolationMode::Linear};
+        }
         if (time <= m_keyframes.front().time)
+        {
             return m_keyframes.front();
+        }
         if (time >= m_keyframes.back().time)
+        {
             return m_keyframes.back();
+        }
 
         for (size_t i = 0; i + 1 < m_keyframes.size(); ++i)
         {
@@ -407,7 +472,9 @@ namespace Spark::Cinematic
                 else
                 {
                     if (b.interpolation == InterpolationMode::CubicBezier)
+                    {
                         t = t * t * (3.0f - 2.0f * t);
+                    }
                     result.opacity = Lerp(a.opacity, b.opacity, t);
                     result.color = LerpVec3(a.color, b.color, t);
                 }
@@ -502,6 +569,7 @@ namespace Spark::Cinematic
         }
         m_currentTime = 0.0f;
         m_previousTime = 0.0f;
+        m_atStartOfPlayback = true;
         m_playState = SequencePlayState::Playing;
         SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Sequence '%s' started (duration=%.2fs, tracks=%zu)",
                        m_name.c_str(), GetDuration(), m_tracks.size());
@@ -523,19 +591,33 @@ namespace Spark::Cinematic
         m_playState = SequencePlayState::Stopped;
         m_currentTime = 0.0f;
         m_previousTime = 0.0f;
+        m_atStartOfPlayback = false;
         m_hasCameraState = false;
     }
 
     void Sequence::SetTime(float time)
     {
+        if (!std::isfinite(time))
+        {
+            return;
+        }
         float duration = GetDuration();
         m_currentTime = std::clamp(time, 0.0f, duration);
         m_previousTime = m_currentTime;
+        m_atStartOfPlayback = false;
+
+        // Re-evaluate camera and entity tracks even when paused/stopped so scrubbing
+        // reflects the sought frame immediately (AU-MED-41, P1-4).
+        EvaluateCameraTrack();
+        EvaluateEntityTracks();
     }
 
     void Sequence::SetPlaybackSpeed(float speed)
     {
-        m_playbackSpeed = speed;
+        if (std::isfinite(speed))
+        {
+            m_playbackSpeed = speed;
+        }
     }
 
     void Sequence::SetLooping(bool loop)
@@ -543,52 +625,80 @@ namespace Spark::Cinematic
         m_looping = loop;
     }
 
-    void Sequence::Update(float deltaTime)
+    void Sequence::FireCuesInRange(float startTime, float endTime, bool inclusiveStart)
     {
-        if (m_playState != SequencePlayState::Playing)
-            return;
+        std::vector<EventCue> pendingEvents;
+        std::vector<AudioCue> pendingAudio;
 
-        m_previousTime = m_currentTime;
-        m_currentTime += deltaTime * m_playbackSpeed;
-
-        float duration = GetDuration();
-
-        // Process event and audio cue triggers
         for (const auto& track : m_tracks)
         {
             if (!track->enabled)
+            {
                 continue;
+            }
 
             if (track->GetType() == TrackType::Event && m_eventCallback)
             {
                 auto* eventTrack = Spark::CheckedCast<EventTrack*>(track.get());
-                auto triggered = eventTrack->GetTriggeredCues(m_previousTime, m_currentTime);
-                for (const auto* cue : triggered)
-                    m_eventCallback(cue->eventName, cue->parameters);
+                for (const auto& cue : eventTrack->GetCues())
+                {
+                    const bool afterStart = inclusiveStart ? (cue.time >= startTime) : (cue.time > startTime);
+                    if (afterStart && cue.time <= endTime)
+                    {
+                        pendingEvents.push_back(cue);
+                    }
+                }
             }
 
             if (track->GetType() == TrackType::AudioCue && (m_audioDispatchCallback || m_audioCallback))
             {
                 auto* audioTrack = Spark::CheckedCast<AudioCueTrack*>(track.get());
-                auto triggered = audioTrack->GetTriggeredCues(m_previousTime, m_currentTime);
-                for (const auto* cue : triggered)
+                for (const auto& cue : audioTrack->GetCues())
                 {
-                    if (m_audioDispatchCallback)
-                        m_audioDispatchCallback(*cue);
-                    // Public callbacks are observers and cannot replace the
-                    // production service wiring installed by the manager.
-                    if (m_audioCallback)
-                        m_audioCallback(*cue);
+                    const bool afterStart = inclusiveStart ? (cue.time >= startTime) : (cue.time > startTime);
+                    if (afterStart && cue.time <= endTime)
+                    {
+                        pendingAudio.push_back(cue);
+                    }
                 }
             }
         }
 
-        // Update cached camera state
+        const auto eventCallback = m_eventCallback;
+        const auto audioDispatchCallback = m_audioDispatchCallback;
+        const auto audioCallback = m_audioCallback;
+        for (const auto& cue : pendingEvents)
+        {
+            if (eventCallback)
+            {
+                (*eventCallback)(cue.eventName, cue.parameters);
+            }
+        }
+
+        for (const auto& cue : pendingAudio)
+        {
+            if (audioDispatchCallback)
+            {
+                (*audioDispatchCallback)(cue);
+            }
+            // Public callbacks are observers and cannot replace the
+            // production service wiring installed by the manager.
+            if (audioCallback)
+            {
+                (*audioCallback)(cue);
+            }
+        }
+    }
+
+    void Sequence::EvaluateCameraTrack()
+    {
         m_hasCameraState = false;
         for (const auto& track : m_tracks)
         {
             if (!track->enabled)
+            {
                 continue;
+            }
             if (track->GetType() == TrackType::CameraPath)
             {
                 auto* camTrack = Spark::CheckedCast<CameraPathTrack*>(track.get());
@@ -600,46 +710,290 @@ namespace Spark::Cinematic
                 }
             }
         }
+    }
 
-        // Handle end of sequence
-        if (m_currentTime >= duration)
+    void Sequence::EvaluateEntityTracks()
+    {
+        ::World* world = m_world;
+        if (!world)
         {
-            if (m_looping)
+            if (auto* ctx = EngineContext::Get())
             {
-                SPARK_LOG_DEBUG(Spark::LogCategory::Cinematic, "Sequence '%s' looping", m_name.c_str());
-                m_currentTime = 0.0f;
-                m_previousTime = 0.0f;
+                world = ctx->GetWorld();
             }
-            else
+        }
+        if (!world)
+        {
+            return;
+        }
+
+        auto& registry = world->GetRegistry();
+
+        for (const auto& track : m_tracks)
+        {
+            if (!track->enabled)
             {
-                SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Sequence '%s' finished (duration=%.2fs)", m_name.c_str(),
-                               duration);
-                m_currentTime = duration;
-                m_playState = SequencePlayState::Stopped;
+                continue;
+            }
+
+            if (track->GetType() == TrackType::EntityTransform)
+            {
+                auto* tfTrack = Spark::CheckedCast<EntityTransformTrack*>(track.get());
+                const auto ent = static_cast<entt::entity>(tfTrack->targetEntityID);
+                if (!registry.valid(ent))
+                {
+                    continue;
+                }
+
+                if (auto* tf = registry.try_get<Transform>(ent))
+                {
+                    bool modified = false;
+                    if (tfTrack->HasPositionKeys())
+                    {
+                        tf->position = tfTrack->EvaluatePosition(m_currentTime);
+                        modified = true;
+                    }
+                    if (tfTrack->HasRotationKeys())
+                    {
+                        tf->rotation = tfTrack->EvaluateRotation(m_currentTime);
+                        modified = true;
+                    }
+                    if (tfTrack->HasScaleKeys())
+                    {
+                        tf->scale = tfTrack->EvaluateScale(m_currentTime);
+                        modified = true;
+                    }
+                    if (modified)
+                    {
+                        if (auto* mr = registry.try_get<MeshRenderer>(ent))
+                        {
+                            mr->worldMatrixDirty = true;
+                        }
+                    }
+                }
+            }
+            else if (track->GetType() == TrackType::EntityProperty)
+            {
+                auto* propTrack = Spark::CheckedCast<EntityPropertyTrack*>(track.get());
+                if (propTrack->GetKeyframes().empty())
+                {
+                    continue;
+                }
+
+                const auto ent = static_cast<entt::entity>(propTrack->targetEntityID);
+                if (!registry.valid(ent))
+                {
+                    continue;
+                }
+
+                const float val = propTrack->Evaluate(m_currentTime);
+                const std::string& prop = propTrack->propertyName;
+
+                if (prop == "visible" || prop == "MeshRenderer.visible")
+                {
+                    if (auto* mr = registry.try_get<MeshRenderer>(ent))
+                    {
+                        mr->visible = (val >= 0.5f);
+                    }
+                }
+                else if (prop == "emissive" || prop == "MeshRenderer.emissive")
+                {
+                    if (auto* mr = registry.try_get<MeshRenderer>(ent))
+                    {
+                        mr->emissive = val;
+                    }
+                }
+                else if (prop == "fov" || prop == "Camera.fov")
+                {
+                    if (auto* cam = registry.try_get<Camera>(ent))
+                    {
+                        cam->fov = val;
+                    }
+                }
+                else if (prop == "intensity" || prop == "LightComponent.intensity")
+                {
+                    if (auto* light = registry.try_get<LightComponent>(ent))
+                    {
+                        light->intensity = val;
+                    }
+                }
+                else if (prop == "range" || prop == "LightComponent.range")
+                {
+                    if (auto* light = registry.try_get<LightComponent>(ent))
+                    {
+                        light->range = val;
+                    }
+                }
+                else if (prop == "health" || prop == "HealthComponent.health")
+                {
+                    if (auto* hp = registry.try_get<HealthComponent>(ent))
+                    {
+                        hp->SetHealth(val);
+                    }
+                }
+                else if (prop == "volume" || prop == "AudioSourceComponent.volume")
+                {
+                    if (auto* audio = registry.try_get<AudioSourceComponent>(ent))
+                    {
+                        audio->volume = val;
+                    }
+                }
+                else if (prop == "pitch" || prop == "AudioSourceComponent.pitch")
+                {
+                    if (auto* audio = registry.try_get<AudioSourceComponent>(ent))
+                    {
+                        audio->pitch = val;
+                    }
+                }
+                else if (prop == "active" || prop == "ActiveComponent.active")
+                {
+                    if (auto* active = registry.try_get<ActiveComponent>(ent))
+                    {
+                        active->active = (val >= 0.5f);
+                    }
+                }
+                else if (auto* tf = registry.try_get<Transform>(ent))
+                {
+                    bool tfChanged = false;
+                    if (prop == "position.x")
+                    {
+                        tf->position.x = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "position.y")
+                    {
+                        tf->position.y = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "position.z")
+                    {
+                        tf->position.z = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "rotation.x")
+                    {
+                        tf->rotation.x = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "rotation.y")
+                    {
+                        tf->rotation.y = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "rotation.z")
+                    {
+                        tf->rotation.z = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "scale.x")
+                    {
+                        tf->scale.x = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "scale.y")
+                    {
+                        tf->scale.y = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "scale.z")
+                    {
+                        tf->scale.z = val;
+                        tfChanged = true;
+                    }
+                    if (tfChanged)
+                    {
+                        if (auto* mr = registry.try_get<MeshRenderer>(ent))
+                        {
+                            mr->worldMatrixDirty = true;
+                        }
+                    }
+                }
             }
         }
     }
 
+    void Sequence::Update(float deltaTime)
+    {
+        if (m_playState != SequencePlayState::Playing || m_updating || !std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
+            return;
+        }
+        m_updating = true;
+        struct UpdateGuard
+        {
+            bool& updating;
+            ~UpdateGuard() { updating = false; }
+        } guard{m_updating};
+
+        const bool inclusiveStart = m_atStartOfPlayback;
+        m_atStartOfPlayback = false;
+
+        m_previousTime = m_currentTime;
+        const double rawNextTime =
+            static_cast<double>(m_currentTime) + static_cast<double>(deltaTime) * m_playbackSpeed;
+        const float duration = GetDuration();
+
+        if (m_looping && duration > 0.0f && rawNextTime >= duration)
+        {
+            // Wrap cleanly across loop boundary: fire [prevTime, duration], then [0.0f, wrappedTime]
+            auto wrappedTime = static_cast<float>(std::fmod(rawNextTime, duration));
+            if (wrappedTime < 0.0f)
+            {
+                wrappedTime += duration;
+            }
+
+            m_currentTime = wrappedTime;
+            EvaluateCameraTrack();
+            EvaluateEntityTracks();
+
+            SPARK_LOG_DEBUG(Spark::LogCategory::Cinematic, "Sequence '%s' looping (wrapped to %.3fs)", m_name.c_str(),
+                            wrappedTime);
+            FireCuesInRange(m_previousTime, duration, inclusiveStart);
+            FireCuesInRange(0.0f, wrappedTime, true);
+            return;
+        }
+
+        const bool reachedEnd = (duration <= 0.0f || (!m_looping && rawNextTime >= duration));
+        m_currentTime = reachedEnd ? duration
+                                   : static_cast<float>(std::clamp(
+                                         rawNextTime, 0.0, static_cast<double>(std::numeric_limits<float>::max())));
+
+        // Update cached camera and entity tracks for the current timeline position
+        EvaluateCameraTrack();
+        EvaluateEntityTracks();
+
+        if (reachedEnd)
+        {
+            SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Sequence '%s' finished (duration=%.2fs)", m_name.c_str(),
+                           duration);
+            m_playState = SequencePlayState::Stopped;
+        }
+        // Callbacks may restart playback or remove the manager's sequence entry.
+        FireCuesInRange(m_previousTime, m_currentTime, inclusiveStart);
+    }
+
     void Sequence::SetEventCallback(EventCallback callback)
     {
-        m_eventCallback = std::move(callback);
+        m_eventCallback = callback ? std::make_shared<EventCallback>(std::move(callback)) : nullptr;
     }
 
     void Sequence::SetAudioCallback(AudioCallback callback)
     {
-        m_audioCallback = std::move(callback);
+        m_audioCallback = callback ? std::make_shared<AudioCallback>(std::move(callback)) : nullptr;
     }
 
     void Sequence::SetAudioDispatchCallback(AudioCallback callback)
     {
-        m_audioDispatchCallback = std::move(callback);
+        m_audioDispatchCallback = callback ? std::make_shared<AudioCallback>(std::move(callback)) : nullptr;
     }
 
     float Sequence::GetDuration() const
     {
         float maxDur = 0.0f;
         for (const auto& track : m_tracks)
+        {
             maxDur = std::max(maxDur, track->GetDuration());
+        }
         return maxDur;
     }
 
@@ -653,11 +1007,15 @@ namespace Spark::Cinematic
         for (const auto& track : m_tracks)
         {
             if (!track->enabled || track->GetType() != TrackType::Subtitle)
+            {
                 continue;
+            }
             auto* subTrack = Spark::CheckedCast<SubtitleTrack*>(track.get());
             const SubtitleCue* active = subTrack->GetActiveSubtitle(m_currentTime);
             if (active)
+            {
                 return active;
+            }
         }
         return nullptr;
     }
@@ -667,7 +1025,9 @@ namespace Spark::Cinematic
         for (const auto& track : m_tracks)
         {
             if (!track->enabled || track->GetType() != TrackType::Fade)
+            {
                 continue;
+            }
             auto* fadeTrack = Spark::CheckedCast<FadeTrack*>(track.get());
             return fadeTrack->Evaluate(m_currentTime);
         }
@@ -684,10 +1044,70 @@ namespace Spark::Cinematic
         return instance;
     }
 
+    bool SequencerManager::RegisterSequence(const SequenceDefinition& definition)
+    {
+        if (definition.name.empty() || (!definition.cameras.empty() && definition.cameraTrack.empty()) ||
+            (!definition.subtitles.empty() && definition.subtitleTrack.empty()) ||
+            (!definition.fades.empty() && definition.fadeTrack.empty()) ||
+            (!definition.events.empty() && definition.eventTrack.empty()))
+        {
+            return false;
+        }
+        auto sequence = std::make_shared<Sequence>(definition.name);
+        sequence->SetWorld(m_world);
+        sequence->SetAudioDispatchCallback([this](const AudioCue& cue) { QueueAudioCue(cue); });
+        if (!definition.cameras.empty())
+        {
+            auto* track = sequence->AddCameraTrack(definition.cameraTrack);
+            for (const auto& frame : definition.cameras)
+            {
+                track->AddKeyframe(frame);
+            }
+        }
+        if (!definition.subtitles.empty())
+        {
+            auto* track = sequence->AddSubtitleTrack(definition.subtitleTrack);
+            for (const auto& cue : definition.subtitles)
+            {
+                track->AddSubtitle(cue);
+            }
+        }
+        if (!definition.fades.empty())
+        {
+            auto* track = sequence->AddFadeTrack(definition.fadeTrack);
+            for (const auto& frame : definition.fades)
+            {
+                track->AddKeyframe(frame);
+            }
+        }
+        if (!definition.events.empty())
+        {
+            auto* track = sequence->AddEventTrack(definition.eventTrack);
+            for (const auto& cue : definition.events)
+            {
+                track->AddCue(cue);
+            }
+        }
+        m_sequences[definition.name] = std::move(sequence);
+        return true;
+    }
+
+    bool SequencerManager::SeekSequence(const std::string& name, float seconds)
+    {
+        auto* sequence = GetSequence(name);
+        if (!sequence || !std::isfinite(seconds))
+        {
+            return false;
+        }
+        sequence->SetTime(seconds);
+        return true;
+    }
+
     Sequence* SequencerManager::CreateSequence(const std::string& name)
     {
         SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Creating sequence '%s'", name.c_str());
-        auto seq = std::make_unique<Sequence>(name);
+        auto seq = std::make_shared<Sequence>(name);
+        seq->SetWorld(m_world);
         seq->SetAudioDispatchCallback([this](const AudioCue& cue) { QueueAudioCue(cue); });
         auto* ptr = seq.get();
         m_sequences[name] = std::move(seq);
@@ -722,20 +1142,26 @@ namespace Spark::Cinematic
     {
         auto* seq = GetSequence(name);
         if (seq)
+        {
             seq->Stop();
+        }
     }
 
     void SequencerManager::PauseSequence(const std::string& name)
     {
         auto* seq = GetSequence(name);
         if (seq)
+        {
             seq->Pause();
+        }
     }
 
     void SequencerManager::StopAll()
     {
         for (auto& [name, seq] : m_sequences)
+        {
             seq->Stop();
+        }
     }
 
     void SequencerManager::ClearSequences()
@@ -749,10 +1175,37 @@ namespace Spark::Cinematic
 
     void SequencerManager::Update(float deltaTime)
     {
-        for (auto& [name, seq] : m_sequences)
+        if (m_updating || !std::isfinite(deltaTime) || deltaTime < 0.0f)
         {
-            if (seq->GetPlayState() == SequencePlayState::Playing)
-                seq->Update(deltaTime);
+            return;
+        }
+        m_updating = true;
+        struct UpdateGuard
+        {
+            bool& updating;
+            ~UpdateGuard() { updating = false; }
+        } guard{m_updating};
+        // Snapshot active sequence names before ticking callbacks so a callback that
+        // calls CreateSequence/RemoveSequence/ClearSequences cannot invalidate m_sequences
+        // iterators or dereference a destroyed Sequence (S4-HIGH-01).
+        std::vector<std::string> activeNames;
+        activeNames.reserve(m_sequences.size());
+        for (const auto& [name, seq] : m_sequences)
+        {
+            if (seq && seq->GetPlayState() == SequencePlayState::Playing)
+            {
+                activeNames.push_back(name);
+            }
+        }
+
+        for (const auto& name : activeNames)
+        {
+            auto it = m_sequences.find(name);
+            if (it != m_sequences.end() && it->second && it->second->GetPlayState() == SequencePlayState::Playing)
+            {
+                const auto sequence = it->second;
+                sequence->Update(deltaTime);
+            }
         }
     }
 
@@ -761,7 +1214,9 @@ namespace Spark::Cinematic
         for (const auto& [name, seq] : m_sequences)
         {
             if (seq->GetPlayState() == SequencePlayState::Playing)
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -771,7 +1226,9 @@ namespace Spark::Cinematic
         for (auto& [name, seq] : m_sequences)
         {
             if (seq->GetPlayState() == SequencePlayState::Playing)
+            {
                 return seq.get();
+            }
         }
         return nullptr;
     }
@@ -800,7 +1257,9 @@ namespace Spark::Cinematic
         }
 
         if (!backend)
+        {
             return;
+        }
 
         for (const auto& cue : cues)
         {
@@ -812,17 +1271,23 @@ namespace Spark::Cinematic
 
             const float volume = std::isfinite(cue.volume) ? std::clamp(cue.volume, 0.0f, 1.0f) : 1.0f;
             if (cue.is3D)
+            {
                 backend->PlaySound3D(cue.soundName, cue.position.x, cue.position.y, cue.position.z, volume, 1.0f,
                                      false);
+            }
             else
+            {
                 backend->PlaySound(cue.soundName, volume, 1.0f, false);
+            }
         }
     }
 
     std::string SequencerManager::Console_ListSequences() const
     {
         if (m_sequences.empty())
+        {
             return "No sequences registered.";
+        }
 
         std::ostringstream ss;
         ss << "=== Cinematic Sequences ===\n";
@@ -830,9 +1295,13 @@ namespace Spark::Cinematic
         {
             const char* stateStr = "Stopped";
             if (seq->GetPlayState() == SequencePlayState::Playing)
+            {
                 stateStr = "Playing";
+            }
             else if (seq->GetPlayState() == SequencePlayState::Paused)
+            {
                 stateStr = "Paused";
+            }
 
             ss << "  " << name << " [" << stateStr << "] " << seq->GetDuration() << "s, " << seq->GetTracks().size()
                << " tracks\n";
@@ -844,7 +1313,9 @@ namespace Spark::Cinematic
     {
         auto it = m_sequences.find(name);
         if (it == m_sequences.end())
+        {
             return "Sequence '" + name + "' not found.";
+        }
 
         const auto& seq = it->second;
         std::ostringstream ss;

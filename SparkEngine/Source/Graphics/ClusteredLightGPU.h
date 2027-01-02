@@ -27,6 +27,9 @@
 
 #include "ClusteredLightCulling.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -102,8 +105,13 @@ namespace Spark::Graphics
         data.totalClusters = culling.GetClusterCount();
         data.activeLightCount = culling.GetActiveLightCount();
 
-        // Populate light buffer (lights are already stored in the culling system;
-        // we reconstruct GPULightData from the public API)
+        // Keep the same dense indices used by AssignLightsToClusters.
+        data.lights.reserve(data.activeLightCount);
+        for (const auto& light : culling.GetActiveLights())
+        {
+            data.lights.push_back({light.position.x, light.position.y, light.position.z, light.radius, light.color.x,
+                                   light.color.y, light.color.z, light.intensity, light.type, 0.0f, 0.0f, 0.0f});
+        }
         data.grid.resize(data.totalClusters);
         uint32_t indexOffset = 0;
 
@@ -160,11 +168,18 @@ namespace Spark::Graphics
         cb.clusterCountX = config.gridX;
         cb.clusterCountY = config.gridY;
         cb.clusterCountZ = config.gridZ;
-        cb.totalClusters = config.gridX * config.gridY * config.gridZ;
-        cb.nearZ = nearZ;
-        cb.farZ = farZ;
-        cb.logFarOverNear = (farZ > nearZ && nearZ > 0.0f) ? std::log2(farZ / nearZ) : 1.0f;
-        cb.activeLightCount = lightCount;
+        const uint64_t plane = static_cast<uint64_t>(config.gridX) * config.gridY;
+        if (plane == 0 || config.gridZ == 0 || plane > UINT32_MAX / config.gridZ)
+        {
+            return {};
+        }
+        cb.totalClusters = static_cast<uint32_t>(plane * config.gridZ);
+        const bool validDepth = std::isfinite(nearZ) && std::isfinite(farZ) && nearZ > 0.0f && farZ > nearZ;
+        cb.nearZ = validDepth ? nearZ : 0.1f;
+        cb.farZ = validDepth ? farZ : 1000.0f;
+        cb.logFarOverNear =
+            static_cast<float>(std::log2(static_cast<double>(cb.farZ)) - std::log2(static_cast<double>(cb.nearZ)));
+        cb.activeLightCount = std::min(lightCount, config.maxTotalLights);
         return cb;
     }
 

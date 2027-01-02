@@ -44,7 +44,10 @@
 #include "Core/Platform.h"
 #endif
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -77,14 +80,20 @@ namespace Spark::Streaming
     class SeamlessAreaManager
     {
       public:
+#if defined(_WIN32)
+        static SeamlessAreaManager& GetInstance();
+#else
         static SeamlessAreaManager& GetInstance()
         {
             static SeamlessAreaManager instance;
             return instance;
         }
+#endif
 
         // -- Lifecycle --
 
+        /// Start streaming the definitions already registered by the host and its modules.
+        /// Shutdown, including an aborted startup, is the boundary between registration lifetimes.
         void Initialize();
         void Update(float dt);
         void Shutdown();
@@ -117,6 +126,26 @@ namespace Spark::Streaming
          */
         void UnregisterArea(AreaID areaId);
 
+        /// ModuleManager scopes OnLoad and OnUnload to a unique image, even when
+        /// two images share the same module name and the same area IDs.
+        class ScopedRegistrationOwner final
+        {
+          public:
+            ScopedRegistrationOwner(SeamlessAreaManager& manager, std::string owner);
+            ~ScopedRegistrationOwner();
+            ScopedRegistrationOwner(const ScopedRegistrationOwner&) = delete;
+            ScopedRegistrationOwner& operator=(const ScopedRegistrationOwner&) = delete;
+
+          private:
+            SeamlessAreaManager& m_manager;
+            std::string m_previous;
+        };
+
+        /// SDK releases are LIFO within their owner (including unscoped callers).
+        void UnregisterModuleAreasByOwner(const std::string& owner);
+        bool RegisterModuleArea(const AreaDefinition& def, SceneManifest manifest);
+        void UnregisterModuleArea(AreaID areaId);
+
         // -- Player tracking --
 
         /**
@@ -132,7 +161,31 @@ namespace Spark::Streaming
 
         // -- Configuration --
 
-        void SetConfig(const StreamingConfig& config) { m_config = config; }
+        /// @brief Apply finite, nonnegative tuning with a positive unload hysteresis gap (main thread).
+        void SetConfig(const StreamingConfig& config)
+        {
+            m_config = config;
+            constexpr float kMaxRadius = std::numeric_limits<float>::max() / 4.0f;
+            const auto nonnegative = [](float value, float fallback, float maximum)
+            { return std::isfinite(value) ? std::clamp(value, 0.0f, maximum) : fallback; };
+            m_config.hysteresisMargin = std::max(1.0f, nonnegative(config.hysteresisMargin, 25.0f, kMaxRadius));
+            m_config.loadRadius = nonnegative(config.loadRadius, 500.0f, kMaxRadius);
+            // Compute in double and round upward so float precision cannot erase the gap.
+            const double minimumUnload = static_cast<double>(m_config.loadRadius) + m_config.hysteresisMargin;
+            m_config.unloadRadius = std::max(nonnegative(config.unloadRadius, 800.0f, 2.0f * kMaxRadius),
+                                             static_cast<float>(minimumUnload));
+            if (static_cast<double>(m_config.unloadRadius) < minimumUnload ||
+                m_config.unloadRadius <= m_config.loadRadius)
+            {
+                m_config.unloadRadius = std::nextafter(m_config.unloadRadius, std::numeric_limits<float>::infinity());
+            }
+            m_config.lookaheadTime = nonnegative(config.lookaheadTime, 3.0f, 3600.0f);
+            m_config.updateInterval = nonnegative(config.updateInterval, 0.25f, 3600.0f);
+            m_config.directionalBias = nonnegative(config.directionalBias, 0.4f, 1.0f);
+            m_config.directionalDotThreshold = std::isfinite(config.directionalDotThreshold)
+                                                   ? std::clamp(config.directionalDotThreshold, -1.0f, 1.0f)
+                                                   : 0.25f;
+        }
         const StreamingConfig& GetConfig() const { return m_config; }
 
         // -- Queries --
@@ -216,6 +269,7 @@ namespace Spark::Streaming
         // Timing
         float m_timeSinceLastUpdate = 0.0f;
         bool m_initialized = false;
+        uint64_t m_lifecycleGeneration = 0; ///< Invalidates callbacks across shutdown/re-initialization.
 
         // State change callbacks
         std::vector<AreaStateChangedCallback> m_stateCallbacks;
@@ -224,8 +278,20 @@ namespace Spark::Streaming
         std::vector<AreaID> m_loadQueue;
         uint32_t m_activeLoadCount = 0;
 
-        /// @brief History of all area IDs that have ever been registered (for diagnostics).
+        std::string m_registrationOwner;
+        struct ModuleRegistration
+        {
+            std::string owner;
+            AreaDefinition definition;
+            SceneManifest manifest;
+        };
+        std::unordered_map<AreaID, std::vector<ModuleRegistration>> m_moduleRegistrations;
+
+        /// @brief All area IDs registered since the last shutdown, including pre-init registrations.
         std::unordered_set<AreaID> m_registeredHistory;
+
+        /// @brief Areas whose non-empty manifest completely failed to load (cleared on leave/re-register).
+        std::unordered_set<AreaID> m_failedAreaIds;
     };
 
 } // namespace Spark::Streaming

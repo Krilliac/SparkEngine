@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <queue>
+#include <unordered_map>
 
 namespace Spark::Graphics
 {
@@ -34,15 +36,14 @@ namespace Spark::Graphics
 
     bool AsyncComputeScheduler::Initialize()
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         if (m_initialized.load(std::memory_order_acquire))
         {
             return true;
         }
 
-        std::lock_guard<std::mutex> lock(m_mutex);
-
         m_pendingQueue.clear();
-        m_nextHandleId.store(0, std::memory_order_relaxed);
+        m_completedHandles.clear();
         m_stats = {};
 
 #ifdef SPARK_PLATFORM_WINDOWS
@@ -57,6 +58,7 @@ namespace Spark::Graphics
 
     void AsyncComputeScheduler::Shutdown()
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         if (!m_initialized.exchange(false, std::memory_order_acq_rel))
         {
             return;
@@ -64,9 +66,8 @@ namespace Spark::Graphics
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "AsyncComputeScheduler shutting down (total dispatches: %u)",
                        m_stats.totalDispatches);
 
-        std::lock_guard<std::mutex> lock(m_mutex);
-
         m_pendingQueue.clear();
+        m_completedHandles.clear();
         m_stats = {};
 
 #ifdef SPARK_PLATFORM_WINDOWS
@@ -119,12 +120,21 @@ namespace Spark::Graphics
         return nullptr;
     }
 
-    void AsyncComputeScheduler::DispatchWorkItem(const ComputeWorkItem& item)
+#endif // SPARK_PLATFORM_WINDOWS
+
+    bool AsyncComputeScheduler::DispatchWorkItem(const ComputeWorkItem& item)
     {
-        if (m_deviceContext == nullptr)
+        // SubmitComputeWork has already validated all three group counts.
+        if (item.executeCPU)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Graphics, "AsyncCompute: dispatch skipped, no device context");
-            return;
+            return item.executeCPU();
+        }
+
+#ifdef SPARK_PLATFORM_WINDOWS
+        if (!m_deviceContext || m_deviceContext->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Graphics, "AsyncCompute: dispatch skipped, no immediate context");
+            return false;
         }
 
         ID3D11ComputeShader* shader = FindShader(item.shaderName);
@@ -132,7 +142,15 @@ namespace Spark::Graphics
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "AsyncCompute: shader '%s' not found for dispatch",
                             item.shaderName.c_str());
-            return;
+            return false;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11Device> device, shaderDevice;
+        m_deviceContext->GetDevice(&device);
+        shader->GetDevice(&shaderDevice);
+        if (!device || device.Get() != shaderDevice.Get() || FAILED(device->GetDeviceRemovedReason()))
+        {
+            return false;
         }
 
         // Bind compute shader
@@ -143,9 +161,11 @@ namespace Spark::Graphics
 
         // Unbind compute shader to avoid resource hazards
         m_deviceContext->CSSetShader(nullptr, nullptr, 0);
+        return true;
+#else
+        return false;
+#endif
     }
-
-#endif // SPARK_PLATFORM_WINDOWS
 
     // ============================================================================
     // Work submission
@@ -153,19 +173,21 @@ namespace Spark::Graphics
 
     ComputeWorkHandle AsyncComputeScheduler::SubmitComputeWork(const ComputeWorkItem& item)
     {
-        if (!m_initialized.load(std::memory_order_acquire))
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_initialized.load(std::memory_order_acquire) || item.threadGroupsX == 0 || item.threadGroupsY == 0 ||
+            item.threadGroupsZ == 0 || item.threadGroupsX > 65535 || item.threadGroupsY > 65535 ||
+            item.threadGroupsZ > 65535 || m_pendingQueue.size() >= 65536 || item.dependencies.size() > 65536)
         {
-            return ComputeWorkHandle{};
+            return {};
         }
-
-        ComputeWorkHandle handle;
-        handle.id = m_nextHandleId.fetch_add(1, std::memory_order_relaxed);
-
+        const uint64_t next = m_nextHandleId.load(std::memory_order_relaxed);
+        if (next == ComputeWorkHandle::INVALID)
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_pendingQueue.push_back(PendingWork{handle, item});
+            return {};
         }
-
+        ComputeWorkHandle handle{next};
+        m_nextHandleId.store(next + 1, std::memory_order_relaxed);
+        m_pendingQueue.push_back(PendingWork{handle, item});
         return handle;
     }
 
@@ -175,49 +197,109 @@ namespace Spark::Graphics
 
     void AsyncComputeScheduler::Flush()
     {
+        // Serialize scheduling and immediate-context use with submission and lifecycle changes.
+        std::lock_guard<std::mutex> lock(m_mutex);
         if (!m_initialized.load(std::memory_order_acquire))
         {
             return;
         }
-
-        auto flushStart = std::chrono::high_resolution_clock::now();
-
-        std::vector<PendingWork> workToDispatch;
-
+        const auto flushStart = std::chrono::high_resolution_clock::now();
+        std::vector<PendingWork> workToDispatch = std::move(m_pendingQueue);
+        m_pendingQueue.clear();
+        const size_t count = workToDispatch.size();
+        std::unordered_map<uint64_t, size_t> indices;
+        std::vector<size_t> indegrees(count, 0);
+        std::vector<std::vector<size_t>> successors(count);
+        bool valid = true;
+        for (size_t i = 0; i < count; ++i)
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            workToDispatch = std::move(m_pendingQueue);
-            m_pendingQueue.clear();
+            if (!workToDispatch[i].handle.IsValid() || !indices.emplace(workToDispatch[i].handle.id, i).second)
+            {
+                valid = false;
+            }
         }
-
-        // Sort by priority (highest first)
-        std::sort(workToDispatch.begin(), workToDispatch.end(),
-                  [](const PendingWork& a, const PendingWork& b) { return a.item.priority > b.item.priority; });
-
-        uint32_t dispatchCount = 0;
-
-        for (const auto& work : workToDispatch)
+        for (size_t i = 0; i < count && valid; ++i)
         {
-#ifdef SPARK_PLATFORM_WINDOWS
-            DispatchWorkItem(work.item);
-#endif
-            // On non-Windows platforms, dispatches are no-ops until a backend is wired in.
-            // The work item is still tracked for statistics.
-            ++dispatchCount;
+            std::unordered_set<uint64_t> seenDependencies;
+            for (const auto dependency : workToDispatch[i].item.dependencies)
+            {
+                if (!dependency.IsValid() || !seenDependencies.insert(dependency.id).second)
+                {
+                    valid = false;
+                    break;
+                }
+                const auto predecessor = indices.find(dependency.id);
+                if (predecessor != indices.end())
+                {
+                    ++indegrees[i];
+                    successors[predecessor->second].push_back(i);
+                }
+                else if (!m_completedHandles.contains(dependency.id))
+                {
+                    valid = false;
+                    break;
+                }
+            }
         }
-
-        auto flushEnd = std::chrono::high_resolution_clock::now();
-        float elapsedMs = std::chrono::duration<float, std::milli>(flushEnd - flushStart).count();
-
-        // Update statistics
+        const auto compare = [&workToDispatch](size_t left, size_t right)
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_stats.dispatchesThisFrame += dispatchCount;
-            m_stats.totalDispatches += dispatchCount;
-            m_stats.lastFlushTimeMs = elapsedMs;
-            m_stats.totalFlushTimeMs += elapsedMs;
-            ++m_stats.flushCount;
+            const auto& a = workToDispatch[left];
+            const auto& b = workToDispatch[right];
+            return a.item.priority == b.item.priority ? a.handle.id > b.handle.id : a.item.priority < b.item.priority;
+        };
+        std::priority_queue<size_t, std::vector<size_t>, decltype(compare)> ready(compare);
+        for (size_t i = 0; i < count && valid; ++i)
+        {
+            if (indegrees[i] == 0)
+            {
+                ready.push(i);
+            }
         }
+        std::vector<size_t> order;
+        order.reserve(count);
+        while (!ready.empty())
+        {
+            const size_t next = ready.top();
+            ready.pop();
+            order.push_back(next);
+            for (const size_t successor : successors[next])
+            {
+                if (--indegrees[successor] == 0)
+                {
+                    ready.push(successor);
+                }
+            }
+        }
+        // Validate the entire batch before issuing any dispatch.
+        if (!valid || order.size() != count)
+        {
+            ++m_stats.dependencyErrors;
+            m_stats.rejectedItems += static_cast<uint32_t>(count);
+        }
+        else
+        {
+            for (const size_t index : order)
+            {
+                const auto& work = workToDispatch[index];
+                // Topological order guarantees an attempt, not a successful producer.
+                const auto& dependencies = work.item.dependencies;
+                if (!std::all_of(dependencies.begin(), dependencies.end(),
+                                 [this](ComputeWorkHandle h) { return m_completedHandles.contains(h.id); }) ||
+                    !DispatchWorkItem(work.item))
+                {
+                    ++m_stats.rejectedItems;
+                    continue;
+                }
+                m_completedHandles.insert(work.handle.id);
+                ++m_stats.dispatchesThisFrame;
+                ++m_stats.totalDispatches;
+            }
+        }
+        const float elapsedMs =
+            std::chrono::duration<float, std::milli>(std::chrono::high_resolution_clock::now() - flushStart).count();
+        m_stats.lastFlushTimeMs = elapsedMs;
+        m_stats.totalFlushTimeMs += elapsedMs;
+        ++m_stats.flushCount;
     }
 
     // ============================================================================
@@ -237,8 +319,12 @@ namespace Spark::Graphics
     void AsyncComputeScheduler::BeginFrame()
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        m_pendingQueue.clear();
+        m_completedHandles.clear();
         m_stats.dispatchesThisFrame = 0;
-        m_stats.pendingItems = static_cast<uint32_t>(m_pendingQueue.size());
+        m_stats.rejectedItems = 0;
+        m_stats.dependencyErrors = 0;
+        m_stats.pendingItems = 0;
     }
 
     // ============================================================================
@@ -262,6 +348,8 @@ namespace Spark::Graphics
         status += "  Total dispatches:  " + std::to_string(stats.totalDispatches) + "\n";
         status += "  Frame dispatches:  " + std::to_string(stats.dispatchesThisFrame) + "\n";
         status += "  Pending items:     " + std::to_string(stats.pendingItems) + "\n";
+        status += "  Dependency errors: " + std::to_string(stats.dependencyErrors) + "\n";
+        status += "  Rejected items:    " + std::to_string(stats.rejectedItems) + "\n";
         status += "  Flush count:       " + std::to_string(stats.flushCount) + "\n";
 
         float avgFlushMs =
@@ -270,6 +358,7 @@ namespace Spark::Graphics
         status += "  Avg flush time:    " + std::to_string(avgFlushMs) + " ms\n";
 
 #ifdef SPARK_PLATFORM_WINDOWS
+        std::lock_guard<std::mutex> lock(m_mutex);
         status += "  Backend:           D3D11 (immediate context)\n";
         status += "  Context bound:     " + std::string(m_deviceContext != nullptr ? "yes" : "no") + "\n";
 #else

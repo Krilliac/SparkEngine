@@ -12,12 +12,15 @@
 
 #include <nlohmann_json.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -67,12 +70,143 @@ namespace
         std::filesystem::path m_path;
     };
 
+    // Hand-authored v1 payload independent of changing template art and the current writer.
+    std::string MeshTintScene(const std::string& tintJson = {}, bool includeEmissive = true)
+    {
+        std::string text = R"json({"version":1,"entities":[{"id":7,"name":"Swatch","parent":-1,
+            "components":[{"type":"MeshRenderer","fields":{"meshPath":"Assets/Swatch.obj",
+            "materialPath":"","visible":"true","castShadows":"true","receiveShadows":"true")json";
+        if (includeEmissive)
+        {
+            text += R"json(,"emissive":"0.5")json";
+        }
+        if (!tintJson.empty())
+        {
+            text += R"json(,"baseColorTint":)json" + tintJson;
+        }
+        return text + "}}]}]}";
+    }
+
+    void ExpectMeshTint(World& world, float r, float g, float b, float a)
+    {
+        const auto* mesh = world.GetComponent<MeshRenderer>(static_cast<EntityID>(7));
+        ASSERT_TRUE(mesh != nullptr);
+        EXPECT_EQ(mesh->baseColorTint.x, r);
+        EXPECT_EQ(mesh->baseColorTint.y, g);
+        EXPECT_EQ(mesh->baseColorTint.z, b);
+        EXPECT_EQ(mesh->baseColorTint.w, a);
+        EXPECT_EQ(mesh->emissive, 0.5f);
+    }
+
     std::string ReadSceneText(const std::filesystem::path& path)
     {
         std::ifstream input(path, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
     }
 } // namespace
+
+TEST(Wave13MeshTint_RgbSceneBecomesOpaqueRgbaAndSurvivesRecovery)
+{
+    for (auto mode : {SceneDeserializeMode::Permissive, SceneDeserializeMode::StrictRecovery})
+    {
+        World world;
+        ASSERT_TRUE(DeserializeInto(world, MeshTintScene(R"("0.125, 0.5, 0.75")"), mode));
+        ExpectMeshTint(world, 0.125f, 0.5f, 0.75f, 1.0f);
+        std::string text;
+        ASSERT_TRUE(TrySerializeWorld(world, text));
+        const auto doc = nlohmann::json::parse(text);
+        const auto& fields = doc["entities"][std::size_t{0}]["components"][std::size_t{0}]["fields"];
+        ASSERT_TRUE(fields["baseColorTint"].is_string());
+        const auto encoded = fields["baseColorTint"].get<std::string>();
+        EXPECT_EQ(std::count(encoded.begin(), encoded.end(), ','), 3);
+        World restored;
+        ASSERT_TRUE(DeserializeInto(restored, text, SceneDeserializeMode::StrictRecovery));
+        ExpectMeshTint(restored, 0.125f, 0.5f, 0.75f, 1.0f);
+    }
+}
+
+TEST(Wave13MeshTint_AlphaSurvivesSnapshotAndNonfiniteTintCannotBeSaved)
+{
+    World world;
+    ASSERT_TRUE(DeserializeInto(world, MeshTintScene(R"("0.875,0,0.25,0.375")")));
+    ExpectMeshTint(world, 0.875f, 0.0f, 0.25f, 0.375f);
+    const auto text = SerializeWorld(world);
+    for (auto mode : {SceneDeserializeMode::TrustedSnapshot, SceneDeserializeMode::StrictRecovery})
+    {
+        World restored;
+        ASSERT_TRUE(DeserializeInto(restored, text, mode));
+        ExpectMeshTint(restored, 0.875f, 0.0f, 0.25f, 0.375f);
+    }
+    auto* mesh = world.GetComponent<MeshRenderer>(static_cast<EntityID>(7));
+    ASSERT_TRUE(mesh != nullptr);
+    mesh->baseColorTint.w = std::numeric_limits<float>::infinity();
+    std::string out, error;
+    EXPECT_FALSE(TrySerializeWorld(world, out, &error));
+    EXPECT_STR_CONTAINS(error, "MeshRenderer.baseColorTint");
+}
+
+TEST(Wave13MeshTint_OnlyMissingTintIsOptionalInStrictV1)
+{
+    World world;
+    ASSERT_TRUE(DeserializeInto(world, MeshTintScene(), SceneDeserializeMode::StrictRecovery));
+    ExpectMeshTint(world, 1.0f, 1.0f, 1.0f, 1.0f);
+    EXPECT_TRUE(SerializeWorld(world).find("\"baseColorTint\"") == std::string::npos);
+
+    World rejected;
+    std::string error;
+    EXPECT_FALSE(DeserializeInto(rejected, MeshTintScene({}, false), SceneDeserializeMode::StrictRecovery, &error));
+    EXPECT_STR_CONTAINS(error, "MeshRenderer.emissive");
+    EXPECT_EQ(rejected.GetEntityCount(), static_cast<size_t>(0));
+}
+
+TEST(Wave13MeshTint_MalformedPresentFieldRejectsDocumentWithoutMutation)
+{
+    for (auto mode : {SceneDeserializeMode::Permissive, SceneDeserializeMode::StrictRecovery})
+    {
+        for (const char* input :
+             {"null", "1", "false", "{}", "[1,0,0]", R"("")", R"("1,0")", R"("1,0,")", R"("1,0,0,")", R"("1,0,,1")",
+              R"("1;0;0;1")", R"("1,0,0,1,2")", R"("nan,1,1")", R"("1,0,0,inf")", R"("0,0,0junk")", R"("0,0,0,1junk")"})
+        {
+            World world;
+            world.CreateEntity("KeepMe");
+            const auto before = SerializeWorld(world);
+            std::string error;
+            ASSERT_FALSE(DeserializeInto(world, MeshTintScene(input), mode, &error));
+            EXPECT_STR_CONTAINS(error, "MeshRenderer.baseColorTint");
+            EXPECT_EQ(SerializeWorld(world), before);
+        }
+    }
+    // Unrelated Vector4 fields still require all four channels.
+    World sprite;
+    std::string error;
+    const char* badSprite = R"json({"version":1,"entities":[{"id":7,"components":[
+        {"type":"SpriteRenderer","fields":{"color":"1,0,0"}}]}]})json";
+    EXPECT_FALSE(DeserializeInto(sprite, badSprite, SceneDeserializeMode::Permissive, &error));
+    EXPECT_STR_CONTAINS(error, "SpriteRenderer.color");
+}
+
+TEST(Wave13MeshTint_InvalidPrimaryRecoversPreviousTintFromBackup)
+{
+    TemporaryReflectedScene file;
+    std::ofstream(file.Sibling(".bak"), std::ios::binary) << MeshTintScene(R"("0.25,0,0.5,0.125")");
+    std::ofstream(file.Path(), std::ios::binary) << MeshTintScene(R"("0,1,0,broken")");
+    World recovered;
+    ASSERT_TRUE(LoadWorld(recovered, file.Utf8()));
+    EXPECT_EQ(recovered.GetEntityCount(), static_cast<size_t>(1));
+    ExpectMeshTint(recovered, 0.25f, 0.0f, 0.5f, 0.125f);
+}
+
+TEST(Wave13MeshTint_LegacyInlineRgbRetainsMeshAlias)
+{
+    const char* legacy = R"json({"sceneVersion":1,"entities":[{"id":7,"name":"Swatch","components":[
+        {"type":"MeshRenderer","mesh":"Swatch.obj","emissive":0.5,"baseColorTint":[0.25,0.5,0.75]}]}]})json";
+    World world;
+    ASSERT_TRUE(DeserializeInto(world, legacy));
+    ExpectMeshTint(world, 0.25f, 0.5f, 0.75f, 1.0f);
+    const auto* mesh = world.GetComponent<MeshRenderer>(static_cast<EntityID>(7));
+    ASSERT_TRUE(mesh != nullptr);
+    EXPECT_EQ(mesh->meshPath, std::string("Swatch.obj"));
+}
 
 TEST(ReflectedScene_RoundTrip_TransformAndMesh)
 {

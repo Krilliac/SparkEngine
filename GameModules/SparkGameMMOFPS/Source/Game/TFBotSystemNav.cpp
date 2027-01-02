@@ -14,10 +14,10 @@
 
 // W12 bot-navigation: feeler rays against the live Jolt world (GetJoltSystem()
 // probe — the no-Jolt stub hands out dummy bodies; TFImpactFx precedent).
-#include "Physics/PhysicsSystem.h" // engine umbrella header; stub-safe when Jolt is absent
+#include <Spark/NativePhysics.h> // engine umbrella header; stub-safe when Jolt is absent
 #include "Spark/IEngineContext.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -53,11 +53,12 @@ namespace Terrafront
     float TFBotSystem::FeelerClearance(const float origin[3], float yaw) const
     {
         ::PhysicsSystem* physics = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetPhysics() : nullptr;
-        if (!physics || !physics->GetJoltSystem())
+        if (!physics || !Spark::NativePhysics(*physics).HasJoltBackend())
             return kFeelerLenM; // no live Jolt world: nothing to feel, walk on
         const DirectX::XMFLOAT3 o{origin[0], origin[1], origin[2]};
         const DirectX::XMFLOAT3 d{std::sin(yaw), 0.0f, std::cos(yaw)};
-        const RaycastHit hit = physics->RaycastFiltered(o, d, kFeelerLenM, CollisionLayers::WorldStatic);
+        const Spark::NativeRaycastHit hit = Spark::NativePhysics(*physics).RaycastFiltered(
+            o, d, kFeelerLenM, Spark::NativeCollisionLayers::WorldStatic);
         return hit.hasHit ? std::min(hit.distance, kFeelerLenM) : kFeelerLenM;
     }
 
@@ -159,7 +160,7 @@ namespace Terrafront
                 bot.chaosScatterPending = true;
                 bot.unstickCount = 0;
                 ++m_stuckTeleports;
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] bot 0x%08X persistently stuck -> chaos scatter", bot.id);
+                Spark::ModuleLog::Info("[TF] bot 0x{:08X} persistently stuck -> chaos scatter", bot.id);
             }
             else
             {

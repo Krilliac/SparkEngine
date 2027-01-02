@@ -4,12 +4,15 @@
 #include "PathSecurity.h"
 #include <fstream>
 #include <filesystem>
+#include <algorithm>
+#include <cctype>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -93,35 +96,47 @@ namespace SparkBuild
 // ============================================================================
 #ifdef SPARK_PLATFORM_WINDOWS
 
-    static bool ParseUrl(const std::string& url, std::wstring& host, std::wstring& path, bool& isHttps)
+    static bool ParseUrl(const std::string& url, std::wstring& host, std::wstring& path, bool& isHttps,
+                         INTERNET_PORT& port)
     {
+        if (!DownloadSecurity::IsValidHttpUrl(url) ||
+            url.size() > static_cast<size_t>((std::numeric_limits<int>::max)()))
+            return false;
+        const int length = static_cast<int>(url.size());
+        const int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.data(), length, nullptr, 0);
+        if (wlen <= 0)
+            return false;
+        std::wstring wurl(static_cast<size_t>(wlen), L'\0');
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.data(), length, wurl.data(), wlen) != wlen)
+            return false;
         URL_COMPONENTS uc = {};
         uc.dwStructSize = sizeof(uc);
-        wchar_t hostBuf[256] = {};
-        wchar_t pathBuf[2048] = {};
-        uc.lpszHostName = hostBuf;
-        uc.dwHostNameLength = 256;
-        uc.lpszUrlPath = pathBuf;
-        uc.dwUrlPathLength = 2048;
-
-        int wlen = MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, nullptr, 0);
-        std::wstring wurl(wlen, 0);
-        MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, wurl.data(), wlen);
-
-        if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc))
+        uc.dwHostNameLength = static_cast<DWORD>(-1);
+        uc.dwUrlPathLength = static_cast<DWORD>(-1);
+        uc.dwExtraInfoLength = static_cast<DWORD>(-1);
+        if (!WinHttpCrackUrl(wurl.c_str(), static_cast<DWORD>(wurl.size()), 0, &uc) || uc.dwHostNameLength == 0 ||
+            (uc.nScheme != INTERNET_SCHEME_HTTPS && uc.nScheme != INTERNET_SCHEME_HTTP))
             return false;
-        host = hostBuf;
-        path = pathBuf;
+        host.assign(uc.lpszHostName, uc.dwHostNameLength);
+        path = uc.dwUrlPathLength == 0 ? L"/" : std::wstring(uc.lpszUrlPath, uc.dwUrlPathLength);
+        if (uc.dwExtraInfoLength != 0)
+            path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+        const size_t fragment = path.find(L'#');
+        if (fragment != std::wstring::npos)
+            path.resize(fragment);
         isHttps = (uc.nScheme == INTERNET_SCHEME_HTTPS);
+        port = uc.nPort;
         return true;
     }
 
-    bool Downloader::DownloadFile(const std::string& url, const std::string& outputPath,
-                                  DownloadProgressCallback progress)
+    static bool DownloadFileContents(const std::string& url, const std::string& outputPath,
+                                     DownloadProgressCallback progress)
     {
         std::wstring host, path;
         bool isHttps = true;
-        if (!ParseUrl(url, host, path, isHttps))
+        INTERNET_PORT port = 0;
+        if (!ParseUrl(url, host, path, isHttps, port) || outputPath.empty() ||
+            outputPath.find('\0') != std::string::npos)
             return false;
 
         ScopedWinHttpHandle hSession(WinHttpOpen(L"SparkBuild/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
@@ -129,7 +144,6 @@ namespace SparkBuild
         if (!hSession)
             return false;
 
-        INTERNET_PORT port = isHttps ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT;
         ScopedWinHttpHandle hConnect(WinHttpConnect(hSession.Get(), host.c_str(), port, 0));
         if (!hConnect)
             return false;
@@ -164,15 +178,38 @@ namespace SparkBuild
             return false;
 
         size_t totalBytes = 0;
+        bool hasLength = false;
         wchar_t contentLength[32] = {};
         DWORD contentLengthSize = sizeof(contentLength);
         if (WinHttpQueryHeaders(hRequest.Get(), WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX,
                                 contentLength, &contentLengthSize, WINHTTP_NO_HEADER_INDEX))
-            totalBytes = static_cast<size_t>(_wtoi64(contentLength));
+        {
+            if (contentLength[0] == L'\0')
+                return false;
+            hasLength = true;
+            size_t parsedLength = 0;
+            for (const wchar_t character : contentLength)
+            {
+                if (character == L'\0')
+                    break;
+                if (character < L'0' || character > L'9' ||
+                    parsedLength > ((std::numeric_limits<size_t>::max)() - static_cast<size_t>(character - L'0')) / 10)
+                    return false;
+                parsedLength = parsedLength * 10 + static_cast<size_t>(character - L'0');
+            }
+            totalBytes = parsedLength;
+        }
+        else if (GetLastError() != ERROR_WINHTTP_HEADER_NOT_FOUND)
+            return false;
 
         std::filesystem::path outPath(outputPath);
         if (outPath.has_parent_path())
-            std::filesystem::create_directories(outPath.parent_path());
+        {
+            std::error_code error;
+            std::filesystem::create_directories(outPath.parent_path(), error);
+            if (error)
+                return false;
+        }
 
         std::ofstream outFile(outputPath, std::ios::binary | std::ios::trunc);
         if (!outFile.is_open())
@@ -187,18 +224,22 @@ namespace SparkBuild
             if (bytesAvail == 0)
                 break;
 
-            std::vector<char> buffer(bytesAvail);
+            std::array<char, 64 * 1024> buffer{};
             DWORD bytesRead = 0;
-            if (!WinHttpReadData(hRequest.Get(), buffer.data(), bytesAvail, &bytesRead) || bytesRead == 0)
+            const DWORD toRead = (std::min)(bytesAvail, static_cast<DWORD>(buffer.size()));
+            if (!WinHttpReadData(hRequest.Get(), buffer.data(), toRead, &bytesRead) || bytesRead == 0)
                 return false;
             outFile.write(buffer.data(), static_cast<std::streamsize>(bytesRead));
             if (!outFile)
+                return false;
+            if (bytesRead > (std::numeric_limits<size_t>::max)() - bytesDownloaded)
                 return false;
             bytesDownloaded += bytesRead;
             if (progress)
                 progress(bytesDownloaded, totalBytes);
         }
-        return true;
+        outFile.close();
+        return static_cast<bool>(outFile) && (!hasLength || bytesDownloaded == totalBytes);
     }
 
     // Extract with the in-box bsdtar (System32\tar.exe, Windows 10 1803+),
@@ -286,12 +327,16 @@ namespace SparkBuild
             argv.reserve(args.size() + 2);
             argv.push_back(const_cast<char*>(executable.c_str()));
             for (const auto& arg : args)
+            {
                 argv.push_back(const_cast<char*>(arg.c_str()));
+            }
             argv.push_back(nullptr);
 
             int outputPipe[2] = {-1, -1};
             if (capturedOutput && pipe(outputPipe) != 0)
+            {
                 return false;
+            }
 
             pid_t pid = fork();
             if (pid < 0)
@@ -340,7 +385,9 @@ namespace SparkBuild
                 {
                     const ssize_t bytesRead = read(outputPipe[0], buffer.data(), buffer.size());
                     if (bytesRead < 0 && errno == EINTR)
+                    {
                         continue;
+                    }
                     if (bytesRead <= 0)
                     {
                         outputComplete = outputComplete && bytesRead == 0;
@@ -348,9 +395,13 @@ namespace SparkBuild
                     }
                     // Keep draining past the cap so the child cannot block on a full pipe.
                     if (capturedOutput->size() + static_cast<size_t>(bytesRead) > kMaxCapturedOutputBytes)
+                    {
                         outputComplete = false;
+                    }
                     else
+                    {
                         capturedOutput->append(buffer.data(), static_cast<size_t>(bytesRead));
+                    }
                 }
                 close(outputPipe[0]);
             }
@@ -359,7 +410,9 @@ namespace SparkBuild
             while (waitpid(pid, &status, 0) < 0)
             {
                 if (errno != EINTR)
+                {
                     return false;
+                }
             }
             return outputComplete && WIFEXITED(status) && WEXITSTATUS(status) == 0;
         }
@@ -386,7 +439,9 @@ namespace SparkBuild
             {
                 size_t end = listing.find('\n', start);
                 if (end == std::string::npos)
+                {
                     end = listing.size();
+                }
                 names.emplace_back(listing, start, end - start);
                 start = end + 1;
             }
@@ -399,32 +454,200 @@ namespace SparkBuild
         }
     } // namespace
 
-    bool Downloader::DownloadFile(const std::string& url, const std::string& outputPath,
-                                  DownloadProgressCallback /*progress*/)
+    static bool DownloadFileContents(const std::string& url, const std::string& outputPath,
+                                     DownloadProgressCallback /*progress*/)
     {
+        if (!DownloadSecurity::IsValidHttpUrl(url) || outputPath.empty() || outputPath.find('\0') != std::string::npos)
+        {
+            return false;
+        }
         // Create parent directories
         auto parent = std::filesystem::path(outputPath).parent_path();
         if (!parent.empty())
         {
-            std::filesystem::create_directories(parent);
+            std::error_code error;
+            std::filesystem::create_directories(parent, error);
+            if (error)
+            {
+                return false;
+            }
         }
 
         return RunProcess("curl",
                           {"-fSL", "--progress-bar", "--max-redirs", "5", "--proto", "=http,https", "--proto-redir",
-                           DownloadSecurity::RedirectProtocolPolicy(url), "-o", outputPath, url});
+                           DownloadSecurity::RedirectProtocolPolicy(url), "-o", outputPath, "--url", url});
     }
 
     std::string Downloader::GetTempDir()
     {
         const char* tmpdir = std::getenv("TMPDIR");
         if (tmpdir && tmpdir[0] != '\0')
+        {
             return tmpdir;
+        }
         return "/tmp";
     }
 
 #endif
 
     // Common implementation
+    bool Downloader::ParseHttpEndpoint(const std::string& url, std::string& host, std::uint16_t& port, bool& isHttps)
+    {
+        if (!DownloadSecurity::IsValidHttpUrl(url))
+        {
+            return false;
+        }
+        std::string parsedHost;
+        std::uint16_t parsedPort = 0;
+        bool parsedHttps = false;
+#ifdef SPARK_PLATFORM_WINDOWS
+        std::wstring wideHost, path;
+        INTERNET_PORT nativePort = 0;
+        if (!ParseUrl(url, wideHost, path, parsedHttps, nativePort))
+            return false;
+        const int length = ::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wideHost.data(),
+                                                 static_cast<int>(wideHost.size()), nullptr, 0, nullptr, nullptr);
+        if (length <= 0)
+            return false;
+        parsedHost.resize(static_cast<size_t>(length));
+        if (::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wideHost.data(), static_cast<int>(wideHost.size()),
+                                  parsedHost.data(), length, nullptr, nullptr) != length)
+            return false;
+        parsedPort = nativePort;
+#else
+        const size_t authorityStart = url.find("://") + 3;
+        const size_t authorityEnd = url.find_first_of("/?#", authorityStart);
+        std::string authority = url.substr(authorityStart, authorityEnd - authorityStart);
+        const size_t userInfo = authority.rfind('@');
+        if (userInfo != std::string::npos)
+        {
+            authority.erase(0, userInfo + 1);
+        }
+        std::string portText;
+        if (!authority.empty() && authority.front() == '[')
+        {
+            const size_t end = authority.find(']');
+            if (end == std::string::npos)
+            {
+                return false;
+            }
+            parsedHost = authority.substr(0, end + 1);
+            if (end + 1 < authority.size())
+            {
+                if (authority[end + 1] != ':')
+                {
+                    return false;
+                }
+                portText = authority.substr(end + 2);
+                if (portText.empty())
+                {
+                    return false;
+                }
+            }
+        }
+        else
+        {
+            const size_t separator = authority.find(':');
+            parsedHost = authority.substr(0, separator);
+            if (separator != std::string::npos)
+            {
+                portText = authority.substr(separator + 1);
+                if (portText.empty())
+                {
+                    return false;
+                }
+            }
+        }
+        parsedHttps = url.size() >= 5 && std::tolower(static_cast<unsigned char>(url[4])) == 's';
+        unsigned value = parsedHttps ? 443 : 80;
+        if (!portText.empty())
+        {
+            value = 0;
+            for (unsigned char digit : portText)
+            {
+                if (digit < '0' || digit > '9' || value > 6553)
+                {
+                    return false;
+                }
+                value = value * 10 + digit - '0';
+                if (value > 65535)
+                {
+                    return false;
+                }
+            }
+        }
+        if (parsedHost.empty() || value == 0)
+        {
+            return false;
+        }
+        parsedPort = static_cast<std::uint16_t>(value);
+#endif
+        if (parsedPort == 0)
+        {
+            return false;
+        }
+        host = std::move(parsedHost);
+        port = parsedPort;
+        isHttps = parsedHttps;
+        return true;
+    }
+
+    bool Downloader::DownloadFile(const std::string& url, const std::string& outputPath,
+                                  DownloadProgressCallback progress)
+    {
+        std::string host;
+        std::uint16_t port = 0;
+        bool isHttps = false;
+        if (!ParseHttpEndpoint(url, host, port, isHttps) || outputPath.empty() ||
+            outputPath.find('\0') != std::string::npos)
+        {
+            return false;
+        }
+        const std::filesystem::path destination(outputPath);
+        const auto parent = destination.has_parent_path() ? destination.parent_path() : std::filesystem::path(".");
+        std::error_code error;
+        std::filesystem::create_directories(parent, error);
+        if (error || !destination.has_filename())
+        {
+            return false;
+        }
+        for (size_t attempt = 0; attempt < 128; ++attempt)
+        {
+            const auto sequence = g_tempDownloadSequence.fetch_add(1, std::memory_order_relaxed);
+            const auto staging = parent / (".sparkbuild-download-" + std::to_string(CurrentProcessId()) + "-" +
+                                           std::to_string(sequence));
+            if (!std::filesystem::create_directory(staging, error))
+            {
+                if (error)
+                {
+                    return false;
+                }
+                continue;
+            }
+            const ScopedTemporaryPath cleanup(staging);
+#ifndef SPARK_PLATFORM_WINDOWS
+            std::filesystem::permissions(staging, std::filesystem::perms::owner_all,
+                                         std::filesystem::perm_options::replace, error);
+            if (error)
+            {
+                return false;
+            }
+#endif
+            const auto downloaded = staging / "download";
+            if (!DownloadFileContents(url, downloaded.string(), std::move(progress)))
+            {
+                return false;
+            }
+#ifdef SPARK_PLATFORM_WINDOWS
+            return ::MoveFileExW(downloaded.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+            std::filesystem::rename(downloaded, destination, error);
+            return !error;
+#endif
+        }
+        return false;
+    }
+
     namespace
     {
         const char* ArchiveFormatName(ArchiveFormat format)
@@ -451,15 +674,21 @@ namespace SparkBuild
     std::string Downloader::ReserveTempDownloadPath(const std::string& archiveSuffix)
     {
         if (archiveSuffix != ".zip" && archiveSuffix != ".tar.gz")
+        {
             return {};
+        }
         const std::filesystem::path tempDirectory(GetTempDir());
         if (tempDirectory.empty())
+        {
             return {};
+        }
 
         std::error_code directoryError;
         std::filesystem::create_directories(tempDirectory, directoryError);
         if (directoryError)
+        {
             return {};
+        }
 
         const uint64_t processId = CurrentProcessId();
         const uint64_t tick = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -494,7 +723,9 @@ namespace SparkBuild
                 return candidate.string();
             }
             if (errno != EEXIST)
+            {
                 return {};
+            }
 #endif
         }
 
@@ -504,6 +735,10 @@ namespace SparkBuild
     bool Downloader::ExtractVerifiedArchive(const std::string& archivePath, const std::string& destDir,
                                             const std::string& expectedSha256, ArchiveFormat expectedFormat)
     {
+        if (destDir.empty() || destDir.find('\0') != std::string::npos)
+        {
+            return false;
+        }
         std::string error;
         // Every later step reads the archive through this pin, so the bytes
         // that are hashed are the bytes that are listed and extracted. On
@@ -516,9 +751,13 @@ namespace SparkBuild
             return RejectArchive(archivePath, error);
         }
         if (!DownloadSecurity::VerifySha256(archivePin.BoundPath(), expectedSha256, error))
+        {
             return RejectArchive(archivePath, error);
+        }
         if (expectedFormat == ArchiveFormat::Unknown)
+        {
             return RejectArchive(archivePath, "no expected archive format was given");
+        }
 
         // The container is chosen by content; a name or URL only states the expectation.
         const ArchiveFormat detected = DetectArchiveFormat(archivePin.BoundPath().string());
@@ -533,7 +772,9 @@ namespace SparkBuild
         {
             if (!ArchiveExtraction::ListZipMembers(archivePin.BoundPath(), members, error) ||
                 !ArchiveExtraction::ValidateMemberNames(members, ArchiveExtraction::MemberSyntax::Zip, error))
+            {
                 return RejectArchive(archivePath, error);
+            }
         }
         else
         {
@@ -542,7 +783,9 @@ namespace SparkBuild
 #else
             if (!ListTarMembers(archivePin.BoundPath().string(), archivePin.Descriptor(), members, error) ||
                 !ArchiveExtraction::ValidateMemberNames(members, ArchiveExtraction::MemberSyntax::Tar, error))
+            {
                 return RejectArchive(archivePath, error);
+            }
 #endif
         }
 
@@ -586,19 +829,26 @@ namespace SparkBuild
                     error = "the staging directory was replaced during extraction";
                     return false;
                 };
-                // tar's own exit status covers completeness; the ZIP listing is
-                // parsed in-process, so the staged set can be compared against it.
+                // Compare the staged set with the archive listing for both formats.
                 if (!extracted)
+                {
                     error = "the extractor reported a failure";
-                else if (stagingUnchanged() &&
-                         (detected != ArchiveFormat::Zip ||
-                          ArchiveExtraction::VerifyStagedMembers(staging, members, error)) &&
-                         ArchiveExtraction::ValidateStagedTree(staging, error))
+                }
+                else if (stagingUnchanged() && ArchiveExtraction::ValidateStagedTree(staging, error) &&
+                         ArchiveExtraction::VerifyStagedMembers(staging, members, error,
+                                                                detected == ArchiveFormat::Zip
+                                                                    ? ArchiveExtraction::MemberSyntax::Zip
+                                                                    : ArchiveExtraction::MemberSyntax::Tar) &&
+                         stagingUnchanged())
+                {
                     committed = ArchiveExtraction::CommitStagedTree(staging, destDir, error);
+                }
             }
         }
         if (committed)
+        {
             return true;
+        }
 
         if (!destinationExisted)
         {
@@ -611,12 +861,23 @@ namespace SparkBuild
     bool Downloader::DownloadAndExtract(const std::string& url, const std::string& destDir,
                                         const std::string& expectedSha256, DownloadProgressCallback progress)
     {
+        if (destDir.empty() || destDir.find('\0') != std::string::npos || !DownloadSecurity::IsValidHttpUrl(url) ||
+            expectedSha256.size() != 64 ||
+            !std::all_of(expectedSha256.begin(), expectedSha256.end(),
+                         [](unsigned char character) { return std::isxdigit(character) != 0; }))
+        {
+            return false;
+        }
         const ArchiveFormat expectedFormat = ArchiveFormatFromName(url);
         if (expectedFormat == ArchiveFormat::Unknown)
+        {
             return false;
+        }
         const std::string tempPath = ReserveTempDownloadPath(expectedFormat == ArchiveFormat::Zip ? ".zip" : ".tar.gz");
         if (tempPath.empty())
+        {
             return false;
+        }
         const ScopedTemporaryPath cleanup(tempPath);
 
         if (!DownloadFile(url, tempPath, progress))

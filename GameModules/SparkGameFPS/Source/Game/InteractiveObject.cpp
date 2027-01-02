@@ -1,8 +1,7 @@
 #include "InteractiveObject.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Player.h"
-#include "Input/InputManager.h"
 #include <Spark/AngleUtils.h>
 #include <algorithm>
 #include <cmath>

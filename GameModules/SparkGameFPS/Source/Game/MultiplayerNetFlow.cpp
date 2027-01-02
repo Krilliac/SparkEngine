@@ -4,6 +4,7 @@
  */
 
 #include "MultiplayerSystem.h"
+#include <Spark/NativeNetwork.h>
 #include "Core/FPSLog.h"
 
 #include <algorithm>
@@ -72,7 +73,7 @@ namespace SparkFPS
         message.type = static_cast<Spark::Net::MessageType>(FPSMessageType::StateSnapshot);
         message.channel = Spark::Net::ChannelType::Unreliable;
         message.payload = std::move(payload);
-        Spark::Net::NetworkManager::GetInstance().SendToAll(message);
+        Spark::Net::NativeNetwork::SendToAll(message);
     }
 
     // ============================================================================
@@ -83,42 +84,44 @@ namespace SparkFPS
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& network = Spark::Net::NetworkManager::GetInstance();
 
         // NetworkManager surfaces each admitted client once as a Connect event whose
         // senderID is the id it assigned.
-        network.RegisterHandler(MessageType::Connect,
-                                [this](const NetworkMessage& message)
-                                {
-                                    if (m_isServer && m_isActive && message.senderID != Spark::Net::INVALID_CLIENT &&
-                                        !m_playerStates.contains(message.senderID))
-                                    {
-                                        OnPlayerJoined(message.senderID);
-                                    }
-                                });
-        network.RegisterHandler(MessageType::Disconnect,
-                                [this](const NetworkMessage& message) { HandlePeerDisconnected(message.senderID); });
-        network.SetTimeoutHandler([this](Spark::Net::ClientID clientId) { HandlePeerDisconnected(clientId); });
-        network.RegisterHandler(static_cast<MessageType>(FPSMessageType::PlayerInput),
-                                [this](const NetworkMessage& message) { HandleInputMessage(message); });
-        network.RegisterHandler(static_cast<MessageType>(FPSMessageType::StateSnapshot),
-                                [this](const NetworkMessage& message) { HandleSnapshotMessage(message); });
+        Spark::Net::NativeNetwork::RegisterHandler(MessageType::Connect,
+                                                   [this](const NetworkMessage& message)
+                                                   {
+                                                       if (m_isServer && m_isActive &&
+                                                           message.senderID != Spark::Net::INVALID_CLIENT &&
+                                                           !m_playerStates.contains(message.senderID))
+                                                       {
+                                                           OnPlayerJoined(message.senderID);
+                                                       }
+                                                   });
+        Spark::Net::NativeNetwork::RegisterHandler(MessageType::Disconnect, [this](const NetworkMessage& message)
+                                                   { HandlePeerDisconnected(message.senderID); });
+        Spark::Net::NativeNetwork::SetTimeoutHandler([this](Spark::Net::ClientID clientId)
+                                                     { HandlePeerDisconnected(clientId); });
+        Spark::Net::NativeNetwork::RegisterHandler(static_cast<MessageType>(FPSMessageType::PlayerInput),
+                                                   [this](const NetworkMessage& message)
+                                                   { HandleInputMessage(message); });
+        Spark::Net::NativeNetwork::RegisterHandler(static_cast<MessageType>(FPSMessageType::StateSnapshot),
+                                                   [this](const NetworkMessage& message)
+                                                   { HandleSnapshotMessage(message); });
     }
 
     void FPSMultiplayerSystem::UnregisterNetworkHandlers()
     {
         using Spark::Net::MessageType;
-        auto& network = Spark::Net::NetworkManager::GetInstance();
 
         // Every observer above captures `this` and lives in this module image, and the
         // NetworkManager can outlive both (StopServer/Disconnect do not clear observers).
         // Remove them, and the timeout handler, when the session ends. NetworkManager
         // invokes copies, so this is safe from inside one of these callbacks.
-        network.SetTimeoutHandler(nullptr);
-        network.UnregisterHandler(MessageType::Connect);
-        network.UnregisterHandler(MessageType::Disconnect);
-        network.UnregisterHandler(static_cast<MessageType>(FPSMessageType::PlayerInput));
-        network.UnregisterHandler(static_cast<MessageType>(FPSMessageType::StateSnapshot));
+        Spark::Net::NativeNetwork::SetTimeoutHandler(nullptr);
+        Spark::Net::NativeNetwork::UnregisterHandler(MessageType::Connect);
+        Spark::Net::NativeNetwork::UnregisterHandler(MessageType::Disconnect);
+        Spark::Net::NativeNetwork::UnregisterHandler(static_cast<MessageType>(FPSMessageType::PlayerInput));
+        Spark::Net::NativeNetwork::UnregisterHandler(static_cast<MessageType>(FPSMessageType::StateSnapshot));
     }
 
     void FPSMultiplayerSystem::HandlePeerDisconnected(uint32_t clientId)
@@ -313,7 +316,7 @@ namespace SparkFPS
         {
             return out;
         }
-        const auto& stats = Spark::Net::NetworkManager::GetInstance().GetStats();
+        const auto& stats = Spark::Net::NativeNetwork::GetStats();
         out.rttMeasured = stats.ping > 0.0f;
         if (out.rttMeasured)
         {

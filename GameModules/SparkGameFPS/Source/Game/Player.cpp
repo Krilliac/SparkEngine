@@ -1,26 +1,30 @@
 #include "Player.h"
 #include "Core/FPSAssert.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
-#include "Engine/Security/MemoryIntegrity.h"
+#include <Spark/NativeTypes.h>
+#include <Spark/NativeDiagnostics.h>
+#include "LootSystem.h"
 #include "VehicleSystem.h"
 #include "InteractiveObject.h"
-#include "Camera/SparkEngineCamera.h"
-#include "Input/InputManager.h"
+#include <Spark/SparkEngineCamera.h>
 #include "Projectiles/WeaponStats.h"
 #include "Projectiles/ProjectilePool.h"
 #include <Spark/Model.h>
 #include "FPSAssetPaths.h"
-#include "Graphics/GraphicsEngine.h"
+#include "FPSPalette.h"
+#include "FPSWeaponView.h"
 #include <algorithm>
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <random>
 
 using namespace DirectX;
+
+struct Player::ViewmodelSet
+{
+    std::array<std::unique_ptr<Mesh>, SparkFPS::WeaponView::Models.size()> meshes;
+};
 
 // Destructor - defined here (not = default in header) so that the compiler
 // can see the full definition of Model when instantiating unique_ptr<Model>'s
@@ -48,6 +52,8 @@ HRESULT Player::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, S
     m_camera = camera;
     m_input = input;
     SetVisible(false);
+    m_viewmodels.reset();
+    m_viewmodelAim = 0.0f;
 
     // A device-less host (NullRHI / headless smoke) still needs a live player for
     // the gameplay loop; only GPU resource creation is skipped.
@@ -57,7 +63,13 @@ HRESULT Player::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, S
         return S_OK;
     }
 
-    // Initialize weapon models
+    m_viewmodels = std::make_unique<ViewmodelSet>();
+    for (std::size_t i = 0; i < m_viewmodels->meshes.size(); ++i)
+    {
+        m_viewmodels->meshes[i] = SparkFPS::Palette::LoadOptional(SparkFPS::WeaponView::Models[i], device, context);
+    }
+
+    // Keep the legacy meshes for packages without the new art.
     m_pistolModel = std::make_unique<Model>();
     m_rifleModel = std::make_unique<Model>();
     m_shotgunModel = std::make_unique<Model>();
@@ -78,11 +90,22 @@ HRESULT Player::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, S
         FPS_CONSOLE("Warning: Failed to load rifle model", "WARNING");
     }
 
-    // For weapons without specific models, we'll use pistol as fallback
-    hr = m_shotgunModel->LoadObj(Spark::FPSAssets::Resolve(L"Models/rifle.obj"), device);
-    if (FAILED(hr))
+    const auto shotgunPath = Spark::FPSAssets::Resolve(L"Models/shotgun.obj");
+    std::error_code shotgunEc;
+    HRESULT shotgunHr = E_FAIL;
+    // CrateProject may omit this optional mesh. Query once and reject directories as well.
+    const auto shotgunStatus = std::filesystem::status(shotgunPath, shotgunEc);
+    if (!shotgunEc && std::filesystem::exists(shotgunStatus) && std::filesystem::is_regular_file(shotgunStatus))
     {
-        FPS_CONSOLE("Warning: Failed to load shotgun model (using rifle fallback)", "WARNING");
+        shotgunHr = m_shotgunModel->LoadObj(shotgunPath, device);
+    }
+    if (FAILED(shotgunHr))
+    {
+        hr = m_shotgunModel->LoadObj(Spark::FPSAssets::Resolve(L"Models/rifle.obj"), device);
+        if (FAILED(hr))
+        {
+            FPS_CONSOLE("Warning: Failed to load shotgun model (using rifle fallback)", "WARNING");
+        }
     }
 
     hr = m_rocketModel->LoadObj(Spark::FPSAssets::Resolve(L"Models/rifle.obj"), device);
@@ -136,96 +159,86 @@ void Player::Update(float dt)
     GameObject::Update(dt);
 }
 
-// No mesh rendering for first-person
 void Player::Render(const XMMATRIX& view, const XMMATRIX& proj)
 {
-    // **ENHANCED: Now render weapon models in first-person view**
     RenderWeapon(view, proj);
 }
 
-// Render weapon model in first-person view
 void Player::RenderWeapon(const XMMATRIX& view, const XMMATRIX& proj)
 {
-    if (!m_camera)
+    if (!m_camera || !m_graphics || !m_context || !m_viewmodels || !IsAlive() || IsInVehicle())
     {
         return;
     }
 
-    // Get the appropriate weapon model based on current weapon
-    Model* currentWeaponModel = nullptr;
-    switch (m_currentWeapon.Type)
+    namespace Sight = SparkFPS::WeaponView;
+    const auto family = Sight::Select(m_currentWeapon.Type);
+    const auto velocity = GetVelocity();
+    const Sight::Motion motion{m_viewmodelAim, m_viewmodelKick, GetReloadProgress(), m_bobTimer,
+                               std::hypot(velocity.x, velocity.z)};
+    const XMMATRIX world = Sight::World(view, motion);
+    const XMMATRIX projection = Sight::Projection(proj);
+    auto* mesh = m_viewmodels->meshes[static_cast<std::size_t>(family)].get();
+    try
     {
-    case WeaponType::PISTOL:
-        currentWeaponModel = m_pistolModel.get();
-        break;
-    case WeaponType::RIFLE:
-        currentWeaponModel = m_rifleModel.get();
-        break;
-    case WeaponType::SHOTGUN:
-        currentWeaponModel = m_shotgunModel.get();
-        break;
-    case WeaponType::ROCKET_LAUNCHER:
-        currentWeaponModel = m_rocketModel.get();
-        break;
-    case WeaponType::GRENADE_LAUNCHER:
-        currentWeaponModel = m_grenadeModel.get();
-        break;
-    default:
-        currentWeaponModel = m_pistolModel.get(); // Fallback
-        break;
+        Spark::NativeGraphics renderer(*m_graphics);
+        if (mesh)
+        {
+            SparkFPS::Palette::Draw(renderer, *mesh, m_context, world, view, projection, 0.13f);
+            return;
+        }
+
+        // Preserve project-local fallback choices while keeping the rifle classes distinct from the pistol.
+        Model* legacy = m_rifleModel.get();
+        if (family == Sight::Family::Sidearm)
+        {
+            legacy = m_pistolModel.get();
+        }
+        else if (family == Sight::Family::Scatter)
+        {
+            legacy = m_shotgunModel.get();
+        }
+        else if (m_currentWeapon.Type == WeaponType::ROCKET_LAUNCHER)
+        {
+            legacy = m_rocketModel.get();
+        }
+        else if (m_currentWeapon.Type == WeaponType::GRENADE_LAUNCHER)
+        {
+            legacy = m_grenadeModel.get();
+        }
+        if (legacy)
+        {
+            renderer.SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+            renderer.SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+            const XMMATRIX scaled = XMMatrixScaling(0.5f, 0.5f, 0.5f) * world;
+            legacy->Render(m_context, m_graphics, &scaled, &view, &projection);
+        }
     }
-
-    if (currentWeaponModel && m_context)
+    catch (...)
     {
-        // Position weapon relative to camera for first-person view
-        XMFLOAT3 cameraPos = m_camera->GetPosition();
-        XMFLOAT3 cameraForward = m_camera->GetForward();
-
-        // Calculate right vector from forward vector (cross product with world up)
-        XMVECTOR forwardVec = XMLoadFloat3(&cameraForward);
-        XMVECTOR worldUp = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
-        XMVECTOR rightVec = XMVector3Normalize(XMVector3Cross(worldUp, forwardVec));
-        XMFLOAT3 cameraRight;
-        XMStoreFloat3(&cameraRight, rightVec);
-
-        // Calculate weapon position (down and to the right from camera)
-        XMFLOAT3 weaponOffset = {
-            cameraRight.x * 0.3f - cameraForward.x * 0.1f, // Right and slightly back
-            -0.2f,                                         // Down from camera
-            cameraRight.z * 0.3f - cameraForward.z * 0.1f  // Right and slightly back
-        };
-
-        XMFLOAT3 weaponPos = {cameraPos.x + weaponOffset.x, cameraPos.y + weaponOffset.y, cameraPos.z + weaponOffset.z};
-
-        // Create weapon transformation matrix
-        XMMATRIX weaponWorld = XMMatrixTranslation(weaponPos.x, weaponPos.y, weaponPos.z);
-
-        // Apply weapon rotation to match camera orientation
-        XMMATRIX cameraRotation = XMMatrixInverse(nullptr, view);
-        weaponWorld = weaponWorld * cameraRotation;
-
-        // Set up shaders and constant buffers, then render the weapon model
-        try
-        {
-            currentWeaponModel->Render(m_context, m_graphics, &weaponWorld, &view, &proj);
-        }
-        catch (...)
-        {
-            // Handle any rendering errors gracefully
-            static int errorCount = 0;
-            if (++errorCount <= 3)
-            { // Only log first few errors
-                FPS_CONSOLE("Warning: Weapon model rendering error", "WARNING");
-            }
-        }
+        FPS_LOG_EVERY_SECONDS(Error, 5, "Weapon model rendering error");
     }
 }
 
-// Damage & healing - enhanced with class system (shield, resistance, energy shield)
+// Damage & healing - enhanced with class system (shield, resistance, energy shield) and directional feedback
 void Player::TakeDamage(float dmg)
+{
+    TakeDamageInternal(dmg, XMFLOAT3{0.0f, 0.0f, 0.0f}, false);
+}
+
+void Player::TakeDamageFrom(float dmg, const XMFLOAT3& sourcePos)
+{
+    TakeDamageInternal(dmg, sourcePos, true);
+}
+
+void Player::TakeDamageInternal(float dmg, const XMFLOAT3& sourcePos, bool hasSource)
 {
     FPS_CONSOLE_RATE_LIMITED(2, 5, "Player::TakeDamage called. dmg=" + std::to_string(dmg), "OPERATION");
     FPS_ASSERT_MSG(dmg >= 0.0f, "Damage must be non-negative");
+    if (!std::isfinite(dmg) || dmg <= 0.0f)
+    {
+        return;
+    }
 
     // Check god mode from console integration
     if (m_godModeEnabled)
@@ -256,6 +269,8 @@ void Player::TakeDamage(float dmg)
         effectiveDmg *= 1.5f; // 50% bonus damage while cloaked
     }
 
+    const float initialAttempted = effectiveDmg;
+
     // Energy shield absorbs damage first (Vanguard)
     if (m_energyShieldHP > 0.0f)
     {
@@ -284,17 +299,29 @@ void Player::TakeDamage(float dmg)
     // Remaining damage hits health
     m_health = std::max(0.0f, m_health - effectiveDmg);
 
-    // Death check — bypassing prevents player death (god mode exploit)
-    SPARK_BRANCH_GUARD_BEGIN("fps_player_death_check")
-    if (m_health <= 0.0f)
+    if (m_damageCallback && initialAttempted > 0.0f)
     {
-        SetActive(false);
-        if (m_deathCallback)
-        {
-            m_deathCallback();
-        }
+        m_damageCallback(initialAttempted, sourcePos, hasSource);
     }
-    SPARK_BRANCH_GUARD_END("fps_player_death_check")
+
+    // Death check — bypassing prevents player death (god mode exploit)
+    static const Spark::NativeBranchGuard guard("fps_player_death_check");
+    guard.Run(
+        [&]
+        {
+            if (m_health <= 0.0f)
+            {
+                m_velocity = {0.0f, 0.0f, 0.0f};
+                m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
+                m_jumpBufferTimer = 0.0f;
+                m_coyoteTimer = 0.0f;
+                SetActive(false);
+                if (m_deathCallback)
+                {
+                    m_deathCallback();
+                }
+            }
+        });
 
     // Reset shield recharge timer on any damage
     m_shieldRechargeTimer = 0.0f;
@@ -324,17 +351,34 @@ void Player::AddArmor(float amt)
     FPS_CONSOLE_RATE_LIMITED(2, 5, "Player armor added. Armor=" + std::to_string(m_armor), "INFO");
 }
 
+bool Player::ExecuteJumpNow()
+{
+    if (m_isJumping || m_stamina <= 20.0f)
+    {
+        return false;
+    }
+    m_velocity.y = m_jumpHeight;
+    m_isJumping = true;
+    m_isGrounded = false;
+    m_coyoteTimer = 0.0f;
+    m_jumpBufferTimer = 0.0f;
+    m_stamina -= 20.0f;
+    FPS_CONSOLE_RATE_LIMITED(2, 5, "Player jumped.", "INFO");
+    return true;
+}
+
 // Actions
 void Player::Jump()
 {
     FPS_CONSOLE_RATE_LIMITED(2, 5, "Player::Jump called.", "OPERATION");
-    if (m_isGrounded && !m_isJumping && m_stamina > 20.0f)
+    if (m_isGrounded || m_coyoteTimer > 0.0f)
     {
-        m_velocity.y = m_jumpHeight;
-        m_isJumping = true;
-        m_isGrounded = false;
-        m_stamina -= 20.0f;
-        FPS_CONSOLE_RATE_LIMITED(2, 5, "Player jumped.", "INFO");
+        ExecuteJumpNow();
+    }
+    else
+    {
+        // Buffer early airborne jump press so landing triggers an immediate hop
+        m_jumpBufferTimer = kJumpBufferSeconds;
     }
 }
 
@@ -361,9 +405,13 @@ void Player::Fire()
         return;
     }
 
-    // **ENHANCED: Check infinite ammo from console integration**
-    if (!m_infiniteAmmoEnabled && m_currentAmmo <= 0)
+    const bool infiniteAmmoBuff =
+        m_infiniteAmmoEnabled || (m_lootSystem && m_lootSystem->HasBuff(Spark::PowerUpType::InfiniteAmmo));
+
+    // **ENHANCED: Check infinite ammo from console integration or active power-up**
+    if (!infiniteAmmoBuff && m_currentAmmo <= 0)
     {
+        StartReload();
         return;
     }
 
@@ -374,8 +422,6 @@ void Player::Fire()
     }
 
     XMFLOAT3 pos = m_camera->GetPosition();
-    XMFLOAT3 dir = CalculateFireDirection();
-
     ProjectileType type = ProjectileType::BULLET;
     switch (m_currentWeapon.Type)
     {
@@ -390,16 +436,40 @@ void Player::Fire()
         break;
     }
 
-    m_projectilePool->FireProjectile(type, pos, dir, m_currentWeapon.MuzzleVelocity, m_currentWeapon.Damage);
+    float effectiveDamage = m_currentWeapon.Damage;
+    if (m_lootSystem && m_lootSystem->HasBuff(Spark::PowerUpType::DamageBoost))
+    {
+        effectiveDamage *= m_lootSystem->GetBuffMagnitude(Spark::PowerUpType::DamageBoost);
+    }
+
+    if (m_currentWeapon.Type == WeaponType::SHOTGUN)
+    {
+        constexpr int kShotgunPellets = 6;
+        const float pelletDamage = effectiveDamage * 0.28f;
+        for (int pellet = 0; pellet < kShotgunPellets; ++pellet)
+        {
+            XMFLOAT3 dir = CalculateFireDirection();
+            m_projectilePool->FireProjectile(ProjectileType::BULLET, pos, dir, m_currentWeapon.MuzzleVelocity,
+                                             pelletDamage);
+        }
+    }
+    else
+    {
+        XMFLOAT3 dir = CalculateFireDirection();
+        m_projectilePool->FireProjectile(type, pos, dir, m_currentWeapon.MuzzleVelocity, effectiveDamage);
+    }
 
     // Only consume ammo if infinite ammo is disabled
-    if (!m_infiniteAmmoEnabled)
+    if (!infiniteAmmoBuff)
     {
         --m_currentAmmo;
     }
 
-    m_fireTimer = 60.0f / m_currentWeapon.FireRate;
+    m_fireTimer = m_currentWeapon.GetShotInterval();
     m_isFiring = true;
+    const float bloomIncrement = 0.14f + (1.0f - m_currentWeapon.Accuracy) * 0.18f;
+    m_spreadBloom = std::min(1.0f, m_spreadBloom + bloomIncrement);
+    m_viewmodelKick = std::min(1.0f, m_viewmodelKick + 0.65f);
 
     // Notify console of state change
     NotifyStateChange();
@@ -457,7 +527,7 @@ void Player::HandleInput(float)
     if (m_currentVehicle)
     {
         // E to exit vehicle
-        if (m_input->WasKeyPressed('E'))
+        if (NativeControls().WasKeyPressed('E'))
         {
             ExitVehicle();
             return;
@@ -473,35 +543,35 @@ void Player::HandleInput(float)
             {
                 float throttle = 0.0f;
                 float steering = 0.0f;
-                if (m_input->IsKeyDown('W'))
+                if (NativeControls().IsKeyDown('W'))
                 {
                     throttle += 1.0f;
                 }
-                if (m_input->IsKeyDown('S'))
+                if (NativeControls().IsKeyDown('S'))
                 {
                     throttle -= 1.0f;
                 }
-                if (m_input->IsKeyDown('A'))
+                if (NativeControls().IsKeyDown('A'))
                 {
                     steering -= 1.0f;
                 }
-                if (m_input->IsKeyDown('D'))
+                if (NativeControls().IsKeyDown('D'))
                 {
                     steering += 1.0f;
                 }
                 m_currentVehicle->SetThrottle(throttle);
                 m_currentVehicle->SetSteering(steering);
-                m_currentVehicle->SetBrake(m_input->IsKeyDown(VK_SPACE));
+                m_currentVehicle->SetBrake(NativeControls().IsKeyDown(VK_SPACE));
 
                 // Aerial vertical thrust
                 if (m_currentVehicle->IsAerial())
                 {
                     float vThrust = 0.0f;
-                    if (m_input->IsKeyDown(VK_SPACE))
+                    if (NativeControls().IsKeyDown(VK_SPACE))
                     {
                         vThrust += 1.0f;
                     }
-                    if (m_input->IsKeyDown(VK_LCONTROL))
+                    if (NativeControls().IsKeyDown(VK_LCONTROL))
                     {
                         vThrust -= 1.0f;
                     }
@@ -510,7 +580,7 @@ void Player::HandleInput(float)
             }
             if (role == VehicleSeatRole::GUNNER || role == VehicleSeatRole::DRIVER)
             {
-                if (m_input->IsMouseButtonDown(0))
+                if (NativeControls().IsMouseButtonDown(0))
                 {
                     m_currentVehicle->FireWeapon(seatIdx);
                 }
@@ -520,7 +590,7 @@ void Player::HandleInput(float)
     }
 
     // === INTERACTION (E key) ===
-    if (m_input->WasKeyPressed('E'))
+    if (NativeControls().WasKeyPressed('E'))
     {
         if (m_interactionSystem)
         {
@@ -529,42 +599,43 @@ void Player::HandleInput(float)
     }
 
     // === NORMAL PLAYER CONTROLS ===
-    if (m_input->WasKeyPressed('R'))
+    if (NativeControls().WasKeyPressed('R'))
     {
         StartReload();
     }
-    if (m_input->IsMouseButtonDown(0))
+    if (NativeControls().IsMouseButtonDown(0))
     {
         Fire();
     }
-    if (m_input->WasKeyPressed(VK_SPACE))
+    if (NativeControls().WasKeyPressed(VK_SPACE))
     {
         Jump();
     }
 
-    m_isRunning = m_input->IsKeyDown(VK_LSHIFT);
-    m_isCrouching = m_input->IsKeyDown(VK_LCONTROL);
+    m_isRunning = NativeControls().IsKeyDown(VK_LSHIFT);
+    m_isCrouching = NativeControls().IsKeyDown(VK_LCONTROL);
+    m_isAds = NativeControls().IsMouseButtonDown(1);
 
     // Class loadout weapon slots (1-4)
-    if (m_input->WasKeyPressed('1'))
+    if (NativeControls().WasKeyPressed('1'))
     {
         EquipPrimary();
     }
-    if (m_input->WasKeyPressed('2'))
+    if (NativeControls().WasKeyPressed('2'))
     {
         EquipSecondary();
     }
-    if (m_input->WasKeyPressed('3'))
+    if (NativeControls().WasKeyPressed('3'))
     {
         EquipSidearm();
     }
-    if (m_input->WasKeyPressed('4'))
+    if (NativeControls().WasKeyPressed('4'))
     {
         EquipTool();
     }
 
     // Class abilities
-    if (m_input->WasKeyPressed('F'))
+    if (NativeControls().WasKeyPressed('F'))
     {
         if (m_playerClass == PlayerClass::RECON && m_cloakActive)
         {
@@ -576,7 +647,7 @@ void Player::HandleInput(float)
             ActivatePrimaryAbility();
         }
     }
-    if (m_input->WasKeyPressed('G'))
+    if (NativeControls().WasKeyPressed('G'))
     {
         ActivateSecondaryAbility();
     }
@@ -584,7 +655,7 @@ void Player::HandleInput(float)
     // Jetpack hold (Scout) - hold Space while in air
     if (m_playerClass == PlayerClass::SCOUT && m_primaryAbility.isActive)
     {
-        m_jetpackActive = m_input->IsKeyDown(VK_SPACE) && m_jetpackFuel > 0.0f;
+        m_jetpackActive = NativeControls().IsKeyDown(VK_SPACE) && m_jetpackFuel > 0.0f;
     }
 }
 
@@ -599,18 +670,51 @@ void Player::UpdateMovement(float dt)
     // Skip player movement when in vehicle (vehicle handles position)
     if (m_currentVehicle)
     {
+        m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
         return;
     }
 
     // Titan lockdown prevents all movement
     if (m_lockedDown)
     {
+        m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
         return;
     }
 
-    float speed = m_speed;
+    float wishForward = 0.0f;
+    float wishRight = 0.0f;
+    if (NativeControls().IsKeyDown('W'))
+    {
+        wishForward += 1.0f;
+    }
+    if (NativeControls().IsKeyDown('S'))
+    {
+        wishForward -= 1.0f;
+    }
+    if (NativeControls().IsKeyDown('D'))
+    {
+        wishRight += 1.0f;
+    }
+    if (NativeControls().IsKeyDown('A'))
+    {
+        wishRight -= 1.0f;
+    }
 
-    if (m_isRunning && m_stamina > 0.0f)
+    // Normalize diagonal wish vector so strafe+forward never moves 1.414x faster
+    const float wishLength = std::sqrt(wishForward * wishForward + wishRight * wishRight);
+    if (wishLength > 1.0f)
+    {
+        wishForward /= wishLength;
+        wishRight /= wishLength;
+    }
+
+    float speed = m_speed;
+    if (m_lootSystem && m_lootSystem->HasBuff(Spark::PowerUpType::SpeedBoost))
+    {
+        speed *= m_lootSystem->GetBuffMagnitude(Spark::PowerUpType::SpeedBoost);
+    }
+
+    if (m_isRunning && m_stamina > 0.0f && wishLength > 0.0f)
     {
         speed *= m_sprintMultiplier;
         m_stamina = std::max(0.0f, m_stamina - 30.0f * dt);
@@ -618,6 +722,10 @@ void Player::UpdateMovement(float dt)
     else if (m_isCrouching)
     {
         speed *= m_crouchMultiplier;
+    }
+    else if (m_isAds)
+    {
+        speed *= std::max(0.4f, m_adsSpeedMultiplier);
     }
 
     // Cloaked recon moves slightly slower
@@ -632,31 +740,88 @@ void Player::UpdateMovement(float dt)
         speed *= 0.8f;
     }
 
-    speed *= dt;
-
-    if (m_input->IsKeyDown('W'))
-    {
-        m_camera->MoveForward(speed);
-    }
-    if (m_input->IsKeyDown('S'))
-    {
-        m_camera->MoveForward(-speed);
-    }
-    if (m_input->IsKeyDown('A'))
-    {
-        m_camera->MoveRight(-speed);
-    }
-    if (m_input->IsKeyDown('D'))
-    {
-        m_camera->MoveRight(speed);
-    }
-
-    if (!m_isRunning)
+    if (!m_isRunning || wishLength <= 0.0f)
     {
         m_stamina = std::min(m_maxStamina, m_stamina + 50.0f * dt);
     }
 
-    SetPosition(m_camera->GetPosition());
+    // Noclip keeps full 3D camera flight
+    if (m_noclipEnabled)
+    {
+        m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
+        if (wishForward != 0.0f)
+        {
+            m_camera->MoveForward(wishForward * speed * dt);
+        }
+        if (wishRight != 0.0f)
+        {
+            m_camera->MoveRight(wishRight * speed * dt);
+        }
+        SetPosition(m_camera->GetPosition());
+        return;
+    }
+
+    // Quake PM_Accelerate + frame-rate-independent ground friction on horizontal XZ plane
+    const auto camState = m_camera->Console_GetState();
+    const float camSpeedFactor = std::max(0.25f, camState.moveSpeed * 0.25f);
+    const float wishSpeed = speed * camSpeedFactor * std::min(1.0f, wishLength);
+
+    float fwdX = camState.forward.x;
+    float fwdZ = camState.forward.z;
+    const float fwdHoriz = std::sqrt(fwdX * fwdX + fwdZ * fwdZ);
+    if (fwdHoriz > 1.0e-4f)
+    {
+        fwdX /= fwdHoriz;
+        fwdZ /= fwdHoriz;
+    }
+    else
+    {
+        fwdX = 0.0f;
+        fwdZ = 1.0f;
+    }
+    // Left-handed Y-up right basis perpendicular to horizontal forward
+    const float rightX = fwdZ;
+    const float rightZ = -fwdX;
+
+    // Ground friction before acceleration
+    const float curPlanarSpeed =
+        std::sqrt(m_planarMoveVelocity.x * m_planarMoveVelocity.x + m_planarMoveVelocity.z * m_planarMoveVelocity.z);
+    if (m_isGrounded && curPlanarSpeed > 1.0e-4f)
+    {
+        const float control = std::max(curPlanarSpeed, 2.0f);
+        const float drop = control * kGroundFriction * dt;
+        const float nextSpeed = std::max(0.0f, curPlanarSpeed - drop);
+        const float ratio = nextSpeed / curPlanarSpeed;
+        m_planarMoveVelocity.x *= ratio;
+        m_planarMoveVelocity.z *= ratio;
+    }
+
+    if (wishLength > 1.0e-4f && wishSpeed > 0.0f)
+    {
+        float wishDirX = fwdX * wishForward + rightX * wishRight;
+        float wishDirZ = fwdZ * wishForward + rightZ * wishRight;
+        const float wishDirLen = std::sqrt(wishDirX * wishDirX + wishDirZ * wishDirZ);
+        if (wishDirLen > 1.0e-4f)
+        {
+            wishDirX /= wishDirLen;
+            wishDirZ /= wishDirLen;
+        }
+        const float currentProj = m_planarMoveVelocity.x * wishDirX + m_planarMoveVelocity.z * wishDirZ;
+        const float addSpeed = wishSpeed - currentProj;
+        if (addSpeed > 0.0f)
+        {
+            const float accelRate = m_isGrounded ? kGroundAcceleration : kAirAcceleration;
+            const float accelSpeed = std::min(addSpeed, accelRate * wishSpeed * dt);
+            m_planarMoveVelocity.x += accelSpeed * wishDirX;
+            m_planarMoveVelocity.z += accelSpeed * wishDirZ;
+        }
+    }
+
+    XMFLOAT3 camPos = m_camera->GetPosition();
+    camPos.x += m_planarMoveVelocity.x * dt;
+    camPos.z += m_planarMoveVelocity.z * dt;
+    m_camera->SetPosition(camPos);
+    SetPosition(camPos);
 }
 
 // Combat timers - **REMOVED PER-FRAME LOGGING**
@@ -665,36 +830,51 @@ void Player::UpdateCombat(float dt)
     // **FIXED: No per-frame logging**
     if (m_fireTimer > 0.0f)
     {
-        m_fireTimer -= dt;
-        if (m_fireTimer < 0)
-        {
-            m_fireTimer = 0;
-        }
+        m_fireTimer = std::max(0.0f, m_fireTimer - dt);
     }
+    else
+    {
+        m_isFiring = false;
+    }
+
+    // Smooth spread bloom & viewmodel recoil recovery
+    const float spreadRecoveryRate = m_isAds ? 4.4f : 3.2f;
+    m_spreadBloom = std::max(0.0f, m_spreadBloom - spreadRecoveryRate * dt);
+    m_viewmodelKick = std::max(0.0f, m_viewmodelKick - 7.5f * dt);
+
     if (m_isReloading)
     {
         m_reloadTimer -= dt;
         if (m_reloadTimer <= 0.0f)
         {
+            m_reloadTimer = 0.0f;
             m_currentAmmo = m_currentWeapon.MagazineSize;
             m_isReloading = false;
         }
     }
 }
 
-// Physics & gravity - Enhanced with console settings
+// Physics & gravity - Enhanced with coyote time, jump buffer, and frame-rate-independent friction
 void Player::UpdatePhysics(float dt)
 {
+    if (m_isGrounded)
+    {
+        m_coyoteTimer = kCoyoteTimeSeconds;
+    }
+    else
+    {
+        m_coyoteTimer = std::max(0.0f, m_coyoteTimer - dt);
+    }
+
+    if (m_jumpBufferTimer > 0.0f)
+    {
+        m_jumpBufferTimer = std::max(0.0f, m_jumpBufferTimer - dt);
+    }
+
     // **ENHANCED: Apply console-controlled physics settings**
     if (!m_isGrounded && !m_noclipEnabled)
     {
         ApplyGravity(dt);
-    }
-
-    // Skip collision in noclip mode
-    if (!m_noclipEnabled)
-    {
-        CheckGroundCollision();
     }
 
     XMFLOAT3 pos = GetPosition();
@@ -707,17 +887,27 @@ void Player::UpdatePhysics(float dt)
         m_camera->SetPosition(pos);
     }
 
-    // Apply console-controlled friction
-    m_velocity.x *= m_frictionCoeff;
-    m_velocity.z *= m_frictionCoeff;
+    // Skip collision in noclip mode
+    if (!m_noclipEnabled)
+    {
+        CheckGroundCollision();
+    }
+
+    // Frame-rate-independent impulse damping (normalized to 60 Hz reference step)
+    const float clampedFriction = std::clamp(m_frictionCoeff, 0.0f, 1.0f);
+    const float impulseDamping = (dt > 0.0f) ? std::pow(clampedFriction, dt * 60.0f) : 1.0f;
+    m_velocity.x *= impulseDamping;
+    m_velocity.z *= impulseDamping;
 }
 
 // Animation (head bob & footsteps) - **REMOVED PER-FRAME LOGGING**
 void Player::UpdateAnimation(float dt)
 {
+    m_viewmodelAim = SparkFPS::WeaponView::ApproachAim(m_viewmodelAim, m_isAds && !m_isReloading && !IsInVehicle(), dt);
+
     // **FIXED: No per-frame logging**
-    if (m_input &&
-        (m_input->IsKeyDown('W') || m_input->IsKeyDown('A') || m_input->IsKeyDown('S') || m_input->IsKeyDown('D')))
+    if (m_input && (NativeControls().IsKeyDown('W') || NativeControls().IsKeyDown('A') ||
+                    NativeControls().IsKeyDown('S') || NativeControls().IsKeyDown('D')))
     {
         m_bobTimer += dt * 8.0f;
         HandleFootsteps(dt);
@@ -772,9 +962,15 @@ void Player::CheckGroundCollision()
         m_velocity.y = 0.0f;
         m_isGrounded = true;
         m_isJumping = false;
+        m_coyoteTimer = kCoyoteTimeSeconds;
         if (m_camera)
         {
             m_camera->SetPosition(pos);
+        }
+        // Execute buffered pre-landing jump immediately on touchdown
+        if (m_jumpBufferTimer > 0.0f)
+        {
+            ExecuteJumpNow();
         }
     }
 }
@@ -807,7 +1003,25 @@ XMFLOAT3 Player::GetForwardDirection() const
     return m_camera->GetForward();
 }
 
-// Fire direction w/spread
+float Player::GetEffectiveSpread() const
+{
+    const float baseSpread = std::max(0.0f, 1.0f - m_currentWeapon.Accuracy);
+    const float planarSpeed =
+        std::sqrt(m_planarMoveVelocity.x * m_planarMoveVelocity.x + m_planarMoveVelocity.z * m_planarMoveVelocity.z);
+    const float moveSpread = std::clamp(planarSpeed / 25.0f, 0.0f, 0.35f);
+    const float airSpread = m_isGrounded ? 0.0f : 0.25f;
+    const float crouchFactor = m_isCrouching ? 0.72f : 1.0f;
+    const float adsFactor = m_isAds ? 0.55f : 1.0f;
+    return std::clamp((baseSpread * 0.65f + m_spreadBloom * 0.55f + moveSpread + airSpread) * crouchFactor * adsFactor,
+                      0.0f, 1.5f);
+}
+
+bool Player::HasInvisibilityBuff() const
+{
+    return m_lootSystem && m_lootSystem->HasBuff(Spark::PowerUpType::Invisibility);
+}
+
+// Fire direction w/dynamic spread
 XMFLOAT3 Player::CalculateFireDirection()
 {
     if (!m_camera)
@@ -815,7 +1029,7 @@ XMFLOAT3 Player::CalculateFireDirection()
         return XMFLOAT3(0, 0, 1);
     }
     XMFLOAT3 f = m_camera->GetForward();
-    float spread = (1.0f - m_currentWeapon.Accuracy) * 0.1f;
+    float spread = GetEffectiveSpread() * 0.085f;
     if (spread > 0.0f)
     {
         // Per-thread engine: firing runs on the game thread; headless tests may fire from others.
@@ -823,6 +1037,7 @@ XMFLOAT3 Player::CalculateFireDirection()
         std::uniform_real_distribution<float> spreadDistribution(-spread, spread);
         f.x += spreadDistribution(spreadEngine);
         f.y += spreadDistribution(spreadEngine);
+        f.z += spreadDistribution(spreadEngine) * 0.5f;
         XMVECTOR v = XMVector3Normalize(XMLoadFloat3(&f));
         XMStoreFloat3(&f, v);
     }
@@ -896,6 +1111,12 @@ void Player::ResetClassRuntimeState()
     m_energy = m_maxEnergy;
     m_stamina = m_maxStamina;
     m_shield = m_maxShield;
+    m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
+    m_spreadBloom = 0.0f;
+    m_viewmodelKick = 0.0f;
+    m_viewmodelAim = 0.0f;
+    m_coyoteTimer = kCoyoteTimeSeconds;
+    m_jumpBufferTimer = 0.0f;
 }
 
 void Player::Respawn(float x, float y, float z)
@@ -948,6 +1169,10 @@ bool Player::ActivatePrimaryAbility()
                                                  Spark::ClassSystem::GetAbilityName(m_primaryAbility.type) +
                                                      strlen(Spark::ClassSystem::GetAbilityName(m_primaryAbility.type))),
                                  "INFO");
+        if (m_abilityActivatedCallback)
+        {
+            m_abilityActivatedCallback(m_primaryAbility.type, true);
+        }
         return true;
     }
     return false;
@@ -975,6 +1200,10 @@ bool Player::ActivateSecondaryAbility()
         }
 
         FPS_CONSOLE_RATE_LIMITED(2, 5, "Secondary ability activated", "INFO");
+        if (m_abilityActivatedCallback)
+        {
+            m_abilityActivatedCallback(m_secondaryAbility.type, false);
+        }
         return true;
     }
     return false;
@@ -1011,18 +1240,30 @@ void Player::EquipPrimary()
 {
     m_activeLoadoutSlot = 0;
     ChangeWeapon(m_loadout.primary.weapon);
+    if (m_weaponSwitchCallback)
+    {
+        m_weaponSwitchCallback(m_currentWeapon.Type, m_activeLoadoutSlot);
+    }
 }
 
 void Player::EquipSecondary()
 {
     m_activeLoadoutSlot = 1;
     ChangeWeapon(m_loadout.secondary.weapon);
+    if (m_weaponSwitchCallback)
+    {
+        m_weaponSwitchCallback(m_currentWeapon.Type, m_activeLoadoutSlot);
+    }
 }
 
 void Player::EquipSidearm()
 {
     m_activeLoadoutSlot = 2;
     ChangeWeapon(m_loadout.sidearm.weapon);
+    if (m_weaponSwitchCallback)
+    {
+        m_weaponSwitchCallback(m_currentWeapon.Type, m_activeLoadoutSlot);
+    }
 }
 
 void Player::EquipTool()
@@ -1031,16 +1272,25 @@ void Player::EquipTool()
     {
         m_activeLoadoutSlot = 3;
         ChangeWeapon(m_loadout.tool.weapon);
+        if (m_weaponSwitchCallback)
+        {
+            m_weaponSwitchCallback(m_currentWeapon.Type, m_activeLoadoutSlot);
+        }
     }
 }
 
 void Player::UpdateClassMechanics(float dt)
 {
-    // Shield recharge (delayed regeneration)
+    // Shield recharge (delayed regeneration, boosted by ShieldRegen power-up)
     m_shieldRechargeTimer += dt;
-    if (m_shieldRechargeTimer >= m_shieldRechargeDelay && m_shield < m_maxShield)
+    const bool rapidShieldBuff = m_lootSystem && m_lootSystem->HasBuff(Spark::PowerUpType::ShieldRegen);
+    const float effectiveDelay = rapidShieldBuff ? (m_shieldRechargeDelay * 0.4f) : m_shieldRechargeDelay;
+    const float effectiveRate =
+        m_shieldRechargeRate *
+        (rapidShieldBuff ? m_lootSystem->GetBuffMagnitude(Spark::PowerUpType::ShieldRegen) : 1.0f);
+    if (m_shieldRechargeTimer >= effectiveDelay && m_shield < m_maxShield)
     {
-        m_shield = std::min(m_maxShield, m_shield + m_shieldRechargeRate * dt);
+        m_shield = std::min(m_maxShield, m_shield + effectiveRate * dt);
     }
 
     // Energy regeneration
@@ -1176,6 +1426,7 @@ bool Player::ExitVehicle()
             m_camera->SetPosition(exitPos);
         }
         m_velocity = {0, 0, 0};
+        m_planarMoveVelocity = {0, 0, 0};
 
         FPS_CONSOLE("Player exited vehicle", "SUCCESS");
         m_currentVehicle = nullptr;

@@ -1038,15 +1038,15 @@ _REVIEWED_REQUIRED_TARGET_REFERENCE_CONTRACTS = {
             "target": "Jolt",
             "kind": "required_reference",
             "file": "CMakeLists.txt",
-            "line": 1789,
+            "line": 1794,
             "conditionFrames": [
-                {"id": "CMakeLists.txt:1692", "branch": 0, "branches": ["JOLT_FOUND"]},
+                {"id": "CMakeLists.txt:1697", "branch": 0, "branches": ["JOLT_FOUND"]},
                 {
-                    "id": "CMakeLists.txt:1787",
+                    "id": "CMakeLists.txt:1792",
                     "branch": 0,
                     "branches": ["SPARK_SUPPRESS_THIRDPARTY_WARNINGS AND TARGET Jolt"],
                 },
-                {"id": "CMakeLists.txt:1788", "branch": 0, "branches": ["MSVC"]},
+                {"id": "CMakeLists.txt:1793", "branch": 0, "branches": ["MSVC"]},
             ],
             "definitionScope": [],
             "origin": "required-target-reference",
@@ -1076,7 +1076,7 @@ _REVIEWED_REQUIRED_TARGET_REFERENCE_CONTRACTS = {
 
 # These literal targets are created inside a called CMake function, so they are
 # absent from the top-level static target set even though the configured File
-# API reports them. Admit only this reviewed declaration in its active profile.
+# API reports them. Admit only these reviewed declarations in their active profiles.
 _REVIEWED_CONFIGURED_FUNCTION_TARGET_CONTRACTS = {
     "CpuFloor_IsaBaseline": {
         "profiles": frozenset({"windows-shipping", "windows-validation"}),
@@ -1097,6 +1097,29 @@ _REVIEWED_CONFIGURED_FUNCTION_TARGET_CONTRACTS = {
             "line": 49,
             "conditionFrames": [],
             "definitionScope": ["spark_register_isa_baseline_scan"],
+            "origin": "function-template",
+            "resolved": True,
+        },
+    },
+    "SparkGameFPSObjects": {
+        "profiles": frozenset({"installed-sdk-consumer"}),
+        "requiredCache": {
+            "CMAKE_GENERATOR": "VISUAL STUDIO 17 2022",
+            "CMAKE_GENERATOR_PLATFORM": "X64",
+            "CMAKE_GENERATOR_TOOLSET": "V143",
+        },
+        "requiredCall": {
+            "file": "Tests/PackageSmoke/CMakeLists.txt",
+            "name": "spark_add_installed_fps",
+            "arguments": [],
+        },
+        "record": {
+            "target": "SparkGameFPSObjects",
+            "kind": "object_library",
+            "file": "GameModules/SparkGameFPS/cmake/InstalledFPS.cmake",
+            "line": 15,
+            "conditionFrames": [],
+            "definitionScope": ["spark_add_installed_fps"],
             "origin": "function-template",
             "resolved": True,
         },
@@ -1159,6 +1182,35 @@ def _classify_target(command_name: str, args: list[str]) -> str:
     return _LIBRARY_TYPE_KEYWORDS.get(keyword, "library")
 
 
+def _literal_wrapper_loop(commands: list[dict[str, Any]], index: int, target: str) -> list[str]:
+    """Resolve only adjacent foreach(IN ITEMS), set(alias prefix_${item}), wrapper(${alias}) calls."""
+    if index < 2 or not re.fullmatch(r"\$\{[A-Za-z_][A-Za-z_0-9]*\}", target):
+        return []
+    loop, assignment, call = commands[index - 2:index + 1]
+    if loop["name"] != "foreach" or assignment["name"] != "set":
+        return []
+    for key in ("file", "conditionFrames", "definitionScope"):
+        if not loop[key] == assignment[key] == call[key]:
+            return []
+
+    # Read the raw spelling. The ordinary tokenizer strips bracket quotes,
+    # which would turn a non-expanding literal into a variable reference.
+    if not re.match(r"\s*" + re.escape(target) + r"(?:\s|$)", call["body"]):
+        return []
+    items = re.fullmatch(
+        r"\s*([A-Za-z_][A-Za-z_0-9]*)\s+IN\s+ITEMS((?:\s+[A-Za-z0-9_.+-]+)+)\s*", loop["body"]
+    )
+    if not items:
+        return []
+    alias = target[2:-1]
+    variable = re.escape("${" + items[1] + "}")
+    pattern = r"\s*" + alias + r"\s+([A-Za-z0-9_.+-]*)" + variable + r"([A-Za-z0-9_.+-]*)\s*"
+    value = re.fullmatch(pattern, assignment["body"])
+    if not value:
+        return []
+    return [value[1] + item + value[2] for item in items[2].split()]
+
+
 def extract_cmake_targets(paths: Iterable[Path] | None = None) -> list[dict[str, Any]]:
     """Every target declaration across CMakeLists and .cmake module inputs.
 
@@ -1177,7 +1229,7 @@ def extract_cmake_targets(paths: Iterable[Path] | None = None) -> list[dict[str,
     wrappers = _wrapper_definitions(parsed)
     declarations: list[dict[str, Any]] = []
     required_references: list[dict[str, Any]] = []
-    for command in parsed:
+    for index, command in enumerate(parsed):
         name = command["name"]
         scope = command.get("definitionScope") or []
         if name in _REQUIRED_TARGET_REFERENCE_COMMANDS and not scope:
@@ -1198,6 +1250,13 @@ def extract_cmake_targets(paths: Iterable[Path] | None = None) -> list[dict[str,
                 continue
             target = args[0]
             if "${" in target or "$<" in target:
+                expanded = _literal_wrapper_loop(parsed, index, target)
+                if expanded:
+                    declarations.extend(
+                        _target_record(item, wrappers[name]["kind"], command, scope, origin="wrapper-call")
+                        for item in expanded
+                    )
+                    continue
                 declarations.append(
                     _target_record(target, "unresolved", command, scope, origin="wrapper-call", resolved=False)
                 )
@@ -1274,6 +1333,63 @@ def reviewed_required_target_references(
     return reviewed
 
 
+def _reviewed_in_tree_fps_call(profile: str, cache: dict[str, Any]) -> bool:
+    """Bind the in-tree object library to the reviewed FPS module selection and invocation."""
+    if profile not in {"windows-shipping", "windows-validation"}:
+        return False
+    shipping = profile == "windows-shipping"
+    required = {
+        "CMAKE_GENERATOR": "Visual Studio 17 2022",
+        "CMAKE_GENERATOR_PLATFORM": "x64",
+        "CMAKE_GENERATOR_TOOLSET": "v143,host=x64,version=14.44.35207" if shipping else "v143",
+        "CMAKE_BUILD_TYPE": "MinSizeRel" if shipping else "Release",
+        "SPARK_TOOLCHAIN_CXX_COMPILER_ID": "MSVC",
+        "SPARK_TOOLCHAIN_CXX_ARCHITECTURE": "x64",
+        "BUILD_GAME_MODULES": "ON",
+        # An explicit empty selector discovers all modules. A missing cache entry proves nothing.
+        "SPARK_GAME_MODULES": "SparkGameFPS" if shipping else "",
+    }
+    if any(cache.get(name) != value for name, value in required.items()):
+        return False
+
+    source = "GameModules/SparkGameFPS/CMakeLists.txt"
+    try:
+        text = (REPO_ROOT / source).read_text(encoding="utf-8", errors="strict")
+        commands = list(_commands_with_conditions(text, source))
+    except (OSError, UnicodeError, InventoryError):
+        return False
+
+    # The installed standalone branch returns before the in-tree path. Neither
+    # that call alone nor a second guarded or nested call proves the object target.
+    calls = [i for i, cmd in enumerate(commands) if cmd["name"] == "spark_add_installed_fps"]
+    if len(calls) != 2:
+        return False
+    standalone, objects = calls
+    if standalone < 1 or objects <= standalone + 2 or objects + 1 >= len(commands):
+        return False
+    frames = commands[standalone]["conditionFrames"]
+    if (len(frames) != 1 or frames[0]["branch"] != 0 or frames[0]["branches"] != [
+        "SPARK_GAME_FPS_STANDALONE AND (DEFINED SparkEngine_DIR OR NOT SPARK_ENGINE_DIR)"
+    ]):
+        return False
+    if [i for i, cmd in enumerate(commands) if cmd["name"] == "return"] != [standalone + 1]:
+        return False
+    expected = (
+        (standalone - 1, "include", ["cmake/InstalledFPS.cmake"], frames),
+        (standalone, "spark_add_installed_fps", [], frames),
+        (standalone + 1, "return", [], frames),
+        (objects - 1, "include", ["${CMAKE_CURRENT_LIST_DIR}/cmake/InstalledFPS.cmake"], []),
+        (objects, "spark_add_installed_fps", ["OBJECTS_ONLY"], []),
+        (objects + 1, "spark_add_game_module", ["SparkGameFPS", "$<TARGET_OBJECTS:SparkGameFPSObjects>"], []),
+    )
+    return all(
+        commands[i]["name"] == name and not commands[i]["definitionScope"]
+        and commands[i]["conditionFrames"] == conditions
+        and _tokenize_cmake_arguments(commands[i]["body"]) == args
+        for i, name, args, conditions in expected
+    )
+
+
 def reviewed_configured_function_targets(
     declarations: list[dict[str, Any]],
     profile: str,
@@ -1286,7 +1402,13 @@ def reviewed_configured_function_targets(
             continue
         target = declaration.get("target")
         contract = _REVIEWED_CONFIGURED_FUNCTION_TARGET_CONTRACTS.get(str(target))
-        if contract is None or profile not in contract["profiles"]:
+        if contract is None or declaration != contract["record"]:
+            continue
+        if target == "SparkGameFPSObjects" and profile in {"windows-shipping", "windows-validation"}:
+            if _reviewed_in_tree_fps_call(profile, cache_variables):
+                reviewed.add(target)
+            continue
+        if profile not in contract["profiles"]:
             continue
         if not all(
             str(cache_variables.get(name, "")).upper() == required
@@ -1313,8 +1435,7 @@ def reviewed_configured_function_targets(
                 or _tokenize_cmake_arguments(invocation["body"]) != call["arguments"]
             ):
                 continue
-        if declaration == contract["record"]:
-            reviewed.add(str(target))
+        reviewed.add(str(target))
     return reviewed
 
 

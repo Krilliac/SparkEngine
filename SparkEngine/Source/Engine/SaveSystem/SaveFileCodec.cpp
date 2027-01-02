@@ -9,8 +9,10 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <locale>
 #include <sstream>
 #include <system_error>
 #include <unordered_set>
@@ -146,6 +148,18 @@ namespace Spark
 
         bool BuildMetadataBlock(const SaveMetadata& metadata, const char* operation, std::string& outBlock)
         {
+            // Bound the text before streaming it. The rendered block is checked
+            // again with its numeric fields and delimiters by the caller.
+            size_t remaining = SaveRepresentationLimits::maxMetadataBytes;
+            for (const auto* field :
+                 {&metadata.saveName, &metadata.sceneName, &metadata.playerClass, &metadata.screenshotPath})
+            {
+                if (field->size() > remaining)
+                {
+                    return false;
+                }
+                remaining -= field->size();
+            }
             auto rejectNewline = [&](const std::string& value, const char* field)
             {
                 if (value.find_first_of("\n\r") == std::string::npos)
@@ -206,7 +220,14 @@ namespace Spark
                 return false;
             }
 
-            stream >> parsedMetadata.timestamp;
+            // Formatted unsigned extraction accepts "-1" and wraps it to UINT64_MAX.
+            // Preserve the writer's locale rules and require a field separator.
+            stream >> std::ws;
+            if (stream.peek() == '-' || !(stream >> parsedMetadata.timestamp) || stream.eof() ||
+                !std::isspace(static_cast<char>(stream.peek()), stream.getloc()))
+            {
+                return false;
+            }
             stream >> parsedMetadata.playTime;
             stream >> parsedMetadata.playerHealth;
             stream >> parsedMetadata.playerArmor;
@@ -384,11 +405,29 @@ namespace Spark
                 transforms.push_back(FindTransformRecord(entity));
             }
 
+            std::vector<long long> parentIndices(transforms.size(), -1);
             for (size_t entityIndex = 0; entityIndex < transforms.size(); ++entityIndex)
             {
                 if (!transforms[entityIndex])
                 {
                     continue;
+                }
+
+                // Only inspect built-in transform scalars. Older records may omit keys,
+                // and extension properties (including the parent index) are not floats.
+                for (const auto& [key, text] : transforms[entityIndex]->properties)
+                {
+                    if (key.size() != 2 || (key[0] != 'p' && key[0] != 'r' && key[0] != 's') ||
+                        (key[1] != 'x' && key[1] != 'y' && key[1] != 'z'))
+                    {
+                        continue;
+                    }
+                    char* end = nullptr;
+                    const float scalar = std::strtof(text.c_str(), &end);
+                    if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(scalar))
+                    {
+                        return false;
+                    }
                 }
 
                 long long parentIndex = -1;
@@ -411,6 +450,44 @@ namespace Spark
                                    "entity with a Transform",
                                    operation, entityIndex, parentIndex);
                     return false;
+                }
+                parentIndices[entityIndex] = parentIndex;
+            }
+
+            // Reject multi-entity hierarchy cycles (A -> B -> A) linearly so neither
+            // DecodeSaveFileBytes nor EncodeSaveFileBytes can accept an unrestorable cycle.
+            enum class WalkState : uint8_t
+            {
+                Unvisited,
+                OnPath,
+                ReachesRoot
+            };
+            std::vector<WalkState> walkStates(transforms.size(), WalkState::Unvisited);
+            std::vector<size_t> walkPath;
+            for (size_t start = 0; start < transforms.size(); ++start)
+            {
+                if (walkStates[start] != WalkState::Unvisited)
+                {
+                    continue;
+                }
+                walkPath.clear();
+                auto current = static_cast<long long>(start);
+                while (current >= 0 && walkStates[static_cast<size_t>(current)] == WalkState::Unvisited)
+                {
+                    const auto idx = static_cast<size_t>(current);
+                    walkStates[idx] = WalkState::OnPath;
+                    walkPath.push_back(idx);
+                    current = parentIndices[idx];
+                }
+                if (current >= 0 && walkStates[static_cast<size_t>(current)] == WalkState::OnPath)
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Save,
+                                   "%s: entity %zu participates in a cyclic Transform hierarchy", operation, start);
+                    return false;
+                }
+                for (const size_t visited : walkPath)
+                {
+                    walkStates[visited] = WalkState::ReachesRoot;
                 }
             }
             return true;
@@ -503,25 +580,46 @@ namespace Spark
                 return false;
             }
 
-            for (uint32_t i = 0; i < entityCount; ++i)
+            // Charge all fixed-width headers (including the final custom-state count)
+            // before their strings can consume the budget. The byte cursor itself
+            // advances only on a successful read.
+            size_t available = payloadEnd - offset;
+            auto reserveRecords = [&](size_t count, size_t stride)
             {
-                SerializedEntity entity{};
-
-                uint16_t nameLen;
-                if (!readUint16(nameLen))
+                if (count > available / stride)
                 {
                     return false;
                 }
-                // No tighter local cap: the uint16 prefix is the shared representation
-                // boundary, so disk and in-memory inputs accept the same maximum name.
-                entity.name.resize(nameLen);
-                if (!readBytes(entity.name.data(), nameLen))
+                available -= count * stride;
+                return true;
+            };
+            auto readString = [&](std::string& value)
+            {
+                uint16_t length = 0;
+                if (!readUint16(length) || length > available || length > payloadEnd - offset)
+                {
+                    return false;
+                }
+                value.assign(reinterpret_cast<const char*>(fileData.data() + offset), length);
+                offset += length;
+                available -= length;
+                return true;
+            };
+            if (!reserveRecords(1, sizeof(uint32_t)) || !reserveRecords(entityCount, 2 * sizeof(uint16_t)))
+            {
+                return false;
+            }
+            for (uint32_t i = 0; i < entityCount; ++i)
+            {
+                SerializedEntity entity{};
+                if (!readString(entity.name))
                 {
                     return false;
                 }
 
                 uint16_t compCount;
-                if (!readUint16(compCount))
+                if (!readUint16(compCount) ||
+                    !reserveRecords(compCount, SaveRepresentationLimits::minimumComponentWireBytes))
                 {
                     return false;
                 }
@@ -540,13 +638,7 @@ namespace Spark
                 {
                     SerializedComponent comp;
 
-                    uint16_t typeLen;
-                    if (!readUint16(typeLen))
-                    {
-                        return false;
-                    }
-                    comp.typeName.resize(typeLen);
-                    if (!readBytes(comp.typeName.data(), typeLen))
+                    if (!readString(comp.typeName))
                     {
                         return false;
                     }
@@ -565,7 +657,8 @@ namespace Spark
                     }
 
                     uint16_t propCount;
-                    if (!readUint16(propCount))
+                    if (!readUint16(propCount) ||
+                        !reserveRecords(propCount, SaveRepresentationLimits::minimumPropertyWireBytes))
                     {
                         return false;
                     }
@@ -579,24 +672,9 @@ namespace Spark
 
                     for (uint16_t p = 0; p < propCount; ++p)
                     {
-                        uint16_t keyLen;
-                        if (!readUint16(keyLen))
-                        {
-                            return false;
-                        }
-                        std::string key(keyLen, '\0');
-                        if (!readBytes(key.data(), keyLen))
-                        {
-                            return false;
-                        }
-
-                        uint16_t valLen;
-                        if (!readUint16(valLen))
-                        {
-                            return false;
-                        }
-                        std::string val(valLen, '\0');
-                        if (!readBytes(val.data(), valLen))
+                        std::string key;
+                        std::string val;
+                        if (!readString(key) || !readString(val))
                         {
                             return false;
                         }
@@ -618,7 +696,8 @@ namespace Spark
 
             // Every supported version ends with a custom-state count, even when zero.
             uint32_t customStateCount = 0;
-            if (!readUint32(customStateCount))
+            if (!readUint32(customStateCount) ||
+                !reserveRecords(customStateCount, SaveRepresentationLimits::minimumPropertyWireBytes))
             {
                 return false;
             }
@@ -630,24 +709,9 @@ namespace Spark
             }
             for (uint32_t i = 0; i < customStateCount; ++i)
             {
-                uint16_t keyLen;
-                if (!readUint16(keyLen))
-                {
-                    return false;
-                }
-                std::string key(keyLen, '\0');
-                if (!readBytes(key.data(), keyLen))
-                {
-                    return false;
-                }
-
-                uint16_t valLen;
-                if (!readUint16(valLen))
-                {
-                    return false;
-                }
-                std::string val(valLen, '\0');
-                if (!readBytes(val.data(), valLen))
+                std::string key;
+                std::string val;
+                if (!readString(key) || !readString(val))
                 {
                     return false;
                 }

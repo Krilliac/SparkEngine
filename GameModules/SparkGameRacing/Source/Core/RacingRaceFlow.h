@@ -73,6 +73,9 @@ namespace Racing
     /// countdown. Returns false when the vehicle system has no live physics world or a chassis cannot be built.
     bool SetupRaceRoster(const RaceSimulation& sim, Spark::IEngineContext* context);
 
+    /// Frame-rate-independent velocity damping factor applied when crossing an oil slick (0.96 per 1/60s tick).
+    float ComputeOilSlickVelocityScale(float deltaTime);
+
     /// Advance one variable-rate race frame: race clock, track progress/checkpoints, AI, and driving inputs.
     /// @param playerInput Player controls for this frame, or nullptr when no input device is available.
     void StepRaceFrame(const RaceSimulation& sim, const PlayerDriveInput* playerInput, float deltaTime);

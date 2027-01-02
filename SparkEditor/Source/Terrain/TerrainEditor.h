@@ -7,10 +7,13 @@
 
 #include "TerrainData.h"
 #include <cstdint>
+#include <memory>
 #include "../Core/EditorPanel.h"
 
 namespace SparkEditor
 {
+    class EditorDocument;
+    struct TerrainRuntimeBinding;
 
     /**
      * @brief Professional terrain editing system with sculpting, painting, and generation tools.
@@ -18,7 +21,7 @@ namespace SparkEditor
     class TerrainEditor : public EditorPanel
     {
       public:
-        TerrainEditor();
+        explicit TerrainEditor(EditorDocument* document = nullptr);
         ~TerrainEditor() override;
 
         bool Initialize() override;
@@ -45,11 +48,21 @@ namespace SparkEditor
         const std::string& GetTerrainFilePath() const { return m_terrainFilePath; }
 
         // --- Tool interface ---
-        void SetCurrentTool(TerrainTool tool) { m_currentTool = tool; }
+        void SetCurrentTool(TerrainTool tool)
+        {
+            m_currentTool = tool;
+            m_showHeightmapTools = static_cast<int>(tool) < 10;
+            m_showTexturePainting = tool == TerrainTool::PAINT_TEXTURE;
+            m_showDetailPlacement = tool == TerrainTool::PAINT_DETAIL || tool == TerrainTool::PAINT_TREES;
+            m_showGenerationTools = false;
+        }
         TerrainTool GetCurrentTool() const { return m_currentTool; }
         TerrainBrush& GetBrushSettings() { return m_brushSettings; }
         TerrainData* GetCurrentTerrain() const { return m_currentTerrain.get(); }
         void ApplyToolAtPosition(const XMFLOAT3& worldPosition, float strength = 1.0f);
+
+        /// Allocation-free editor-thread query. Returns unit up for invalid geometry or sample coordinates.
+        XMFLOAT3 CalculateTerrainNormal(int x, int y) const;
 
         // --- Undo/redo ---
         void BeginTerrainOperation(TerrainOperation::Type operationType, const std::string& description);
@@ -64,6 +77,7 @@ namespace SparkEditor
         void ApplyErosion(int iterations = 100, float strength = 0.1f, float evaporationRate = 0.02f,
                           float depositionRate = 0.3f);
         void AutoGenerateTexturePlacement(int layerIndex);
+        bool RemoveTextureLayer(int index);
         void PlaceDetailMeshes(int detailIndex, const XMFLOAT4& region, float density);
 
         // --- Mesh/collision rebuild ---
@@ -73,11 +87,9 @@ namespace SparkEditor
         /**
          * @brief Sync editor terrain data to the engine's ECS TerrainComponent
          *
-         * Pushes heightmap, splatmap, and texture layers from the editor's TerrainData
-         * to the engine's TerrainComponent on the terrain entity. Call after sculpting,
-         * painting, or procedural generation to see changes in real-time in the viewport.
-         *
-         * If no terrain entity exists in the scene, creates one automatically.
+         * New and Load may bind a runtime preview in the current world. A new preview can adopt
+         * a lone, unused stub. Loaded assets require a unique path match when terrains exist.
+         * Further updates only touch that binding and stop after any document or world change.
          */
         void SyncToEngine();
 
@@ -103,10 +115,10 @@ namespace SparkEditor
         void ApplySculptingTool(const XMFLOAT3& worldPosition, float strength);
         void ApplyTexturePaintingTool(const XMFLOAT3& worldPosition, float strength);
         void ApplyDetailPlacementTool(const XMFLOAT3& worldPosition, float strength);
-        void ModifyTerrainHeight(int centerX, int centerY, float radius, float heightDelta,
-                                 TerrainBrush::FalloffType falloffType);
-        void PaintTextureWeight(int centerX, int centerY, float radius, int layerIndex, float strength);
-        XMFLOAT3 CalculateTerrainNormal(int x, int y) const;
+        void ModifyTerrainHeight(int centerX, int centerY, float radius, float heightDelta);
+        void PaintLayer(int layerIndex, const XMFLOAT3* center, float strength);
+        bool ExchangePaint(TerrainOperation& operation);
+        void ClearPaintHistory();
         float CalculateTerrainSlope(int x, int y) const;
         bool WorldToHeightmapCoords(const XMFLOAT3& worldPosition, int& outX, int& outY) const;
         bool WorldToSplatmapCoords(const XMFLOAT3& worldPosition, int& outX, int& outY) const;
@@ -114,11 +126,16 @@ namespace SparkEditor
         void ApplyHydraulicErosion(int x, int y, float strength);
 
       private:
+        EditorDocument* m_document = nullptr;
+        std::shared_ptr<const TerrainRuntimeBinding> m_runtimeBinding;
+        bool m_acquireBinding = false;
         std::unique_ptr<TerrainData> m_currentTerrain;
         std::string m_terrainFilePath;
         TerrainTool m_currentTool = TerrainTool::SCULPT_RAISE;
         TerrainBrush m_brushSettings;
         int m_selectedTextureLayer = 0;
+        float m_stampOffset[2] = {};
+        std::string m_paintMessage;
         int m_selectedDetailMesh = 0;
 
         bool m_isApplyingTool = false;

@@ -64,10 +64,73 @@ namespace SparkEditor::SceneEditTools
         /// because `XMFLOAT3 ::Transform::*` lexes as the qualified name `XMFLOAT3::Transform`.
         using TransformVectorMember = XMFLOAT3(::Transform::*);
 
+        constexpr int kTransformVectorCommandTypeId = 0x5354524E;
+
+        class TransformVectorCommand final : public Spark::Editor::ICommand
+        {
+          public:
+            TransformVectorCommand(::World* world, ::EntityID entity, TransformVectorMember member,
+                                   const XMFLOAT3& oldValue, const XMFLOAT3& newValue, std::string description,
+                                   uint64_t coalesceSessionId)
+                : m_world(world), m_entity(entity), m_member(member), m_oldValue(oldValue), m_newValue(newValue),
+                  m_description(std::move(description)), m_coalesceSessionId(coalesceSessionId)
+            {
+            }
+
+            void Execute() override { Assign(m_newValue); }
+            void Undo() override { Assign(m_oldValue); }
+            std::string GetDescription() const override { return m_description; }
+            int GetTypeId() const override { return m_coalesceSessionId != 0 ? kTransformVectorCommandTypeId : 0; }
+
+            bool MergeWith(const Spark::Editor::ICommand& other) override
+            {
+                if (m_coalesceSessionId == 0)
+                {
+                    return false;
+                }
+                const auto* rhs = dynamic_cast<const TransformVectorCommand*>(&other);
+                if (!rhs || rhs->m_coalesceSessionId != m_coalesceSessionId || rhs->m_world != m_world ||
+                    rhs->m_entity != m_entity || rhs->m_member != m_member)
+                {
+                    return false;
+                }
+                // Preserve m_oldValue from the start of the drag while updating m_newValue.
+                m_newValue = rhs->m_newValue;
+                return true;
+            }
+
+          private:
+            void Assign(const XMFLOAT3& value) const
+            {
+                if (!m_world)
+                {
+                    return;
+                }
+                entt::registry& reg = m_world->GetRegistry();
+                if (!reg.valid(m_entity))
+                {
+                    return;
+                }
+                if (::Transform* transform = reg.try_get<::Transform>(m_entity))
+                {
+                    transform->*m_member = value;
+                }
+            }
+
+            ::World* m_world = nullptr;
+            ::EntityID m_entity = entt::null;
+            TransformVectorMember m_member = nullptr;
+            XMFLOAT3 m_oldValue{};
+            XMFLOAT3 m_newValue{};
+            std::string m_description;
+            uint64_t m_coalesceSessionId = 0;
+        };
+
         /// One undoable change of a Transform vector (position, rotation or scale).
         /// Captures the entity id and the member, never a component pointer.
         bool CommitTransformVector(::World& world, ::EntityID entity, TransformVectorMember member,
-                                   const XMFLOAT3& oldValue, const XMFLOAT3& newValue, const char* description)
+                                   const XMFLOAT3& oldValue, const XMFLOAT3& newValue, const char* description,
+                                   uint64_t coalesceSessionId = 0)
         {
             entt::registry& registry = world.GetRegistry();
             if (entity == entt::null || !registry.valid(entity) || !registry.try_get<::Transform>(entity))
@@ -80,20 +143,9 @@ namespace SparkEditor::SceneEditTools
             }
 
             ::World* worldPtr = &world; // safe: SwapWorld clears the history before freeing the World
-            auto assign = [worldPtr, entity, member](const XMFLOAT3& value)
-            {
-                entt::registry& reg = worldPtr->GetRegistry();
-                if (!reg.valid(entity))
-                {
-                    return;
-                }
-                if (::Transform* transform = reg.try_get<::Transform>(entity))
-                {
-                    transform->*member = value;
-                }
-            };
-            Spark::Editor::CommandHistory::GetInstance().Execute(std::make_unique<Spark::Editor::LambdaCommand>(
-                [assign, newValue]() { assign(newValue); }, [assign, oldValue]() { assign(oldValue); }, description));
+            Spark::Editor::CommandHistory::GetInstance().Execute(std::make_unique<TransformVectorCommand>(
+                worldPtr, entity, member, oldValue, newValue, description ? description : "Transform Entity",
+                coalesceSessionId));
             return true;
         }
     } // namespace
@@ -104,20 +156,24 @@ namespace SparkEditor::SceneEditTools
     // ========================================================================
 
     bool CommitEntityPosition(::World& world, ::EntityID entity, const XMFLOAT3& oldPosition,
-                              const XMFLOAT3& newPosition)
+                              const XMFLOAT3& newPosition, uint64_t coalesceSessionId)
     {
-        return CommitTransformVector(world, entity, &::Transform::position, oldPosition, newPosition, "Move Entity");
+        return CommitTransformVector(world, entity, &::Transform::position, oldPosition, newPosition, "Move Entity",
+                                     coalesceSessionId);
     }
 
     bool CommitEntityRotation(::World& world, ::EntityID entity, const XMFLOAT3& oldRotation,
-                              const XMFLOAT3& newRotation)
+                              const XMFLOAT3& newRotation, uint64_t coalesceSessionId)
     {
-        return CommitTransformVector(world, entity, &::Transform::rotation, oldRotation, newRotation, "Rotate Entity");
+        return CommitTransformVector(world, entity, &::Transform::rotation, oldRotation, newRotation, "Rotate Entity",
+                                     coalesceSessionId);
     }
 
-    bool CommitEntityScale(::World& world, ::EntityID entity, const XMFLOAT3& oldScale, const XMFLOAT3& newScale)
+    bool CommitEntityScale(::World& world, ::EntityID entity, const XMFLOAT3& oldScale, const XMFLOAT3& newScale,
+                           uint64_t coalesceSessionId)
     {
-        return CommitTransformVector(world, entity, &::Transform::scale, oldScale, newScale, "Scale Entity");
+        return CommitTransformVector(world, entity, &::Transform::scale, oldScale, newScale, "Scale Entity",
+                                     coalesceSessionId);
     }
 
     bool CommitEntityRename(::World& world, ::EntityID entity, const std::string& newName)

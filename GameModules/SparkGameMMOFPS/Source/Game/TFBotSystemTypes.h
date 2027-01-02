@@ -13,7 +13,7 @@
 #include "Net/TFNetProtocol.h"
 #include "Net/TFRepProtocol.h"
 
-#include "Engine/Networking/NetworkWireLimits.h"
+#include <Spark/NetworkWireLimits.h>
 
 #include <memory>
 #include <random>

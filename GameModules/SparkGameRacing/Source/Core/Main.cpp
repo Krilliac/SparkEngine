@@ -20,12 +20,11 @@
 #include "HUD/RacingHUDSystem.h"
 #include <Spark/ModuleLog.h>
 #include <Spark/IConsole.h>
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
-#include "Engine/ECS/Components/PhysicsComponents.h"
-
+#include <Spark/ITemplateSceneService.h>
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
+#include <algorithm>
+#include <cmath>
 #include <string_view>
 #include <utility>
 
@@ -43,8 +42,7 @@ SparkGameRacingModule::SparkGameRacingModule() = default;
 
 SparkGameRacingModule::~SparkGameRacingModule()
 {
-    if (m_initialized)
-        OnUnload();
+    OnUnload();
 }
 
 Spark::ModuleInfo SparkGameRacingModule::GetModuleInfo() const
@@ -60,7 +58,14 @@ Spark::ModuleInfo SparkGameRacingModule::GetModuleInfo() const
 bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
+
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
 
     m_context = context;
 
@@ -72,6 +77,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_trackSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize track system");
+        OnUnload();
         return false;
     }
 
@@ -80,6 +86,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_vehicleSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize vehicle system (no live Jolt physics world)");
+        OnUnload();
         return false;
     }
 
@@ -88,6 +95,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_raceManager->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize race manager");
+        OnUnload();
         return false;
     }
 
@@ -96,6 +104,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_aiDriver->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize AI driver system");
+        OnUnload();
         return false;
     }
 
@@ -104,6 +113,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_cameraSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize camera system");
+        OnUnload();
         return false;
     }
 
@@ -112,49 +122,34 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_hudSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize HUD system");
+        OnUnload();
         return false;
     }
 
     // Initialize engine system integrations (audio, events, save, replay, weather, destruction, coroutines)
     m_engineSystems = std::make_unique<Racing::RacingEngineSystems>();
     if (!m_engineSystems->Initialize(context, m_vehicleSystem.get(), m_trackSystem.get(), m_raceManager.get(),
-                                     m_aiDriver.get()))
+                                     m_aiDriver.get(), m_cameraSystem.get()))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize engine system integrations");
+        OnUnload();
         return false;
     }
 
     if (!SetupDefaultRaceRoster())
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to build the starting grid");
+        OnUnload();
         return false;
     }
     RegisterConsoleCommands();
 
-    // Register Racing-specific state validation rules
-    Spark::IStateValidation* stateRules = m_context->GetStateValidation();
+    // The host owns the predicate and its ECS component access for the lifetime of the rule.
+    auto* scenes = m_context->GetTemplateSceneService();
     const bool stateRulesRegistered =
-        stateRules != nullptr &&
-        stateRules->AddRule("Racing.StaticVehicleMoving", "Racing", Spark::StateViolationSeverity::Warning,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<RigidBodyComponent>())
-                                {
-                                    auto* rb = w.GetComponent<RigidBodyComponent>(entity);
-                                    if (!rb || rb->type != RigidBodyComponent::Type::Static)
-                                        continue;
-                                    float speedSq = rb->linearVelocity.x * rb->linearVelocity.x +
-                                                    rb->linearVelocity.y * rb->linearVelocity.y +
-                                                    rb->linearVelocity.z * rb->linearVelocity.z;
-                                    if (speedSq > 1.0f)
-                                    {
-                                        out.push_back(
-                                            {"Racing.StaticVehicleMoving", static_cast<uint32_t>(entity),
-                                             "Static body has velocity (speedSq=" + std::to_string(speedSq) + ")",
-                                             Spark::StateViolationSeverity::Warning});
-                                    }
-                                }
-                            });
+        scenes && scenes->AddBuiltinStateRule("Racing.DeadEntityHasDynamicRigidBody", "Racing",
+                                              static_cast<uint8_t>(Spark::StateViolationSeverity::Warning),
+                                              Spark::BuiltinStateRuleKind::DeadEntityHasDynamicRigidBody);
     if (!stateRulesRegistered)
     {
         Spark::ModuleLog::Warn(m_context, "[Racing] Host refused the Racing state-validation rules");
@@ -172,7 +167,8 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
 
 void SparkGameRacingModule::OnUnload()
 {
-    if (!m_initialized)
+    if (!m_initialized && !m_context && !m_trackSystem && !m_vehicleSystem && !m_raceManager && !m_aiDriver &&
+        !m_cameraSystem && !m_hudSystem && !m_engineSystems && m_registeredConsoleCommands.empty())
     {
         return;
     }
@@ -186,8 +182,7 @@ void SparkGameRacingModule::OnUnload()
     }
     m_registeredConsoleCommands.clear();
 
-    // Validation callbacks are std::functions implemented in this DLL. Drop
-    // them before the module image is unmapped during hot unload/reload.
+    // Remove the host-owned rule before another module takes over the world.
     if (Spark::IStateValidation* stateRules = m_context ? m_context->GetStateValidation() : nullptr)
     {
         stateRules->RemoveRulesByCategory("Racing");
@@ -236,35 +231,51 @@ void SparkGameRacingModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "Racing module unloaded");
     Spark::ModuleLog::Info(m_context, "[Racing] Spark Racing module unloaded");
     m_initialized = false;
+    m_paused = false;
+    m_cameraCycleHeld = false;
+    m_restartHeld = false;
+    m_autopilot = false;
     m_context = nullptr;
 }
 
 void SparkGameRacingModule::OnUpdate(float deltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
         return;
+    }
 
-    m_engineSystems->Update(deltaTime);
-    m_trackSystem->Update(deltaTime);
-    StepRace(deltaTime);
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+
+    m_engineSystems->Update(clampedDelta);
+    m_trackSystem->Update(clampedDelta);
+    StepRace(clampedDelta);
     UpdatePresentationState();
-    m_cameraSystem->Update(deltaTime);
-    m_hudSystem->Update(deltaTime);
+    m_cameraSystem->Update(clampedDelta);
+    m_hudSystem->Update(clampedDelta);
 }
 
 void SparkGameRacingModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
         return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(fixedDeltaTime, kMaxFrameDeltaSeconds);
 
     // Sole physics stepping owner in the Racing process: one shared-world tick per engine fixed step.
-    m_vehicleSystem->FixedUpdate(fixedDeltaTime);
+    m_vehicleSystem->FixedUpdate(clampedDelta);
 }
 
 void SparkGameRacingModule::OnRender()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
     // Rendering is handled by the engine's render pipeline;
     // systems register their renderables during Update.
@@ -272,8 +283,10 @@ void SparkGameRacingModule::OnRender()
 
 void SparkGameRacingModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
 }
 
 void SparkGameRacingModule::OnPause()
@@ -291,12 +304,15 @@ void SparkGameRacingModule::OnImGui()
     if (!m_initialized)
         return;
 
-    m_vehicleSystem->RenderDebugUI();
-    m_trackSystem->RenderDebugUI();
-    m_raceManager->RenderDebugUI();
-    m_aiDriver->RenderDebugUI();
-    m_cameraSystem->RenderDebugUI();
-    m_hudSystem->RenderDebugUI();
+    m_hudSystem->RenderWithDiagnostics(
+        [this]
+        {
+            m_vehicleSystem->RenderDebugUI();
+            m_trackSystem->RenderDebugUI();
+            m_raceManager->RenderDebugUI();
+            m_aiDriver->RenderDebugUI();
+            m_cameraSystem->RenderDebugUI();
+        });
 }
 
 void SparkGameRacingModule::RegisterConsoleCommands()
@@ -330,6 +346,7 @@ void SparkGameRacingModule::RegisterConsoleCommands()
             status += "Race State: " +
                       std::string(m_raceManager->GetState() == Racing::RaceState::Racing ? "Racing" : "Not Racing") +
                       "\n";
+            status += m_hudSystem->GetHUDData().LapSummary() + "\n";
             status += "Camera: " + std::string(Racing::RacingCameraSystem::ModeToString(m_cameraSystem->GetMode()));
             return status;
         });

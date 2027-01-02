@@ -9,9 +9,11 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <new>
 #include <string>
@@ -35,6 +37,8 @@ namespace Spark
         static constexpr size_t CAPACITY = CapacityBytes;
         static constexpr size_t MASK = CAPACITY - 1;
         static constexpr size_t HEADER_SIZE = sizeof(uint32_t); // Size prefix
+        static constexpr uint32_t kWrapSkipSentinel = UINT32_MAX;
+        static_assert(CAPACITY >= HEADER_SIZE + 16);
 
         LockFreeRingAllocator() : m_buffer(std::make_unique<uint8_t[]>(CAPACITY)) {}
 
@@ -51,14 +55,18 @@ namespace Spark
          */
         void* Allocate(size_t size)
         {
+            if (size == 0 || size > CAPACITY - HEADER_SIZE - 8 || size >= kWrapSkipSentinel)
+                return nullptr;
             size_t totalSize = size + HEADER_SIZE;
             size_t aligned = (totalSize + 7) & ~7; // 8-byte alignment
 
             size_t writePos = m_writePos.load(std::memory_order_relaxed);
             size_t readPos = m_readPos.load(std::memory_order_acquire);
 
+            if (writePos < readPos)
+                return nullptr;
             size_t used = writePos - readPos;
-            if (used + aligned > CAPACITY)
+            if (used > CAPACITY || aligned > CAPACITY - used)
                 return nullptr;
 
             size_t offset = writePos & MASK;
@@ -67,22 +75,28 @@ namespace Spark
             if (offset + aligned > CAPACITY)
             {
                 size_t wastedSpace = CAPACITY - offset;
-                if (used + wastedSpace + aligned > CAPACITY)
+                if (wastedSpace > CAPACITY - used || aligned > CAPACITY - used - wastedSpace)
                     return nullptr;
-                // Mark wasted space with zero-size header
+                if (writePos > std::numeric_limits<size_t>::max() - wastedSpace)
+                    return nullptr;
+                if (aligned > std::numeric_limits<size_t>::max() - (writePos + wastedSpace))
+                    return nullptr;
+                // Mark padding separately from a real allocation.
                 auto* skipHeader = reinterpret_cast<uint32_t*>(m_buffer.get() + offset);
-                *skipHeader = 0;
+                *skipHeader = kWrapSkipSentinel;
                 writePos += wastedSpace;
                 offset = 0;
             }
 
             // Write size prefix
+            if (writePos > std::numeric_limits<size_t>::max() - aligned)
+                return nullptr;
             auto* header = reinterpret_cast<uint32_t*>(m_buffer.get() + offset);
             *header = static_cast<uint32_t>(size);
 
             m_writePos.store(writePos + aligned, std::memory_order_release);
-            m_totalAllocations++;
-            m_totalBytesAllocated += size;
+            m_totalAllocations.fetch_add(1, std::memory_order_relaxed);
+            m_totalBytesAllocated.fetch_add(size, std::memory_order_relaxed);
 
             return m_buffer.get() + offset + HEADER_SIZE;
         }
@@ -94,26 +108,38 @@ namespace Spark
          */
         void Free()
         {
-            size_t readPos = m_readPos.load(std::memory_order_relaxed);
-            size_t offset = readPos & MASK;
-
-            auto* header = reinterpret_cast<const uint32_t*>(m_buffer.get() + offset);
-            uint32_t size = *header;
-
-            if (size == 0)
+            size_t readPos = m_readPos.load(std::memory_order_acquire);
+            for (;;)
             {
-                // Skip marker — advance past wasted wrap-around space
-                size_t wastedSpace = CAPACITY - offset;
-                readPos += wastedSpace;
-                offset = 0;
-                header = reinterpret_cast<const uint32_t*>(m_buffer.get() + offset);
-                size = *header;
-            }
+                const size_t writePos = m_writePos.load(std::memory_order_acquire);
+                if (readPos >= writePos)
+                    return;
 
-            size_t totalSize = size + HEADER_SIZE;
-            size_t aligned = (totalSize + 7) & ~7;
-            m_readPos.store(readPos + aligned, std::memory_order_release);
-            m_totalFrees++;
+                const size_t offset = readPos & MASK;
+                const auto* header = reinterpret_cast<const uint32_t*>(m_buffer.get() + offset);
+                const uint32_t size = *header;
+                if (size == kWrapSkipSentinel)
+                {
+                    if (readPos > std::numeric_limits<size_t>::max() - (CAPACITY - offset))
+                        return;
+                    m_readPos.compare_exchange_weak(readPos, readPos + CAPACITY - offset, std::memory_order_acq_rel,
+                                                    std::memory_order_acquire);
+                    readPos = m_readPos.load(std::memory_order_acquire);
+                    continue;
+                }
+
+                const size_t aligned = (static_cast<size_t>(size) + HEADER_SIZE + 7) & ~size_t(7);
+                if (size == 0 || aligned > writePos - readPos)
+                    return;
+                if (readPos > std::numeric_limits<size_t>::max() - aligned)
+                    return;
+                if (m_readPos.compare_exchange_weak(readPos, readPos + aligned, std::memory_order_acq_rel,
+                                                    std::memory_order_acquire))
+                {
+                    m_totalFrees.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+            }
         }
 
         /**
@@ -127,7 +153,9 @@ namespace Spark
 
         size_t GetUsedBytes() const
         {
-            return m_writePos.load(std::memory_order_acquire) - m_readPos.load(std::memory_order_acquire);
+            const size_t readPos = m_readPos.load(std::memory_order_acquire);
+            const size_t writePos = m_writePos.load(std::memory_order_acquire);
+            return writePos >= readPos ? (std::min)(writePos - readPos, CAPACITY) : 0;
         }
 
         size_t GetFreeBytes() const { return CAPACITY - GetUsedBytes(); }
@@ -141,15 +169,18 @@ namespace Spark
             size_t currentUsed = 0;
         };
 
-        Metrics GetMetrics() const { return {m_totalAllocations, m_totalFrees, m_totalBytesAllocated, GetUsedBytes()}; }
+        Metrics GetMetrics() const
+        {
+            return {m_totalAllocations.load(), m_totalFrees.load(), m_totalBytesAllocated.load(), GetUsedBytes()};
+        }
 
       private:
         std::unique_ptr<uint8_t[]> m_buffer;
         alignas(64) std::atomic<size_t> m_writePos{0};
         alignas(64) std::atomic<size_t> m_readPos{0};
-        uint64_t m_totalAllocations = 0;
-        uint64_t m_totalFrees = 0;
-        uint64_t m_totalBytesAllocated = 0;
+        std::atomic<uint64_t> m_totalAllocations{0};
+        std::atomic<uint64_t> m_totalFrees{0};
+        std::atomic<uint64_t> m_totalBytesAllocated{0};
     };
 
 } // namespace Spark

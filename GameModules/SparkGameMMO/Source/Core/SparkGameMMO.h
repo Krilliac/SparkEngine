@@ -83,6 +83,7 @@ class SparkGameMMOModule : public Spark::IModule
 #endif
     void UnregisterConsoleCommands();
     void RegisterStateValidationRules();
+    void SyncShowcaseWorld();
     void ShutdownSystems();
 
     Spark::IEngineContext* m_context{nullptr};

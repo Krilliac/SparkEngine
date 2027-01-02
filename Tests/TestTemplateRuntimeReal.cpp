@@ -146,6 +146,45 @@ TEST(TemplateRuntime_DeterministicSeamIsDistinguishableFromLoadedScene)
     EXPECT_TRUE(world.GetRegistry().valid(hostEntity));
 }
 
+TEST(Wave13MeshTint_RuntimeClonePreservesAuthoredRgbAndRgba)
+{
+    ScopedRuntimeTestDirectory project("mesh-tint");
+    std::ofstream scene(project.GetRoot() / "Scenes" / "Swatch.sparkscene", std::ios::binary);
+    scene << R"json({"version":1,"entities":[
+        {"id":0,"name":"Paint","components":[{"type":"Transform","fields":{}},
+         {"type":"MeshRenderer","fields":{"meshPath":"Primitive/Cube","baseColorTint":"0.125,0.25,0.875"}}]},
+        {"id":1,"name":"Glass","components":[{"type":"Transform","fields":{}},
+         {"type":"MeshRenderer","fields":{"meshPath":"Primitive/Cube","baseColorTint":"0.5,0.75,1,0.375"}}]}
+    ]})json";
+    scene.close();
+    ASSERT_TRUE(scene.good());
+
+    World host;
+    const auto sentinel = host.CreateEntity("Paint");
+    host.AddComponent<MeshRenderer>(sentinel);
+    EngineContext context;
+    context.SetWorld(&host);
+    Spark::Templates::TemplateRuntimeScene runtime;
+    ASSERT_TRUE(runtime.Load(&context, "TintProbe", {"Scenes/Swatch.sparkscene"},
+                             [](const Spark::Templates::TemplateRuntimeScene&) { return true; }));
+    ASSERT_TRUE(runtime.LastLoadResult() == Spark::Templates::TemplateLoadResult::Loaded);
+    const auto* paint = runtime.Get<MeshRenderer>(runtime.Find("Paint"));
+    const auto* glass = runtime.Get<MeshRenderer>(runtime.Find("Glass"));
+    ASSERT_TRUE(paint != nullptr && glass != nullptr);
+    EXPECT_EQ(paint->baseColorTint.x, 0.125f);
+    EXPECT_EQ(paint->baseColorTint.y, 0.25f);
+    EXPECT_EQ(paint->baseColorTint.z, 0.875f);
+    EXPECT_EQ(paint->baseColorTint.w, 1.0f);
+    EXPECT_EQ(glass->baseColorTint.x, 0.5f);
+    EXPECT_EQ(glass->baseColorTint.y, 0.75f);
+    EXPECT_EQ(glass->baseColorTint.z, 1.0f);
+    EXPECT_EQ(glass->baseColorTint.w, 0.375f);
+    runtime.Unload();
+    ASSERT_EQ(host.GetEntityCount(), static_cast<size_t>(1));
+    ASSERT_TRUE(host.GetComponent<MeshRenderer>(sentinel) != nullptr);
+    EXPECT_EQ(host.GetComponent<MeshRenderer>(sentinel)->baseColorTint.x, 1.0f);
+}
+
 TEST(TemplateRuntime_UnloadRemovesOnlyOwnedEntities)
 {
     ScopedRuntimeTestDirectory project("ownership");

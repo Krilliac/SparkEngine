@@ -13,17 +13,16 @@
 
 #include "Game/TFPlayerSystem.h"
 
-#include "Spark/IEngineContext.h"
-#include "SceneManager/SceneManager.h"
-#include "Engine/ECS/Components.h"
-#include "Engine/World/WorldOriginSystem.h"
-#include "Camera/SparkEngineCamera.h"
 #include "World/TFWeatherFx.h" // W12 weather-visuals: storm cycle + client visuals
 
+#include <Spark/IEngineContext.h>
+#include <Spark/Mesh.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/SceneManager.h>
+#include <Spark/SparkEngineCamera.h>
+
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
-#include "Engine/Networking/WorldServer.h"
-#include "Engine/Networking/AreaServer.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -49,7 +48,7 @@ namespace Terrafront
         {
             // Single message pump for the module: TFWorldSetup booted the
             // NetworkManager, so it owns the Update (mirrors MMOWorldSetup).
-            Spark::Net::NetworkManager::GetInstance().Update(deltaTime);
+            Spark::Net::NativeNetwork::InstanceUpdate(Spark::Net::NativeNetwork::GlobalManager(), deltaTime);
             if (m_ctx->IsAuthority())
                 BridgeWorldServerSessions();
         }
@@ -69,6 +68,20 @@ namespace Terrafront
         // (MaybeStartAmbientAudio) was removed as dead code in W9.
 
         m_fxClock += deltaTime;
+        SyncShowcaseOutpost();
+        if (m_camera && m_ctx && m_ctx->HasLocalPlayer())
+        {
+            PawnInfo pawn{};
+            const bool localPawnAlive =
+                m_ctx->players && m_ctx->players->GetPawnByPlayer(m_ctx->localPlayer, pawn) && pawn.alive;
+            if (!localPawnAlive)
+            {
+                DirectX::XMFLOAT3 overviewEye{};
+                DirectX::XMFLOAT3 overviewTarget{};
+                TFOutpostShowcase::ComputeOverviewPose(m_fxClock, overviewEye, overviewTarget);
+                m_camera->SetPosition(overviewEye);
+            }
+        }
         // Reap expired shot effects (longest-lived component is the tracer).
         constexpr double kFxMaxLife = 0.10;
         m_shotFx.erase(std::remove_if(m_shotFx.begin(), m_shotFx.end(),
@@ -104,7 +117,7 @@ namespace Terrafront
         if (!m_ctx->players->GetPawnByPlayer(m_ctx->localPlayer, pawn))
             return;
 
-        m_origin->Update(world->GetRegistry(), DirectX::XMFLOAT3{pawn.pos[0], pawn.pos[1], pawn.pos[2]});
+        Spark::NativeDiagnostics::WorldOriginUpdate(m_origin, *world, pawn.pos);
     }
 
     void TFWorldSetup::FixedUpdate(float fixedDeltaTime)
@@ -120,6 +133,12 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         StopNetworking();
 #endif
+        ClearShowcaseOutpost();
+        m_ecsMeshCache.clear();
+        m_skyMesh.reset();
+        m_terrainMesh.reset();
+        m_fxCube.reset();
+        m_shotFx.clear();
         m_sanctuaryCollision.reset(); // removes its static bodies from the engine PhysicsSystem
         m_collision.reset();          // removes its static bodies from the engine PhysicsSystem
         m_camera.reset();
@@ -127,7 +146,11 @@ namespace Terrafront
         m_ownScene.reset();
         m_sanctuaryScene.reset();
         m_sanctuaryLoaded = false;
-        m_origin.reset();
+        if (m_origin)
+        {
+            Spark::NativeDiagnostics::WorldOriginDestroy(m_origin);
+            m_origin = nullptr;
+        }
         m_sceneLoaded = false;
         m_initialized = false;
     }
@@ -153,15 +176,15 @@ namespace Terrafront
 
 #ifdef ENABLE_NETWORKING
         ImGui::Text("Net booted: %s | WorldServer: %s | AreaServer: %s", m_netBooted ? "yes" : "no",
-                    (m_worldServer && m_worldServer->IsRunning()) ? "up" : "down",
-                    (m_areaServer && m_areaServer->IsRunning()) ? "up" : "down");
+                    (m_worldServer && Spark::Net::NativeNetwork::WorldServerIsRunning(m_worldServer)) ? "up" : "down",
+                    (m_areaServer && Spark::Net::NativeNetwork::AreaServerIsRunning(m_areaServer)) ? "up" : "down");
         ImGui::Text("Sessions bridged: %zu", m_knownClients.size());
 #endif
 
         if (m_origin)
         {
-            const auto& stats = m_origin->GetStats();
-            ImGui::Text("Origin rebases: %u (max dist %.0f m)", stats.totalRebases, stats.maxDistanceFromOrigin);
+            const auto stats = Spark::NativeDiagnostics::WorldOriginGetStats(m_origin);
+            ImGui::Text("Origin rebases: %u (max dist %.0f m)", stats.totalRebases, stats.maxDistanceObserved);
         }
 #endif
     }

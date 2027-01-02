@@ -6,6 +6,7 @@
 #pragma once
 
 #include "../Core/EditorPanel.h"
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,7 @@ namespace SparkEditor
         void Update(float deltaTime) override;
         void Render() override;
         void Shutdown() override;
+        void SyncPlayScripts(const std::filesystem::path& session);
 
       private:
         struct ScriptModuleInfo
@@ -54,7 +56,12 @@ namespace SparkEditor
         std::vector<HookListenerInfo> m_hooks;
         std::vector<std::string> m_compileLog;
         int m_selectedModule = -1;
-        bool m_hotReloadEnabled = true;
+        bool m_hotReloadEnabled = false;
+        bool m_controlPublished = false;
+        bool m_trustSession = false;
+        std::string m_scriptStatus;
+        std::string m_reloadStatus;
+        std::filesystem::path m_session;
         int m_watchedFiles = 0;
         int m_recompileCount = 0;
         int m_errorCount = 0;

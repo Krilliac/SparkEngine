@@ -95,17 +95,27 @@ namespace Spark
         std::string generic = virtualPath;
         std::replace(generic.begin(), generic.end(), '\\', '/');
 
-        const fs::path candidate = fs::path(generic).lexically_normal();
-        if (candidate.is_absolute() || candidate.has_root_name() || candidate.has_root_directory())
-            return false;
-
-        for (const auto& component : candidate)
+        try
         {
-            const std::string text = component.string();
-            if (text == "..")
+            const fs::path candidate = fs::path(generic).lexically_normal();
+            if (candidate.is_absolute() || candidate.has_root_name() || candidate.has_root_directory())
+            {
                 return false;
-            if (IsReservedDeviceName(text))
-                return false;
+            }
+
+            for (const auto& component : candidate)
+            {
+                const auto text = FileUtils::TryPathToNarrow(component);
+                if (!text || *text == ".." || IsReservedDeviceName(*text))
+                {
+                    return false;
+                }
+            }
+        }
+        catch (const std::system_error&)
+        {
+            // A malformed provider name may not convert on the active code page.
+            return false;
         }
         return true;
     }
@@ -136,7 +146,27 @@ namespace Spark
             m_canonicalRoot = m_root;
     }
 
-    std::string LocalFileProvider::ResolvePath(const std::string& virtualPath) const
+    LocalFileProvider::LocalFileProvider(const std::filesystem::path& rootPath)
+        : m_rootPath(FileUtils::TryPathToUtf8(rootPath).value_or(""))
+    {
+        if (!m_rootPath.empty() && m_rootPath.back() != '/' && m_rootPath.back() != '\\')
+        {
+            m_rootPath += '/';
+        }
+
+        m_root = rootPath.lexically_normal();
+        if (m_root.filename().empty())
+            m_root = m_root.parent_path();
+        if (m_root.empty())
+            m_root = fs::path(".");
+
+        std::error_code ec;
+        m_canonicalRoot = fs::weakly_canonical(m_root, ec);
+        if (ec || m_canonicalRoot.empty())
+            m_canonicalRoot = m_root;
+    }
+
+    std::filesystem::path LocalFileProvider::ResolveFsPath(const std::string& virtualPath) const
     {
         // Return empty so Exists/ReadFile fail cleanly instead of silently
         // substituting the sandbox root (which used to mask attacker intent).
@@ -146,7 +176,7 @@ namespace Spark
             return {};
         }
 
-        const fs::path full = (m_root / fs::path(virtualPath)).lexically_normal();
+        fs::path full = (m_root / fs::path(virtualPath)).lexically_normal();
         if (!IsContainedIn(full, m_root))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Core, "VFS: rejected path escaping mount root '%s'",
@@ -154,14 +184,6 @@ namespace Spark
             return {};
         }
 
-        // Lexical containment cannot see a symlink or junction placed INSIDE the
-        // mount, which is the standard way out of a sandbox whose only check is
-        // textual. Resolve links across the part of the path that exists and
-        // confirm the result is still under the equally-resolved root.
-        // A resolver that cannot answer is not an answer: treating an error as
-        // "no link found" switches the guard off for exactly the paths an
-        // attacker controls (an unopenable reparse point, a path past MAX_PATH,
-        // a dead network mount). Unknown is not safe — reject and say so.
         std::error_code ec;
         const fs::path resolved = fs::weakly_canonical(full, ec);
         if (ec || resolved.empty())
@@ -177,12 +199,32 @@ namespace Spark
             return {};
         }
 
-        return full.string();
+        return full;
+    }
+
+    std::string LocalFileProvider::ResolvePath(const std::string& virtualPath) const
+    {
+        const fs::path full = ResolveFsPath(virtualPath);
+        if (full.empty())
+        {
+            return {};
+        }
+        if (const auto narrow = FileUtils::TryPathToNarrow(full))
+        {
+            return *narrow;
+        }
+        return FileUtils::TryPathToUtf8(full).value_or("");
     }
 
     bool LocalFileProvider::Exists(const std::string& virtualPath) const
     {
-        return fs::exists(ResolvePath(virtualPath));
+        const fs::path resolved = ResolveFsPath(virtualPath);
+        if (resolved.empty())
+        {
+            return false;
+        }
+        std::error_code ec;
+        return fs::is_regular_file(resolved, ec) && !ec;
     }
 
     void LocalFileProvider::SetOpenProbeForTesting(std::function<void(const std::string&)> probe)
@@ -199,17 +241,19 @@ namespace Spark
 #ifdef _WIN32
     bool LocalFileProvider::ReadVerified(const std::string& virtualPath, std::vector<uint8_t>& bytes) const
     {
-        const std::string fullPath = ResolvePath(virtualPath);
-        if (fullPath.empty())
+        const fs::path fullFsPath = ResolveFsPath(virtualPath);
+        if (fullFsPath.empty())
         {
             return false;
         }
+        const std::string fullPath =
+            FileUtils::TryPathToNarrow(fullFsPath).value_or(FileUtils::TryPathToUtf8(fullFsPath).value_or(virtualPath));
         if (m_openProbe)
         {
             m_openProbe(fullPath);
         }
 
-        const HeldHandles::ScopedHandle file(::CreateFileW(fs::path(fullPath).c_str(), GENERIC_READ,
+        const HeldHandles::ScopedHandle file(::CreateFileW(fullFsPath.c_str(), GENERIC_READ,
                                                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                                                            FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
         if (!file.IsValid())
@@ -400,23 +444,38 @@ namespace Spark
                                                           const std::string& extension) const
     {
         std::vector<std::string> results;
+        if (!directory.empty() && !IsVirtualPathSafe(directory))
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Core, "VFS: rejected unsafe directory '%s' in ListFiles",
+                           directory.c_str());
+            return results;
+        }
+
         // An empty directory means the mount root itself, which is not a path the
         // containment policy is asked about.
-        std::string fullDir = directory.empty() ? m_root.string() : ResolvePath(directory);
-
-        if (!fs::exists(fullDir) || !fs::is_directory(fullDir))
+        const fs::path fullDir = directory.empty() ? m_root : ResolveFsPath(directory);
+        if (fullDir.empty())
         {
             return results;
         }
 
-        for (const auto& entry : fs::directory_iterator(fullDir))
+        std::error_code ec;
+        if (!fs::exists(fullDir, ec) || ec || !fs::is_directory(fullDir, ec) || ec)
         {
-            if (!entry.is_regular_file())
+            return results;
+        }
+
+        fs::directory_iterator it(fullDir, fs::directory_options::skip_permission_denied, ec);
+        const fs::directory_iterator end;
+        for (; !ec && it != end; it.increment(ec))
+        {
+            std::error_code entryEc;
+            if (!it->is_regular_file(entryEc) || entryEc)
             {
                 continue;
             }
 
-            if (!extension.empty() && entry.path().extension() != fs::path(extension))
+            if (!extension.empty() && it->path().extension() != fs::path(extension))
             {
                 continue;
             }
@@ -425,12 +484,12 @@ namespace Spark
             // path from its narrow spelling. A name the Windows ANSI code page cannot
             // spell has none (path::string() throws std::system_error, which used to
             // abort the listing), and no virtual path could reopen it: leave it out.
-            const std::optional<std::string> narrowName = FileUtils::TryPathToNarrow(entry.path().filename());
+            const std::optional<std::string> narrowName = FileUtils::TryPathToNarrow(it->path().filename());
             if (!narrowName)
             {
                 SPARK_LOG_WARN(Spark::LogCategory::Core,
                                "VFS: not listing '%s': its name has no spelling in the active code page",
-                               FileUtils::TryPathToUtf8(entry.path().filename()).value_or("?").c_str());
+                               FileUtils::TryPathToUtf8(it->path().filename()).value_or("?").c_str());
                 continue;
             }
             const std::string& filename = *narrowName;
@@ -486,6 +545,12 @@ namespace Spark
     void VirtualFileSystem::Mount(const std::string& name, std::unique_ptr<IResourceProvider> provider,
                                   int32_t priority)
     {
+        if (!provider)
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Core, "VFS: refusing to mount '%s' with a null provider", name.c_str());
+            return;
+        }
+
         std::lock_guard<std::mutex> lock(m_mutex);
 
         // Remove existing mount with same name, if any
@@ -513,9 +578,9 @@ namespace Spark
             sorted.push_back(&mp);
         }
 
-        // Descending priority — highest priority first
-        std::sort(sorted.begin(), sorted.end(),
-                  [](const MountPoint* a, const MountPoint* b) { return a->priority > b->priority; });
+        // Preserve registration order for equal priorities across platforms.
+        std::stable_sort(sorted.begin(), sorted.end(),
+                         [](const MountPoint* a, const MountPoint* b) { return a->priority > b->priority; });
 
         return sorted;
     }
@@ -581,6 +646,12 @@ namespace Spark
     std::vector<std::string> VirtualFileSystem::ListFiles(const std::string& directory,
                                                           const std::string& extension) const
     {
+        if (!directory.empty() && !IsVirtualPathSafe(directory))
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Core, "VFS: refusing to list unsafe directory '%s'", directory.c_str());
+            return {};
+        }
+
         std::lock_guard<std::mutex> lock(m_mutex);
 
         // Merge results from all mounts, deduplicating by virtual path.
@@ -593,7 +664,9 @@ namespace Spark
             auto files = mp->provider->ListFiles(directory, extension);
             for (auto& file : files)
             {
-                if (seen.insert(file).second)
+                // Archive and custom providers can return names that cannot be
+                // resolved by the VFS. Apply the same policy as ReadFile.
+                if (IsVirtualPathSafe(file) && seen.insert(file).second)
                 {
                     results.push_back(std::move(file));
                 }

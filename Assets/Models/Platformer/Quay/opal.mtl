@@ -1,0 +1,29 @@
+# Kestrel Quay | solid faceted diffuse palette
+
+newmtl Kq_chalk
+Kd 1 0.9215686 0.7843137
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_gemblue
+Kd 0.2784314 0.8901961 1
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_glass
+Kd 0.0862745 0.7333333 0.7882353
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_snow
+Kd 1 0.972549 0.9019608
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

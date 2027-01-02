@@ -583,7 +583,7 @@ namespace Racing
         // Standings table
         for (const auto& racer : m_racers)
         {
-            ImVec4 color = racer.isPlayer ? ImVec4(0.4f, 1.0f, 0.4f, 1.0f) : ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
+            const ImVec4& color = ImGui::GetStyleColorVec4(racer.isPlayer ? ImGuiCol_CheckMark : ImGuiCol_Text);
             ImGui::TextColored(color, "P%u %s - Lap %u/%u - %.2fs", racer.position, racer.name.c_str(),
                                racer.currentLap, m_totalLaps, racer.totalTime);
         }

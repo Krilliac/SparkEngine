@@ -4,8 +4,8 @@
     "albedo": "Textures/MMO/dungeon_stone_diffuse.png",
     "normal": "Textures/MMO/dungeon_stone_normal.png",
     "metallic": 0.0,
-    "roughness": 0.95,
-    "ao": 0.5,
+    "roughness": 0.83,
+    "ao": 0.78,
     "emissive": [0.02, 0.0, 0.04],
     "tiling": [2.0, 2.0]
 }

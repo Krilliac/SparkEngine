@@ -12,9 +12,18 @@
 #include <algorithm>
 #include <cmath>
 #include <sstream>
+#include <limits>
 
 namespace Spark::AI
 {
+
+    namespace
+    {
+        float AdvanceTimer(float elapsed, float dt, double limit = (std::numeric_limits<float>::max)()) noexcept
+        {
+            return static_cast<float>(std::min(static_cast<double>(elapsed) + dt, limit));
+        }
+    } // namespace
 
     AIDirector::AIDirector()
     {
@@ -31,8 +40,9 @@ namespace Spark::AI
             },
             [this](float dt)
             {
-                m_phaseTimer += dt;
-                float progress = m_phaseTimer / std::max(m_buildUpDuration, 0.001f);
+                m_phaseTimer = AdvanceTimer(m_phaseTimer, dt);
+                const float duration = std::max(m_buildUpDuration, 0.001f);
+                const float progress = std::min(m_phaseTimer, duration) / duration;
                 m_targetIntensity = m_minIntensity + (m_maxIntensity - m_minIntensity) * progress;
             });
 
@@ -47,7 +57,7 @@ namespace Spark::AI
             },
             [this](float dt)
             {
-                m_phaseTimer += dt;
+                m_phaseTimer = AdvanceTimer(m_phaseTimer, dt);
                 m_targetIntensity = m_maxIntensity;
             });
 
@@ -62,8 +72,9 @@ namespace Spark::AI
             },
             [this](float dt)
             {
-                m_phaseTimer += dt;
-                float progress = m_phaseTimer / std::max(m_relaxDuration, 0.001f);
+                m_phaseTimer = AdvanceTimer(m_phaseTimer, dt);
+                const float duration = std::max(m_relaxDuration, 0.001f);
+                const float progress = std::min(m_phaseTimer, duration) / duration;
                 m_targetIntensity = m_maxIntensity - (m_maxIntensity - m_minIntensity) * progress;
             });
 
@@ -74,7 +85,7 @@ namespace Spark::AI
                 m_currentPhase = DirectorPhase::Transition;
                 m_phaseTimer = 0.0f;
             },
-            [this](float dt) { m_phaseTimer += dt; });
+            [this](float dt) { m_phaseTimer = AdvanceTimer(m_phaseTimer, dt); });
 
         // Transitions
         m_phaseFSM.AddTransition(DirectorPhase::BuildUp, DirectorPhase::Peak,
@@ -101,13 +112,13 @@ namespace Spark::AI
     void AIDirector::Update(World& world, float deltaTime)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::AI);
-        if (!m_enabled)
+        if (!m_enabled || !std::isfinite(deltaTime) || deltaTime < 0.0f)
         {
             return;
         }
 
         // Sample player metrics periodically
-        m_metricsSampleTimer += deltaTime;
+        m_metricsSampleTimer = AdvanceTimer(m_metricsSampleTimer, deltaTime, m_metricsSampleInterval);
         if (m_metricsSampleTimer >= m_metricsSampleInterval)
         {
             SamplePlayerMetrics(world);
@@ -120,6 +131,10 @@ namespace Spark::AI
 
     void AIDirector::SetDesiredIntensityRange(float minIntensity, float maxIntensity)
     {
+        if (!std::isfinite(minIntensity) || !std::isfinite(maxIntensity))
+        {
+            return;
+        }
         SPARK_WARN_IF(Spark::LogCategory::AI, minIntensity > maxIntensity,
                       "SetDesiredIntensityRange: minIntensity > maxIntensity, values will be swapped");
         m_minIntensity = std::clamp(minIntensity, 0.0f, 1.0f);
@@ -140,16 +155,19 @@ namespace Spark::AI
             if (tag && tag->HasTag("Player"))
             {
                 auto* health = world.GetComponent<HealthComponent>(entity);
-                if (health)
+                if (health && std::isfinite(health->health) && std::isfinite(health->maxHealth) &&
+                    health->maxHealth > 0.0f)
                 {
-                    m_playerMetrics.healthPercent = health->health / health->maxHealth;
+                    m_playerMetrics.healthPercent =
+                        std::clamp(health->health, 0.0f, health->maxHealth) / health->maxHealth;
                 }
                 break;
             }
         }
 
         // Update time since last combat
-        m_playerMetrics.timeSinceLastCombat += m_metricsSampleInterval;
+        m_playerMetrics.timeSinceLastCombat =
+            AdvanceTimer(m_playerMetrics.timeSinceLastCombat, m_metricsSampleInterval);
 
         // Estimate player skill from accumulated metrics
         m_playerSkillEstimate = CalculatePlayerSkillLevel();
@@ -163,9 +181,9 @@ namespace Spark::AI
         float skillAdjustment = (m_playerSkillEstimate - 0.5f) * 0.2f;
         m_targetIntensity = std::clamp(m_targetIntensity + skillAdjustment, 0.0f, 1.0f);
 
-        // Smooth interpolation towards target
-        float lerpSpeed = 0.5f * deltaTime;
-        m_currentIntensity += (m_targetIntensity - m_currentIntensity) * lerpSpeed;
+        // Frame-rate independent exponential smoothing (never overshoots even when deltaTime > 2s)
+        float blendFactor = 1.0f - std::exp(-0.5f * std::max(0.0f, deltaTime));
+        m_currentIntensity += (m_targetIntensity - m_currentIntensity) * blendFactor;
         m_currentIntensity = std::clamp(m_currentIntensity, 0.0f, 1.0f);
     }
 
@@ -252,6 +270,10 @@ namespace Spark::AI
 
     void AIDirector::Console_SetIntensity(float intensity)
     {
+        if (!std::isfinite(intensity))
+        {
+            return;
+        }
         float clamped = std::clamp(intensity, 0.0f, 1.0f);
         SPARK_LOG_INFO(Spark::LogCategory::AI, "AIDirector: intensity forced to %.2f (was %.2f)", clamped,
                        m_currentIntensity);

@@ -220,6 +220,27 @@ namespace
         Check(!answer("y" + std::string(64, ' ') + "\n", false), "CrashReporter_Consent: a 65-byte answer declines");
     }
 
+    /// Owns a one-byte answer followed by an I/O failure; used on this test thread only.
+    class FaultingAnswerBuffer final : public std::streambuf
+    {
+      public:
+        FaultingAnswerBuffer() { setg(&m_answer, &m_answer, &m_answer + 1); }
+
+      protected:
+        int_type underflow() override { throw std::runtime_error("input failure after partial answer"); }
+
+      private:
+        char m_answer = 'y';
+    };
+
+    void TestPartialConsentReadFailureDeclines()
+    {
+        FaultingAnswerBuffer buffer;
+        std::istream input(&buffer);
+        Check(!SparkCrashReporter::ReadConsentAnswer(input, false) && input.bad(),
+              "CrashReporter_Consent: I/O failure after a partial yes is a refusal");
+    }
+
     /// Serves an endless run of 'y' with no newline and counts what the reader
     /// pulls. An unbounded std::getline would drain all of it into memory.
     class EndlessAnswerBuffer : public std::streambuf
@@ -310,6 +331,26 @@ namespace
         Check(output.find("The engine has crashed: \\x1b]52;c;cHduZWQ=\\x07\\x1b[2J\\u009b1A spoof") !=
                   std::string::npos,
               "CrashReporter_TerminalSafe: the crash title is shown with visible escapes");
+    }
+
+    void TestThrowingConsentCallbackDeclines(const fs::path& scratch)
+    {
+        const auto manifest = MakeConsentManifest(scratch, "throwing-callback");
+        SparkCrashReporter::ReporterUi ui;
+        ui.ask = [](const std::string&, const char*, bool) -> bool
+        { throw std::runtime_error("dialog backend failed"); };
+        bool escaped = false;
+        int result = -1;
+        try
+        {
+            result = SparkCrashReporter::RunCrashReporter(manifest, ui);
+        }
+        catch (...)
+        {
+            escaped = true;
+        }
+        Check(!escaped && result == 0 && !AttemptReceiptExists(manifest),
+              "CrashReporter_Consent: throwing direct UI callback declines without claiming an attempt");
     }
 
     /// Runs on every platform through the dialog seam: requireConsent=false in
@@ -642,9 +683,11 @@ int main(int argc, char* argv[])
     ScopedEnvironment configRoot("XDG_CONFIG_HOME", (scratch.path / "private-config").string());
 #endif
     TestConsentAnswerParsing();
+    TestPartialConsentReadFailureDeclines();
     TestConsentAnswerIsBoundedBeforeBuffering();
     TestTerminalSafeRendering();
     TestManifestControlsNeverReachTheTerminal(scratch.path);
+    TestThrowingConsentCallbackDeclines(scratch.path);
     TestDialogBackendFailsClosed();
     if (argc == 2)
     {

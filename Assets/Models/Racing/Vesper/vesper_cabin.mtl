@@ -1,0 +1,25 @@
+# Vesper 13 | tint-ready linear diffuse constants
+
+newmtl Vesper_Lens
+Ns 136.88889
+Ka 1.0 1.0 1.0
+Kd 0.98000000 1.00000000 1.00000000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2
+
+newmtl Vesper_Smoked
+Ns 126.00000
+Ka 1.0 1.0 1.0
+Kd 0.09400000 0.13400000 0.19000000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2
+
+newmtl Vesper_Tail
+Ns 27.58580
+Ka 1.0 1.0 1.0
+Kd 1.00000000 0.02100000 0.00800000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2

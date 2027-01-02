@@ -14,6 +14,7 @@
  */
 
 #include "MaterialEditorPanel.h"
+#include "MaterialAuthoring.h"
 #include "../Core/EditorIcons.h"
 #include "../Utils/ImGuiUtils.h"
 #include "../../../SparkEngine/Source/Utils/Validate.h"
@@ -23,6 +24,7 @@
 #include <iostream>
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -42,6 +44,18 @@ namespace SparkEditor
         SetSize(900.0f, 650.0f);
     }
 
+    void MaterialEditorPanel::ResetForProject(const std::string& assets)
+    {
+        SetTextureRoot(assets);
+        LoadDefaultMaterials();
+        m_selectedMaterialIndex = m_materials.empty() ? -1 : 0;
+        m_searchFilter[0] = '\0';
+        std::snprintf(m_draftName, sizeof(m_draftName), "NewMaterial");
+        m_draftShader = 0;
+        m_reloadDelay = 0.0f;
+        SetModified(false);
+    }
+
     bool MaterialEditorPanel::Initialize()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
@@ -52,6 +66,10 @@ namespace SparkEditor
         PopulateAvailableShaders();
 
         LoadDefaultMaterials();
+        if (m_selectedMaterialIndex < 0 && !m_materials.empty())
+        {
+            m_selectedMaterialIndex = 0;
+        }
 
         m_isInitialized = true;
         return true;
@@ -70,7 +88,9 @@ namespace SparkEditor
         {
             std::error_code rootError;
             if (!std::filesystem::is_directory(root, rootError) || rootError)
+            {
                 continue;
+            }
 
             std::error_code walkError;
             std::filesystem::recursive_directory_iterator it(
@@ -80,9 +100,13 @@ namespace SparkEditor
             {
                 std::error_code entryError;
                 if (!it->is_regular_file(entryError) || entryError)
+                {
                     continue;
+                }
                 if (it->path().extension() != ".hlsl")
+                {
                     continue;
+                }
 
                 // info.path is handed to narrow std::string shader loading. A name the
                 // Windows ANSI code page cannot spell has no such path, and
@@ -101,7 +125,9 @@ namespace SparkEditor
             }
 
             if (!m_availableShaders.empty())
+            {
                 break;
+            }
         }
 
         std::sort(m_availableShaders.begin(), m_availableShaders.end(),
@@ -122,25 +148,45 @@ namespace SparkEditor
 
     void MaterialEditorPanel::Update(float deltaTime)
     {
-        if (m_previewRotate)
+        m_reloadDelay -= deltaTime;
+        if (m_reloadDelay <= 0.0f)
         {
-            m_previewTime += deltaTime;
+            m_reloadDelay = 0.75f;
+            RefreshSelectedMaterial();
         }
+        m_previewYaw = MaterialPreview::AdvanceYaw(m_previewYaw, deltaTime, m_previewRotationSpeed, m_previewRotate,
+                                                   Spark::Ui::ReduceMotion());
     }
 
     void MaterialEditorPanel::Render()
     {
         if (!IsVisible())
+        {
             return;
+        }
 
-        if (BeginPanel())
+        const bool expanded = BeginPanel();
+        SetFocused(expanded && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows));
+        if (expanded)
         {
             RenderToolbar();
+            if (!m_materialError.empty())
+            {
+                Spark::Ui::StatusText(Spark::Ui::Status::Error, "%s", m_materialError.c_str());
+            }
             ImGui::Separator();
 
-            // Two-column layout: material list on the left, editor on the right
-            const float listWidth = Spark::Ui::Px(200.0f);
-            float availableHeight = ImGui::GetContentRegionAvail().y;
+            // Three-column UE5/Unity Material Workspace:
+            // [Material Library (185px)] | [2-Column Parameter Inspector] | [Always-Visible Live PBR Sphere Stage (230px)]
+            const float totalW = ImGui::GetContentRegionAvail().x;
+            const float listWidth = Spark::Ui::Px(184.0f);
+            const bool showDockedPreview = totalW >= Spark::Ui::Px(620.0f);
+            const float previewWidth = showDockedPreview ? Spark::Ui::Px(236.0f) : 0.0f;
+            const float spacingX = ImGui::GetStyle().ItemSpacing.x;
+            const float centerWidth =
+                showDockedPreview ? std::max(Spark::Ui::Px(180.0f), totalW - listWidth - previewWidth - spacingX * 2.0f)
+                                  : 0.0f;
+            const float availableHeight = ImGui::GetContentRegionAvail().y;
 
             ImGui::BeginChild("MaterialListRegion", ImVec2(listWidth, availableHeight), true);
             RenderMaterialList();
@@ -148,14 +194,14 @@ namespace SparkEditor
 
             ImGui::SameLine();
 
-            ImGui::BeginChild("MaterialEditorRegion", ImVec2(0, availableHeight), true);
+            ImGui::BeginChild("MaterialEditorRegion", ImVec2(centerWidth, availableHeight), true);
             MaterialDefinition* selected = GetSelectedMaterial();
             if (selected != nullptr)
             {
-                // Material name header
+                // Material Identity Card
                 {
                     Spark::Ui::ScopedRoleColor nameColour(ImGuiCol_Text, Spark::Ui::Role::AccentText);
-                    ImGui::Text("%s %s", ICON_FA_PALETTE, selected->name.c_str());
+                    ImGui::Text("%s  %s", ICON_FA_PALETTE, selected->name.c_str());
                 }
                 if (selected->isModified)
                 {
@@ -172,7 +218,6 @@ namespace SparkEditor
                 RenderShaderSelector();
                 ImGui::Separator();
 
-                // Tabbed sections for parameters, textures, render state, preview
                 if (ImGui::BeginTabBar("MaterialTabs"))
                 {
                     if (ImGui::BeginTabItem(ICON_FA_SLIDERS " Parameters"))
@@ -190,7 +235,7 @@ namespace SparkEditor
                         RenderRenderStateEditor();
                         ImGui::EndTabItem();
                     }
-                    if (ImGui::BeginTabItem(ICON_FA_EYE " Preview"))
+                    if (!showDockedPreview && ImGui::BeginTabItem(ICON_FA_EYE " Preview"))
                     {
                         RenderPreview();
                         ImGui::EndTabItem();
@@ -204,6 +249,21 @@ namespace SparkEditor
                                       "Select a material from the list or create a new one.");
             }
             ImGui::EndChild();
+
+            if (showDockedPreview)
+            {
+                ImGui::SameLine();
+                ImGui::BeginChild("MaterialLivePreviewDock", ImVec2(previewWidth, availableHeight), true);
+                if (selected != nullptr)
+                {
+                    RenderPreview();
+                }
+                else
+                {
+                    Spark::Ui::SecondaryText("No preview active");
+                }
+                ImGui::EndChild();
+            }
         }
         EndPanel();
     }
@@ -213,8 +273,13 @@ namespace SparkEditor
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Shutting down Material Editor panel");
         m_materials.clear();
         m_availableShaders.clear();
+        m_previewAlbedo = {};
+        m_previewMesh = {};
         m_selectedMaterialIndex = -1;
         m_isInitialized = false;
+        m_searchFilter[0] = '\0';
+        m_materialError.clear();
+        SetModified(false);
     }
 
     bool MaterialEditorPanel::HandleEvent(const std::string& eventType, void* eventData)
@@ -228,13 +293,11 @@ namespace SparkEditor
         if (eventType == "CreateMaterial" && eventData != nullptr)
         {
             const auto* name = static_cast<const std::string*>(eventData);
-            CreateMaterial(*name, "Shaders/StandardPBR.hlsl");
-            return true;
+            return CreateMaterial(*name, "Shaders/StandardPBR.hlsl");
         }
         if (eventType == "SaveMaterial")
         {
-            SaveMaterial();
-            return true;
+            return SaveMaterial();
         }
         if (eventType == "AssetDeleted" && eventData != nullptr)
         {
@@ -243,16 +306,14 @@ namespace SparkEditor
                                    [&](const MaterialDefinition& mat) { return mat.filePath == *path; });
             if (it != m_materials.end())
             {
-                int index = static_cast<int>(std::distance(m_materials.begin(), it));
-                m_materials.erase(it);
-                if (m_selectedMaterialIndex == index)
+                if (it->isModified)
                 {
-                    m_selectedMaterialIndex = -1;
+                    // External removal must not discard in-memory work, or overwrite a replacement on save.
+                    it->pendingFirstSave = true;
+                    m_materialError = "The file was removed. Your unsaved material is still in the list.";
+                    return true;
                 }
-                else if (m_selectedMaterialIndex > index)
-                {
-                    --m_selectedMaterialIndex;
-                }
+                RemoveMaterial(static_cast<int>(std::distance(m_materials.begin(), it)));
                 return true;
             }
         }
@@ -262,6 +323,22 @@ namespace SparkEditor
     // ========================================================================
     // Public API
     // ========================================================================
+
+    void MaterialEditorPanel::RemoveMaterial(int index)
+    {
+        m_materials.erase(m_materials.begin() + index);
+        if (m_selectedMaterialIndex == index)
+        {
+            m_selectedMaterialIndex = -1;
+        }
+        else if (m_selectedMaterialIndex > index)
+        {
+            --m_selectedMaterialIndex;
+        }
+        SetModified(HasUnsavedChanges());
+        m_materialError.clear();
+        NotifyStateChange();
+    }
 
     bool MaterialEditorPanel::HasUnsavedChanges() const
     {
@@ -275,16 +352,24 @@ namespace SparkEditor
         return false;
     }
 
+    bool MaterialEditorPanel::CanSaveSelection() const
+    {
+        if (m_selectedMaterialIndex < 0 || static_cast<std::size_t>(m_selectedMaterialIndex) >= m_materials.size())
+        {
+            return false;
+        }
+        const auto& selected = m_materials[m_selectedMaterialIndex];
+        return selected.isModified && !selected.isBuiltIn;
+    }
+
     // ========================================================================
     // Toolbar
     // ========================================================================
 
     void MaterialEditorPanel::RenderToolbar()
     {
-        MaterialDefinition* selected = GetSelectedMaterial();
-
         // Save button
-        bool canSave = (selected != nullptr && selected->isModified && !selected->isBuiltIn);
+        const bool canSave = CanSaveSelection();
         if (!canSave)
         {
             ImGui::BeginDisabled();
@@ -317,12 +402,19 @@ namespace SparkEditor
         // Create material popup
         if (ImGui::BeginPopup("CreateMaterialPopup"))
         {
-            static char newMaterialName[128] = "NewMaterial";
-            static int selectedShaderIndex = 0;
-
             ImGui::Text(ICON_FA_PALETTE " Create New Material");
             ImGui::Separator();
-            ImGui::InputText("Name", newMaterialName, sizeof(newMaterialName));
+            if (ImGui::IsWindowAppearing())
+            {
+                ImGui::SetKeyboardFocusHere();
+            }
+            constexpr auto nameFlags = ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll;
+            const bool enter = ImGui::InputText("Name", m_draftName, sizeof(m_draftName), nameFlags);
+            const char* nameError = MaterialNameError(m_draftName);
+            if (nameError)
+            {
+                ImGui::TextWrapped("%s", nameError);
+            }
 
             // The shader list is enumerated from disk, so it can legitimately be empty.
             if (m_availableShaders.empty())
@@ -331,17 +423,19 @@ namespace SparkEditor
             }
             else
             {
-                if (selectedShaderIndex >= static_cast<int>(m_availableShaders.size()))
-                    selectedShaderIndex = 0;
+                if (m_draftShader >= static_cast<int>(m_availableShaders.size()))
+                {
+                    m_draftShader = 0;
+                }
 
-                if (ImGui::BeginCombo("Shader", m_availableShaders[selectedShaderIndex].name.c_str()))
+                if (ImGui::BeginCombo("Shader", m_availableShaders[m_draftShader].name.c_str()))
                 {
                     for (int i = 0; i < static_cast<int>(m_availableShaders.size()); ++i)
                     {
-                        bool isSelected = (i == selectedShaderIndex);
+                        bool isSelected = (i == m_draftShader);
                         if (ImGui::Selectable(m_availableShaders[i].name.c_str(), isSelected))
                         {
-                            selectedShaderIndex = i;
+                            m_draftShader = i;
                         }
                         if (ImGui::IsItemHovered())
                         {
@@ -356,10 +450,11 @@ namespace SparkEditor
                 }
             }
 
-            ImGui::BeginDisabled(m_availableShaders.empty());
-            if (Spark::Ui::PrimaryButton("Create", Spark::Ui::Px2(120, 0)))
+            const bool canCreate = !m_availableShaders.empty() && !nameError;
+            ImGui::BeginDisabled(!canCreate);
+            if ((Spark::Ui::PrimaryButton("Create", Spark::Ui::Px2(120, 0)) || enter) && canCreate &&
+                CreateMaterial(m_draftName, m_availableShaders[m_draftShader].path))
             {
-                CreateMaterial(newMaterialName, m_availableShaders[selectedShaderIndex].path);
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndDisabled();
@@ -371,36 +466,37 @@ namespace SparkEditor
             ImGui::EndPopup();
         }
 
-        SparkEditor::VerticalSeparator();
-
-        // Preview shape selector
-        ImGui::Text("Shape:");
+        // Keep preview controls reachable when the editor is docked in a narrow column.
+        if (ImGui::GetContentRegionAvail().x > Spark::Ui::Em(26.0f))
+            SparkEditor::VerticalSeparator();
+        ImGui::TextUnformatted("Shape");
         ImGui::SameLine();
-        const char* shapeNames[] = {"Sphere", "Cube", "Plane", "Cylinder", "Custom"};
-        int currentShape = static_cast<int>(m_previewShape);
-        ImGui::SetNextItemWidth(Spark::Ui::Px(90.0f));
-        if (ImGui::Combo("##PreviewShape", &currentShape, shapeNames, 5))
-        {
-            m_previewShape = static_cast<PreviewShape>(currentShape);
-        }
+        int shape = static_cast<int>(m_previewShape);
+        ImGui::SetNextItemWidth(Spark::Ui::Em(7.0f));
+        if (ImGui::Combo("##PreviewShape", &shape, MaterialPreview::kShapes.data(),
+                         static_cast<int>(MaterialPreview::kShapes.size())))
+            m_previewShape = static_cast<MaterialPreview::Shape>(shape);
 
         ImGui::SameLine();
-
-        // Preview lighting selector
-        ImGui::Text("Lighting:");
+        if (ImGui::GetContentRegionAvail().x < Spark::Ui::Em(14.0f))
+            ImGui::NewLine();
+        ImGui::TextUnformatted("Lighting");
         ImGui::SameLine();
-        const char* lightingNames[] = {"Default", "Scene", "IBL Only", "Unlit"};
-        int currentLighting = static_cast<int>(m_previewLighting);
-        ImGui::SetNextItemWidth(Spark::Ui::Px(90.0f));
-        if (ImGui::Combo("##PreviewLighting", &currentLighting, lightingNames, 4))
-        {
-            m_previewLighting = static_cast<PreviewLighting>(currentLighting);
-        }
+        int lighting = static_cast<int>(m_previewLighting);
+        ImGui::SetNextItemWidth(Spark::Ui::Em(9.0f));
+        if (ImGui::Combo("##PreviewLighting", &lighting, MaterialPreview::kLights.data(),
+                         static_cast<int>(MaterialPreview::kLights.size())))
+            m_previewLighting = static_cast<MaterialPreview::Lighting>(lighting);
 
         ImGui::SameLine();
-
-        // Rotation toggle
+        if (ImGui::GetContentRegionAvail().x < Spark::Ui::Em(6.0f))
+            ImGui::NewLine();
+        const bool reduced = Spark::Ui::ReduceMotion();
+        ImGui::BeginDisabled(reduced);
         ImGui::Checkbox("Rotate", &m_previewRotate);
+        ImGui::EndDisabled();
+        if (reduced && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Reduce Motion is on. Drag the preview to turn it manually.");
     }
 
     // ========================================================================
@@ -412,93 +508,114 @@ namespace SparkEditor
         ImGui::Text(ICON_FA_PALETTE " Materials");
         ImGui::Separator();
 
-        // Search filter
-        ImGui::SetNextItemWidth(-1.0f);
-        ImGui::InputTextWithHint(
-            "##MaterialSearch", ICON_FA_SEARCH " Search...", &m_searchFilter[0], m_searchFilter.capacity() + 1,
-            ImGuiInputTextFlags_CallbackResize,
-            [](ImGuiInputTextCallbackData* data) -> int
-            {
-                if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
-                {
-                    auto* str = static_cast<std::string*>(data->UserData);
-                    str->resize(data->BufTextLen);
-                    data->Buf = &(*str)[0];
-                }
-                return 0;
-            },
-            &m_searchFilter);
+        Spark::Ui::ClearableSearchField("##MaterialSearch", m_searchFilter, sizeof(m_searchFilter),
+                                        "Name, shader or path");
         ImGui::Spacing();
 
-        // Material list with filtering
+        bool anyVisible = false;
         for (int i = 0; i < static_cast<int>(m_materials.size()); ++i)
         {
             const auto& mat = m_materials[i];
-
-            // Apply search filter (case-insensitive)
-            if (!m_searchFilter.empty())
+            if (!MatchesMaterialSearch(mat, m_searchFilter))
             {
-                std::string nameLower = mat.name;
-                std::string filterLower = m_searchFilter;
-                std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                if (!nameLower.contains(filterLower))
-                {
-                    continue;
-                }
+                continue;
             }
+            anyVisible = true;
 
-            // Build display label
-            std::string label = mat.name;
+            // Build display label with generous left inset for the accent bar + inline color swatch dot
+            std::string label = "      " + mat.name;
             if (mat.isModified)
             {
                 label += " *";
             }
-            if (mat.isBuiltIn)
-            {
-                label = ICON_FA_LOCK " " + label;
-            }
-            else
-            {
-                label = ICON_FA_PALETTE " " + label;
-            }
 
-            bool isSelected = (m_selectedMaterialIndex == i);
-            if (ImGui::Selectable(label.c_str(), isSelected))
+            const bool isSelected = (m_selectedMaterialIndex == i);
+            const float rowHeight = ImGui::GetTextLineHeight() + Spark::Ui::Px(8.0f);
+            ImGui::PushID(i);
+            ImGui::PushStyleColor(ImGuiCol_Header, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
+            ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Spark::Ui::ColV(Spark::Ui::Role::SurfaceHover));
+            ImGui::PushStyleColor(ImGuiCol_HeaderActive, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
+            if (ImGui::Selectable(label.c_str(), isSelected, ImGuiSelectableFlags_None, ImVec2(0.0f, rowHeight)))
             {
                 m_selectedMaterialIndex = i;
+                m_materialError.clear();
             }
+            ImGui::PopStyleColor(3);
+            {
+                const ImVec2 rMin = ImGui::GetItemRectMin();
+                const ImVec2 rMax = ImGui::GetItemRectMax();
+                ImDrawList* dl = ImGui::GetWindowDrawList();
 
-            // Context menu
+                if (isSelected)
+                {
+                    dl->AddRect(rMin, rMax, Spark::Ui::Col(Spark::Ui::Role::AccentFill, 0.72f), Spark::Ui::Px(3.0f));
+                    dl->AddRectFilled(rMin, ImVec2(rMin.x + Spark::Ui::Px(3.0f), rMax.y),
+                                      Spark::Ui::Col(Spark::Ui::Role::AccentFill), Spark::Ui::Px(2.0f),
+                                      ImDrawFlags_RoundCornersLeft);
+                }
+
+                float sr = 0.78f;
+                float sg = 0.78f;
+                float sb = 0.80f;
+                for (const auto& p : mat.parameters)
+                {
+                    if (p.name == "albedoColor" || p.name == "baseColor")
+                    {
+                        sr = std::clamp(p.floatValues[0], 0.0f, 1.0f);
+                        sg = std::clamp(p.floatValues[1], 0.0f, 1.0f);
+                        sb = std::clamp(p.floatValues[2], 0.0f, 1.0f);
+                        break;
+                    }
+                }
+                const ImVec2 dotCenter(rMin.x + Spark::Ui::Px(13.0f), (rMin.y + rMax.y) * 0.5f);
+                const float dotR = Spark::Ui::Px(4.5f);
+                dl->AddCircleFilled(dotCenter, dotR,
+                                    IM_COL32(static_cast<int>(sr * 255.0f), static_cast<int>(sg * 255.0f),
+                                             static_cast<int>(sb * 255.0f), 255),
+                                    14);
+                dl->AddCircle(dotCenter, dotR, Spark::Ui::Col(Spark::Ui::Role::BorderStrong, 0.85f), 14);
+            }
+            ImGui::PopID();
+
+            // Finish using the borrowed row before any action that may reallocate the library.
             if (ImGui::BeginPopupContextItem())
             {
-                if (ImGui::MenuItem(ICON_FA_COPY " Duplicate"))
+                const bool duplicate = ImGui::MenuItem(ICON_FA_COPY " Duplicate");
+                bool remove = false;
+                if (!mat.isBuiltIn && mat.isModified)
+                {
+                    if (ImGui::BeginMenu(ICON_FA_TRASH " Remove from list"))
+                    {
+                        remove = ImGui::MenuItem("Discard unsaved changes and remove");
+                        ImGui::EndMenu();
+                    }
+                }
+                else if (!mat.isBuiltIn)
+                {
+                    remove = ImGui::MenuItem(ICON_FA_TRASH " Remove from list");
+                }
+                const bool save =
+                    ImGui::MenuItem(ICON_FA_SAVE " Save", nullptr, false, mat.isModified && !mat.isBuiltIn);
+                ImGui::EndPopup();
+
+                if (duplicate)
                 {
                     MaterialDefinition copy = mat;
-                    copy.name = mat.name + " (Copy)";
-                    copy.filePath = "Assets/Materials/" + copy.name + ".spkmat";
-                    copy.isModified = true;
-                    copy.isBuiltIn = false;
-                    m_materials.push_back(std::move(copy));
-                }
-                if (!mat.isBuiltIn && ImGui::MenuItem(ICON_FA_TRASH " Delete"))
-                {
-                    m_materials.erase(m_materials.begin() + i);
-                    if (m_selectedMaterialIndex >= static_cast<int>(m_materials.size()))
-                    {
-                        m_selectedMaterialIndex = static_cast<int>(m_materials.size()) - 1;
-                    }
-                    ImGui::EndPopup();
+                    copy.name = MaterialNameError(mat.name) ? "Material (Copy)" : mat.name + " (Copy)";
+                    AddDraft(std::move(copy));
                     break;
                 }
-                if (ImGui::MenuItem(ICON_FA_SAVE " Save"))
+                if (remove)
+                {
+                    RemoveMaterial(i);
+                    break;
+                }
+                if (save)
                 {
                     m_selectedMaterialIndex = i;
                     SaveMaterial();
+                    break;
                 }
-                ImGui::EndPopup();
             }
 
             if (ImGui::IsItemHovered())
@@ -510,6 +627,12 @@ namespace SparkEditor
                 ImGui::Text("Textures: %d", static_cast<int>(mat.textureSlots.size()));
                 ImGui::EndTooltip();
             }
+        }
+        if (!anyVisible && m_searchFilter[0] != '\0' &&
+            Spark::Ui::EmptyState(ICON_FA_SEARCH, "No matching materials", "Try a different name, shader or path.",
+                                  "Clear search"))
+        {
+            m_searchFilter[0] = '\0';
         }
     }
 

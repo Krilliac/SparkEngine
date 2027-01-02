@@ -5,7 +5,7 @@
  */
 #include "Game/TFServerValidation.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -129,10 +129,10 @@ namespace Terrafront
         if (now - lastLog > kSpikeLogThrottleSec)
         {
             lastLog = now;
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF-anticheat] movement spike: player %u displacement %.1fx the plausible cap (clamped, "
-                           "%u total clamps)",
-                           player, worstRatio, st.movementClamps);
+            Spark::ModuleLog::Warn(
+                "[TF-anticheat] movement spike: player {} displacement {:.1f}x the plausible cap (clamped, "
+                "{} total clamps)",
+                player, worstRatio, st.movementClamps);
         }
     }
 
@@ -153,10 +153,10 @@ namespace Terrafront
 
         TFViolationStats& st = m_stats[player];
         ++st.fireOriginRejects;
-        SPARK_LOG_WARN(Spark::LogCategory::Game,
-                       "[TF-anticheat] player %u fire-event origin diverged %.1fm from the trusted pawn position "
-                       "(rejected, %u total)",
-                       player, std::sqrt(dist2), st.fireOriginRejects);
+        Spark::ModuleLog::Warn(
+            "[TF-anticheat] player {} fire-event origin diverged {:.1f}m from the trusted pawn position "
+            "(rejected, {} total)",
+            player, std::sqrt(dist2), st.fireOriginRejects);
         return false;
     }
 
@@ -198,8 +198,8 @@ namespace Terrafront
         if (firstLog || now - logIt->second >= kForgedLogThrottleSec)
         {
             logIt->second = now;
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF-AUDIT] forged-state kind=%s player=%u total=%u",
-                           ForgedStateName(kind), player, st.forgedStateRejects);
+            Spark::ModuleLog::Warn("[TF-AUDIT] forged-state kind={} player={} total={}", ForgedStateName(kind), player,
+                                   st.forgedStateRejects);
         }
     }
 
@@ -222,10 +222,9 @@ namespace Terrafront
             if (now - lastLog > kInputRejectLogThrottleSec)
             {
                 lastLog = now;
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "[TF-anticheat] player %u input rate exceeded the 60Hz(+fudge) budget (dropped, "
-                               "%u total)",
-                               player, st.inputRateRejects);
+                Spark::ModuleLog::Warn("[TF-anticheat] player {} input rate exceeded the 60Hz(+fudge) budget (dropped, "
+                                       "{} total)",
+                                       player, st.inputRateRejects);
             }
             return false;
         }
@@ -262,6 +261,18 @@ namespace Terrafront
         m_lastForgedLog.erase(player);
         // m_audit is deliberately kept: the forged-state trail must outlive
         // the session that was kicked for it.
+    }
+
+    void TFServerValidation::Reset()
+    {
+        m_stats.clear();
+        m_exemptOnce.clear();
+        m_lastSpikeLog.clear();
+        m_inputTokens.clear();
+        m_inputLastRefill.clear();
+        m_lastInputRejectLog.clear();
+        m_lastForgedLog.clear();
+        m_audit.clear();
     }
 
 } // namespace Terrafront

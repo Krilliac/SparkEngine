@@ -114,13 +114,13 @@ namespace Spark::Graphics
         DDGIProbeSystem() = default;
         ~DDGIProbeSystem() = default;
 
-        /// @brief Initialize the probe grid with given settings
+        /// Initialize a fresh grid of at most 128 MiB. A rejected configuration retains the previous grid.
         bool Initialize(const DDGISettings& settings);
 
         /// @brief Shutdown and release probe data
         void Shutdown();
 
-        /// @brief Get the world position of a probe at grid index (ix, iy, iz)
+        /// Get a probe's world position. Return zero coordinates for an unavailable probe.
         void GetProbePosition(uint32_t ix, uint32_t iy, uint32_t iz, float& outX, float& outY, float& outZ) const;
 
         /**
@@ -175,7 +175,7 @@ namespace Spark::Graphics
                                        float normalZ) const;
 
         /// @brief Get total number of probes
-        uint32_t GetProbeCount() const { return m_settings.countX * m_settings.countY * m_settings.countZ; }
+        uint32_t GetProbeCount() const { return static_cast<uint32_t>(m_probes.size()); }
 
         /// @brief Access the settings
         const DDGISettings& GetSettings() const { return m_settings; }
@@ -235,7 +235,8 @@ namespace Spark::Graphics
         bool m_initialized = false;
 
         // GPU resources
-        std::unique_ptr<Spark::RHI::IRHIBuffer> m_gpuProbeBuffer;    ///< Structured buffer for probe SH data
+        Spark::RHI::IRHIDevice* m_gpuOwner = nullptr;             ///< Borrowed device identity for upload validation.
+        std::unique_ptr<Spark::RHI::IRHIBuffer> m_gpuProbeBuffer; ///< Structured buffer for probe SH data
         std::unique_ptr<Spark::RHI::IRHIBuffer> m_gpuConstantBuffer; ///< Constant buffer for grid config
     };
 

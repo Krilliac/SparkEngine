@@ -1,55 +1,121 @@
 {
   "manifestVersion": 1,
   "module": "SparkGameVisualScript",
-  "description": "Every asset path SparkGameVisualScript source names (the script entities' meshes and the Blender blueprint-lab kit under Models/VisualScript/Kit placed by DemoWorld::PlaceKitProps in VisualScriptDemoWorld.cpp), with its sha256 and the tools/asset-integrity/provenance.json rule that licenses it. The generated AngelScript sources are the module's own package (Assets/manifest.json), not shared Assets/ files. tools/check-module-asset-refs.py requires this record to match the source references, the files on disk and Assets/assets.integrity.json.",
+  "description": "Every asset path SparkGameVisualScript source names (the script entities' meshes and the original Copperline foundry plus the Blender blueprint-lab kit under Models/VisualScript/Kit placed by DemoWorld::PlaceKitProps in VisualScriptDemoWorld.cpp), with its sha256 and the tools/asset-integrity/provenance.json rule that licenses it. The generated AngelScript sources are the module's own package (Assets/manifest.json), not shared Assets/ files. tools/check-module-asset-refs.py requires this record to match the source references, the files on disk and Assets/assets.integrity.json.",
   "references": [
     {
       "path": "Assets/Models/Cube.obj",
-      "sha256": "11c03feaa3fe66b43f00d5e83c929075f93c28cc2333cfcf1130c47ddb10c2fb",
+      "sha256": "522e9b43ac605de948bf47babc285eb951264f8361df200d327c9342e264a753",
       "kind": "static mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
-      "path": "Assets/Models/Pyramid.obj",
-      "sha256": "3ebfaea9e8c52c3d3116437cf5426f4fb237dc2e7eddedebd470a46611bd9c3c",
-      "kind": "static mesh (OBJ)",
+      "path": "Assets/Models/Plane.obj",
+      "sha256": "d1444248e2d392924eb3e7e4a7fb8b506a405108e1e5ee08ca39e04bc990247a",
+      "kind": "starter primitive mesh (OBJ + MTL)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
-      "path": "Assets/Models/Sphere.obj",
-      "sha256": "66737ef1050fdde36bf5d500b6bd97f5a0aa623adbc1f125641a3a73fab0c7c8",
-      "kind": "static mesh (OBJ)",
-      "provenanceRule": "starter-model-pipeline"
+      "path": "Assets/Models/VisualScript/Copperline/casting.obj",
+      "sha256": "765baaa25c8a6a01a3bdfbe0f59d232542d7a664ca98ae19cbcc267d8bf81314",
+      "kind": "reactor banks and industrial skyline (OBJ + MTL)",
+      "provenanceRule": "visualscript-copperline"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Copperline/contact.obj",
+      "sha256": "8f1f37b0e7bdda6bd1b954b729e10d34bd8ca1100cad3b8dbebed26f7aeb2f95",
+      "kind": "pickup contact lamp (OBJ + MTL)",
+      "provenanceRule": "visualscript-copperline"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Copperline/courier.obj",
+      "sha256": "dc47a17c289a61873fce70d53c28dcab118ec9b23b742edd59a8f5318b31b341",
+      "kind": "player courier robot (OBJ + MTL)",
+      "provenanceRule": "visualscript-copperline"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Copperline/fieldkit.obj",
+      "sha256": "c69e9644a1df40c16588015b2c9d142acc61628b133dd6f926099f8a74ffb93f",
+      "kind": "health pack (OBJ + MTL)",
+      "provenanceRule": "visualscript-copperline"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Copperline/gantries.obj",
+      "sha256": "bd00b2bc24b364e40a9bcd8896e491f662a0d26a12b8f7d9c3acf452ae223b0c",
+      "kind": "crane beams and side machinery (OBJ + MTL)",
+      "provenanceRule": "visualscript-copperline"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Copperline/motherboard.obj",
+      "sha256": "a5fda06733e6f39f1e04acdd67a19ab9ee86d8eb50c4d6ffa3ab7798506eda93",
+      "kind": "foundry floor with etched traces, inlet sockets and tile joints (OBJ + MTL)",
+      "provenanceRule": "visualscript-copperline"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Copperline/sentry.obj",
+      "sha256": "e81df37aabe3141ff9e8236ba25ac7bfa015c97263ae2a6aa54714460e3f24b7",
+      "kind": "patrolling claw drone (OBJ + MTL)",
+      "provenanceRule": "visualscript-copperline"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Copperline/token.obj",
+      "sha256": "f1d03eab239f227e60d2b1671a334927a6dbb5462209a86e49002395110aaf28",
+      "kind": "collectible circuit coin (OBJ + MTL)",
+      "provenanceRule": "visualscript-copperline"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Kit/energy_node.obj",
+      "sha256": "c2cdbb83b81e0d0a6092e41b17a6b77fb22115966422894fb035919052ca9eca",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "visualscript-blender-kit"
     },
     {
       "path": "Assets/Models/VisualScript/Kit/lever.obj",
-      "sha256": "beedb0eb92525fcec83e3f624c8bd0507d34453e8f9bac91adfcc40f1cc02a76",
+      "sha256": "ca081f2ea28abdc7a042d5d228517fd4cc07dd41c8662e8890bbb8ffb065da0c",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "visualscript-blender-kit"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Kit/logic_gate.obj",
+      "sha256": "ac318223309c5c806fd8cb7dc1f0f79547d63cb766649f271aac87f961381dfe",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "visualscript-blender-kit"
     },
     {
       "path": "Assets/Models/VisualScript/Kit/pressure_plate.obj",
-      "sha256": "394b1ff98a7153b3981510cb1071add496b1514fc385d02fca92f31d6f5d57dd",
+      "sha256": "52d26b9f30373ba51b8362080ffa5db4f451e11134dae289621c278f7b8074b3",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "visualscript-blender-kit"
     },
     {
       "path": "Assets/Models/VisualScript/Kit/signal_lamp.obj",
-      "sha256": "3bc17ba90c27efc5869a1dca1a02b89e5d7303d8d91298f610d3e3e4310827c6",
+      "sha256": "62cbd3ab842ae439e168f97782092697469100229115774ef436b8362443a7e6",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "visualscript-blender-kit"
     },
     {
       "path": "Assets/Models/VisualScript/Kit/sliding_door.obj",
-      "sha256": "b78f2823e56885ceeaabe7febcb2e8438ab78869711575880e5949580497905e",
+      "sha256": "70e1d60d5653b7b1ae99e353b5868c22f9ccd7e7cdb15453c229aea31f5b10a8",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "visualscript-blender-kit"
     },
     {
-      "path": "Assets/Models/character.obj",
-      "sha256": "74f1446c12fea14821e29b6b5d972cb577dd9757bef24cc7c5c89b1fa364bc18",
-      "kind": "static mesh (OBJ)",
-      "provenanceRule": "repository-authored"
+      "path": "Assets/Models/VisualScript/Kit/vs_logic_gate_archway.obj",
+      "sha256": "e9b7b8d69fe19eb184dd244a5f31818317df1d8e1e0777c699c73577bb69b00e",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "visualscript-blender-kit"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Kit/vs_rotary_signal_router.obj",
+      "sha256": "740480df6fd476137c5ab0c889e76fa6089f506679fe5e4646c17afe9d2a07d6",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "visualscript-blender-kit"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Kit/vs_state_machine_core_pedestal.obj",
+      "sha256": "8e41bb8435d939ec1eab428e27a306bfe7a1c1cb394ac6194cf37e9b6d03a343",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "visualscript-blender-kit"
     }
   ]
 }

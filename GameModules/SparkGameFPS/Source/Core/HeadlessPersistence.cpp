@@ -21,7 +21,7 @@
 
 #include "SparkGameFPS.h"
 #include "Console/FPSConsolePolicy.h"
-#include "Engine/SaveSystem/SaveSystem.h"
+#include <Spark/ISaveService.h>
 #include "Game/FPSLocalProfile.h"
 #include "Game/FPSQuickLoad.h"
 #include "Game/GameMode.h"
@@ -108,7 +108,7 @@ void SparkGameModule::RegisterHeadlessPersistenceCommands()
 
 std::string SparkGameModule::HeadlessQuickSave() const
 {
-    Spark::SaveSystem* saveSystem = m_context ? m_context->GetSaveSystem() : nullptr;
+    Spark::ISaveService* saveSystem = m_context ? m_context->GetSaveService() : nullptr;
     World* world = m_context ? m_context->GetWorld() : nullptr;
     if (!saveSystem || !world)
     {
@@ -151,7 +151,7 @@ std::string SparkGameModule::HeadlessQuickSave() const
 
 std::string SparkGameModule::HeadlessQuickLoad()
 {
-    Spark::SaveSystem* saveSystem = m_context ? m_context->GetSaveSystem() : nullptr;
+    Spark::ISaveService* saveSystem = m_context ? m_context->GetSaveService() : nullptr;
     World* world = m_context ? m_context->GetWorld() : nullptr;
     if (!saveSystem || !world)
     {

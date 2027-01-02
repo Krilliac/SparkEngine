@@ -34,6 +34,8 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <string_view>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -43,6 +45,17 @@
 
 namespace Spark
 {
+    /// @brief Cardinal categories for integer quantities.
+    enum class PluralCategory : uint8_t
+    {
+        Zero,
+        One,
+        Two,
+        Few,
+        Many,
+        Other
+    };
+
 
     /**
  * @brief String table mapping key → localized text for one language.
@@ -111,6 +124,16 @@ namespace Spark
         /** @brief Get the singleton instance. */
         static LocalizationSystem& Get();
 
+        /// @brief Evaluate the language subtag using the magnitude of the signed count.
+        static PluralCategory EvaluatePluralCategory(std::string_view languageCode, int64_t count);
+
+        /// @brief Register a form, creating the language if necessary.
+        void SetPluralString(const std::string& language, const std::string& key, PluralCategory category,
+                             const std::string& text);
+
+        /// @brief Resolve a form, substituting {count} and {0}. Missing keys return [key].
+        std::string GetPluralString(const std::string& key, int64_t count) const;
+
         /**
      * @brief Load a language from a JSON file.
      * @param languageCode ISO 639-1 code (e.g. "en", "fr", "de", "ja").
@@ -177,6 +200,13 @@ namespace Spark
             m_fallbackLanguage = languageCode;
         }
 
+        /// @brief Get the configured fallback language.
+        std::string GetFallbackLanguage() const
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            return m_fallbackLanguage;
+        }
+
         /**
      * @brief Register a callback invoked when the language changes.
      * @param callback Function called with the new language code.
@@ -203,7 +233,13 @@ namespace Spark
 
         std::string FormatImpl(const std::string& tmpl, const std::vector<std::string>& args) const;
 
-        std::unordered_map<std::string, StringTable> m_languages;
+        using PluralTable = std::unordered_map<std::string, std::unordered_map<PluralCategory, std::string>>;
+        struct LanguageTable
+        {
+            StringTable strings;
+            PluralTable plurals;
+        };
+        std::unordered_map<std::string, LanguageTable> m_languages;
         std::string m_currentLanguage = "en";
         std::string m_fallbackLanguage = "en";
         std::vector<std::function<void(const std::string&)>> m_languageChangedCallbacks;

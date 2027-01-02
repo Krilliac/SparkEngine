@@ -1,7 +1,7 @@
-# Blender 5.2.0 LTS
+# Blender 5.2.1 LTS
 # www.blender.org
 mtllib neon_start_light_gantry_collision.mtl
-g race_gantry_collision_l_Cube.157
+g race_gantry_collision_l_Cube.243
 v 1.660000 0.000000 -0.370000
 v 1.660000 2.180000 -0.370000
 v 1.660000 0.000000 0.370000
@@ -45,7 +45,7 @@ f 7/5/5 1/2/5 3/1/5
 f 7/5/5 5/6/5 1/2/5
 f 8/10/3 5/6/3 7/5/3
 f 8/10/3 6/11/3 5/6/3
-g race_gantry_collision_r_Cube.158
+g race_gantry_collision_r_Cube.244
 v -1.040000 0.000000 -0.370000
 v -1.040000 2.180000 -0.370000
 v -1.040000 0.000000 0.370000
@@ -75,7 +75,7 @@ f 15/5/11 13/6/11 9/2/11
 f 15/5/11 9/2/11 11/1/11
 f 16/10/9 13/6/9 15/5/9
 f 16/10/9 14/11/9 13/6/9
-g race_gantry_collision_top_Cube.159
+g race_gantry_collision_top_Cube.245
 v 1.500000 1.920000 -0.210000
 v 1.500000 2.300000 -0.210000
 v 1.500000 1.920000 0.210000

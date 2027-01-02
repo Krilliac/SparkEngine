@@ -39,7 +39,8 @@
  *
  * @see RenderGraph, GraphicsEngine
  *
- * @note **Intentional reusable graphics utility** — Pooled render target allocator with acquire/release semantics. A render graph will instantiate one of these per device and reclaim RTs between passes. No singleton — the pool is per-device.
+ * Per-device, render-thread only. The device outlives the pool. Reclaimed
+ * slots are reused without renumbering outstanding acquisition handles.
  *
  */
 
@@ -53,9 +54,11 @@
 #include <dxgiformat.h>
 #endif
 
+#include <bit>
 #include <cstdint>
+#include <deque>
 #include <string>
-#include <vector>
+#include <utility>
 
 #ifdef SPARK_PLATFORM_WINDOWS
 
@@ -91,7 +94,8 @@ namespace Spark::Graphics
     struct PooledRTHandle
     {
         uint32_t index = UINT32_MAX;
-        bool IsValid() const { return index != UINT32_MAX; }
+        uint64_t generation = 0;
+        bool IsValid() const { return index != UINT32_MAX && generation != 0; }
     };
 
     /**
@@ -117,6 +121,7 @@ namespace Spark::Graphics
 
         bool Initialize(ID3D11Device* device, uint32_t reclaimAfterFrames = 60)
         {
+            Shutdown();
             m_device = device;
             m_reclaimAfterFrames = reclaimAfterFrames;
             return device != nullptr;
@@ -125,6 +130,7 @@ namespace Spark::Graphics
         void Shutdown()
         {
             m_entries.clear();
+            m_totalReclaimed = 0;
             m_device = nullptr;
         }
 
@@ -136,67 +142,80 @@ namespace Spark::Graphics
          */
         PooledRTHandle Acquire(const RenderTargetDesc& desc)
         {
-            // Search for a matching available entry
-            for (uint32_t i = 0; i < static_cast<uint32_t>(m_entries.size()); ++i)
+            if (!m_device || !m_nextGeneration || !desc.width || !desc.height ||
+                desc.width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
+                desc.height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || !std::has_single_bit(desc.sampleCount) ||
+                desc.sampleCount > D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT || (desc.sampleCount > 1 && desc.mipLevels != 1))
+            {
+                return {};
+            }
+
+            uint32_t vacant = UINT32_MAX;
+            for (uint32_t i = 0; i < m_entries.size(); ++i)
             {
                 auto& entry = m_entries[i];
-                if (!entry.inUse && entry.desc == desc)
+                if (!entry.texture)
+                {
+                    vacant = i;
+                }
+                else if (!entry.inUse && entry.desc == desc)
                 {
                     entry.inUse = true;
                     entry.idleFrames = 0;
-                    return {i};
+                    entry.generation = m_nextGeneration++;
+                    return {i, entry.generation};
                 }
             }
 
-            // No match found — create a new target
             PoolEntry entry;
             entry.desc = desc;
-            entry.inUse = true;
-            entry.idleFrames = 0;
-
-            if (!CreateTarget(entry))
+            if ((vacant == UINT32_MAX && m_entries.size() >= UINT32_MAX) || !CreateTarget(entry))
             {
-                return {}; // invalid handle
+                return {};
             }
-
-            uint32_t index = static_cast<uint32_t>(m_entries.size());
-            m_entries.push_back(std::move(entry));
-            return {index};
+            entry.inUse = true;
+            entry.generation = m_nextGeneration++;
+            const PooledRTHandle handle{vacant == UINT32_MAX ? static_cast<uint32_t>(m_entries.size()) : vacant,
+                                        entry.generation};
+            if (vacant == UINT32_MAX)
+            {
+                m_entries.push_back(std::move(entry));
+            }
+            else
+            {
+                m_entries[vacant] = std::move(entry);
+            }
+            return handle;
         }
 
-        /**
-         * @brief Release a render target back to the pool for reuse.
-         */
+        /// Release exactly the acquisition named by the handle. A duplicate must not reset its idle age.
         void Release(PooledRTHandle handle)
         {
-            if (!handle.IsValid() || handle.index >= m_entries.size())
-                return;
-
-            m_entries[handle.index].inUse = false;
-            m_entries[handle.index].idleFrames = 0;
+            if (IsActive(handle))
+            {
+                m_entries[handle.index].inUse = false;
+                m_entries[handle.index].idleFrames = 0;
+            }
         }
 
-        /**
-         * @brief Call once per frame to age and reclaim unused targets.
-         */
+        /// Reclaim in place. Erasing a slot would renumber every live handle after it.
         void Tick()
         {
-            ++m_frameCounter;
-
-            for (auto it = m_entries.begin(); it != m_entries.end();)
+            for (auto& entry : m_entries)
             {
-                if (!it->inUse)
+                if (entry.texture && !entry.inUse && ++entry.idleFrames >= m_reclaimAfterFrames)
                 {
-                    ++it->idleFrames;
-                    if (it->idleFrames >= m_reclaimAfterFrames)
-                    {
-                        ++m_totalReclaimed;
-                        it = m_entries.erase(it);
-                        continue;
-                    }
+                    ++m_totalReclaimed;
+                    entry = {};
                 }
-                ++it;
             }
+        }
+
+        /// Handles are local to the issuing pool and expire on Release or Shutdown.
+        bool IsActive(PooledRTHandle handle) const
+        {
+            return handle.IsValid() && handle.index < m_entries.size() && m_entries[handle.index].inUse &&
+                   m_entries[handle.index].generation == handle.generation;
         }
 
         // =================================================================
@@ -205,33 +224,30 @@ namespace Spark::Graphics
 
         ID3D11RenderTargetView* GetRTV(PooledRTHandle handle) const
         {
-            if (!handle.IsValid() || handle.index >= m_entries.size())
-                return nullptr;
-            return m_entries[handle.index].rtv.Get();
+            return IsActive(handle) ? m_entries[handle.index].rtv.Get() : nullptr;
         }
 
         ID3D11DepthStencilView* GetDSV(PooledRTHandle handle) const
         {
-            if (!handle.IsValid() || handle.index >= m_entries.size())
-                return nullptr;
-            return m_entries[handle.index].dsv.Get();
+            return IsActive(handle) ? m_entries[handle.index].dsv.Get() : nullptr;
         }
 
         ID3D11ShaderResourceView* GetSRV(PooledRTHandle handle) const
         {
-            if (!handle.IsValid() || handle.index >= m_entries.size())
-                return nullptr;
-            return m_entries[handle.index].srv.Get();
+            return IsActive(handle) ? m_entries[handle.index].srv.Get() : nullptr;
         }
 
         ID3D11Texture2D* GetTexture(PooledRTHandle handle) const
         {
-            if (!handle.IsValid() || handle.index >= m_entries.size())
-                return nullptr;
-            return m_entries[handle.index].texture.Get();
+            return IsActive(handle) ? m_entries[handle.index].texture.Get() : nullptr;
         }
 
-        const RenderTargetDesc& GetDesc(PooledRTHandle handle) const { return m_entries[handle.index].desc; }
+        /// An inactive handle has an empty descriptor (zero extents).
+        const RenderTargetDesc& GetDesc(PooledRTHandle handle) const
+        {
+            static const RenderTargetDesc empty{};
+            return IsActive(handle) ? m_entries[handle.index].desc : empty;
+        }
 
         // =================================================================
         // Metrics
@@ -240,16 +256,24 @@ namespace Spark::Graphics
         RenderTargetPoolMetrics GetMetrics() const
         {
             RenderTargetPoolMetrics m;
-            m.totalTargets = static_cast<uint32_t>(m_entries.size());
             m.reclaimedTargets = m_totalReclaimed;
             m.totalMemoryBytes = 0;
 
             for (const auto& e : m_entries)
             {
+                if (!e.texture)
+                {
+                    continue;
+                }
+                ++m.totalTargets;
                 if (e.inUse)
+                {
                     ++m.activeTargets;
+                }
                 else
+                {
                     ++m.availableTargets;
+                }
                 m.totalMemoryBytes += EstimateMemory(e.desc);
             }
 
@@ -276,6 +300,7 @@ namespace Spark::Graphics
             ComPtr<ID3D11RenderTargetView> rtv;
             ComPtr<ID3D11DepthStencilView> dsv;
             ComPtr<ID3D11ShaderResourceView> srv;
+            uint64_t generation = 0;
             bool inUse = false;
             uint32_t idleFrames = 0;
         };
@@ -319,7 +344,9 @@ namespace Spark::Graphics
 
                 HRESULT hr = m_device->CreateTexture2D(&texDesc, nullptr, &entry.texture);
                 if (FAILED(hr))
+                {
                     return false;
+                }
 
                 D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
                 dsvDesc.Format = entry.desc.format;
@@ -327,16 +354,23 @@ namespace Spark::Graphics
                     entry.desc.sampleCount > 1 ? D3D11_DSV_DIMENSION_TEXTURE2DMS : D3D11_DSV_DIMENSION_TEXTURE2D;
                 hr = m_device->CreateDepthStencilView(entry.texture.Get(), &dsvDesc, &entry.dsv);
                 if (FAILED(hr))
+                {
                     return false;
+                }
 
                 D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
                 srvDesc.Format = srvFormat;
                 srvDesc.ViewDimension =
                     entry.desc.sampleCount > 1 ? D3D11_SRV_DIMENSION_TEXTURE2DMS : D3D11_SRV_DIMENSION_TEXTURE2D;
-                srvDesc.Texture2D.MipLevels = entry.desc.mipLevels;
+                if (entry.desc.sampleCount == 1)
+                {
+                    srvDesc.Texture2D.MipLevels = entry.desc.mipLevels ? entry.desc.mipLevels : UINT32_MAX;
+                }
                 hr = m_device->CreateShaderResourceView(entry.texture.Get(), &srvDesc, &entry.srv);
                 if (FAILED(hr))
+                {
                     return false;
+                }
             }
             else
             {
@@ -344,15 +378,21 @@ namespace Spark::Graphics
 
                 HRESULT hr = m_device->CreateTexture2D(&texDesc, nullptr, &entry.texture);
                 if (FAILED(hr))
+                {
                     return false;
+                }
 
                 hr = m_device->CreateRenderTargetView(entry.texture.Get(), nullptr, &entry.rtv);
                 if (FAILED(hr))
+                {
                     return false;
+                }
 
                 hr = m_device->CreateShaderResourceView(entry.texture.Get(), nullptr, &entry.srv);
                 if (FAILED(hr))
+                {
                     return false;
+                }
             }
 
             return true;
@@ -390,9 +430,9 @@ namespace Spark::Graphics
         }
 
         ID3D11Device* m_device = nullptr;
-        std::vector<PoolEntry> m_entries;
+        std::deque<PoolEntry> m_entries;
         uint32_t m_reclaimAfterFrames = 60;
-        uint32_t m_frameCounter = 0;
+        uint64_t m_nextGeneration = 1;
         uint32_t m_totalReclaimed = 0;
     };
 

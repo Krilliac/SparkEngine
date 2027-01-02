@@ -7,18 +7,19 @@
  */
 
 #include "PlatformerEngineSystems.h"
-#include "Spark/ModuleLog.h"
+#include "PlatformerLevelFlow.h"
 
-// Engine systems
-#include "Audio/MusicManager.h"
-#include "Engine/Events/EventSystem.h"
-#include "Engine/SaveSystem/SaveSystem.h"
-#include "Engine/Destruction/DestructionSystem.h"
-#include "Engine/Replay/ReplaySystem.h"
-#include "Engine/Localization/LocalizationSystem.h"
+#include <Spark/EventSystem.h>
+#include <Spark/IDestructionService.h>
+#include <Spark/IMusicService.h>
+#include <Spark/IReplayService.h>
+#include <Spark/ISaveService.h>
+#include <Spark/ITemplateSceneService.h>
+#include <Spark/ModuleLog.h>
 
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace Platformer
 {
@@ -79,9 +80,11 @@ namespace Platformer
 
     void PlatformerEngineSystems::SetupAudio()
     {
-        auto* music = m_context->GetMusic();
+        auto* music = m_context->GetMusicService();
         if (!music)
+        {
             return;
+        }
 
         // World theme tracks
         const std::pair<std::string, std::string> tracks[] = {
@@ -151,14 +154,16 @@ namespace Platformer
 
     void PlatformerEngineSystems::SetupSaveSystem()
     {
-        auto* save = m_context->GetSaveSystem();
-        if (!save)
+        auto* sceneService = m_context->GetTemplateSceneService();
+        if (!sceneService)
+        {
             return;
+        }
 
-        save->Initialize("Saves/Platformer");
-        save->SetMaxAutoSaves(3);
-
-        Spark::ModuleLog::Info(m_context, "[Platformer] Save system: initialized (Saves/Platformer, 3 auto-slots)");
+        if (sceneService->ConfigureSaveSystem("Saves/Platformer", 3))
+        {
+            Spark::ModuleLog::Info(m_context, "[Platformer] Save system: initialized (Saves/Platformer, 3 auto-slots)");
+        }
     }
 
     bool PlatformerEngineSystems::SaveProgress(const std::string& slotName) const
@@ -169,11 +174,11 @@ namespace Platformer
             return false;
         }
 
-        auto* save = m_context ? m_context->GetSaveSystem() : nullptr;
+        auto* save = m_context ? m_context->GetSaveService() : nullptr;
         auto* world = m_context ? m_context->GetWorld() : nullptr;
         if (!save || !world || !m_progressSystems.IsComplete())
         {
-            Spark::ModuleLog::Error(m_context, "[Platformer] SaveSystem, World, or gameplay systems not available");
+            Spark::ModuleLog::Error(m_context, "[Platformer] SaveService, World, or gameplay systems not available");
             return false;
         }
 
@@ -185,7 +190,20 @@ namespace Platformer
         const std::unordered_map<std::string, std::string> customState = {
             {std::string(PlatformerProgress::StateKey),
              PlatformerProgress::Serialize(PlatformerProgress::Capture(m_progressSystems))}};
-        if (!save->Save(slotName, *world, meta, customState))
+        // A world snapshot serializes mesh entities but cannot persist their live scene-session
+        // ownership. Exclude our generated props during the synchronous write, including autosaves.
+        // Rebuild from the current simulation even when writing the slot fails.
+        auto* presentation = m_progressSystems.presentation;
+        if (presentation)
+        {
+            presentation->DetachPresentation();
+        }
+        const bool saved = save->Save(slotName, *world, meta, customState);
+        if (presentation)
+        {
+            presentation->RebuildPresentation();
+        }
+        if (!saved)
         {
             Spark::ModuleLog::Error(m_context, "[Platformer] Failed to write save slot: {}", slotName);
             return false;
@@ -201,11 +219,11 @@ namespace Platformer
             return false;
         }
 
-        auto* save = m_context ? m_context->GetSaveSystem() : nullptr;
+        auto* save = m_context ? m_context->GetSaveService() : nullptr;
         auto* world = m_context ? m_context->GetWorld() : nullptr;
         if (!save || !world || !m_progressSystems.IsComplete())
         {
-            Spark::ModuleLog::Error(m_context, "[Platformer] SaveSystem, World, or gameplay systems not available");
+            Spark::ModuleLog::Error(m_context, "[Platformer] SaveService, World, or gameplay systems not available");
             return false;
         }
         if (!save->SaveExists(slotName))
@@ -237,6 +255,11 @@ namespace Platformer
                                     error.empty() ? std::string("unreadable save") : error);
             return false;
         }
+        // The old entity ids were invalidated by world replacement. Never adopt by name or recycled id.
+        if (m_progressSystems.presentation)
+        {
+            m_progressSystems.presentation->RebuildPresentation();
+        }
         return true;
     }
 
@@ -246,9 +269,11 @@ namespace Platformer
 
     void PlatformerEngineSystems::SetupDestruction()
     {
-        auto* destruction = m_context->GetDestruction();
+        auto* destruction = m_context->GetDestructionService();
         if (!destruction)
+        {
             return;
+        }
 
         // Breakable platforms
         Spark::FracturePattern platformPattern;
@@ -301,9 +326,11 @@ namespace Platformer
 
     void PlatformerEngineSystems::SetupReplay()
     {
-        auto* replay = m_context->GetReplay();
+        auto* replay = m_context->GetReplayService();
         if (!replay)
+        {
             return;
+        }
 
         // Configure for speedrun recording at 20 fps
         replay->SetRecordInterval(1.0f / 20.0f);
@@ -314,9 +341,11 @@ namespace Platformer
 
     void PlatformerEngineSystems::StartReplayRecording()
     {
-        auto* replay = m_context->GetReplay();
+        auto* replay = m_context ? m_context->GetReplayService() : nullptr;
         if (!replay || m_recording)
+        {
             return;
+        }
 
         replay->StartRecording();
         m_recording = true;
@@ -325,9 +354,11 @@ namespace Platformer
 
     void PlatformerEngineSystems::StopReplayRecording()
     {
-        auto* replay = m_context->GetReplay();
+        auto* replay = m_context ? m_context->GetReplayService() : nullptr;
         if (!replay || !m_recording)
+        {
             return;
+        }
 
         replay->StopRecording();
         replay->SaveToFile("Replays/platformer_last.replay");
@@ -337,13 +368,22 @@ namespace Platformer
 
     void PlatformerEngineSystems::ToggleGhostPlayback()
     {
-        auto* replay = m_context->GetReplay();
+        auto* replay = m_context ? m_context->GetReplayService() : nullptr;
         if (!replay)
+        {
             return;
+        }
 
         if (m_ghostActive)
         {
-            replay->StopPlayback();
+            if (auto* sceneService = m_context->GetTemplateSceneService())
+            {
+                sceneService->StopReplayPlayback();
+            }
+            else
+            {
+                replay->PausePlayback();
+            }
             m_ghostActive = false;
             Spark::ModuleLog::Info(m_context, "[Platformer] Ghost playback stopped");
         }
@@ -377,15 +417,17 @@ namespace Platformer
 
     void PlatformerEngineSystems::SetupLocalization()
     {
-        auto* localization = m_context->GetLocalization();
-        if (!localization)
+        auto* sceneService = m_context->GetTemplateSceneService();
+        if (!sceneService)
+        {
             return;
+        }
 
-        // Load platformer-specific string tables
-        localization->LoadLanguage("en", "Data/Localization/platformer_en.json");
-        localization->LoadLanguage("fr", "Data/Localization/platformer_fr.json");
-        localization->LoadLanguage("de", "Data/Localization/platformer_de.json");
-        localization->LoadLanguage("ja", "Data/Localization/platformer_ja.json");
+        // Load platformer-specific string tables through the public SDK
+        sceneService->LoadLocalizationLanguage("en", "Data/Localization/platformer_en.json");
+        sceneService->LoadLocalizationLanguage("fr", "Data/Localization/platformer_fr.json");
+        sceneService->LoadLocalizationLanguage("de", "Data/Localization/platformer_de.json");
+        sceneService->LoadLocalizationLanguage("ja", "Data/Localization/platformer_ja.json");
 
         Spark::ModuleLog::Info(m_context, "[Platformer] Localization: 4 languages loaded (en, fr, de, ja)");
     }

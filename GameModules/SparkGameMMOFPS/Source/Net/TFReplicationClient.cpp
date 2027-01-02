@@ -7,10 +7,10 @@
  */
 #include "Net/TFReplication.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -58,27 +58,31 @@ namespace Terrafront
 
     bool TFReplication::ClientActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Client;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client;
     }
 
     void TFReplication::ClientEnsureHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_Create),
-                           [this](const NetworkMessage& m) { OnRepCreate(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_Update),
-                           [this](const NetworkMessage& m) { OnRepUpdate(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_Destroy),
-                           [this](const NetworkMessage& m) { OnRepDestroy(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_MoveState),
-                           [this](const NetworkMessage& m) { OnRepMoveState(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_Create),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnRepCreate(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_Update),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnRepUpdate(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_Destroy),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnRepDestroy(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_MoveState),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnRepMoveState(m.payload.data(), m.payload.size()); });
 
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] rep: client handlers registered");
+        Spark::ModuleLog::Info("[TF] rep: client handlers registered");
     }
 
     void TFReplication::ClientReleaseHandlers()
@@ -87,10 +91,10 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler. Inside
         // the module's teardown scope NetworkManager leaves a slot the replacement already owns untouched.
         using Spark::Net::MessageType;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (uint16_t id : {kTFRepMsg_Create, kTFRepMsg_Update, kTFRepMsg_Destroy, kTFRepMsg_MoveState})
         {
-            nm.UnregisterHandler(static_cast<MessageType>(id));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<MessageType>(id));
         }
         m_clientHandlers = false;
     }

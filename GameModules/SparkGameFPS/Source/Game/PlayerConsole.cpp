@@ -1,11 +1,9 @@
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSLog.h"
-#include "Engine/Security/MemoryIntegrity.h"
+#include <Spark/NativeDiagnostics.h>
 #include "Player.h"
+#include <Spark/SparkEngineCamera.h>
 
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 
 #include <algorithm>
 #include <string>
@@ -23,8 +21,10 @@ void Player::Console_SetHealth(float health)
     m_health = std::max(0.0f, std::min(m_maxHealth, health));
     if (m_health <= 0.0f)
     {
-        // A death that bypasses TakeDamage must not leave a stale protection window.
+        // A death that bypasses TakeDamage must not leave a stale protection window or velocity.
         m_spawnProtectionTimer = 0.0f;
+        m_velocity = {0.0f, 0.0f, 0.0f};
+        m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
         SetActive(false);
     }
     else if (!IsActive())
@@ -66,36 +66,42 @@ void Player::Console_SetSpeed(float speed)
 {
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
     // Speed validation — bypassing allows speed hacking
-    SPARK_BRANCH_GUARD_BEGIN("fps_speed_validation")
-    if (speed > 0.0f && speed <= 100.0f)
-    {
-        m_speed = speed;
-        NotifyStateChange();
-        FPS_CONSOLE("Player speed set to " + std::to_string(m_speed) + " via console", "SUCCESS");
-    }
-    else
-    {
-        FPS_CONSOLE("Invalid speed value. Must be between 0.1 and 100", "ERROR");
-    }
-    SPARK_BRANCH_GUARD_END("fps_speed_validation")
+    static const Spark::NativeBranchGuard guard("fps_speed_validation");
+    guard.Run(
+        [&]
+        {
+            if (speed > 0.0f && speed <= 100.0f)
+            {
+                m_speed = speed;
+                NotifyStateChange();
+                FPS_CONSOLE("Player speed set to " + std::to_string(m_speed) + " via console", "SUCCESS");
+            }
+            else
+            {
+                FPS_CONSOLE("Invalid speed value. Must be between 0.1 and 100", "ERROR");
+            }
+        });
 }
 
 void Player::Console_SetJumpHeight(float height)
 {
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
     // Jump validation — bypassing allows infinite vertical flight
-    SPARK_BRANCH_GUARD_BEGIN("fps_jump_validation")
-    if (height > 0.0f && height <= 50.0f)
-    {
-        m_jumpHeight = height;
-        NotifyStateChange();
-        FPS_CONSOLE("Player jump height set to " + std::to_string(m_jumpHeight) + " via console", "SUCCESS");
-    }
-    else
-    {
-        FPS_CONSOLE("Invalid jump height. Must be between 0.1 and 50", "ERROR");
-    }
-    SPARK_BRANCH_GUARD_END("fps_jump_validation")
+    static const Spark::NativeBranchGuard guard("fps_jump_validation");
+    guard.Run(
+        [&]
+        {
+            if (height > 0.0f && height <= 50.0f)
+            {
+                m_jumpHeight = height;
+                NotifyStateChange();
+                FPS_CONSOLE("Player jump height set to " + std::to_string(m_jumpHeight) + " via console", "SUCCESS");
+            }
+            else
+            {
+                FPS_CONSOLE("Invalid jump height. Must be between 0.1 and 50", "ERROR");
+            }
+        });
 }
 
 void Player::Console_SetPosition(float x, float y, float z)
@@ -111,6 +117,7 @@ void Player::Console_SetPosition(float x, float y, float z)
     }
 
     m_velocity = {0.0f, 0.0f, 0.0f};
+    m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
 
     NotifyStateChange();
     FPS_CONSOLE("Player teleported to (" + std::to_string(x) + ", " + std::to_string(y) + ", " + std::to_string(z) +
@@ -220,7 +227,7 @@ PlayerState Player::GetStateThreadSafe() const
     state.energy = m_energy;
     state.maxEnergy = m_maxEnergy;
     state.position = GetPosition();
-    state.velocity = m_velocity;
+    state.velocity = GetVelocity();
     state.currentWeapon = m_currentWeapon.Type;
     state.currentAmmo = m_currentAmmo;
     state.maxAmmo = m_currentWeapon.MagazineSize;

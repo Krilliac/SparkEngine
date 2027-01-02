@@ -8,9 +8,11 @@
 #include "Utils/LogMacros.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cctype>
 #include <charconv>
 #include <cerrno>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -18,6 +20,7 @@
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 
 #ifdef _WIN32
@@ -163,6 +166,11 @@ namespace Spark::Persistence
 
     namespace
     {
+        std::filesystem::path PathFromUtf8DbPath(std::string_view utf8Path)
+        {
+            return {std::u8string_view(reinterpret_cast<const char8_t*>(utf8Path.data()), utf8Path.size())};
+        }
+
         // The KV file stores one "key\tvalue\n" record per line, but SET supports values
         // with embedded newlines (and tabs). Escape the delimiters (and the escape
         // character itself) on write and reverse it on load so multi-line values survive
@@ -269,19 +277,48 @@ namespace Spark::Persistence
         {
             return false;
         }
+        if (connectionString.empty() || Spark::SaveFileDurability::HasControlOrNullChars(connectionString))
+        {
+            return false;
+        }
+
+        std::filesystem::path nativeDbPath;
+        try
+        {
+            nativeDbPath = PathFromUtf8DbPath(connectionString);
+        }
+        catch (...)
+        {
+            return false;
+        }
+        if (Spark::SaveFileDurability::HasUnsafePathComponents(nativeDbPath, /*rejectTraversalSegments=*/true) ||
+            Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(nativeDbPath))
+        {
+            return false;
+        }
+        std::filesystem::path nativeLockPath = nativeDbPath;
+        nativeLockPath += ".lock";
+        if (Spark::SaveFileDurability::IsLinkOrReparsePoint(nativeLockPath))
+        {
+            return false;
+        }
 
         m_dbPath = connectionString;
 
         // Ensure parent directory exists
-        auto parentPath = std::filesystem::path(m_dbPath).parent_path();
+        auto parentPath = nativeDbPath.parent_path();
         if (!parentPath.empty())
         {
+            if (Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(parentPath))
+            {
+                return false;
+            }
             std::error_code ec;
             std::filesystem::create_directories(parentPath, ec);
-            if (ec)
+            if (ec || Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(parentPath))
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Core, "AsyncDatabase: failed to create directory '%s': %s",
-                                parentPath.string().c_str(), ec.message().c_str());
+                SPARK_LOG_ERROR(Spark::LogCategory::Core, "AsyncDatabase: cannot prepare directory for '%s': %s",
+                                m_dbPath.c_str(), ec.message().c_str());
                 return false;
             }
         }
@@ -308,7 +345,7 @@ namespace Spark::Persistence
 
     bool SQLiteConnection::AcquireAuthorityLock()
     {
-        const std::filesystem::path lockPath(m_dbPath + ".lock");
+        const auto lockPath = PathFromUtf8DbPath(m_dbPath + ".lock");
 #ifdef _WIN32
         // No sharing: while this handle is open, any other open of the lock file fails.
         HANDLE handle = ::CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
@@ -316,10 +353,8 @@ namespace Spark::Persistence
         if (handle == INVALID_HANDLE_VALUE)
         {
             const DWORD error = ::GetLastError();
-            SPARK_LOG_ERROR(Spark::LogCategory::Core,
-                            "AsyncDatabase: '%s' is already open by another connection or process (lock '%s': %s)",
-                            m_dbPath.c_str(), lockPath.string().c_str(),
-                            std::system_category().message(static_cast<int>(error)).c_str());
+            SPARK_LOG_ERROR(Spark::LogCategory::Core, "AsyncDatabase: cannot acquire lock '%s.lock': %s",
+                            m_dbPath.c_str(), std::system_category().message(static_cast<int>(error)).c_str());
             return false;
         }
         m_lockHandle = handle;
@@ -335,8 +370,8 @@ namespace Spark::Persistence
         if (fd < 0)
         {
             const int error = errno;
-            SPARK_LOG_ERROR(Spark::LogCategory::Core, "AsyncDatabase: cannot open lock '%s': %s",
-                            lockPath.string().c_str(), std::strerror(error));
+            SPARK_LOG_ERROR(Spark::LogCategory::Core, "AsyncDatabase: cannot open lock '%s.lock': %s", m_dbPath.c_str(),
+                            std::strerror(error));
             return false;
         }
         // flock locks belong to the open file description, so a second open of the same
@@ -345,9 +380,8 @@ namespace Spark::Persistence
         {
             const int error = errno;
             ::close(fd);
-            SPARK_LOG_ERROR(Spark::LogCategory::Core,
-                            "AsyncDatabase: '%s' is already open by another connection or process (lock '%s': %s)",
-                            m_dbPath.c_str(), lockPath.string().c_str(), std::strerror(error));
+            SPARK_LOG_ERROR(Spark::LogCategory::Core, "AsyncDatabase: cannot acquire lock '%s.lock': %s",
+                            m_dbPath.c_str(), std::strerror(error));
             return false;
         }
         m_lockFd = fd;
@@ -377,6 +411,10 @@ namespace Spark::Persistence
 
     void SQLiteConnection::Close()
     {
+        if (m_inTransaction)
+            RollbackTransaction();
+        m_transactionSnapshot.clear();
+
         if (!m_open)
         {
             return;
@@ -397,6 +435,10 @@ namespace Spark::Persistence
 
     bool SQLiteConnection::PrepareStatement(PreparedStatementID id, const std::string& sql)
     {
+        if (sql.find('\0') != std::string::npos || sql.size() > kMaxParameterBytes)
+        {
+            return false;
+        }
         m_preparedSQL[id] = sql;
         return true;
     }
@@ -411,10 +453,18 @@ namespace Spark::Persistence
             result.errorMessage = "Unknown prepared statement ID: " + std::to_string(id);
             return result;
         }
+        if (params.size() > kMaxBindParameters)
+        {
+            QueryResult result;
+            result.success = false;
+            result.errorMessage = "Too many bound parameters: " + std::to_string(params.size());
+            return result;
+        }
 
         // Pre-compute the escaped replacement text for every bound parameter.
         // Params are referenced as ?0, ?1, ?2... in the prepared SQL string.
         std::vector<std::string> replacements(params.size());
+        std::string paramError;
         for (size_t i = 0; i < params.size(); ++i)
         {
             std::visit(
@@ -431,10 +481,26 @@ namespace Spark::Persistence
                     }
                     else if constexpr (std::is_same_v<T, double>)
                     {
+                        if (!std::isfinite(arg))
+                        {
+                            paramError = "Non-finite double parameter at index " + std::to_string(i);
+                            return;
+                        }
                         replacements[i] = std::to_string(arg);
                     }
                     else if constexpr (std::is_same_v<T, std::string>)
                     {
+                        if (arg.find('\0') != std::string::npos)
+                        {
+                            paramError = "Embedded NUL byte in string parameter at index " + std::to_string(i);
+                            return;
+                        }
+                        if (arg.size() > kMaxParameterBytes ||
+                            static_cast<std::uintmax_t>(arg.size()) > m_maxStoreFileBytes)
+                        {
+                            paramError = "Oversized string parameter at index " + std::to_string(i);
+                            return;
+                        }
                         // Escape single quotes to prevent SQL injection
                         std::string escaped;
                         escaped.reserve(arg.size() + 2);
@@ -442,19 +508,36 @@ namespace Spark::Persistence
                         for (char c : arg)
                         {
                             if (c == '\'')
+                            {
                                 escaped += "''";
+                            }
                             else
+                            {
                                 escaped += c;
+                            }
                         }
                         escaped += '\'';
                         replacements[i] = std::move(escaped);
                     }
                     else if constexpr (std::is_same_v<T, std::vector<uint8_t>>)
                     {
+                        if (arg.size() > kMaxParameterBytes ||
+                            static_cast<std::uintmax_t>(arg.size()) > m_maxStoreFileBytes)
+                        {
+                            paramError = "Oversized blob parameter at index " + std::to_string(i);
+                            return;
+                        }
                         replacements[i] = "[blob:" + std::to_string(arg.size()) + "]";
                     }
                 },
                 params[i].value);
+            if (!paramError.empty())
+            {
+                QueryResult result;
+                result.success = false;
+                result.errorMessage = std::move(paramError);
+                return result;
+            }
         }
 
         // Single left-to-right pass over the template, emitting into a fresh output
@@ -507,6 +590,18 @@ namespace Spark::Persistence
     QueryResult SQLiteConnection::ExecuteRaw(const std::string& sql)
     {
         QueryResult result;
+        if (sql.find('\0') != std::string::npos)
+        {
+            result.success = false;
+            result.errorMessage = "Embedded NUL byte in query text";
+            return result;
+        }
+        if (sql.size() > kMaxParameterBytes * 2u)
+        {
+            result.success = false;
+            result.errorMessage = "Query text exceeds maximum statement size";
+            return result;
+        }
 
         // Minimal SQL-like operations on the key-value store.
         // Supports: SET key value, GET key, DELETE key, KEYS [prefix]
@@ -523,6 +618,12 @@ namespace Spark::Persistence
         {
             std::string key;
             stream >> key;
+            if (key.empty())
+            {
+                result.success = false;
+                result.errorMessage = "SET requires a non-empty key";
+                return result;
+            }
             std::string value;
             {
                 // Read the remainder of the command verbatim (not just up to the first
@@ -608,6 +709,12 @@ namespace Spark::Persistence
         {
             std::string key;
             stream >> key;
+            if (key.empty())
+            {
+                result.success = false;
+                result.errorMessage = "GET requires a non-empty key";
+                return result;
+            }
 
             auto it = m_kvStore.find(key);
             if (it != m_kvStore.end())
@@ -622,6 +729,12 @@ namespace Spark::Persistence
         {
             std::string key;
             stream >> key;
+            if (key.empty())
+            {
+                result.success = false;
+                result.errorMessage = "DELETE requires a non-empty key";
+                return result;
+            }
 
             auto erased = m_kvStore.extract(key);
             const bool removed = !erased.empty();
@@ -743,7 +856,7 @@ namespace Spark::Persistence
         }
 
         std::error_code error;
-        if (!Spark::SaveFileDurability::WriteFileAtomically(std::filesystem::path(m_dbPath), revision,
+        if (!Spark::SaveFileDurability::WriteFileAtomically(PathFromUtf8DbPath(m_dbPath), revision,
                                                             /*retainBackup*/ false, error))
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Core, "AsyncDatabase: failed to publish '%s' (%zu entries): %s",
@@ -766,9 +879,13 @@ namespace Spark::Persistence
     {
         m_kvStore.clear();
 
-        const std::filesystem::path path(m_dbPath);
+        const auto path = PathFromUtf8DbPath(m_dbPath);
+        if (Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(path))
+        {
+            return false;
+        }
         std::error_code statusError;
-        const std::filesystem::file_status status = std::filesystem::status(path, statusError);
+        const std::filesystem::file_status status = std::filesystem::symlink_status(path, statusError);
         if (status.type() == std::filesystem::file_type::not_found)
         {
             SPARK_LOG_INFO(Spark::LogCategory::Core, "AsyncDatabase: '%s' not found; starting with an empty store",
@@ -905,7 +1022,7 @@ namespace Spark::Persistence
         }
 
         m_connectionString = connectionString;
-        poolSize = std::max(poolSize, 1);
+        poolSize = std::clamp(poolSize, 1, 64);
 
         // All queries — async (worker threads) and sync — execute through a single
         // shared connection guarded by m_syncMutex (created just below). This is
@@ -915,14 +1032,23 @@ namespace Spark::Persistence
         // FlushToDisk on shutdown would clobber every other connection's writes. One
         // shared, serialized connection is the single source of truth. Worker threads are
         // still launched below to service the async future/callback API.
-        m_syncConnection = std::make_unique<SQLiteConnection>();
-        if (!m_syncConnection->Open(connectionString))
         {
-            return false;
-        }
-        for (const auto& [id, sql] : m_preparedSQL)
-        {
-            m_syncConnection->PrepareStatement(id, sql);
+            std::lock_guard<std::mutex> syncLock(m_syncMutex);
+            m_syncConnection = std::make_unique<SQLiteConnection>();
+            if (!m_syncConnection->Open(connectionString))
+            {
+                m_syncConnection.reset();
+                return false;
+            }
+            for (const auto& [id, sql] : m_preparedSQL)
+            {
+                if (!m_syncConnection->PrepareStatement(id, sql))
+                {
+                    m_syncConnection->Close();
+                    m_syncConnection.reset();
+                    return false;
+                }
+            }
         }
 
         {
@@ -933,9 +1059,17 @@ namespace Spark::Persistence
         m_open.store(true);
 
         // Launch worker threads
-        for (int i = 0; i < poolSize; ++i)
+        try
         {
-            m_workers.emplace_back(&AsyncDatabasePool::WorkerThread, this, i);
+            for (int i = 0; i < poolSize; ++i)
+            {
+                m_workers.emplace_back(&AsyncDatabasePool::WorkerThread, this, i);
+            }
+        }
+        catch (...)
+        {
+            Close();
+            return false;
         }
 
         return true;
@@ -969,7 +1103,9 @@ namespace Spark::Persistence
         }
         m_workers.clear();
 
-        // Close all connections
+        // Workers need this mutex to drain the queue. Only take it after joining them,
+        // outside m_queueMutex, to serialize teardown with SyncQuery and PrepareStatement.
+        std::lock_guard<std::mutex> syncLock(m_syncMutex);
         for (auto& conn : m_connections)
         {
             conn->Close();
@@ -987,6 +1123,11 @@ namespace Spark::Persistence
 
     void AsyncDatabasePool::PrepareStatement(PreparedStatementID id, const std::string& sql)
     {
+        if (sql.find('\0') != std::string::npos || sql.size() > SQLiteConnection::kMaxParameterBytes)
+        {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(m_syncMutex);
         m_preparedSQL[id] = sql;
 
         // If already open, also register on all live connections
@@ -1066,7 +1207,7 @@ namespace Spark::Persistence
         {
             m_queueCV.notify_one();
         }
-        else
+        else if (item.callback)
         {
             // Preserve callback API behavior: closed-pool failures are delivered
             // by ProcessCallbacks() on its calling thread, never inline here.
@@ -1110,14 +1251,44 @@ namespace Spark::Persistence
         // and mutex the worker threads use — so sync and async queries are fully
         // serialized against one consistent store rather than racing separate stores.
         std::lock_guard<std::mutex> lock(m_syncMutex);
-        if (!m_open.load() || !m_syncConnection)
+        if (!m_open.load() || !m_syncConnection || !m_syncConnection->IsOpen())
         {
+            return MakePoolClosedResult();
+        }
+        try
+        {
+            return m_syncConnection->Execute(id, params);
+        }
+        catch (const std::exception& ex)
+        {
+            try
+            {
+                m_syncConnection->RollbackTransaction();
+            }
+            catch (...)
+            {
+                std::fputs("SyncQuery rollback failed while handling a query exception.\n", stderr);
+            }
             QueryResult result;
             result.success = false;
-            result.errorMessage = "Database pool is not open";
+            result.errorMessage = std::string("SyncQuery threw exception: ") + ex.what();
             return result;
         }
-        return m_syncConnection->Execute(id, params);
+        catch (...)
+        {
+            try
+            {
+                m_syncConnection->RollbackTransaction();
+            }
+            catch (...)
+            {
+                std::fputs("SyncQuery rollback failed while handling a query exception.\n", stderr);
+            }
+            QueryResult result;
+            result.success = false;
+            result.errorMessage = "SyncQuery threw unknown exception";
+            return result;
+        }
     }
 
     void AsyncDatabasePool::ProcessCallbacks()
@@ -1128,11 +1299,36 @@ namespace Spark::Persistence
             local.swap(m_completedCallbacks);
         }
 
-        for (auto& completed : local)
+        for (size_t i = 0; i < local.size(); ++i)
         {
-            if (completed.callback)
+            if (!local[i].callback)
             {
-                completed.callback(std::move(completed.result));
+                continue;
+            }
+            try
+            {
+                local[i].callback(std::move(local[i].result));
+            }
+            catch (...)
+            {
+                // Preserve any undispatched callbacks before propagating so a
+                // throwing handler cannot silently drop subsequent notifications.
+                if (i + 1 < local.size())
+                {
+                    std::lock_guard<std::mutex> lock(m_callbackMutex);
+                    std::vector<CompletedCallback> remaining;
+                    remaining.reserve(local.size() - (i + 1) + m_completedCallbacks.size());
+                    for (size_t r = i + 1; r < local.size(); ++r)
+                    {
+                        remaining.push_back(std::move(local[r]));
+                    }
+                    for (auto& newlyQueued : m_completedCallbacks)
+                    {
+                        remaining.push_back(std::move(newlyQueued));
+                    }
+                    m_completedCallbacks.swap(remaining);
+                }
+                throw;
             }
         }
     }
@@ -1165,89 +1361,118 @@ namespace Spark::Persistence
             }
 
             QueryResult result;
-            std::exception_ptr queryException;
+            bool transactionOpen = false;
 
-            try
             {
                 // Serialize every database operation through the one shared connection so
                 // all workers and SyncQuery see a single consistent in-memory store and
-                // file. The lock spans the whole transaction to keep it atomic.
+                // file. The lock spans the whole transaction to keep it atomic, and any
+                // exception rolls back an open transaction before releasing m_syncMutex.
                 std::lock_guard<std::mutex> dbLock(m_syncMutex);
                 auto& conn = m_syncConnection;
-                if (item.isTransaction)
+                try
                 {
-                    bool ok = conn->BeginTransaction();
-                    if (!ok)
+                    if (!conn || !conn->IsOpen())
                     {
-                        result.success = false;
-                        result.errorMessage = "Failed to begin transaction";
+                        result = MakePoolClosedResult();
                     }
-                    else
+                    else if (item.isTransaction)
                     {
-                        bool allSucceeded = true;
-                        for (const auto& [stmtId, params] : item.transaction.queries)
+                        if (!conn->BeginTransaction())
                         {
-                            QueryResult queryResult = conn->Execute(stmtId, params);
-                            if (!queryResult.success)
-                            {
-                                result = std::move(queryResult);
-                                allSucceeded = false;
-                                break;
-                            }
-                            result.affectedRows += queryResult.affectedRows;
-                        }
-
-                        if (allSucceeded)
-                        {
-                            if (conn->CommitTransaction())
-                            {
-                                result.success = true;
-                            }
-                            else
-                            {
-                                result.success = false;
-                                result.errorMessage = "Failed to commit transaction";
-                            }
+                            result.success = false;
+                            result.errorMessage = "Failed to begin transaction";
                         }
                         else
                         {
-                            conn->RollbackTransaction();
+                            transactionOpen = true;
+                            bool allSucceeded = true;
+                            for (const auto& [stmtId, params] : item.transaction.queries)
+                            {
+                                QueryResult queryResult = conn->Execute(stmtId, params);
+                                if (!queryResult.success)
+                                {
+                                    result = std::move(queryResult);
+                                    allSucceeded = false;
+                                    break;
+                                }
+                                result.affectedRows += queryResult.affectedRows;
+                            }
+
+                            if (allSucceeded)
+                            {
+                                const bool committed = conn->CommitTransaction();
+                                transactionOpen = false;
+                                if (committed)
+                                {
+                                    result.success = true;
+                                }
+                                else
+                                {
+                                    result.success = false;
+                                    result.errorMessage = "Failed to commit transaction";
+                                }
+                            }
+                            else
+                            {
+                                conn->RollbackTransaction();
+                                transactionOpen = false;
+                            }
                         }
                     }
+                    else
+                    {
+                        result = conn->Execute(item.stmtId, item.params);
+                    }
                 }
-                else
+                catch (const std::exception& ex)
                 {
-                    result = conn->Execute(item.stmtId, item.params);
+                    if (transactionOpen && conn)
+                    {
+                        try
+                        {
+                            conn->RollbackTransaction();
+                        }
+                        catch (...)
+                        {
+                            std::fputs("Database worker rollback failed while handling a query exception.\n", stderr);
+                        }
+                        transactionOpen = false;
+                    }
+                    result = QueryResult{};
+                    result.success = false;
+                    result.errorMessage = std::string("Query threw exception: ") + ex.what();
                 }
-            }
-            catch (...)
-            {
-                queryException = std::current_exception();
+                catch (...)
+                {
+                    if (transactionOpen && conn)
+                    {
+                        try
+                        {
+                            conn->RollbackTransaction();
+                        }
+                        catch (...)
+                        {
+                            std::fputs("Database worker rollback failed while handling a query exception.\n", stderr);
+                        }
+                        transactionOpen = false;
+                    }
+                    result = QueryResult{};
+                    result.success = false;
+                    result.errorMessage = "Query threw unknown exception";
+                }
             }
 
             m_pendingCount.fetch_sub(1);
 
             if (item.callback)
             {
-                if (queryException)
-                {
-                    result = QueryResult{};
-                    result.success = false;
-                    result.errorMessage = "Query threw exception";
-                }
                 std::lock_guard<std::mutex> lock(m_callbackMutex);
                 m_completedCallbacks.push_back({std::move(item.callback), std::move(result)});
             }
             else
             {
-                if (queryException)
-                {
-                    item.promise.set_exception(queryException);
-                }
-                else
-                {
-                    item.promise.set_value(std::move(result));
-                }
+                item.promise.set_value(std::move(result));
             }
         }
     }

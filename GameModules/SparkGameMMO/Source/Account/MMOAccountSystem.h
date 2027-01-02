@@ -70,6 +70,7 @@ namespace MMO
         uint64_t createdAt = 0;
         uint64_t lastLogin = 0;
         uint64_t banExpiry = 0;
+        uint64_t lockoutExpiry = 0;
         std::string banReason;
         int failedLoginAttempts = 0;
         float totalPlayTimeHours = 0.0f;
@@ -145,25 +146,30 @@ namespace MMO
         std::string GetAccountInfoString(uint32_t accountId) const;
         std::string GetOnlineListString() const;
 
+        using PasswordVerifier = bool (*)(std::string_view password, std::string_view encodedHash);
+        using TimestampProvider = uint64_t (*)();
 #ifdef SPARK_TEST_MMO_AUTH_VERIFIER
         /// Test-only seam for observing that Login performs one verification on every path.
-        using PasswordVerifier = bool (*)(std::string_view password, std::string_view encodedHash);
         void SetPasswordVerifier(PasswordVerifier verifier);
+        /// Test-only clock override for deterministic lockout and session-timeout verification.
+        void SetTimestampProvider(TimestampProvider provider);
 #endif
 
       private:
         static std::string GenerateSessionToken();
         static uint64_t GetTimestamp();
+        uint64_t CurrentTimestamp() const;
         void CleanExpiredSessions();
         void CleanExpiredBans();
         bool VerifyPassword(std::string_view password, std::string_view encodedHash) const;
 
         Spark::IEngineContext* m_context{nullptr};
-#ifdef SPARK_TEST_MMO_AUTH_VERIFIER
+        // Unconditional so sizeof(MMOAccountSystem) and m_mutex offset remain ABI-identical
+        // between libSparkGameMMO.so and SparkTests (-DSPARK_TEST_MMO_AUTH_VERIFIER) on ELF.
         PasswordVerifier m_passwordVerifier{nullptr};
-#endif
+        TimestampProvider m_timestampProvider{nullptr};
         std::unordered_map<uint32_t, AccountData> m_accounts;
-        std::unordered_map<std::string, SessionData> m_sessions;
+        mutable std::unordered_map<std::string, SessionData> m_sessions;
         mutable std::recursive_mutex m_mutex;
         uint32_t m_nextAccountId = 1;
 

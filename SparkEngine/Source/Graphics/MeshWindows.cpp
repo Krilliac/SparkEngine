@@ -36,10 +36,76 @@
 #include <map>
 #include <limits>
 #include <utility>
+#include "RenderPipeline.h"
 #ifdef SPARK_PLATFORM_WINDOWS
 
 
 using namespace DirectX;
+
+namespace
+{
+    // The buffer owns its bounds metadata, including across Mesh destruction.
+    constexpr GUID kMeshBoundsRadius = {0x6dbe0ab1, 0x5a7e, 0x4a39, {0xad, 0x62, 0x75, 0x45, 0xb8, 0x79, 0x17, 0x23}};
+
+    std::string ResolveObjDiffuseTexture(const std::filesystem::path& objDir, const std::string& name)
+    {
+        namespace fs = std::filesystem;
+        // Reject rooted names (especially UNC) before making any filesystem queries.
+        if (name.empty() || name.find(':') != std::string::npos || name.find('\0') != std::string::npos)
+        {
+            return {};
+        }
+        try
+        {
+            const fs::path texRel(name);
+            if (texRel.is_absolute() || texRel.has_root_name() || texRel.has_root_directory())
+            {
+                return {};
+            }
+            const auto normalized = texRel.lexically_normal();
+            if (normalized.empty() || normalized == "." || *normalized.begin() == "..")
+            {
+                return {};
+            }
+
+            std::error_code ec;
+            const auto root = fs::weakly_canonical(objDir.empty() ? fs::path(".") : objDir, ec);
+            if (ec || root.empty())
+            {
+                return {};
+            }
+            // Resolve the original components so symlinks followed by ".." are checked too.
+            const auto resolved = fs::weakly_canonical(root / texRel, ec);
+            if (ec)
+            {
+                return {};
+            }
+            const auto relative = resolved.lexically_relative(root);
+            if (relative.empty() || relative == "." || *relative.begin() == "..")
+            {
+                return {};
+            }
+            return resolved.generic_string();
+        }
+        catch (const std::system_error&)
+        {
+            // A material filename may not be representable in the native encoding.
+            return {};
+        }
+    }
+} // namespace
+
+float Spark::Graphics::GetUploadedMeshBoundsRadius(const Mesh& mesh)
+{
+    float radius = 5.0f;
+    UINT bytes = sizeof(radius);
+    auto* buffer = mesh.GetVertexBuffer();
+    if (!buffer || FAILED(buffer->GetPrivateData(kMeshBoundsRadius, &bytes, &radius)) || bytes != sizeof(radius))
+    {
+        return 5.0f;
+    }
+    return radius;
+}
 
 Mesh::Mesh() {}
 Mesh::~Mesh()
@@ -219,7 +285,9 @@ bool Mesh::LoadFromFile(const std::wstring& path)
         {
             int matId = -1;
             if (f < shape.mesh.material_ids.size())
+            {
                 matId = shape.mesh.material_ids[f];
+            }
             auto& bucket = buckets[matId];
             bucket.push_back(makeVertex(shape.mesh.indices[3 * f + 0]));
             bucket.push_back(makeVertex(shape.mesh.indices[3 * f + 1]));
@@ -243,11 +311,11 @@ bool Mesh::LoadFromFile(const std::wstring& path)
             sm.diffuseColor = {mat.diffuse[0], mat.diffuse[1], mat.diffuse[2], 1.0f};
             if (!mat.diffuse_texname.empty())
             {
-                // Resolve map_Kd relative to the OBJ's directory
-                std::filesystem::path texPath(mat.diffuse_texname);
-                if (texPath.is_relative())
-                    texPath = objDir / texPath;
-                sm.diffuseTexture = texPath.generic_string();
+                sm.diffuseTexture = ResolveObjDiffuseTexture(objDir, mat.diffuse_texname);
+                if (sm.diffuseTexture.empty())
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Graphics, "Skipping invalid or out-of-directory OBJ map_Kd");
+                }
             }
         }
         for (const Vertex& v : bucket)
@@ -259,7 +327,12 @@ bool Mesh::LoadFromFile(const std::wstring& path)
     }
 
     // Ensure we got geometry
-    ASSERT_ALWAYS_MSG(!verts.empty() && !inds.empty(), "tinyobj produced empty mesh data");
+    if (verts.empty() || inds.empty() || verts.size() > std::numeric_limits<UINT>::max() / sizeof(Vertex) ||
+        inds.size() > std::numeric_limits<UINT>::max() / sizeof(unsigned int))
+    {
+        SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "OBJ mesh is empty or exceeds D3D11 buffer limits");
+        return false;
+    }
 
     m_vertices = std::move(verts);
     m_indices = std::move(inds);
@@ -271,7 +344,9 @@ bool Mesh::LoadFromFile(const std::wstring& path)
     bool anyZero = std::any_of(m_vertices.begin(), m_vertices.end(),
                                [](const Vertex& v) { return v.Normal.x == 0 && v.Normal.y == 0 && v.Normal.z == 0; });
     if (anyZero)
+    {
         CalculateNormals();
+    }
 
     // Create GPU buffers
     HRESULT hr = CreateBuffers();
@@ -287,8 +362,11 @@ bool Mesh::LoadFromFile(const std::wstring& path)
 HRESULT Mesh::CreateFromVertices(const std::vector<Vertex>& verts, const std::vector<unsigned int>& inds)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, !verts.empty() && !inds.empty(),
-                      "CreateFromVertices — empty vertex or index data");
+    if (verts.empty() || inds.empty() || verts.size() > std::numeric_limits<UINT>::max() / sizeof(Vertex) ||
+        inds.size() > std::numeric_limits<UINT>::max() / sizeof(unsigned int))
+    {
+        return E_INVALIDARG;
+    }
 
     m_vertices = verts;
     m_indices = inds;
@@ -327,6 +405,12 @@ void Mesh::CalculateNormals()
 /// previously allocated buffers first to prevent COM object leaks.
 HRESULT Mesh::CreateBuffers()
 {
+    if (!m_device || m_vertices.empty() || m_indices.empty() ||
+        m_vertices.size() > std::numeric_limits<UINT>::max() / sizeof(Vertex) ||
+        m_indices.size() > std::numeric_limits<UINT>::max() / sizeof(unsigned int))
+    {
+        return E_INVALIDARG;
+    }
     ASSERT(m_device);
     ASSERT(!m_vertices.empty() && !m_indices.empty());
 
@@ -360,6 +444,19 @@ HRESULT Mesh::CreateBuffers()
     if (FAILED(hr))
         return hr;
 
+    float radius = 0.0f;
+    for (const auto& vertex : m_vertices)
+    {
+        const auto& position = vertex.Position;
+        const float distance = std::hypot(position.x, position.y, position.z);
+        if (!std::isfinite(distance))
+        {
+            radius = std::numeric_limits<float>::infinity();
+            break;
+        }
+        radius = std::max(radius, distance);
+    }
+    m_vb->SetPrivateData(kMeshBoundsRadius, sizeof(radius), &radius);
     return S_OK;
 }
 
@@ -382,10 +479,11 @@ void Mesh::Render(ID3D11DeviceContext* ctx)
 /// Binds buffers and draws a contiguous index range (one submesh).
 void Mesh::RenderRange(ID3D11DeviceContext* ctx, unsigned int indexStart, unsigned int indexCount)
 {
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, ctx && m_vb && m_ib && indexCount > 0,
-                      "Mesh::RenderRange — invalid render state");
-    if (indexStart + indexCount > m_indexCount)
+    if (!ctx || !m_vb || !m_ib || indexCount == 0 || indexStart > m_indexCount ||
+        indexCount > m_indexCount - indexStart)
+    {
         return;
+    }
 
     UINT stride = sizeof(Vertex), offset = 0;
     ID3D11Buffer* vb = m_vb.Get();

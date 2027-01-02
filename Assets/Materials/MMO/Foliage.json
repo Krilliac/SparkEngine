@@ -4,8 +4,8 @@
     "albedo": "Textures/MMO/foliage_diffuse.png",
     "normal": "Textures/Default/normal_flat.png",
     "metallic": 0.0,
-    "roughness": 0.7,
-    "ao": 0.6,
+    "roughness": 0.71,
+    "ao": 0.9,
     "alphaTest": true,
     "alphaCutoff": 0.5,
     "doubleSided": true

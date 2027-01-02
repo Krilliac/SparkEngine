@@ -91,6 +91,8 @@ namespace Spark::Graphics
         }
 
       private:
+        friend class RenderGraph;
+        std::vector<uint32_t> m_dependencies;
         std::string m_name;
         RenderGraphPassType m_type;
         uint32_t m_index;

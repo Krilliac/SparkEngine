@@ -8,7 +8,7 @@
  * core gameplay logic.
  */
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSLog.h"
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <windows.h>
@@ -20,11 +20,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
-#include "Input/InputManager.h"
-#include "Core/FaultIsolation.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
+#include <Spark/NativeDiagnostics.h>
 
 #include "Game.h"
 #include "Player.h"
@@ -34,12 +30,12 @@
 #include <Spark/IConsole.h>
 
 // Engine systems
-#include "Audio/MusicManager.h"
-#include "Engine/Destruction/DestructionSystem.h"
-#include "Engine/Dialogue/DialogueSystem.h"
-#include "Engine/SaveSystem/SaveSystem.h"
-#include "Engine/Cinematic/Sequencer.h"
-#include "Engine/Replay/ReplaySystem.h"
+#include <Spark/IMusicService.h>
+#include <Spark/IDestructionService.h>
+#include <Spark/IDialogueService.h>
+#include <Spark/ISaveService.h>
+#include <Spark/ISequenceService.h>
+#include <Spark/IReplayService.h>
 
 using namespace DirectX;
 
@@ -76,7 +72,7 @@ void Game::InitializeEngineSystems()
     }
 
     // ---- Audio --------------------------------------------------------
-    if (auto* music = m_engineContext->GetMusic())
+    if (auto* music = m_engineContext->GetMusicService())
     {
         // Register game music tracks for the combat arena
         Spark::Audio::MusicTrack explorationTrack;
@@ -121,7 +117,7 @@ void Game::InitializeEngineSystems()
     }
 
     // ---- Destruction --------------------------------------------------
-    if (auto* destruction = m_engineContext->GetDestruction())
+    if (auto* destruction = m_engineContext->GetDestructionService())
     {
         Spark::FracturePattern cratePattern;
         Spark::FracturePiece topPlank;
@@ -173,12 +169,8 @@ void Game::InitializeEngineSystems()
     }
 
     // ---- Dialogue -----------------------------------------------------
-    if (auto* dialogue = m_engineContext->GetDialogue())
+    if (auto* dialogue = m_engineContext->GetDialogueService())
     {
-        auto vendorTree = std::make_unique<Spark::DialogueTree>();
-        vendorTree->SetId("arena_vendor");
-        vendorTree->SetStartNodeId("greeting");
-
         Spark::DialogueNode greeting;
         greeting.id = "greeting";
         greeting.type = Spark::DialogueNodeType::Choice;
@@ -200,7 +192,6 @@ void Game::InitializeEngineSystems()
         noChoice.nextNodeId = "";
         greeting.choices.push_back(noChoice);
 
-        vendorTree->AddNode(greeting);
 
         Spark::DialogueNode healthReply;
         healthReply.id = "health_reply";
@@ -208,7 +199,6 @@ void Game::InitializeEngineSystems()
         healthReply.speakerName = "Vendor";
         healthReply.text = "Here you go - stay alive out there!";
         healthReply.eventName = "give_health_potion";
-        vendorTree->AddNode(healthReply);
 
         Spark::DialogueNode ammoReply;
         ammoReply.id = "ammo_reply";
@@ -216,16 +206,15 @@ void Game::InitializeEngineSystems()
         ammoReply.speakerName = "Vendor";
         ammoReply.text = "Locked and loaded. Good hunting!";
         ammoReply.eventName = "give_ammo_pack";
-        vendorTree->AddNode(ammoReply);
 
-        dialogue->RegisterTree("arena_vendor", std::move(vendorTree));
+        dialogue->RegisterDialogue("arena_vendor", "greeting", {greeting, healthReply, ammoReply});
         FPS_CONSOLE("Dialogue: arena vendor dialogue tree registered", "SUCCESS");
     }
 
     // ---- Save System --------------------------------------------------
     // Quicksave needs both a SaveSystem service and a World to serialise; claim
     // readiness only when the engine context actually supplies them.
-    m_saveSystemReady = (m_engineContext->GetSaveSystem() != nullptr) && (m_engineContext->GetWorld() != nullptr);
+    m_saveSystemReady = (m_engineContext->GetSaveService() != nullptr) && (m_engineContext->GetWorld() != nullptr);
     if (m_saveSystemReady)
     {
         FPS_CONSOLE("Save system: ready for quicksave/quickload", "SUCCESS");
@@ -241,46 +230,54 @@ void Game::InitializeEngineSystems()
     }
 
     // ---- Cinematic Sequencer ------------------------------------------
-    if (auto* cinematic = m_engineContext->GetCinematic())
+    if (auto* cinematic = m_engineContext->GetSequenceService())
     {
-        auto* intro = cinematic->CreateSequence("arena_intro");
+        Spark::Cinematic::SequenceDefinition intro;
+        intro.name = "arena_intro";
 
         // Camera track: dolly from above to player start position
-        auto* camTrack = intro->AddCameraTrack("MainCamera");
-        camTrack->AddKeyframe({0.0f,
-                               {0.0f, 20.0f, -30.0f},
-                               {0.0f, 0.0f, 0.0f},
-                               60.0f,
-                               0.0f,
-                               Spark::Cinematic::InterpolationMode::CubicBezier});
-        camTrack->AddKeyframe({3.0f,
-                               {0.0f, 5.0f, -10.0f},
-                               {0.0f, 2.0f, 0.0f},
-                               55.0f,
-                               0.0f,
-                               Spark::Cinematic::InterpolationMode::CubicBezier});
-        camTrack->AddKeyframe(
+        intro.cameraTrack = "MainCamera";
+        intro.cameras.push_back({0.0f,
+                                 {0.0f, 20.0f, -30.0f},
+                                 {0.0f, 0.0f, 0.0f},
+                                 60.0f,
+                                 0.0f,
+                                 Spark::Cinematic::InterpolationMode::CubicBezier});
+        intro.cameras.push_back({3.0f,
+                                 {0.0f, 5.0f, -10.0f},
+                                 {0.0f, 2.0f, 0.0f},
+                                 55.0f,
+                                 0.0f,
+                                 Spark::Cinematic::InterpolationMode::CubicBezier});
+        intro.cameras.push_back(
             {5.0f, {0.0f, 2.0f, -5.0f}, {0.0f, 1.0f, 5.0f}, 60.0f, 0.0f, Spark::Cinematic::InterpolationMode::Linear});
 
         // Subtitle track
-        auto* subTrack = intro->AddSubtitleTrack("Narration");
-        subTrack->AddSubtitle({0.5f, 3.0f, "Welcome to the Spark Arena.", "Announcer", {1, 1, 1, 1}});
-        subTrack->AddSubtitle({3.5f, 5.5f, "Prepare for combat.", "Announcer", {1, 0.8f, 0.2f, 1}});
+        intro.subtitleTrack = "Narration";
+        intro.subtitles.push_back({0.5f, 3.0f, "Welcome to the Spark Arena.", "Announcer", {1, 1, 1, 1}});
+        intro.subtitles.push_back({3.5f, 5.5f, "Prepare for combat.", "Announcer", {1, 0.8f, 0.2f, 1}});
 
         // Fade track: fade from black
-        auto* fadeTrack = intro->AddFadeTrack("ScreenFade");
-        fadeTrack->AddKeyframe({0.0f, 1.0f, {0, 0, 0}, Spark::Cinematic::InterpolationMode::Linear});
-        fadeTrack->AddKeyframe({1.5f, 0.0f, {0, 0, 0}, Spark::Cinematic::InterpolationMode::Linear});
+        intro.fadeTrack = "ScreenFade";
+        intro.fades.push_back({0.0f, 1.0f, {0, 0, 0}, Spark::Cinematic::InterpolationMode::Linear});
+        intro.fades.push_back({1.5f, 0.0f, {0, 0, 0}, Spark::Cinematic::InterpolationMode::Linear});
 
         // Event track: enable controls after intro
-        auto* eventTrack = intro->AddEventTrack("GameEvents");
-        eventTrack->AddCue({5.0f, "enable_player_control", ""});
+        intro.eventTrack = "GameEvents";
+        intro.events.push_back({5.0f, "enable_player_control", ""});
 
-        FPS_CONSOLE("Cinematic: arena_intro sequence registered (5s, 4 tracks)", "SUCCESS");
+        if (cinematic->RegisterSequence(intro))
+        {
+            FPS_CONSOLE("Cinematic: arena_intro sequence registered (5s, 4 tracks)", "SUCCESS");
+        }
+        else
+        {
+            FPS_CONSOLE("Cinematic: arena_intro registration failed", "WARNING");
+        }
     }
 
     // ---- Replay System ------------------------------------------------
-    if (auto* replay = m_engineContext->GetReplay())
+    if (auto* replay = m_engineContext->GetReplayService())
     {
         replay->SetRecordInterval(1.0f / 20.0f); // 20 fps recording
         replay->SetMetadata("combat_arena", "freeplay");
@@ -385,7 +382,7 @@ bool Game::QuickSaveProfile(std::string& outMessage)
         return false;
     }
 
-    auto* saveSystem = m_engineContext->GetSaveSystem();
+    auto* saveSystem = m_engineContext->GetSaveService();
     World* world = m_engineContext->GetWorld();
     if (!saveSystem || !world)
     {
@@ -434,7 +431,7 @@ bool Game::QuickLoadProfile(std::string& outMessage)
         return false;
     }
 
-    auto* saveSystem = m_engineContext->GetSaveSystem();
+    auto* saveSystem = m_engineContext->GetSaveService();
     World* world = m_engineContext->GetWorld();
     if (!saveSystem || !world)
     {
@@ -527,6 +524,7 @@ void Game::BeginInputObservation() noexcept
         wchar_t setting[2]{};
         m_inputObservationEnabled =
             GetEnvironmentVariableW(L"SPARK_FPS_INPUT_TRACE", setting, 2) == 1 && setting[0] == L'1';
+        m_arenaTrace = GetEnvironmentVariableW(L"SPARK_FPS_ARENA_TRACE", setting, 2) == 1 && setting[0] == L'1';
 #endif
     }
     if (!m_inputObservationEnabled || m_inputObservationFailed || !m_input)
@@ -538,9 +536,9 @@ void Game::BeginInputObservation() noexcept
     constexpr int keys[] = {VK_F2, VK_F3, VK_F5, VK_F9};
     for (unsigned int i = 0; i < 4; ++i)
     {
-        m_inputObservationMask |= static_cast<unsigned int>(m_input->IsFrameKeyDown(keys[i])) << i;
-        m_inputObservationPressed |= static_cast<unsigned int>(m_input->WasKeyPressed(keys[i])) << i;
-        m_inputObservationReleased |= static_cast<unsigned int>(m_input->WasKeyReleased(keys[i])) << i;
+        m_inputObservationMask |= static_cast<unsigned int>(NativeControls().IsFrameKeyDown(keys[i])) << i;
+        m_inputObservationPressed |= static_cast<unsigned int>(NativeControls().WasKeyPressed(keys[i])) << i;
+        m_inputObservationReleased |= static_cast<unsigned int>(NativeControls().WasKeyReleased(keys[i])) << i;
     }
     if (m_inputObservationMask != m_inputObservationPreviousMask)
     {
@@ -568,14 +566,10 @@ void Game::RecordInputObservation(const char* phase) noexcept
     }
     try
     {
-        auto* save = m_engineContext ? m_engineContext->GetSaveSystem() : nullptr;
-        unsigned long long faults = 0;
-        for (const auto& [name, record] : Spark::SubsystemFaultIsolator::GetInstance().GetRecordsSnapshot())
-        {
-            faults += record.faultCount;
-        }
+        auto* save = m_engineContext ? m_engineContext->GetSaveService() : nullptr;
+        const auto faults = Spark::NativeDiagnostics::FaultCount();
         std::ostringstream line;
-        line << "SPARK_FPS_INPUT v=1 phase=" << phase << " input=" << m_input->GetInputFrameSequence()
+        line << "SPARK_FPS_INPUT v=1 phase=" << phase << " input=" << NativeControls().GetInputFrameSequence()
              << " update=" << m_inputObservationUpdate << " mask=" << m_inputObservationMask
              << " pressed=" << m_inputObservationPressed << " released=" << m_inputObservationReleased
              << " paused=" << static_cast<int>(m_isPaused) << " action=" << m_inputObservationAction
@@ -615,10 +609,7 @@ void Game::EndInputObservation() noexcept
     }
     try
     {
-        for (const auto& [name, record] : Spark::SubsystemFaultIsolator::GetInstance().GetRecordsSnapshot())
-        {
-            m_inputObservationFailed = m_inputObservationFailed || record.faultCount != 0;
-        }
+        m_inputObservationFailed = m_inputObservationFailed || Spark::NativeDiagnostics::FaultCount() != 0;
     }
     catch (...)
     {

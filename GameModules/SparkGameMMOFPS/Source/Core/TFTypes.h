@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 
 namespace Spark
@@ -226,6 +227,12 @@ namespace Terrafront
         // OnImGui) gate on InWorld() instead of just HasLocalPlayer() so the
         // pre-onboarding UI never shows before login completes.
         bool inWorld = false;
+
+        // Canonical module content root populated during OnLoad / system init so
+        // data tables, scenes, collision, and lazy gameplay JSON loaders resolve
+        // confined Assets/... paths regardless of process working directory.
+        std::filesystem::path contentRoot;
+        std::string contentRootUtf8;
 
         bool IsAuthority() const
         {

@@ -8,6 +8,7 @@
 #pragma once
 
 #ifdef SPARK_HAS_IMGUI
+#include "UI/TFUiCommon.h"
 #include <imgui.h>
 #endif
 
@@ -20,9 +21,9 @@ namespace Terrafront
 
         /// Squad accent — matches the TFNameplates squadmate tint so "squad
         /// green" reads as one color across plates, list, and beacon.
-        constexpr ImU32 SquadCol(int a8)
+        inline ImU32 SquadCol(int a8)
         {
-            return IM_COL32(110, 235, 140, a8);
+            return TFUi::Ink(TFUi::Role::Success, a8);
         }
 
 #endif // SPARK_HAS_IMGUI

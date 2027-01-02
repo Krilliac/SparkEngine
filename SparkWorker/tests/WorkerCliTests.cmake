@@ -47,6 +47,28 @@ file(WRITE "${source}" "SparkWorker CLI contract payload\n")
 file(SHA256 "${source}" digest)
 string(REPEAT "0" 64 wrong_digest)
 
+foreach(duplicate IN ITEMS --source --output --sha256)
+    if(duplicate STREQUAL "--sha256")
+        set(duplicate_value "${digest}")
+    else()
+        set(duplicate_value "${source}")
+    endif()
+    execute_process(
+        COMMAND "${SPARK_WORKER}" --source "${source}" --output "${output}" --sha256 "${digest}"
+                "${duplicate}" "${duplicate_value}"
+        RESULT_VARIABLE worker_result
+        OUTPUT_VARIABLE worker_stdout
+        ERROR_VARIABLE worker_stderr
+    )
+    require_exit(2 "duplicate ${duplicate}")
+    if(NOT worker_stderr MATCHES "Duplicate argument")
+        message(FATAL_ERROR "duplicate ${duplicate}: missing duplicate diagnostic: ${worker_stderr}")
+    endif()
+    if(EXISTS "${output}")
+        message(FATAL_ERROR "duplicate ${duplicate}: output must not be created")
+    endif()
+endforeach()
+
 execute_process(
     COMMAND "${SPARK_WORKER}" --source "${source}" --output "${output}" --sha256 "${wrong_digest}"
     RESULT_VARIABLE worker_result

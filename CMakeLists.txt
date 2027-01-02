@@ -5,7 +5,7 @@ include("${CMAKE_SOURCE_DIR}/cmake/SparkOptionGuard.cmake")
 spark_capture_cli_options()
 include("${CMAKE_SOURCE_DIR}/cmake/SparkSourceFilter.cmake")
 
-# All targets need PIC since game modules are shared libraries that link SparkEngineLib
+# Static engine objects can be embedded in a shared native runtime.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Set CMake policies for modern behavior
@@ -1349,10 +1349,11 @@ endif()
 # Architecture:
 #   SparkEngineLib  = STATIC LIBRARY (all engine systems)
 #   SparkEngine     = EXECUTABLE (entry point + game module loader)
-#   SparkGameFPS    = SHARED LIBRARY / DLL (FPS game code, links SparkEngineLib)
+#   SparkRuntime    = Windows shared engine implementation for the host and game DLLs
+#   SparkGameFPS    = SHARED LIBRARY / DLL (FPS game code)
 #
 # The engine exe loads game module DLLs at runtime via GameModuleLoader.
-# Both the engine exe and game DLL link SparkEngineLib for shared engine code.
+# Windows game DLLs import the shared runtime. POSIX modules bind to the host.
 # ---------------------------------------------------------------------
 
 file(GLOB_RECURSE SPARK_ENGINE_SOURCES
@@ -1411,15 +1412,15 @@ set(SPARK_ENGINE_LIB_SOURCES ${SPARK_ENGINE_SOURCES})
 foreach(_ep ${SPARK_ENGINE_ENTRY_POINTS})
     list(REMOVE_ITEM SPARK_ENGINE_LIB_SOURCES "${_ep}")
 endforeach()
-# The PBKDF2-SHA256 work factor (600000 rounds) is sized for optimised code. Unoptimised
-# Debug builds take ~2-4 s per derivation, which overruns the 2 s gateway authenticator
-# call budget (GatewayAuthenticatorPolicy::callBudget), so every login on a Debug server
-# is refused as a backend fault. Optimise this one hot loop in every configuration; the
-# work factor and the budget are unchanged. The file skips the precompiled header because
-# a PCH built at -O0 cannot be reused at -O2 (GCC -Winvalid-pch, Clang hard error).
-# MSVC Debug keeps /RTC1, which /O2 rejects.
+# Unoptimised PBKDF2-SHA256 (600000 rounds) takes ~2-4 s per derivation, exceeding the
+# 2 s GatewayAuthenticatorPolicy::callBudget. Full sidecar hashing of large instrumented
+# modules also exceeds the 60 s cold-start peer budget in MSan Debug. Optimise these
+# files while retaining every round, byte, sanitizer flag and deadline.
+# An -O0 precompiled header cannot be reused at -O2. MSVC Debug keeps /RTC1, which
+# conflicts with /O2.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
     set_source_files_properties("${CMAKE_SOURCE_DIR}/SparkEngine/Source/Utils/PasswordHash.cpp"
+                                "${CMAKE_SOURCE_DIR}/SparkEngine/Source/Core/ModuleSidecar.cpp"
         PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>"
                    SKIP_PRECOMPILE_HEADERS ON)
 endif()
@@ -1548,7 +1549,11 @@ if(SPARK_LIFECYCLE_TEST_HOOKS)
     target_compile_definitions(SparkEngine PRIVATE SPARK_LIFECYCLE_TEST_HOOKS=1)
 endif()
 if(WIN32)
-    target_link_libraries(SparkEngine PRIVATE SparkEngineLib)
+    include(cmake/SparkWindowsRuntime.cmake)
+    add_library(SparkRuntime SHARED SparkEngine/Runtime/SparkRuntime.cpp)
+    spark_configure_windows_runtime()
+    spark_internal_runtime_headers(SparkEngine)
+    target_link_libraries(SparkEngine PRIVATE SparkRuntime)
 else()
     # POSIX game modules resolve engine calls from the host at dlopen() time.
     # Retain archive members that the executable itself does not reference so
@@ -2008,6 +2013,26 @@ if(SPARK_VULKAN_AVAILABLE)
 endif()
 
 # ---------------------------------------------------------------------
+# 9.45) SparkPublicSDK — header-pure public SDK interface target
+# ---------------------------------------------------------------------
+include(cmake/SparkWindowsRuntime.cmake)
+add_library(SparkPublicSDK INTERFACE)
+add_library(Spark::SparkPublicSDK ALIAS SparkPublicSDK)
+if(WIN32)
+    target_link_libraries(SparkPublicSDK INTERFACE SparkRuntime)
+else()
+    spark_apply_cxx_runtime(SparkPublicSDK INTERFACE "${SPARK_CXX_RUNTIME}")
+    target_include_directories(SparkPublicSDK INTERFACE
+        $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/SparkSDK/Include>
+        $<BUILD_INTERFACE:${SPARK_GENERATED_INCLUDE_DIR}>
+        $<INSTALL_INTERFACE:include>)
+    target_compile_features(SparkPublicSDK INTERFACE cxx_std_23)
+    if(APPLE)
+        target_link_options(SparkPublicSDK INTERFACE "LINKER:-undefined,dynamic_lookup")
+    endif()
+endif()
+
+# ---------------------------------------------------------------------
 # 9.5) Build game modules from GameModules/ directory (auto-discovery)
 #
 # Drop a game module folder into GameModules/ with a CMakeLists.txt and
@@ -2066,16 +2091,9 @@ if(BUILD_GAME_MODULES)
             # never by the ENABLE_EDITOR build option.
             spark_configure_module_imgui(${_MOD_NAME})
 
-            # On Windows, link the import library so the engine can resolve
-            # DLL exports at load time.  On Linux/macOS, game modules are
-            # loaded at runtime via dlopen (ModuleManager), so we must NOT
-            # create an ELF NEEDED dependency — that would force the shared
-            # library to load at startup and cause duplicate-singleton issues
-            # when static SparkEngineLib symbols appear in both the exe and SO.
-            if(WIN32)
-                target_link_libraries(SparkEngine PRIVATE ${_MOD_NAME})
-                target_link_libraries(SparkEngine PRIVATE SparkEngineLib)
-            endif()
+            # ModuleManager loads modules dynamically. Retain their build order
+            # without putting the DLLs on the player's link line.
+            add_dependencies(SparkEngine ${_MOD_NAME})
             add_custom_command(TARGET SparkEngine POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     $<TARGET_FILE:${_MOD_NAME}>
@@ -2126,13 +2144,38 @@ if(SPARK_EDITOR_DEPS_OK AND (ENABLE_EDITOR OR ENABLE_LAUNCHER OR ENABLE_INSTALLE
     include("${CMAKE_SOURCE_DIR}/cmake/BuildImGui.cmake")
 endif()
 add_subdirectory(SparkUI)
-
+set(_SPARK_STARTER_TARGETS "")
 if(ENABLE_EDITOR AND EXISTS "${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt" AND SPARK_EDITOR_DEPS_OK)
     message(STATUS "Adding SparkEditor to build...")
     add_subdirectory(SparkEditor)
     # EditorPreferences (globbed from SparkEditor/Source) includes the ImGui-free SparkUI/Enums.h.
     if(TARGET SparkEditor)
         target_link_libraries(SparkEditor PRIVATE SparkUITokens)
+        # Fresh projects contain editable source and assets only. Keep trusted
+        # binaries separate from sample discovery and user-built modules.
+        if(BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES)
+            foreach(_starter IN ITEMS Blank3D Cinematic EmptyProject FPSStarter MMOStarter
+                                      MultiplayerArena PlatformerKit RPGStarter ThirdPersonStarter TopDownStarter)
+                set(_target SparkStarter_${_starter})
+                spark_add_game_module(${_target} "Templates/${_starter}/Source/GameModule.cpp")
+                target_include_directories(${_target} PRIVATE "Templates/${_starter}/Source")
+                set_target_properties(${_target} PROPERTIES
+                    OUTPUT_NAME "${_starter}"
+                    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Starters"
+                    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Starters")
+                foreach(_config IN ITEMS Debug Release RelWithDebInfo MinSizeRel)
+                    string(TOUPPER "${_config}" _upper)
+                    set_target_properties(${_target} PROPERTIES
+                        RUNTIME_OUTPUT_DIRECTORY_${_upper} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY_${_upper}}/Starters"
+                        LIBRARY_OUTPUT_DIRECTORY_${_upper} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY_${_upper}}/Starters")
+                endforeach()
+                add_dependencies(SparkEditor ${_target})
+                list(APPEND _SPARK_STARTER_TARGETS ${_target})
+                install(TARGETS ${_target} RUNTIME DESTINATION bin/Starters COMPONENT runtime
+                    LIBRARY DESTINATION bin/Starters COMPONENT runtime)
+                install(FILES "$<TARGET_FILE:${_target}>.sparkabi" DESTINATION bin/Starters COMPONENT runtime)
+            endforeach()
+        endif()
     endif()
 elseif(ENABLE_EDITOR AND NOT SPARK_EDITOR_DEPS_OK)
     message(STATUS "SparkEditor skipped — ${SPARK_EDITOR_SKIP_REASON}")
@@ -2325,16 +2368,35 @@ endif()
 # instead of trusting cwd. Localization holds the SparkGame showcase string tables
 # (Assets/Localization/SparkGame), which GameplayShowcase::SetupLocalization also loads
 # cwd-relative (MOD-300).
+# An asset-only change does not relink SparkEngine. Stage before the engine
+# and its modules, including incremental builds and newly added files.
+set(_spark_asset_copy copy_directory)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
+    set(_spark_asset_copy copy_directory_if_different)
+endif()
+set(_spark_asset_commands "")
 foreach(ASSET_DIR Models Textures Audio Materials Scenes Scripts MMO MMOFPS Engine Localization)
     if(EXISTS "${CMAKE_SOURCE_DIR}/Assets/${ASSET_DIR}")
-        add_custom_command(TARGET SparkEngine POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory
+        list(APPEND _spark_asset_commands
+            COMMAND "${CMAKE_COMMAND}" -E ${_spark_asset_copy}
                 "${CMAKE_SOURCE_DIR}/Assets/${ASSET_DIR}"
-                "$<TARGET_FILE_DIR:SparkEngine>/Assets/${ASSET_DIR}"
-            COMMENT "Copying ${ASSET_DIR} assets"
-        )
+                "$<TARGET_FILE_DIR:SparkEngine>/Assets/${ASSET_DIR}")
     endif()
 endforeach()
+add_custom_target(SparkRuntimeContent
+    ${_spark_asset_commands}
+    COMMENT "Staging runtime assets into the engine output directory"
+    VERBATIM)
+add_dependencies(SparkEngine SparkRuntimeContent)
+# The launcher uses the packaged starter captures even when built as a standalone target.
+if(TARGET SparkLauncher)
+    add_dependencies(SparkLauncher SparkRuntimeContent)
+endif()
+foreach(_module IN LISTS _SPARK_GAME_MODULE_NAMES)
+    add_dependencies(${_module} SparkRuntimeContent)
+endforeach()
+unset(_spark_asset_commands)
+unset(_spark_asset_copy)
 
 # Copy engine config files (settings.ini, controls.cfg)
 if(EXISTS "${CMAKE_SOURCE_DIR}/SparkEngine/Resources/Config")
@@ -2485,13 +2547,24 @@ if(SPARK_VULKAN_AVAILABLE)
         target_include_directories(SparkEngineLib PUBLIC ${Vulkan_INCLUDE_DIR})
         target_link_libraries(SparkEngineLib PUBLIC ${Vulkan_LIBRARY})
     endif()
+    if(MSVC)
+        target_link_libraries(SparkEngineLib PUBLIC delayimp)
+        target_link_options(SparkEngineLib PUBLIC "/DELAYLOAD:vulkan-1.dll" "/IGNORE:4199")
+    endif()
     message(STATUS "SparkEngine: Vulkan backend ENABLED")
 endif()
 
 # --- OpenGL backend libraries ---
 if(SPARK_OPENGL_AVAILABLE)
     target_compile_definitions(SparkEngineLib PUBLIC SPARK_OPENGL_SUPPORT)
-    target_link_libraries(SparkEngineLib PUBLIC OpenGL::GL)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # GLAD and the EGL/GLX bootstrap load their entry points on demand. A link
+        # dependency here would require GLVND even before a NullRHI host reaches main().
+        target_include_directories(SparkEngineLib SYSTEM PUBLIC
+            "$<TARGET_PROPERTY:OpenGL::GL,INTERFACE_INCLUDE_DIRECTORIES>")
+    else()
+        target_link_libraries(SparkEngineLib PUBLIC OpenGL::GL)
+    endif()
 
     if(GLAD_FOUND)
         add_library(glad STATIC "${GLAD_SOURCE_DIR}/glad.c")
@@ -2508,15 +2581,27 @@ if(SPARK_OPENGL_AVAILABLE)
     # EGL for headless software rendering on Linux
     if(SPARK_EGL_AVAILABLE)
         target_compile_definitions(SparkEngineLib PUBLIC SPARK_EGL_SUPPORT)
-        if(EGL_INCLUDE_DIR)
-            target_include_directories(SparkEngineLib PUBLIC ${EGL_INCLUDE_DIR})
-        endif()
-        if(EGL_LIBRARY)
-            target_link_libraries(SparkEngineLib PUBLIC ${EGL_LIBRARY})
-        elseif(EGL_LIBRARIES)
-            target_link_libraries(SparkEngineLib PUBLIC ${EGL_LIBRARIES})
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            # Use the consumer's EGL headers for the installed SDK. Keep local
+            # pkg-config and find_path prefixes out of the exported target.
+            if(EGL_INCLUDE_DIRS)
+                target_include_directories(SparkEngineLib SYSTEM PUBLIC "$<BUILD_INTERFACE:${EGL_INCLUDE_DIRS}>")
+            elseif(EGL_INCLUDE_DIR)
+                target_include_directories(SparkEngineLib SYSTEM PUBLIC "$<BUILD_INTERFACE:${EGL_INCLUDE_DIR}>")
+            endif()
+            target_include_directories(SparkEngineLib SYSTEM PUBLIC
+                "$<INSTALL_INTERFACE:$<$<TARGET_EXISTS:OpenGL::EGL>:$<TARGET_PROPERTY:OpenGL::EGL,INTERFACE_INCLUDE_DIRECTORIES>>>")
         else()
-            target_link_libraries(SparkEngineLib PUBLIC EGL)
+            if(EGL_INCLUDE_DIR)
+                target_include_directories(SparkEngineLib PUBLIC ${EGL_INCLUDE_DIR})
+            endif()
+            if(EGL_LIBRARY)
+                target_link_libraries(SparkEngineLib PUBLIC ${EGL_LIBRARY})
+            elseif(EGL_LIBRARIES)
+                target_link_libraries(SparkEngineLib PUBLIC ${EGL_LIBRARIES})
+            else()
+                target_link_libraries(SparkEngineLib PUBLIC EGL)
+            endif()
         endif()
         message(STATUS "SparkEngine: EGL headless rendering ENABLED")
     endif()
@@ -2527,7 +2612,6 @@ if(SPARK_OPENGL_AVAILABLE)
         find_package(X11 QUIET)
         if(X11_FOUND)
             target_link_libraries(SparkEngineLib PUBLIC X11::X11)
-            # GLX is part of OpenGL on Linux — already linked via OpenGL::GL above
             message(STATUS "SparkEngine: GLX software rendering ENABLED (use Xvfb for headless)")
         endif()
     endif()
@@ -2900,6 +2984,11 @@ function(_spark_install_tracked_source_directory source_directory destination co
         ${ARGN})
 endfunction()
 
+if(TARGET SparkRuntime)
+    spark_install_windows_runtime()
+elseif(TARGET SparkPublicSDK)
+    spark_install_posix_game_sdk()
+endif()
 set(_SPARK_INSTALL_TARGETS SparkEngineLib)
 foreach(_spark_dependency SparkAssetPipelineCore miniz spark_sodium tinyexr zstd tinyobjloader stb_image cgltf miniaudio nlohmann_json glad Jolt Recast Detour angelscript)
     if(TARGET ${_spark_dependency})
@@ -3185,6 +3274,18 @@ foreach(_SPARK_GAME_MODULE IN LISTS _SPARK_GAME_MODULE_NAMES)
     )
 endforeach()
 
+# The Visual Script module resolves its five generated scripts beside the
+# executable in build trees and from the samples share directory in installed
+# packages, keeping bin/Assets sealed to Assets/assets.integrity.json.
+if(TARGET SparkGameVisualScript)
+    foreach(_visual_content IN ITEMS Scripts/Generated Audio/VisualScript Graphs)
+        spark_install_tracked_directory(
+            SOURCE "GameModules/SparkGameVisualScript/Assets/${_visual_content}"
+            DESTINATION "share/SparkEngine/samples/SparkGameVisualScript/Assets/${_visual_content}"
+            COMPONENT ${SPARK_INSTALL_COMPONENT_SAMPLES})
+    endforeach()
+endif()
+
 # The focused Windows FPS package has a public tester entry point beside its
 # installed engine and module. Other module selections do not receive a broken
 # launcher that names a missing SparkGameFPS.dll.
@@ -3352,10 +3453,10 @@ endif()
 # CMake; Tests/Tools/test_shipping_symbol_manifest.py checks that it does.
 set(SPARK_INSTALL_COMPONENT_SYMBOLS "symbols")
 set(SPARK_SHIPPED_IMAGE_TARGETS
-    SparkEngine SparkEditor SparkConsole SparkServer SparkGateway SparkCrashReporter
+    SparkEngine SparkRuntime SparkEditor SparkConsole SparkServer SparkGateway SparkCrashReporter
     SparkShaderCompiler SparkDaemon SparkCollabServer SparkOrchestrator SparkCooker
     SparkWorker SparkAutomation SparkLauncher SparkBuild SparkInstaller SDL2
-    ${_SPARK_GAME_MODULE_NAMES}
+    ${_SPARK_GAME_MODULE_NAMES} ${_SPARK_STARTER_TARGETS}
 )
 
 # BLD-100: scan every configured shipped MSVC image against its matching PDB.

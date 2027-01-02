@@ -28,6 +28,7 @@
 #include "ECSystems.h"
 #include "../../../Core/FaultIsolation.h"
 #include <array>
+#include <cmath>
 #include <exception>
 #include <memory>
 #include <string>
@@ -136,6 +137,11 @@ namespace Spark::ECS
          */
         void UpdateAll(World& world, float deltaTime)
         {
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
+                deltaTime = 0.0f;
+            }
+
             // Execute in phase order.
             for (size_t phase = 0; phase < static_cast<size_t>(Phase::_Count); ++phase)
             {

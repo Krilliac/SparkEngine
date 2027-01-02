@@ -10,12 +10,8 @@
  */
 
 #pragma once
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 
-#ifdef SPARK_PLATFORM_WINDOWS
-#include <d3d11.h>
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <memory>
 #include <queue>
 #include <vector>
@@ -54,6 +50,18 @@ namespace Spark
 {
     class EventBus;
 }
+
+struct ProjectileHitSummary
+{
+    size_t hits = 0;
+    size_t criticalHits = 0;
+    size_t kills = 0;
+    size_t criticalKills = 0;
+    float totalDamage = 0.0f;
+    DirectX::XMFLOAT3 lastHitPosition{0.0f, 0.0f, 0.0f};
+    DirectX::XMFLOAT3 lastKillPosition{0.0f, 0.0f, 0.0f};
+    bool hasKillPosition = false;
+};
 
 class ProjectilePool
 {
@@ -154,10 +162,13 @@ class ProjectilePool
                         float damage = -1.0f);
 
     /**
-     * @brief Apply swept projectile hits to live arena enemies.
-     * @return Number of projectiles that hit an enemy this frame.
+     * @brief Apply swept projectile hits and pending AOE detonations to live arena enemies.
+     * @return Number of enemy hits resolved this frame.
      */
     size_t ResolveEnemyHits(const std::vector<Enemy*>& enemies, Spark::EventBus* eventBus);
+
+    /** @brief Structured summary of hits, crits, and kills from the most recent ResolveEnemyHits call. */
+    [[nodiscard]] const ProjectileHitSummary& GetLastHitSummary() const noexcept { return m_lastHitSummary; }
 
     /**
      * @brief Set the physics system on all managed projectiles
@@ -189,5 +200,6 @@ class ProjectilePool
     ID3D11DeviceContext* m_context{nullptr};                ///< DirectX context reference
     std::vector<std::unique_ptr<Projectile>> m_projectiles; ///< All projectile objects
     std::queue<Projectile*> m_availableProjectiles;         ///< Queue of available projectiles
+    ProjectileHitSummary m_lastHitSummary{};                ///< Most recent frame hit/crit/kill summary
     bool m_hasRenderResources{false};                       ///< True when the pool created GPU meshes
 };

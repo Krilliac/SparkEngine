@@ -22,20 +22,20 @@
         "Assets/README.md"
       ],
       "files": {
-        "Audio/ambient_wind.wav": "5bfc870dc202942f781447c5ab999cb29c08ce2018058e12a14582f7652e22b7",
-        "Audio/damage.wav": "1c769e43c5e3aaae974ff2ab038a7369c3406c16eff9e5e11ad5305735209435",
-        "Audio/death.wav": "4015e0e68cfb1b02fe0c065ebce3781708593f137f5092ab12aa3bb40f3101ea",
-        "Audio/explosion.wav": "6467c26c81fd91b0f601f453355df14398238e9061aae0dfac8208c96ea9abaf",
-        "Audio/footstep.wav": "ad4e568224f556fffa772ac56f738ac3c967cc1dd87b74551758e5146bf357fe",
-        "Audio/gunshot.wav": "d2e470c993787bd3255362d231f2a0ff7f5026e93d119ef5e83584dc78f4c0e5",
-        "Audio/hit_marker.wav": "aa41a6aaab1356cab7593a62c970dbac534c4d811de5f31e96d3d203c906efc2",
-        "Audio/jump.wav": "914e837a53bf0166c2e1b1a1bcbc6c0292abf775706bc97c866fce0dfc39b569",
-        "Audio/land.wav": "464a014d98533ab1fb23b6f8c03d549b2c2c651d05f666bab40b3b6c4a40862c",
-        "Audio/music_combat.wav": "1dd1c46b7408a1a4baaf6e40c855036cde02e8ae8d187f4e8bf232ca9081c2e3",
-        "Audio/pickup.wav": "32d85049633906353028a21377fa835a91a79e643a5e78fe33d0fcb0239c1911",
-        "Audio/reload.wav": "53a822e717ccf821b58a7a7a242483ff196a730e34502d18c5050144c044db02",
-        "Audio/ui_click.wav": "2415c6041ecfb425e98bac961acfdc88ad2cd4ecb11cc9c405637a1c53cd24bd",
-        "Audio/ui_hover.wav": "d8885b3e0ec7034edfd4826a2892f5d106456478ac78c28cc6ea09f6581b0c75",
+        "Audio/ambient_wind.wav": "c2b996d8aac577783502fb4a9a9f6e5f679a4df82fdb412621a851c6665175ca",
+        "Audio/damage.wav": "8f6324fbc1b6fa5b4edccaf0abd2650bf294bad48c764daadbce15a5e5b61541",
+        "Audio/death.wav": "4f2d9199ab0fb9c68b58d35d14054ce0af7489cbb985e9062098e027ab9f57ba",
+        "Audio/explosion.wav": "fd6e578e26f161953a9debfe1c5f7c5fdd24b808b419be6ccf64237d7bb8b2ec",
+        "Audio/footstep.wav": "1647a9d3d44bcda9f9cf47fcbb533fae05d12eeb00747a3322aef1eddf3ded2e",
+        "Audio/gunshot.wav": "5bdb96f1b292a4a4bfc1d7ee8b1f1031623487fcfa58baefc02e13e7b2ce0339",
+        "Audio/hit_marker.wav": "29b29b93564ab44c979837425bb8c241425bf100ad745c1a5287ec681e6c2e24",
+        "Audio/jump.wav": "1651bdc04598e38b200598808a36ce0d3843104c7541abb0614e4e0fad290940",
+        "Audio/land.wav": "0b742248d9aab3269fa25a49498798e64411deb7ce9568288ddc50db0a97c3f3",
+        "Audio/music_combat.wav": "cffce6fbba4aecdd2d51f805b59e3362647946c7dbc02a25e8781e85cc08e2bb",
+        "Audio/pickup.wav": "cda7e53d9759251b254b12d438e237606efef0f192a1e0bc9dd6b3fad2e3fe1d",
+        "Audio/reload.wav": "d56a714641501f9cd1c042fc974d1b309b55a8456f2f0c885fbb5b8be673f8cc",
+        "Audio/ui_click.wav": "4b893eb1c3e5191abd8e8f725f849f443973a6e70f0a26545706fb0cd307e5a8",
+        "Audio/ui_hover.wav": "5390933e032a0f5f05eef1e8bff5322bb9903c411086ae6e0efad1f0cd6b3efc",
         "Materials/Concrete.json": "1dab64caa39cc84c73a350c33d4e69b62bca779824e083f88f93e5e38103d84a",
         "Materials/Default.json": "b787d0417e4271eca40c2db8d7742e12c0200a9bb9b87dfc9a8640e23a9f51ef",
         "Materials/Metal.json": "d7df87e3337b585b46a8ff0e00f4e724e37a2053bbdb433a35ebeb476c491d18",
@@ -43,10 +43,10 @@
         "Materials/Terrain_Grass.json": "efb5bc39dc3a0a187effed9e73c3a13b46014bfd5d7ebc3ae9b8df4d29ea2cce",
         "Materials/Wood.json": "fa0c6d460fa86fbf8c74f0b8ca3ba098f68cf99a2050a4c3f0046ab924ac520c",
         "Scenes/Default.scene": "c6449eb813493aced40574d240ab6f907e7c38aa99150acc8ea839dad6fde891",
-        "Textures/Decals/blood_splatter.png": "ea711ea0b8195a5a0992baf42bd5acf4d19412ad6de63a7c12b1e78ab10d160b",
-        "Textures/Decals/bullet_hole.png": "bc59b4c3b15698a1c5859c92ccffc72f351c3abc70aaaca9f9e2431d91593c36",
-        "Textures/Decals/bullet_hole_normal.png": "9a7e229f63aef2d35623775b549b82d57770665f6de3204b7fd35dd9b90aedb1",
-        "Textures/Decals/scorch_mark.png": "aa0aa4da7a5bbc299d7a4229abfd3b1c1d8dda7e48f6ff61f805366ce50ee605",
+        "Textures/Decals/blood_splatter.png": "42fa6c1ef2047812db4183de451cb53d5f2a00df6b7fd420e76482835c812e24",
+        "Textures/Decals/bullet_hole.png": "de7a2f6382ac0137f7b5803478f2c4666c55aa5a5f895141762370418b53a412",
+        "Textures/Decals/bullet_hole_normal.png": "b8bcef71ee424c6c19b549b599880b4f8ac3f5ee6fb73f814ff05282091b7b5e",
+        "Textures/Decals/scorch_mark.png": "0e73d0bef3a6c2fdc8d7f94bba6be57a065306c889b2a45c1cd4a4ffa99eb0ca",
         "Textures/Default/black.png": "1fc5ddbe6ba5683582371cf28957311ce2f7b3ed6e5af5d464d433c5092d93b3",
         "Textures/Default/checkerboard.png": "332a6b79b6ceaece48e3efc55400e675a8591741f43432840da0d6534f827d37",
         "Textures/Default/grid.png": "92fc184a50357be019eb06ca77eb982be24c54adad17642bf5cca6f0d3b37461",
@@ -54,15 +54,15 @@
         "Textures/Default/normal_flat.png": "87bbe7914db93a5d76335901d7a8bd3e277f17d52ea75913c92ec55e84b6d005",
         "Textures/Default/uv_test.png": "60a0e2a22a9961bbe0cc2059ac0ba8bfca8d32606faddb6476fd9ccad98182e9",
         "Textures/Default/white.png": "033363320406e259c9dbeeac58907310aca2bd2fb64bcc9510abb302c40dff1f",
-        "Textures/Sky/sky_gradient.png": "6e345dd626062ee51a4af20643e9747cbf90decc4e6c48b4fd098cae3409fa5c",
+        "Textures/Sky/sky_gradient.png": "5b809e841652a045da347e39d892b448936d57d3aa195ae2fe821b4ac3645c3f",
         "Textures/Terrain/dirt.png": "43cf80db5cc12989f9433a26ea9885af6d2ffd5bec69d886edef07257acf5dfc",
-        "Textures/Terrain/grass.png": "493195b52ca96ccc07ce904b48d5628c5861dccb471685822fc2f8740d9f04a2",
-        "Textures/Terrain/rock.png": "693d3447ab8f4d786abb63ce9f7c98313376d59fabd0b78d973d179c5206b800",
-        "Textures/Terrain/sand.png": "d7f0f9c69ea4e8b97331ba0f695917ef0975058a1be8158909d49cac878fb61d",
-        "Textures/Terrain/snow.png": "88c0ab47b49546c098f65fbeaaa89b906a6c91009ce8af28cc660e08e2e46179",
+        "Textures/Terrain/grass.png": "58ddce209595668017212356e893be291313eb02f101165d74618fb2e92ee51a",
+        "Textures/Terrain/rock.png": "8d59210f76115b7d9c2c7d72c78c8ac22fb15b35c12724c8145cd442e5b3b506",
+        "Textures/Terrain/sand.png": "9493c5092706ec26842251280828f5ff13357fc32b9e90c16a29f002e0da76ae",
+        "Textures/Terrain/snow.png": "cda65e2ec93f7339162fced6f802ee4c874a8d27de2e3491338e1c6330660eb7",
         "Textures/concrete_diffuse.png": "7f5cb89adfa45f5055bcf15d7f5e6724736fdf388b4a36f242fd24b8a25ba6d1",
         "Textures/concrete_normal.png": "9a7e229f63aef2d35623775b549b82d57770665f6de3204b7fd35dd9b90aedb1",
-        "Textures/loading_bg.png": "08e0fb60b5b1142c84f6d52420bb14e3e9e40ba299f8bcbc7183b93e18be7384",
+        "Textures/loading_bg.png": "b708bb63e0b003015d9780e0b4bf925b484b1b139697bc5a8164c50e61e07d44",
         "Textures/metal_diffuse.png": "ad42cdaeda6996e16c4f078ce0661732ff590aced54cbc1d31855c7fc83285fb",
         "Textures/wood_diffuse.png": "4f2da47164fc0f20d47389664d68f45124ed9f548b566163dba66bc8c43fbe83"
       }
@@ -76,23 +76,23 @@
         "GameModules/SparkGameOpenWorld/asset-references.json"
       ],
       "files": {
-        "Audio/OpenWorld/Music/ow_coast.wav": "35897aad9aa8d2aa228c4d880d7df8c8e2f8c772e5e7eac88eacc92b2a850c94",
-        "Audio/OpenWorld/Music/ow_combat.wav": "59b1e0d60e88eeb02d5f7ac6c7b3ac9ff0d494f48b687952d79bd1fdafc00bac",
-        "Audio/OpenWorld/Music/ow_desert.wav": "93211a7ef94a9e55c2383d55397d69054c158e9b7d643ee3c302c6841a4b3b02",
-        "Audio/OpenWorld/Music/ow_dragon.wav": "be52020ce772973b82bd0e8200309dd522d919d01a228ab693a1af871cedeea6",
-        "Audio/OpenWorld/Music/ow_forest.wav": "1ed2fc47f8b2332a8e2d1de1e17d228745c3d76794b3c7d42515f22f3814adb4",
-        "Audio/OpenWorld/Music/ow_meadow_dawn.wav": "0a03345782e4ea2b2e0286d2d0688e3f3d3de7c81eb7f705aff6f27b9ebec1b9",
-        "Audio/OpenWorld/Music/ow_mountain.wav": "8da821e906bdc4a25d81e375791506882fc0f321d091e735dd1d77bb4ef9795b",
-        "Audio/OpenWorld/Music/ow_tundra.wav": "562d54abffe1b38e29efa8538150cda13f3a0bb37caadef81954d42325aa1837",
-        "Audio/OpenWorld/Music/ow_village.wav": "dc9682d02efef32c1045c5076da283225f7daeaf79a1375c6034d85e3e15f19a",
-        "Models/OpenWorld/Ground/ashwind_desert_ground.obj": "bd727a76dca8b44b605eac5e9f9daf1fbc5c2d3f586e0b97f7726ce60e0392bd",
-        "Models/OpenWorld/Ground/cinderforge_caldera_ground.obj": "c7ea061631554d9ed0d8842ed9df34828b8d3632ac24936926f3fa74fe3000ec",
-        "Models/OpenWorld/Ground/emerald_meadows_ground.obj": "70430ee1e1d001761c86ba292e842808cfc222007f5b7c9044aa425bba4344c8",
-        "Models/OpenWorld/Ground/frosthollow_tundra_ground.obj": "f08e9c4a5ae37d05fd4a8659e187584d692fbd1656a0100c0e381fad3b21a922",
-        "Models/OpenWorld/Ground/ironwood_forest_ground.obj": "2e004603e68038c59edc1030b5f603e16a414e2308bfd02f439559e1dd40becc",
-        "Models/OpenWorld/Ground/mistveil_swamp_ground.obj": "410f9ac55c3b709f65f616f254b8c79218f2a3b8c95f4da75e935d3e717de489",
-        "Models/OpenWorld/Ground/stormcrest_mountains_ground.obj": "1e970039548ae62b111503da51d8ba572194131156088bddbe4805cbd6809069",
-        "Models/OpenWorld/Ground/sunbreak_coast_ground.obj": "24f4561949aacb7b60a0bf7824b8f79c57b397543bfe1654840d6727dd34cd0d"
+        "Audio/OpenWorld/Music/ow_coast.wav": "b410c103b80d8cbc19455ed019af02191de08b3633f3515be827ca7573364f89",
+        "Audio/OpenWorld/Music/ow_combat.wav": "62578917f1639436e805e36a743af303b1d36117aa083b36f0f2ff73efde7b7f",
+        "Audio/OpenWorld/Music/ow_desert.wav": "91886b2cdaf29d715669317782eab6ed78700949153e797fc21e8216b881bd73",
+        "Audio/OpenWorld/Music/ow_dragon.wav": "b531449761673fbc2dc68580c6536d3df10cc9a63550f03cf5e966113d6f2c1a",
+        "Audio/OpenWorld/Music/ow_forest.wav": "064baccccc4ab7f3d4b6e7387003de984fbc5357e98afb53c30ec8def9f0ef29",
+        "Audio/OpenWorld/Music/ow_meadow_dawn.wav": "323107f0ef77fa739235f5be6830fdb6cc94f11e2f987a89f8c91f3ab6c7e434",
+        "Audio/OpenWorld/Music/ow_mountain.wav": "ace3894ba7664ee4a8977cc2537a7e168be46e89e26982f530d7c7ede48525e6",
+        "Audio/OpenWorld/Music/ow_tundra.wav": "2d59fe7d1134a738259c040def4f8609a562127de3588ed5036918ff19b5dd2e",
+        "Audio/OpenWorld/Music/ow_village.wav": "63325c02ad9f30a43a1652137992cb567e68ddc4f8ddf5815102fc7966befeb3",
+        "Models/OpenWorld/Ground/ashwind_desert_ground.obj": "aad2986afc50a2c7b1b305ccde3f058f91e264656c2b2b6d36006b2b59afc3e3",
+        "Models/OpenWorld/Ground/cinderforge_caldera_ground.obj": "80ccf6488fdf448a35b1f7f325682aed7098c5325ffd801e1515ddc69720dcee",
+        "Models/OpenWorld/Ground/emerald_meadows_ground.obj": "8d6ceeaa8315ca1ea95e27bc4c4042f04bea51a12bae8c8b94f78748ffd968f4",
+        "Models/OpenWorld/Ground/frosthollow_tundra_ground.obj": "b835eb12b55dc4fd6697101c4818bb6eda758e7ac49780fa524b9ec5f205fcb3",
+        "Models/OpenWorld/Ground/ironwood_forest_ground.obj": "56794110f87678c7fc66fdb54d635dbc61df02fad024c25132abcda4594f6ebb",
+        "Models/OpenWorld/Ground/mistveil_swamp_ground.obj": "bed85d5e72d8a044be5700e6f752ba25ebdfcc2f88f0985c247fe5f64ba93899",
+        "Models/OpenWorld/Ground/stormcrest_mountains_ground.obj": "2e156f9334a05d98130b60c3733001a93b15a05e21af043fd9c6290b35f0025e",
+        "Models/OpenWorld/Ground/sunbreak_coast_ground.obj": "72f11de08413bf0c165b07a5b8a5210f3447b3ef7de818864b8545a88316024e"
       }
     },
     {
@@ -103,39 +103,39 @@
         "tools/generate_mmo_assets.py"
       ],
       "files": {
-        "Audio/MMO/ambient_arena.wav": "11702c05bd202ec17c6bc266195c38557222aa900adca7d59adbfed4d52a5830",
-        "Audio/MMO/ambient_dungeon.wav": "a8432af040d74c595a4d61d5a400aeda0a7b00d36708c29bc5471bed99b0daf7",
-        "Audio/MMO/ambient_town.wav": "c119e43106a1cafb228c9f22835438a720f056deb6e5217f1b506d2c7aca3af8",
-        "Audio/MMO/ambient_wilderness.wav": "6fbe4da21feb129755b2a68e0c77e4f39373aa4b5872bce1fa989c0ae2137997",
-        "Audio/MMO/boss_ability_warn.wav": "cdd3c6bf774d6d9e6b04a5f4186a7ec2afa8446a2daf9c0391fb8205a64c4217",
-        "Audio/MMO/boss_defeated.wav": "8ccada4e58dbfbfb8b9b439ba0705367a43070cfaeac94563abf8e6dcdcc954f",
-        "Audio/MMO/boss_phase_change.wav": "613f9f6dc9f9b1eb7d5ba31523a6d291882987333c2660e3b9e006bfd0cabdaf",
-        "Audio/MMO/boss_roar.wav": "3fdd695ebddfd62477a2e1b427f3e1b4f0c69f355555b50109fa3f16b2d2fbe0",
-        "Audio/MMO/combat_block.wav": "ad4e568224f556fffa772ac56f738ac3c967cc1dd87b74551758e5146bf357fe",
-        "Audio/MMO/combat_crit.wav": "0dcc063c14d6f748cfb58e975125247b223ff823ebfab464030fcadcc4b37277",
-        "Audio/MMO/combat_death.wav": "9d1d8af11db2f35c31007ff6e013bfefde8ac78ad4cdc20c7e2c458893a16bd8",
-        "Audio/MMO/combat_heal.wav": "606576277da1d9b47aab356d767063afed22959d431065a384fd4005916a9c51",
-        "Audio/MMO/combat_magic_cast.wav": "b520d1cb25fff8d615e793f7ae8afeba5e4e9e20021419f939a21c54b06d11c5",
-        "Audio/MMO/combat_respawn.wav": "afcc4f6029778a6af009968ff5908fd34d12655e61f239ec9c24de2ceb1365f5",
-        "Audio/MMO/combat_sword_hit.wav": "d2e470c993787bd3255362d231f2a0ff7f5026e93d119ef5e83584dc78f4c0e5",
-        "Audio/MMO/music_boss.wav": "7a0c52d1eca212d89d250e2f1d0fe14eb12920b44d662f391194cdea77452506",
-        "Audio/MMO/music_combat.wav": "d0c928dfb7482b698f65a444cc699f9e5126c15334488f5032059cd9126ac9e5",
-        "Audio/MMO/music_dungeon.wav": "be9b3c98f4ddd76e3d2c51285cb4b5fa8aa7a34513f59773cac11e37ec703273",
-        "Audio/MMO/music_town.wav": "989437bdd8ad35a84d19320be3d5019f83d5d7b027fc5f490a024ec103c055d6",
-        "Audio/MMO/music_victory.wav": "8ccada4e58dbfbfb8b9b439ba0705367a43070cfaeac94563abf8e6dcdcc954f",
-        "Audio/MMO/ui_achievement.wav": "c45d757b17160ebaad4ae2a88b12127d73f7a5b6fedd9e8031f768d607fda324",
-        "Audio/MMO/ui_chat_msg.wav": "55ebcf595aaa003de46d7f8e2ba8de89cb7c4c7337e2e2d95b682a273a4ddb7e",
-        "Audio/MMO/ui_craft_complete.wav": "b4210b565b1d37ecc1ca486912ecfe7c456d4777b1cc95201a8c79dc7bb009e0",
-        "Audio/MMO/ui_craft_start.wav": "162a06c02e9daa96277b775b0bc5e5817885d868c429d2746922706fb08fb714",
-        "Audio/MMO/ui_equip.wav": "b09cc21d0f10ad46e728443607ffa5c7ffbc9f0a87f3f190bdfc53d8ca220a2e",
-        "Audio/MMO/ui_error.wav": "8b4ca4dd6ab9c6e520472560ff48afb66536b993cb69639ea3a1603c3cde881a",
-        "Audio/MMO/ui_inventory_open.wav": "ed058a4d4fda5a2ca30af91b13849237cc819ab7a9c76e9b49d9e088899cf6d0",
-        "Audio/MMO/ui_levelup.wav": "513432b3d8c1aaa284e0d130f49b8f27fac50db1ca0f7c281e1cec5e28c64085",
-        "Audio/MMO/ui_login.wav": "c45d757b17160ebaad4ae2a88b12127d73f7a5b6fedd9e8031f768d607fda324",
-        "Audio/MMO/ui_quest_complete.wav": "94684314c34baa33facee9fdf396e46fb36bccec9767bce99e33d1af177cc7ad",
-        "Audio/MMO/ui_success.wav": "c9fa27c1d631b0367427f9d0706a102b3b32c26712e572368ca68590930ec858",
-        "Audio/MMO/ui_trade_complete.wav": "e3264c3bb6c075d5e7a54ac6617295a4577c2fae604acc386c686bb19c4a3f14",
-        "MMO/asset_manifest.json": "603e6c0c3c3af5d1e6bda1ce2426a74e4dd45d3ae4fd67362792382e29fbe37d",
+        "Audio/MMO/ambient_arena.wav": "4bea6a2c67afcc8a94fa14c5859bbfd6bf6a69d8cdbc4ab18be6b48f6e82bf21",
+        "Audio/MMO/ambient_dungeon.wav": "971d4a73991e988d3ffb6961c6892cb5b58a2a8c3a57e82235f8d2c33a52a2b9",
+        "Audio/MMO/ambient_town.wav": "5d094b49a938ae601e7703f6797e323baf588fe6bb8e0dd7ece2d5b735d77463",
+        "Audio/MMO/ambient_wilderness.wav": "2bbdfe0cdcebdff9d5e6ead2601795f986591f72dc554eedd1fd44d0f65d611b",
+        "Audio/MMO/boss_ability_warn.wav": "29d0f2d92e08befe512acdd335dc99025c297962ec0a8670cd7814747d150c90",
+        "Audio/MMO/boss_defeated.wav": "d3fcd1ca64ef5f91df1e2a1b6a0739e956e5e4cfaa6de709abc772f148afb3da",
+        "Audio/MMO/boss_phase_change.wav": "ce378f8d03d231b826826f2e3d224ac31b591442c24e5c60e64078d6dd05b6f8",
+        "Audio/MMO/boss_roar.wav": "00fb1b42e11852eb7ac49ce412d72892172d31b50f422bec1960bb5e0256872c",
+        "Audio/MMO/combat_block.wav": "6a00f38fb7077e31b1c82dc81c6d5b8a29b753545021735c9261341082ea0255",
+        "Audio/MMO/combat_crit.wav": "2be0c3980c0de33981d0eda45a28d3deabfdb2ecccefa842c87b6c76d7dd3334",
+        "Audio/MMO/combat_death.wav": "385c3b34cdeb69faf4fc29961f3a2d0fbda09e790f9b70037e5e9053c6161323",
+        "Audio/MMO/combat_heal.wav": "6956776d8fb0ede703afa2795c0a54615bf4e2a8ccc7ad0191a5e4291abad64e",
+        "Audio/MMO/combat_magic_cast.wav": "f0baff9a4c5f55e2d79473c227ff2f96261d46efd70f47cb3d9336ab84375475",
+        "Audio/MMO/combat_respawn.wav": "31ef78f2b276ed6f30d16de394281e85fa24572e6876d64c500d0adfb5ddf4da",
+        "Audio/MMO/combat_sword_hit.wav": "25ead92dde5121c80076addac802070ec37c15295c810fa6384a107eadaa4bc8",
+        "Audio/MMO/music_boss.wav": "73e242ab7fef6a3437c967bb1a88a012d45b6439543726ce4d778b2c358bffd7",
+        "Audio/MMO/music_combat.wav": "7981caf746dd20494f23a523e39d6b9f20797bb0c3f8bcaadc8e0f686ff2e45f",
+        "Audio/MMO/music_dungeon.wav": "9c554d05eeb8efd499e2834c5804701a044b6309f7dfa3719c573bf19efded85",
+        "Audio/MMO/music_town.wav": "5ca70c61b068d48abe515ca7349f98443185a9f175edc0d61701126ed08d21d0",
+        "Audio/MMO/music_victory.wav": "2240b3e44aef9a60e8d7a4ef30ea8b2cdbb3c8401c1aa5104a036f93220fdfbd",
+        "Audio/MMO/ui_achievement.wav": "f0cf01a5fad0835fe711c92ecacffeb6bba2ed04fe5fd06171bc74b74dfdb2c8",
+        "Audio/MMO/ui_chat_msg.wav": "0904e3185c9af69761a8a2ee2050222e8504e22c23fcb0d0d8bf89dd1347385b",
+        "Audio/MMO/ui_craft_complete.wav": "d93208e11cbf557b1ce44ccab7c853b90045a548e1798796287a84ef6e879b2b",
+        "Audio/MMO/ui_craft_start.wav": "3ac635d8e6b54e79bdc69580b50e9bbfa217f42cef3afd959524ef4b03075ad6",
+        "Audio/MMO/ui_equip.wav": "3a5272aee01fea19a35daf13daae8b64a69919a62684470a4daaad2019292b87",
+        "Audio/MMO/ui_error.wav": "dc50d5a73dda53acecf7c03cdb460ac73ef339f1964603d5c4698339f44b52c3",
+        "Audio/MMO/ui_inventory_open.wav": "2a9cc33d08294bfe0a5f0af1f83c1b69fb04390746fa3cf3f12abd62b92f1eb3",
+        "Audio/MMO/ui_levelup.wav": "19b649b746fb53aacc40fa6516470256fe2c3b6210bc42e12a9a40ef734616fe",
+        "Audio/MMO/ui_login.wav": "f0ef37a2a343be679389b53801bb17ba2e42dc2bde0c2cd9288191bea737f5e6",
+        "Audio/MMO/ui_quest_complete.wav": "b4384e01c589f82c6ba42d5268bc660319b0c4bfff1066e3d977c9e07bf6b2ac",
+        "Audio/MMO/ui_success.wav": "f1e9ecd9f1339c6c2c6cc74581a30df6b6fc370de9f1aee0c76026ac1059ee78",
+        "Audio/MMO/ui_trade_complete.wav": "23dfd243c9074605b26ec3711e4936ff58d5b95e740849437f07a091c8c410c4",
+        "MMO/asset_manifest.json": "e93d4e1f6fe9c2da03243890cb6fdee5e1bf8f12cca45665eb7ef2b4cd113789",
         "Textures/MMO/UI/bar_bg.png": "89411d6954cb45196d14d701bfdb1ffa2f9f7ecbd1444dec0793b20ec1826c96",
         "Textures/MMO/UI/button_hover.png": "76b9b2d62c2fda6007da2771c6f4bd14815c4319ab9387dc8bd388fcb2dedae7",
         "Textures/MMO/UI/button_normal.png": "5c01b83477935073577aaaef05fb0cf9f67f9403e2b4cd0de63ffd31a61b0b98",
@@ -166,18 +166,18 @@
         "Textures/MMO/UI/stamina_bar.png": "5b9a4670e6d01067dd260107631b09df26f5137be64e5b5e0531232141a92cc6",
         "Textures/MMO/UI/tooltip_bg.png": "4eecfac37dc1fab704e77d470508e92e87e439c1027a2cbc81dc4d3b6bd7db1f",
         "Textures/MMO/UI/xp_bar.png": "0c41c911046d3237b80a1e3690c97259098a1f5f16410958b050e2aab8ca22c8",
-        "Textures/MMO/cobblestone_diffuse.png": "65ed2681f31695d6d476e54cc121252816f629a6e2834520b7a9e1054ab5d2fc",
-        "Textures/MMO/cobblestone_normal.png": "896d5608bccc40827fd84c5444d64080cccc93ea42487fd521644d854a48311a",
-        "Textures/MMO/dungeon_stone_diffuse.png": "93c1f4ff7275ce25f6267078e5e9cdafa782fcd8b33d86f26d5d1321761e7a19",
-        "Textures/MMO/dungeon_stone_normal.png": "896d5608bccc40827fd84c5444d64080cccc93ea42487fd521644d854a48311a",
-        "Textures/MMO/fabric_diffuse.png": "0158dae06c3330c04a3201de94b4f7fb8e3fe821d7114ab004e5f9b228dace1a",
-        "Textures/MMO/foliage_diffuse.png": "6317542424d56644436084311192ffc1bcc62d7a751bacb940c0e3bfe7652869",
-        "Textures/MMO/npc_guard_diffuse.png": "edbbd1ead695c99e4398f2c07a99282024dbc9be22a881753bf8a4fd7a84ce77",
-        "Textures/MMO/stone_diffuse.png": "5a6879c8c8b01a63581461b8532271433400fe10d92a0bb750fc86324247ae9c",
-        "Textures/MMO/stone_normal.png": "896d5608bccc40827fd84c5444d64080cccc93ea42487fd521644d854a48311a",
-        "Textures/Terrain/grass_diffuse.png": "550711ab372d7e41ff4825023b06c9900c164a55ad2e3a7cb08173165704aeaa",
-        "Textures/Terrain/rock_diffuse.png": "54b0b1985da3638fedb4b5f00002433822cae063faa40482cfdd97c3e5e99124",
-        "Textures/Terrain/sand_diffuse.png": "61767790478a6090d57bc770a15b0d870b5d0123273e03d2e8a93ad88efb3101"
+        "Textures/MMO/cobblestone_diffuse.png": "6ee522d8405334c9b38cf24fae25542693fa9a9cd3d4423fb527919c1c0f811e",
+        "Textures/MMO/cobblestone_normal.png": "6cf0abb94fa3c654b7f0a959989cfe691ee13ffb9609f31aa7fc03eb591041f6",
+        "Textures/MMO/dungeon_stone_diffuse.png": "e235fbfaf1a39fead1f8b39c3a3c8134c31d396d9ea5e2ef35944599f86f97e9",
+        "Textures/MMO/dungeon_stone_normal.png": "4290e76073c08126561ebb0d3bac2454396932abe8df469ed91686b75d7e584b",
+        "Textures/MMO/fabric_diffuse.png": "610c5cfed355c8837df047b95dee8a584be86200704c8c8df332f99c700e514a",
+        "Textures/MMO/foliage_diffuse.png": "8a8c49eb956ec54a7e6996f97a421c55971ace7b637c99b6572d1663971b2006",
+        "Textures/MMO/npc_guard_diffuse.png": "d3160070a5e0f5a86d018716e847eadba327c9786d4eee3a859e3c20d42c2c99",
+        "Textures/MMO/stone_diffuse.png": "014a9d119ab73ac71e6606162fc7f44915a0f3200fcaa3a7569ae3395d668a2e",
+        "Textures/MMO/stone_normal.png": "772d4dc53a621610ebf03dd59a05afdb2b66c54b88eff14969c8fbf449e19bfa",
+        "Textures/Terrain/grass_diffuse.png": "2f14dc4ec894904db8d405b11c035c9ffff7d9e8b49642ec9bf138090e251016",
+        "Textures/Terrain/rock_diffuse.png": "1d8e6454403d8fe2918cfd29e399b4b6f53181bb12bdd7f4c461853db87b924d",
+        "Textures/Terrain/sand_diffuse.png": "aa5ceada51fe16eab46726a5740b4ddf6984b9049169c0657665cf20fb5c3e68"
       }
     },
     {
@@ -196,6 +196,36 @@
           "format": "blender-provenance"
         }
       ]
+    },
+    {
+      "id": "showcase-meridian",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.",
+      "evidence": [
+        "Art/Blender/SparkGame/Meridian/provenance.json",
+        "Art/Blender/SparkGame/Meridian/meridian.blend",
+        "Art/Blender/SparkGame/Meridian/author.py",
+        "Art/Blender/SparkGame/Meridian/actors.py",
+        "Art/Blender/SparkGame/Meridian/court.py",
+        "Art/Blender/SparkGame/Meridian/export_meridian.py",
+        "Art/Blender/SparkGame/Meridian/skyline.py",
+        "Art/Blender/SparkGame/Meridian/surface.py",
+        "Art/Blender/SparkGame/Meridian/workshop.py",
+        "Art/Blender/StarterTemplates/author_io.py",
+        "LICENSE"
+      ],
+      "records": [
+        {
+          "path": "Art/Blender/SparkGame/Meridian/provenance.json",
+          "format": "blender-provenance"
+        }
+      ],
+      "files": {
+        "Materials/Showcase/Meridian/celestial.json": "5c3f8317ed08136ce04ad072599a50dac4256fe7fcaa6961fa91993ce2a6a429",
+        "Materials/Showcase/Meridian/map.json": "5459ee99359060266dea1ace18221513c0578097e4df8dad6e99119038c35cca",
+        "Textures/Showcase/Meridian/celestial.png": "fa29064bc17a70f479266b02ad1ffcbf39884afb355f0e09140f92140730efcd",
+        "Textures/Showcase/Meridian/map.png": "4e87c1d87502a770a504b3edd8f59da74673b7a85d61c476829e902dedf0be87"
+      }
     },
     {
       "id": "showcase-blender-kit",
@@ -240,6 +270,58 @@
       ]
     },
     {
+      "id": "fps-volt",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json",
+      "evidence": [
+        "Art/Blender/SparkGameFPS/Volt/provenance.json",
+        "Art/Blender/SparkGameFPS/Volt/Volt.blend",
+        "Art/Blender/SparkGameFPS/Volt/author_volt.py",
+        "LICENSE"
+      ],
+      "records": [
+        {
+          "path": "Art/Blender/SparkGameFPS/Volt/provenance.json",
+          "format": "blender-provenance"
+        }
+      ]
+    },
+    {
+      "id": "mmo-shardhaven",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Shardhaven sky port, courier, guild costumes and world-space artwork for SparkGameMMO, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameMMO/Shardhaven/provenance.json.",
+      "evidence": [
+        "Art/Blender/SparkGameMMO/Shardhaven/provenance.json",
+        "Art/Blender/SparkGameMMO/Shardhaven/shardhaven.blend",
+        "Art/Blender/SparkGameMMO/Shardhaven/author.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/courier.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/cutter.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/exchange.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/export_shardhaven.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/horizon.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/regatta.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/surface.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/workshop.py",
+        "Art/Blender/StarterTemplates/author_io.py",
+        "LICENSE"
+      ],
+      "records": [
+        {
+          "path": "Art/Blender/SparkGameMMO/Shardhaven/provenance.json",
+          "format": "blender-provenance"
+        }
+      ],
+      "files": {
+        "Materials/MMO/Shardhaven/apricot_sky.json": "91b6dfc3dcfb2c218f1b71ac16353cd2e6fdcfa12707cc3acd0d16af87eb5323",
+        "Materials/MMO/Shardhaven/meadow.json": "86d872d80edf9652756cc85e16f45af3a82de5083bffa6bb23ae1001d92f1922",
+        "Materials/MMO/Shardhaven/plaza.json": "faf8c9a6c746ff8554b652d94e6997a58358d381b8527b8612c37e49b3927344",
+        "Textures/MMO/Shardhaven/apricot_sky.png": "f9c6602cb83ff6ad6379b583246039487edb9ea0f33ad6a77e40da8be33d5365",
+        "Textures/MMO/Shardhaven/meadow.png": "ee9a94adfa1b6ae13471778348787c4d7dd521fc098fe96672a6c5dca3d09a27",
+        "Textures/MMO/Shardhaven/plaza.png": "55162fe39bfa8df7ea982010952228a8e2fb8e440859fd85ba8ab3b62819edbb",
+        "Textures/MMO/Shardhaven/plaza_n.png": "2dd6ede8c9429cb790af0ddd2cd820f370dbb36f31634d16d3bc4678c0aa3b1c"
+      }
+    },
+    {
       "id": "mmo-blender-kit",
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMO/mmo_kit.blend via tools/blender/author_mmo_kit.py; hash-bound by Art/Blender/SparkGameMMO/provenance.json",
@@ -282,6 +364,55 @@
       ]
     },
     {
+      "id": "mmofps-relay",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Dawn Relay art for SparkGameMMOFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameMMOFPS/Relay/provenance.json",
+      "evidence": [
+        "Art/Blender/SparkGameMMOFPS/Relay/provenance.json",
+        "Art/Blender/SparkGameMMOFPS/Relay/Relay.blend",
+        "Art/Blender/SparkGameMMOFPS/Relay/author_relay.py",
+        "LICENSE"
+      ],
+      "records": [
+        {
+          "path": "Art/Blender/SparkGameMMOFPS/Relay/provenance.json",
+          "format": "blender-provenance"
+        }
+      ]
+    },
+    {
+      "id": "openworld-highmere",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Highmere alpine trails, surveyor, articulated deer, dawn sky, riverbank and terrain for SparkGameOpenWorld, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameOpenWorld/Highmere/provenance.json.",
+      "evidence": [
+        "Art/Blender/SparkGameOpenWorld/Highmere/provenance.json",
+        "Art/Blender/SparkGameOpenWorld/Highmere/highmere.blend",
+        "Art/Blender/SparkGameOpenWorld/Highmere/author.py",
+        "Art/Blender/SparkGameOpenWorld/Highmere/actors.py",
+        "Art/Blender/SparkGameOpenWorld/Highmere/export_highmere.py",
+        "Art/Blender/SparkGameOpenWorld/Highmere/lowlands.py",
+        "Art/Blender/SparkGameOpenWorld/Highmere/skyline.py",
+        "Art/Blender/SparkGameOpenWorld/Highmere/surface.py",
+        "Art/Blender/SparkGameOpenWorld/Highmere/workshop.py",
+        "Art/Blender/StarterTemplates/author_io.py",
+        "LICENSE"
+      ],
+      "records": [
+        {
+          "path": "Art/Blender/SparkGameOpenWorld/Highmere/provenance.json",
+          "format": "blender-provenance"
+        }
+      ],
+      "files": {
+        "Materials/OpenWorld/Highmere/dawn.json": "21a7acb8e0cda52b442a910b5cd6d460eb6bfdccd2a5bbbdd9526c6260e9daa7",
+        "Materials/OpenWorld/Highmere/roadbed.json": "8672c0dfa2a9d1d612c79a823093c18839d844a7c55428d7823c0922ca0ed97c",
+        "Materials/OpenWorld/Highmere/watershed.json": "7ad7e3e069f470e5f29f1c0a5c2187c7293e95b3baf4906aced9385cc256c92c",
+        "Textures/OpenWorld/Highmere/dawn.png": "e908e5878c2ba1d95ca9ed032c4f65e541524f918453a7d9b6fa32c064b6a6ea",
+        "Textures/OpenWorld/Highmere/roadbed.png": "2a9a4be960961c205128bf8e9a5c47d99249450cbb27ab29eb1e9a56894af0b8",
+        "Textures/OpenWorld/Highmere/watershed.png": "7716353bcad29346e5b569b51ec9578c630fdb1e4cdad2a20cd441b2fd47dc4f"
+      }
+    },
+    {
       "id": "openworld-blender-kit",
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameOpenWorld/openworld_kit.blend via tools/blender/author_openworld_kit.py; hash-bound by Art/Blender/SparkGameOpenWorld/provenance.json",
@@ -301,6 +432,43 @@
       "prefixes": [
         "Models/OpenWorld/Kit/"
       ]
+    },
+    {
+      "id": "rpg-oakhollow",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.",
+      "evidence": [
+        "Art/Blender/SparkGameRPG/Oakhollow/provenance.json",
+        "Art/Blender/SparkGameRPG/Oakhollow/oakhollow.blend",
+        "Art/Blender/SparkGameRPG/Oakhollow/author.py",
+        "Art/Blender/SparkGameRPG/Oakhollow/companions.py",
+        "Art/Blender/SparkGameRPG/Oakhollow/export_oakhollow.py",
+        "Art/Blender/SparkGameRPG/Oakhollow/frontier.py",
+        "Art/Blender/SparkGameRPG/Oakhollow/projection.py",
+        "Art/Blender/SparkGameRPG/Oakhollow/skies.py",
+        "Art/Blender/SparkGameRPG/Oakhollow/surface.py",
+        "Art/Blender/SparkGameRPG/Oakhollow/town.py",
+        "Art/Blender/SparkGameRPG/Oakhollow/workshop.py",
+        "Art/Blender/StarterTemplates/author_io.py",
+        "LICENSE"
+      ],
+      "records": [
+        {
+          "path": "Art/Blender/SparkGameRPG/Oakhollow/provenance.json",
+          "format": "blender-provenance"
+        }
+      ],
+      "files": {
+        "Materials/RPG/Oakhollow/ashlar.json": "dfa9325b02672be03e145dca986eaff7115782208a7c2923242e976b5f7d15a8",
+        "Materials/RPG/Oakhollow/honey_sky.json": "5f4a2c5558ef4f028990f2520c2a03f85e5036d81a105aa0b3ee96152ed3920b",
+        "Materials/RPG/Oakhollow/meadow.json": "a5010dec331550a70d0c90372a84b7bc6a4cb9c705d3316251a00a0a5f58804d",
+        "Materials/RPG/Oakhollow/square.json": "b9dd37afa8b69c15a3307873dc015f4b70f7fb98e8ed962a79f0ecb55d2446ea",
+        "Textures/RPG/Oakhollow/ashlar.png": "56386bdf6389bdb5d9a68e8295cc234aa54db6be738ed694395f28090e736e75",
+        "Textures/RPG/Oakhollow/honey_sky.png": "8b40f538f5a1c8cf7738f29b690e695bb6fe97ec87d11de780d9c4e22ddb01ab",
+        "Textures/RPG/Oakhollow/meadow.png": "ec2c6d7ff86ba010d68439870b62f4c2197970cd79b84af6b8914608abfee8f6",
+        "Textures/RPG/Oakhollow/square.png": "f6c8547fa259519e5f74a515998aaf5a3a3099372e06c30c5cc7d0d325ab6650",
+        "Textures/RPG/Oakhollow/square_n.png": "391b32dd11aa8f118da71753f428d939dee19ca11e242c9157f0592caa8b75ce"
+      }
     },
     {
       "id": "rpg-blender-kit",
@@ -324,6 +492,29 @@
       ]
     },
     {
+      "id": "arpg-ashveil",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Ashveil sanctuary, paving, architectural vistas, lanterns and two decorative armor sets generated by tools/art/author_ashveil.py for SparkGameARPG. No external meshes, textures or fonts.",
+      "evidence": [
+        "tools/art/author_ashveil.py",
+        "LICENSE"
+      ],
+      "files": {
+        "Models/ARPG/Ashveil/ambulatory.mtl": "c482bf78ed104135ee83cebc0ec0e5f7036643ea73d6fc0b2a959c7d82c2c2e4",
+        "Models/ARPG/Ashveil/ambulatory.obj": "8016dc6be2c43e8cfde325bc46d7951c3ff15a54b73e011c9b11708709da2a24",
+        "Models/ARPG/Ashveil/eclipse.mtl": "438cd9f5d5262590cd27fed36fe065795c2004493bfa0a6a7203c709a526b45e",
+        "Models/ARPG/Ashveil/eclipse.obj": "777aaa037096807e3bd4219866d4b1023df0f414216f899ce9371035dccfcc6f",
+        "Models/ARPG/Ashveil/pavement.mtl": "0166561c02598ba3734ff23549c2bd7cbd50d9255899791e4b71e3a4ee76cb75",
+        "Models/ARPG/Ashveil/pavement.obj": "ad64a27b8a473bb6115fae03cfc64331a0e837814832fff00e29b385b55ad9ef",
+        "Models/ARPG/Ashveil/pilgrim.mtl": "877c3995799f37573301168172fd9471859c5f7d914e10c91ea4a4f9732db54f",
+        "Models/ARPG/Ashveil/pilgrim.obj": "d0845403e10ac12b871e7857449b3a60c7bfc8993031db976bec49735b32c2d1",
+        "Models/ARPG/Ashveil/pilgrims.mtl": "319cc00562663fb72628d2ccc517aa82a3c9b60e23c84f3cae5d77584303fbff",
+        "Models/ARPG/Ashveil/pilgrims.obj": "848dd11b749ab6feda69b526f655521d1017edda4f561dc5ebfcb38681f28d5d",
+        "Models/ARPG/Ashveil/warden.mtl": "d17d35962681961d08f44f2c874cf7d8eb5082e1e5fc6f2a0f207248fa22bb48",
+        "Models/ARPG/Ashveil/warden.obj": "e43e802571319523f80a51b1d4a1195b015c8d34153286c319bd29b703c7e21e"
+      }
+    },
+    {
       "id": "arpg-blender-kit",
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameARPG/arpg_kit.blend via tools/blender/author_arpg_kit.py; hash-bound by Art/Blender/SparkGameARPG/provenance.json",
@@ -345,6 +536,19 @@
       ]
     },
     {
+      "id": "rts-saltwind-basin",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original procedural Saltwind Basin terrain and material palette generated by tools/art/author_saltwind_basin.py with no external source assets. Both exports are hash-bound.",
+      "evidence": [
+        "tools/art/author_saltwind_basin.py",
+        "LICENSE"
+      ],
+      "files": {
+        "Models/RTS/Battlefield/saltwind_basin.mtl": "65a40444d1471e6a8ba6da5997c6c28417e6102628ed15eecf63d1f6ec8a6e21",
+        "Models/RTS/Battlefield/saltwind_basin.obj": "7e28d7c928abab1150802b61f9121d18f740f20a3c2c77f1b3b9da03a6d61759"
+      }
+    },
+    {
       "id": "rts-blender-kit",
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRTS/rts_kit.blend via tools/blender/author_rts_kit.py; hash-bound by Art/Blender/SparkGameRTS/provenance.json",
@@ -363,6 +567,55 @@
       ],
       "prefixes": [
         "Models/RTS/Kit/"
+      ]
+    },
+    {
+      "id": "racing-sunreach",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images.",
+      "evidence": [
+        "tools/art/author_sunreach.py",
+        "LICENSE"
+      ],
+      "files": {
+        "Models/Racing/Sunreach/crossover.mtl": "161f9feedf7ad66608195dd4a3f9aa253ea2b0666168dc3c33ecbb3aae60052f",
+        "Models/Racing/Sunreach/crossover.obj": "b356bc66761c901848305d1631f40f119b844ed12d626939bb632f7967d77a31",
+        "Models/Racing/Sunreach/daybreak.mtl": "821b7872c496438129856a174a7db48ca8e0f7a033a48531b8a2fd4370e7024d",
+        "Models/Racing/Sunreach/daybreak.obj": "872551bc4fba0f6534cc2e75e7dbebfd8523957576b5f387b223a9cb511d2557",
+        "Models/Racing/Sunreach/festival.mtl": "b99604792e357203e9d13d889bc3b750ea1c1d7c18690419f336bffec427dd59",
+        "Models/Racing/Sunreach/festival.obj": "6a8f87b5c0ce05e9b01abb23e5c9ae70186fe5f3732a4a007f0d80fb563dd482",
+        "Models/Racing/Sunreach/pass.mtl": "23417048c61808851d944e8d053693bb3f0cf800f04b55cf7bae956182fa1b3b",
+        "Models/Racing/Sunreach/pass.obj": "965794a4a5c56496fe67535bb39c8eaa4a5b0f4f73c7307bd09e34fe8fdfffab",
+        "Models/Racing/Sunreach/ridge.mtl": "6584c98fada0a7fcfc947500160fc756aa88cb5d8eb79a601a87880d92480780",
+        "Models/Racing/Sunreach/ridge.obj": "caaae83e3c5ff2a37431d4e7087fcdf6a8a6629d550eb197154cfd624b00c9e1",
+        "Models/Racing/Sunreach/summit.mtl": "b99604792e357203e9d13d889bc3b750ea1c1d7c18690419f336bffec427dd59",
+        "Models/Racing/Sunreach/summit.obj": "c674504a5384545b12f00a1744389c471d844ecf5ce5a3adbc6d3f5a244f3847",
+        "Models/Racing/Sunreach/sunreach.mtl": "2972409ed4728be514403428f5ed0a94c1d1fbdefffec76dfaae92b69b3eafb9",
+        "Models/Racing/Sunreach/sunreach.obj": "90b9ffda8653fadf8b2a2cdc85578a5b01a88353eb6b95be85e61f153bb4c2f5",
+        "Models/Racing/Sunreach/sunset.mtl": "f69a793639be7f258cde7ed7615471eb83b9a91518e88ecc0c923757023df938",
+        "Models/Racing/Sunreach/sunset.obj": "2efc42b2c2eb2771487dbe2d9b3280acf1b0bcf7727a6ab693b459c833196c01",
+        "Models/Racing/Sunreach/switchback.mtl": "6bda663a8254d1cb3a5e6e5334373e5282ee6100ad477906c71bc6f72d6845a6",
+        "Models/Racing/Sunreach/switchback.obj": "536cd6efdea6ada2d3177b93e4454727c9d2c619b4b9a222c821d2e5b2a3671e",
+        "Models/Racing/Sunreach/woodlands.mtl": "110f2aaede781cabe7f2bba1cf363dde4a16775d5b270216463a9cec18597002",
+        "Models/Racing/Sunreach/woodlands.obj": "c36679860844d6250f2efdab6a8bd64dbaa490d5c8912c53ff2538bd59a3c5fc",
+        "Textures/Racing/Sunreach/daybreak.png": "d5533092d78a543798748845c433ae828e9e68a92d65d1f38930e66b96ca8e67"
+      }
+    },
+    {
+      "id": "racing-vesper",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Vesper 13 playable racing car and canopy generated in Blender 5.2.1 LTS, recorded in Art/Blender/SparkGameRacing/Vesper/provenance.json",
+      "evidence": [
+        "Art/Blender/SparkGameRacing/Vesper/provenance.json",
+        "Art/Blender/SparkGameRacing/Vesper/Vesper13.blend",
+        "tools/blender/author_vesper.py",
+        "LICENSE"
+      ],
+      "records": [
+        {
+          "path": "Art/Blender/SparkGameRacing/Vesper/provenance.json",
+          "format": "blender-provenance"
+        }
       ]
     },
     {
@@ -408,6 +661,50 @@
       ]
     },
     {
+      "id": "platformer-quay",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json",
+      "evidence": [
+        "Art/Blender/SparkGamePlatformer/Quay/provenance.json",
+        "Art/Blender/SparkGamePlatformer/Quay/Quay.blend",
+        "Art/Blender/SparkGamePlatformer/Quay/author_platformer_quay.py",
+        "LICENSE"
+      ],
+      "records": [
+        {
+          "path": "Art/Blender/SparkGamePlatformer/Quay/provenance.json",
+          "format": "blender-provenance"
+        }
+      ]
+    },
+    {
+      "id": "visualscript-copperline",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts.",
+      "evidence": [
+        "tools/art/author_copperline.py",
+        "LICENSE"
+      ],
+      "files": {
+        "Models/VisualScript/Copperline/casting.mtl": "272fa43d3e766b0cde889c51b64f22de3262194103e162a654bbd7c3fb8b22f2",
+        "Models/VisualScript/Copperline/casting.obj": "765baaa25c8a6a01a3bdfbe0f59d232542d7a664ca98ae19cbcc267d8bf81314",
+        "Models/VisualScript/Copperline/contact.mtl": "3a77bcf9442beb9940f6faac6792565ea11db981d4d948df9b8791e5c865b07f",
+        "Models/VisualScript/Copperline/contact.obj": "8f1f37b0e7bdda6bd1b954b729e10d34bd8ca1100cad3b8dbebed26f7aeb2f95",
+        "Models/VisualScript/Copperline/courier.mtl": "9eb39c781fd35baba8d1ebae4062d40ab161d5a4040283fd2db61a52684dcfbe",
+        "Models/VisualScript/Copperline/courier.obj": "dc47a17c289a61873fce70d53c28dcab118ec9b23b742edd59a8f5318b31b341",
+        "Models/VisualScript/Copperline/fieldkit.mtl": "f718e3a5fd43fd9c8d69f29c6bc6899c73ea655a51e816d7590587352c241408",
+        "Models/VisualScript/Copperline/fieldkit.obj": "c69e9644a1df40c16588015b2c9d142acc61628b133dd6f926099f8a74ffb93f",
+        "Models/VisualScript/Copperline/gantries.mtl": "0b0c765389a9b98b07572d1efe296ef15799daf383dc8054e6f9f0557565c5c8",
+        "Models/VisualScript/Copperline/gantries.obj": "bd00b2bc24b364e40a9bcd8896e491f662a0d26a12b8f7d9c3acf452ae223b0c",
+        "Models/VisualScript/Copperline/motherboard.mtl": "34b6f2f29e80c30847cc7c7d1859622e8aa50ba1b5f1276fd568cc451deed86b",
+        "Models/VisualScript/Copperline/motherboard.obj": "a5fda06733e6f39f1e04acdd67a19ab9ee86d8eb50c4d6ffa3ab7798506eda93",
+        "Models/VisualScript/Copperline/sentry.mtl": "8c7cdcfa0287faa3911b119230658b3281938000b071c14fc3e014bf34251a54",
+        "Models/VisualScript/Copperline/sentry.obj": "e81df37aabe3141ff9e8236ba25ac7bfa015c97263ae2a6aa54714460e3f24b7",
+        "Models/VisualScript/Copperline/token.mtl": "c65a2120bb722f095721a29bf97f279030b6055da1a5cf70f0b58866354ef71c",
+        "Models/VisualScript/Copperline/token.obj": "f1d03eab239f227e60d2b1671a334927a6dbb5462209a86e49002395110aaf28"
+      }
+    },
+    {
       "id": "visualscript-blender-kit",
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameVisualScript/visualscript_kit.blend via tools/blender/author_visualscript_kit.py; hash-bound by Art/Blender/SparkGameVisualScript/provenance.json",
@@ -437,29 +734,94 @@
         "Tests/Tools/test_module_music.py"
       ],
       "files": {
-        "Audio/Platformer/Music/boss_theme.wav": "a9900471e8d68262e22ca2dd2a1844bd60dc116565aa28e6906bcd8585031492",
-        "Audio/Platformer/Music/game_over.wav": "db0a9ba1c5fbf027914e657b27f60bb3374ac45228891d6b93d3823b9f8566a3",
-        "Audio/Platformer/Music/victory_jingle.wav": "18c841f60feb4c65dc816691b5fa0d2a2a91fddd3ef51fe7b1794959bf2d7127",
-        "Audio/Platformer/Music/world_1_theme.wav": "606b0b90442b58af9a4a910887d2b383d0e545fdfdf0f505ad04509a3260bf04",
-        "Audio/Platformer/Music/world_2_theme.wav": "b467102729977188688ca7ec60cbead55c55d97e46fe3fe0eda98fb690908f76",
-        "Audio/RPG/Music/rpg_boss.wav": "a9fa0b9478fe9378b585360c43fcbe9551faf47db69dca2843ad3250fec5fb0d",
-        "Audio/RPG/Music/rpg_dungeon.wav": "4394267ac3ef463ab3d0236f40866dfebd4b5d3aad06466d812ace0539863f04",
-        "Audio/RPG/Music/rpg_forest.wav": "b904a8b4bd8499ed928835e37b99d27df560815d6d194413ac39c8116f0e64d9",
-        "Audio/RPG/Music/rpg_victory.wav": "4124febe99eb7cad11ab606a46ab3bf88ec6f08078c88f05ebb227366aeae17a",
-        "Audio/RPG/Music/rpg_village.wav": "96fb78264a83a0995ca78bbe301690a0343a0972724c241a36e4ff26cea88d90",
-        "Audio/Racing/Music/countdown.wav": "c785f237c41d9e0d0ef2026b0aa1af1d664cdd8eccee6a8a2cfe945653f97fe5",
-        "Audio/Racing/Music/defeat.wav": "0bcf4ad192abb02a1302619cec790ce9e79ecec203daadd2b7bd61c9076d1de8",
-        "Audio/Racing/Music/final_lap.wav": "d49a2cf098b887469422b5842474d77bc97446b9bfa6ac8c8d189d3ff02c9483",
-        "Audio/Racing/Music/race_track_01.wav": "bee2006b451485f539174c33b72b411ceb1aba817ce992aeaada1eda02253187",
-        "Audio/Racing/Music/race_track_02.wav": "d99d00b74b44fd367e0613adc325a60688850ac41b36595065beb6671b231131",
-        "Audio/Racing/Music/racing_menu.wav": "dc086221aa1aa307da52a38f900256dcad2ed6212772a896dfa33cffcab1b502",
-        "Audio/Racing/Music/victory.wav": "03d61e9f62aa1e826083c86215ea3b1ef3429dadfc7ea2c298e392f8ac2cc888",
-        "Audio/RTS/Music/battle_music.wav": "33f704264b4ed14a8771ef185b21b77f93d9c2bc1fbf84ad44674ad79d24dd48",
-        "Audio/RTS/Music/defeat.wav": "d235ffac459c7167c58ee88972afa87fcb421baf61df3a36852a5cbe94c32bd5",
-        "Audio/RTS/Music/faction_1_theme.wav": "eb55a1e0047a3b057c5e2505a48b44ffd6e613bcdda829ecf50d4e2353fcf332",
-        "Audio/RTS/Music/faction_2_theme.wav": "d696b9ce18ea5ead5ec1f596b9df7f8052b7523eacfaa9525d5f83979425cb6c",
-        "Audio/RTS/Music/faction_3_theme.wav": "103abb57c61715da4242ffc6ad2296418eef8ff3b802927eacc59b4b4a129c01",
-        "Audio/RTS/Music/victory.wav": "d302acf73dedbc09c84d1df21c9b3776e3db3b8653616bdf7a03c403fcd69606"
+        "Audio/Platformer/Music/boss_theme.wav": "574d692a382171d8b517730165ec843075244eeaed613ee741095cc2568d0b4c",
+        "Audio/Platformer/Music/game_over.wav": "3dd755df216f4fc3a2a71b6fc0bd952730e09abab4d3f37ea26da13916a9e24e",
+        "Audio/Platformer/Music/victory_jingle.wav": "19e15d1282fcd58101a5c72692944fd9fc09badecc268517958d27eac23c86be",
+        "Audio/Platformer/Music/world_1_theme.wav": "ae5afba4a7b3a41c18b057f90d203be0e4d09087be8f59eaf19531d020b6dec4",
+        "Audio/Platformer/Music/world_2_theme.wav": "795eb0db1a663f0fd24b4a5751741fa323542c804d7346ec34aea37f827d3291",
+        "Audio/RPG/Music/rpg_boss.wav": "c5c1a1c65cf902ae1a40a69356b639dcca2ce7e8fbbcc7eec958a25b029a88f3",
+        "Audio/RPG/Music/rpg_dungeon.wav": "cdb9a0780acc9b00664cbe111069103bc8e072991f9ad810594af8bc8dab9be4",
+        "Audio/RPG/Music/rpg_forest.wav": "486ab2c98015de693595b523dd1cfbeae2df092eb402fae5e2f4cf087ce9bfd7",
+        "Audio/RPG/Music/rpg_victory.wav": "f7191d14d41f42429684e9894cbfe11fffd8b5f494aae3d6ea357d7244dea35c",
+        "Audio/RPG/Music/rpg_village.wav": "5a23d844f788aff4ea400896daf8a8989831d5c613dc558cc7fa545e6ad24cfb",
+        "Audio/RTS/Music/battle_music.wav": "c995c33eccbb7d66c80000e2577efca85e7605e40ffe1e23f0812c17a7aa04be",
+        "Audio/RTS/Music/defeat.wav": "ebe57c25fe075c656cf86442e85a3327577633b65d8e4759097618ee3baa5edb",
+        "Audio/RTS/Music/faction_1_theme.wav": "078df7ac626e1c4e91b92ed3fb0de1a0015c0dc6f719779e5d5d4a55e62f1da0",
+        "Audio/RTS/Music/faction_2_theme.wav": "8fc22eba6164a3e0e1b645cfca0c5c4fefc1c27eb26a893a8b699408253fcc97",
+        "Audio/RTS/Music/faction_3_theme.wav": "c5da8f1397b9ef196bd8107302b9b0384f45ec22fe335a74621cda76e38d0cb7",
+        "Audio/RTS/Music/victory.wav": "e86fb96eabd3d5906a443519e573f6138b01c2a8d6c3a340c08cab541b6150bc",
+        "Audio/Racing/Music/countdown.wav": "a7b4492828f45bedf14463d829828d0ac75823d7dea127f5e21b63b4ca709250",
+        "Audio/Racing/Music/defeat.wav": "718dbaa319a862609066312610b15419095f12c4129c24dd843b2b4e60b908a3",
+        "Audio/Racing/Music/final_lap.wav": "6dda32692f4ba0663f97a30b4649cbdb22f61e9f69fedbc45bb30240b57ad88e",
+        "Audio/Racing/Music/race_track_01.wav": "5c67ff9c21abbcc533dd733f59eab742915dee26fa0ca0439a6f482bd02c2ad7",
+        "Audio/Racing/Music/race_track_02.wav": "6cb62e93967bdb717165d0fabbf01495d7a90e55269cd317ab8ebe07e1659f04",
+        "Audio/Racing/Music/racing_menu.wav": "521c6b953b1ec94cef4dc018b5f63944cc0a49d4eb65184b275f67dd8502a603",
+        "Audio/Racing/Music/victory.wav": "21bd325e23bfe92da5fd3df5f38dbd85a42b643198aecd2deeb9f0a2d16e818f",
+        "Audio/Showcase/blank_3d.wav": "e403aac8e08dfe3abcb5febadddd6f372fc4c5b5e053b723299d06d9d81368ba",
+        "Audio/Showcase/empty_project.wav": "6bcf5ccb71d48e270562ae79f5d0e985945a017fb73fc39e85ac28a58aaabd75",
+        "Audio/Showcase/fps_starter.wav": "d4ec3c471278dc74716e707879dd924cf477b75097c07e58e5a71d4ddb25f1db",
+        "Audio/Showcase/mmo_starter.wav": "6ef826a65a6fcc9882ffdb1cdc7c65b51d3969f87ed140b08f2695ba4c80c9df",
+        "Audio/Showcase/multiplayer_arena.wav": "da639cdfc50efd54c5fd87c7ee6ecbe781e1079bb56c0bb4d08cfd8917bf9028",
+        "Audio/Showcase/platformer_kit.wav": "219a7d8ac5ee29603b0e51790efa43f7ddb95da8e0a24c5463bf3047f35eb0ac",
+        "Audio/Showcase/rpg_starter.wav": "56ad60d51e93cbcfb545169ede2a8781d0dd01a5414f7ca6905d5c1dc59a0cd0",
+        "Audio/Showcase/third_person_starter.wav": "644990c1ef52a1188e9727022087d17f675d5965afb80ab5a9e1a918ca29cfca",
+        "Audio/Showcase/top_down_starter.wav": "96aff37f249cfc8caaa847e713f04c3ffa1fbc2ff4fd464f3a8c58db4d35ea31"
+      }
+    },
+    {
+      "id": "wave11-pbr-showcase-generator",
+      "license": "CC0-1.0",
+      "provenance": "Repository-original procedural PBR textures and material JSON definitions emitted by tools/pbr/generate_showcase.py via tools/generate_default_assets.py (CC0-1.0); bytes reproduce deterministically and are hash-bound",
+      "evidence": [
+        "tools/pbr/generate_showcase.py",
+        "tools/generate_default_assets.py"
+      ],
+      "files": {
+        "Materials/arcane_runed_basalt.json": "7a445687c94a66c693c397d00e58e63c7cf9f45980a45b73ace87369c1d44325",
+        "Materials/forged_trim_bronze.json": "9a6799d71b453a505bb2132c87844a68ef626b1fe000c793e9a6ca7670d869c0",
+        "Materials/frontier_timber_plank.json": "eb1c2bbf9d866240a5b5a963444697f75f97e5aa9b598432b139f9560263627a",
+        "Materials/racing_asphalt_curb.json": "41acf110ca25bb46030931d3f033f231770a56aaf5f7baa9c69640d42c64a3d9",
+        "Materials/tactical_carbon_plate.json": "24f9c7202e269301f6ec2a74933fb16cb17fa6df94e5b5fceb64ccbe7ef5719c",
+        "Materials/weathered_ashlar_stone.json": "9fa577866bb1afc6ee530630e87e58b73da3ccb0e7f801804c20f6c7aff42288",
+        "Textures/PBR/arcane_runed_basalt_albedo.png": "3f70b52393bb3f398ec199db1221022167aacb39d18eb864b34f604298d43b56",
+        "Textures/PBR/arcane_runed_basalt_emissive.png": "a31de364d61b66013f234357e37568b905fa81e8bd873d4fbdeea9d72ce5978c",
+        "Textures/PBR/arcane_runed_basalt_normal.png": "ac55407132da345e3efb82b703e98f9a9966a0a1ce77bb12d632bb256107dee0",
+        "Textures/PBR/arcane_runed_basalt_orm.png": "bd6678f12d10bd85c12440813c00b16da25fbedc216d72fa94e5a77c1e52a55b",
+        "Textures/PBR/forged_trim_bronze_albedo.png": "f6a66537a295170a7a089fe525d66d4bdd150e213a01511d2c0204114e897567",
+        "Textures/PBR/forged_trim_bronze_normal.png": "ae9dbb69d3883c67b9cf90a6969dab14dd1e75778d118421c0099c41855e784c",
+        "Textures/PBR/forged_trim_bronze_orm.png": "7c4ac0acb9b07c8a178313b6e60d7f2843ac758a11cbf60e7f1e2267c0d57fe0",
+        "Textures/PBR/frontier_timber_plank_albedo.png": "8a2b8f6cd80e9f686421d6c0d262476b1549101e0353d9d38af262b981b8fb8b",
+        "Textures/PBR/frontier_timber_plank_normal.png": "c71936c7ed923252a72a45b1f870d7ebd140ac3100581e90a52d1a74e0815792",
+        "Textures/PBR/frontier_timber_plank_orm.png": "13e463847ad92434b3b6094fac155c6070a461a4cb41744c82c5ebdb020459c9",
+        "Textures/PBR/racing_asphalt_curb_albedo.png": "8b77de019ef64f6c38fd539b868da2cdfe294e7169b9558a6c15e8a87cb391f8",
+        "Textures/PBR/racing_asphalt_curb_normal.png": "09618f15fa61b1fc3bc732a95f5a1ffa1dcf62314b1a743c8709db12f818baa1",
+        "Textures/PBR/racing_asphalt_curb_orm.png": "047698fe13fb4e6dd33103798ae47a0a0303403c2d0b73e3c51ef87880af6ef3",
+        "Textures/PBR/tactical_carbon_plate_albedo.png": "8ecda87f54fd539c887febc2f5b93139f80095e232a2eca070709bffc1b6f62d",
+        "Textures/PBR/tactical_carbon_plate_normal.png": "1fdc59c9e15b8659dc18fd1165cb91bc5d3175978c3383ec24e607c6b8be68ef",
+        "Textures/PBR/tactical_carbon_plate_orm.png": "e5a4be5990506875918657ac4c107b7518ae01c51cace7b01571317e45ac6583",
+        "Textures/PBR/weathered_ashlar_stone_albedo.png": "080a07b4dfac256b1221546e52154511154d5120791982b308e7bcf795e94e19",
+        "Textures/PBR/weathered_ashlar_stone_normal.png": "b1894ee86814b68629c2b748a21da15ecb5cc7be00271dfcf394751fdd319709",
+        "Textures/PBR/weathered_ashlar_stone_orm.png": "5ef080cad36269ee71de1949af39884cfd1738d1e9369618a74185d26a90b6bc"
+      }
+    },
+    {
+      "id": "wave11-template-badge-generator",
+      "license": "CC0-1.0",
+      "provenance": "Repository-original starter template vector emblem badges rasterized deterministically by tools/icons/generate_badges.py via tools/generate_default_assets.py (CC0-1.0); bytes reproduce deterministically and are hash-bound",
+      "evidence": [
+        "tools/icons/generate_badges.py",
+        "tools/generate_default_assets.py"
+      ],
+      "files": {
+        "Textures/Badges/blank_3d_badge.png": "421ea83aacdd0c00ae645e79302329a1c881a9d137de7896f2a0cafa8bc887e2",
+        "Textures/Badges/empty_project_badge.png": "ccc6c8c6c7050128e29161eaa910a842cf82ee88994873d2df411d71b14177d1",
+        "Textures/Badges/fps_starter_badge.png": "0f94df8485d490d75bfb5dd3d3eb2167b569fb7c31c68e7ef019dd71929ede70",
+        "Textures/Badges/mmo_starter_badge.png": "ff37802202a5376c20f8a4a644ffca07cc617a8bb604106d923fd90d7b0c168d",
+        "Textures/Badges/multiplayer_arena_badge.png": "86894e2cfd4e5bb1151e348eb15405b16853f1f35b2f7700749532645ccb5061",
+        "Textures/Badges/platformer_kit_badge.png": "22c779df4e0c8a067608ba33b5aab3bd4992b241b24f8490dd123d110052516c",
+        "Textures/Badges/rpg_starter_badge.png": "c5a6c22c89a3a1799d801740561211398c736d6ae38846b11fa781c95445cbdd",
+        "Textures/Badges/third_person_starter_badge.png": "8bb7e9c4f78e3cbd070463e466703a2933c6ea88e9e719b137f6650e2a54cab5",
+        "Textures/Badges/top_down_starter_badge.png": "9d900c74a0bfa8430f36e426b54381ef5cd6602ab161b2bc75d942d17438f1e4"
       }
     },
     {
@@ -491,6 +853,27 @@
       "prefixes": [
         "Engine/Branding/"
       ]
+    },
+    {
+      "id": "launcher-template-captures",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "In-engine D3D11 gameplay captures of the repository-original Spark starter projects. The catalog identifies the source PNG and shipped thumbnail by SHA-256.",
+      "evidence": [
+        "SparkLauncher/resources/TemplatePreviews.json",
+        "LICENSE"
+      ],
+      "files": {
+        "Engine/TemplatePreviews/Blank3D.rgba": "33598263dca44a5c85b7b7740791fa41553eb55f600d15b5e6b1afe053475f0a",
+        "Engine/TemplatePreviews/Cinematic.rgba": "f01d691cbafa366b81259f20c1b112f763fddcbcd15c5d36a4c23cf392c31d12",
+        "Engine/TemplatePreviews/EmptyProject.rgba": "4f68a9ed072d290875e72033d120686d8772ff3386b5c4aac04b4042c7a26fe8",
+        "Engine/TemplatePreviews/FPSStarter.rgba": "fb01906076fb6be8e9233753e44b43af817851a6c080787d19c770e23d3e460d",
+        "Engine/TemplatePreviews/MMOStarter.rgba": "6530a0903834e5636bc09316f123e5360f9b64f077c19549d7f4681774db492f",
+        "Engine/TemplatePreviews/MultiplayerArena.rgba": "edc978115d61b0ae6d6394b3314e8ab6641e39eeee8cbf2ccf6ea2c884976a3f",
+        "Engine/TemplatePreviews/PlatformerKit.rgba": "e5298cbfa211b55e72f76c05424004e95695bbba0ebd4e2b18e18a3c4005e04e",
+        "Engine/TemplatePreviews/RPGStarter.rgba": "5aa56daa442b74d932360cde5e1d8966db7560fb1558de52eccd620c117aeb07",
+        "Engine/TemplatePreviews/ThirdPersonStarter.rgba": "1723b32f6d433ac2ecc7aa57fee61a1ea67045d43b2cc37cbdc7e6deb1f179b0",
+        "Engine/TemplatePreviews/TopDownStarter.rgba": "7cbf5d4ce838ce7b6d546a3a71e1b2d062a1fdce9712d18334159363dc2ed2d4"
+      }
     },
     {
       "id": "engine-logomark",
@@ -560,12 +943,12 @@
         "LICENSE"
       ],
       "files": {
-        "Localization/SparkGame/showcase_en.json": "26551fc7423d43381fde89589b269c97edb07f40ddefab5795be7d90ddd7e468",
-        "Localization/SparkGame/showcase_fr.json": "954435e5d92281ac19c8c577734fb35de449519d3f0196cce9f785138f0f7d82",
+        "Localization/SparkGame/showcase_en.json": "a92b81d73a70948d0905d11e655356ec2ba9a901892451d396d6039340c0452e",
+        "Localization/SparkGame/showcase_fr.json": "1f41e6603e393787a3e84a0648b38031fd3c97adc38f79af3e2e4123231d3593",
         "MMOFPS/ATTRIBUTION.md": "65318dd2c40c9003642cba3e0a56b91263817aa3dfa480bdd6a3a53ab134426b",
         "MMOFPS/asset_manifest.json": "a73a7cc5b2e91edc5d67e7dd58eb8e4affcbbfd37582a62ed0ac514aa4f581bf",
         "Materials/Arena_CenterBuilding.json": "cec075631416fa25358777c3b4602bbd9c5656383e58a8827cc2927a0775322f",
-        "Models/Generated/starter_assets_manifest.json": "5d1524e49cedf4bc2214b506e0a7fe1331d7cafe1fb823a14fd48d4fb2f6e298",
+        "Models/Generated/starter_assets_manifest.json": "174109c718e5770f1db635146f0789ed9ef9284e37842afa2edef23db7071e32",
         "Models/MMOFPS/weapons/README_charm_mounts.md": "17849f97b8ecc3b01c5ba315af052ae1f2256b79f6f4c262ac57b8200b0b7bb6",
         "Models/ModuleKits/README.md": "ce5c8d2372ff37e1244addb777eaceef057ffae8bbff77071f98f7292fdda011",
         "Models/barrier.obj": "a5573c4421fe56d9775f231344556757668dd12e5dc1880d217ed49b516561f4",
@@ -573,6 +956,7 @@
         "Models/character.obj": "74f1446c12fea14821e29b6b5d972cb577dd9757bef24cc7c5c89b1fa364bc18",
         "Models/crate.obj": "9d3d46a4991c0751736d4a6b848e2ad02b1ac2bdf1561ae2ba280169c24b721a",
         "Models/lmg.obj": "1e8cbd5b7a66073667e1164e45b6f38ae96adb1130973b2880bb1c3656b23d19",
+        "Models/pistol.mtl": "7726399541321bafebfed0c4d2a4779e0c2ed122724395112a7af688ef02922e",
         "Models/pistol.obj": "286fe4bdc5bbbb053a91362afb54f8bb01db4e756fed60a6281515c90fe6af5f",
         "Models/rifle.obj": "9363a679c8f54c68eea6d7776424148b019131f167256387ba548cc54694d5a0",
         "Models/shotgun.obj": "08b1a1c292da945b3b4ee76c943c04d6f051256450bf726f0c7003c4d65bbf79",

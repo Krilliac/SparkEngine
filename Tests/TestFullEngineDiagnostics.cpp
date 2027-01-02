@@ -595,7 +595,10 @@ TEST(FullEngine_RHIResourceLifecycle)
 {
     InitFullEngine();
 
-    auto& device = Spark::RHI::NullRHIDevice::GetInstance();
+    // A prior frame on the singleton may already have populated both transient slots.
+    Spark::RHI::NullRHIDevice device;
+    ASSERT_TRUE(device.Initialize({}));
+    EXPECT_EQ(device.GetBufferPool().Count(), 2u);
     device.ResetNullStats();
 
     // Create a batch of resources
@@ -604,13 +607,18 @@ TEST(FullEngine_RHIResourceLifecycle)
     {
         auto b = device.CreateBuffer({});
         auto t = device.CreateTexture({});
+        ASSERT_TRUE(b && t);
     }
+    EXPECT_EQ(device.GetNullStats().buffersCreated, static_cast<uint32_t>(BATCH));
+    EXPECT_EQ(device.GetNullStats().texturesCreated, static_cast<uint32_t>(BATCH));
+    EXPECT_EQ(device.GetLiveResourceCount(), 2u);
 
-    // Run frame cycles
+    // Slot zero was allocated at Initialize. The second frame adds one vertex/index pair.
     for (int i = 0; i < 10; i++)
     {
         device.BeginFrame();
         device.EndFrame();
+        EXPECT_EQ(device.GetBufferPool().Count(), i == 0 ? 2u : 4u);
     }
 
     auto stats = device.GetNullStats();
@@ -620,7 +628,10 @@ TEST(FullEngine_RHIResourceLifecycle)
     std::cout << "  Textures created: " << stats.texturesCreated << "\n";
     std::cout << "  Frames rendered:  " << stats.framesRendered << "\n" << std::flush;
 
-    EXPECT_EQ(stats.buffersCreated, static_cast<uint32_t>(BATCH));
+    EXPECT_EQ(stats.buffersCreated, static_cast<uint32_t>(BATCH) + 2u);
     EXPECT_EQ(stats.texturesCreated, static_cast<uint32_t>(BATCH));
     EXPECT_EQ(stats.framesRendered, 10u);
+
+    device.Shutdown();
+    EXPECT_EQ(device.GetLiveResourceCountAtShutdown(), 0u);
 }

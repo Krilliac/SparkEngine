@@ -195,11 +195,16 @@ namespace Spark::Graphics
         // Cull constants (frustum planes, HiZ dimensions, settings)
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_cullConstantBuffer;
 
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_hiZConstantBuffer;
+
         // HiZ mip chain
         static constexpr int kMaxHiZMips = 12;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_hiZTexture;
+        // Render-thread-owned read copy prevents simultaneous SRV/UAV access to the HiZ texture.
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> m_hiZScratchTexture;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_hiZSRV;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> m_hiZMipUAVs[kMaxHiZMips];
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_hiZMipSRVs[kMaxHiZMips];
         int m_hiZMipCount = 0;
         uint32_t m_hiZWidth = 0;
         uint32_t m_hiZHeight = 0;

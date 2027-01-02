@@ -24,12 +24,9 @@
  */
 
 #pragma once
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 
 #include "Projectile.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <vector>
 
 using DirectX::XMFLOAT3;

@@ -5,9 +5,11 @@
 #include "PathUtf8.h"
 #include "ProcessRunner.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -590,8 +592,14 @@ namespace
 
         context = MakeContext(destination, executable, log);
         context.skipBuild = true;
+#ifdef _WIN32
+        auto differentlyCasedBuild = (destination / "build").native();
+        std::transform(differentlyCasedBuild.begin(), differentlyCasedBuild.end(), differentlyCasedBuild.begin(),
+                       [](wchar_t ch) { return static_cast<wchar_t>(std::towupper(ch)); });
+        context.configManager.config.buildPath = SparkInstaller::PathToUtf8(fs::path(differentlyCasedBuild));
+#endif
         failures += Check(SparkInstaller::Installer::Run(context) == 0, name + ": source-only staging failed");
-        failures += Check(HasStagingSibling(root, "install"), name + ": source-only update was not left staged");
+        failures += Check(!HasStagingSibling(root, "install"), name + ": source-only update leaked staging");
         failures += Check(ReadBuildOutputs(destination / "build") == originalOutputs,
                           name + ": refused or unbuilt update changed build bytes");
         failures += Check(ReadBytes(destination / SparkInstaller::InstallState::FileName()) == originalState,
@@ -666,9 +674,6 @@ namespace
         std::string output;
         std::string command = QuoteAsyncPath(installer) + " --headless --dest " + QuoteAsyncPath(destination) +
                               " --skip-submodules --skip-build";
-#ifdef _WIN32
-        command = "\"" + command + "\"";
-#endif
         failures += Check(runner.RunAsync(command, root.string(), nullptr, nullptr),
                           name + ": could not launch SparkInstaller through ProcessRunner");
         bool acknowledged = false;
@@ -964,7 +969,8 @@ namespace
         Fresh,
         Link,
         LinkedAncestor, // a link two levels above an ordinary existing directory
-        CorruptMarkerUpdate
+        CorruptMarkerUpdate,
+        NonRegularMarkerUpdate
     };
 
     // Creates a directory junction (Windows) or symlink at @p link pointing to @p target.
@@ -1027,6 +1033,12 @@ namespace
             failures += Check(
                 WriteTextFile(destination / SparkInstaller::InstallState::FileName(), "{ \"schema\": 1, truncated"),
                 name + ": could not create corrupt marker fixture");
+        }
+        else if (kind == PreflightDestination::NonRegularMarkerUpdate)
+        {
+            failures += CreateFakeCheckout(destination, name);
+            fs::create_directory(destination / SparkInstaller::InstallState::FileName(), error);
+            failures += Check(!error, name + ": could not create marker directory fixture");
         }
 
         const fs::path toolLog = root / "tool-invocations.log";
@@ -1094,6 +1106,40 @@ namespace
         failures += RunPreflightRefusalTest(executable, "corrupt marker update",
                                             PreflightDestination::CorruptMarkerUpdate, "corrupt-install-marker",
                                             /*impossibleFreeSpace=*/false, /*missingCMake=*/false);
+        failures += RunPreflightRefusalTest(executable, "non-regular marker update",
+                                            PreflightDestination::NonRegularMarkerUpdate, "corrupt-install-marker",
+                                            /*impossibleFreeSpace=*/false, /*missingCMake=*/false);
+        return failures;
+    }
+
+    int RunBuildDirectoryCreationFailureTest(const fs::path& executable)
+    {
+        const std::string name = "build directory creation failure";
+        const fs::path root = MakeTestRoot();
+        int failures = CreateFakeGit(root, executable, name);
+        ScopedPathPrefix pathPrefix(root / "tools");
+        failures += Check(pathPrefix.IsSet(), name + ": could not prepend fake git to PATH");
+        const fs::path destination = root / "install";
+        std::string log;
+        auto context = MakeContext(destination, executable, log);
+        context.skipBuild = true;
+        failures += Check(SparkInstaller::Installer::Run(context) == 0, name + ": clone fixture failed\n" + log);
+        failures += Check(WriteTextFile(destination / "build", "user data"), name + ": could not create build file");
+        context.skipBuild = false;
+        const fs::path toolLog = root / "tools.log";
+        SetEnvironment("SPARK_FAKE_TOOL_LOG", toolLog.string());
+        const int result = SparkInstaller::Installer::Run(context);
+        SetEnvironment("SPARK_FAKE_TOOL_LOG", "");
+        failures += Check(result == 6, name + ": expected configure failure, got " + std::to_string(result));
+        failures += Check(log.find("could not create the build directory") != std::string::npos,
+                          name + ": directory error was not reported");
+        failures += Check(ReadFirstLine(destination / "build") == "user data", name + ": build file was replaced");
+        for (const auto& command : ReadToolLog(toolLog))
+        {
+            failures += Check(command != "-S" && command != "--build", name + ": CMake ran after directory failure");
+        }
+        std::error_code error;
+        fs::remove_all(root, error);
         return failures;
     }
 
@@ -1433,6 +1479,14 @@ namespace
         const fs::path destination = root / "install";
         int failures = CreateFakeCheckout(staging, name);
         std::error_code error;
+        const fs::path sameDirectory = root / "same-directory";
+        fs::create_directories(sameDirectory, error);
+        failures += Check(!error, name + ": could not create same-directory fixture");
+        std::string sameDirectoryError;
+        failures += Check(!SparkInstaller::detail::ActivateStagedTree(sameDirectory, sameDirectory, sameDirectoryError),
+                          name + ": identical staging and destination were accepted");
+        failures += Check(sameDirectoryError.find("separate") != std::string::npos && fs::is_empty(sameDirectory),
+                          name + ": same-directory activation was not refused before mutation");
         fs::create_directories(destination, error);
         failures += Check(!error && WriteTextFile(destination / "user.txt", "user data"),
                           name + ": could not create the non-empty destination");
@@ -1590,6 +1644,7 @@ int main(int argc, char* argv[])
     if (preflight)
     {
         failures += RunPreflightTests(executable);
+        failures += RunBuildDirectoryCreationFailureTest(executable);
     }
     std::cout << "SparkInstaller transaction tests (" << group << "): " << failures << " failed checks\n";
     return failures == 0 ? 0 : 1;

@@ -18,15 +18,16 @@
 #include "UI/TFMapScreen.h"
 #include "UI/TFSpawnScreen.h"
 
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeInput.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
+#include "UI/TFUiCommon.h"
 #include <imgui.h>
 #endif
 
@@ -64,8 +65,7 @@ namespace Terrafront
         m_ctx = &ctx;
         m_events = &events;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFDirectivePanel initialized (%zu directives)",
-                       kTFDirectiveCount);
+        Spark::ModuleLog::Info("[TF] TFDirectivePanel initialized ({} directives)", kTFDirectiveCount);
         return true;
     }
 
@@ -148,10 +148,10 @@ namespace Terrafront
         // TFChatWindow pattern: the panel owns the mouse while open.
         if (m_ctx && m_ctx->engine && m_ctx->engine->GetInput())
         {
-            InputManager* input = m_ctx->engine->GetInput();
-            m_releasedMouse = input->IsMouseCaptured();
+            const Spark::NativeInput input(*m_ctx->engine->GetInput());
+            m_releasedMouse = input.IsMouseCaptured();
             if (m_releasedMouse)
-                input->CaptureMouse(false);
+                input.CaptureMouse(false);
         }
     }
 
@@ -159,7 +159,7 @@ namespace Terrafront
     {
         m_open = false;
         if (m_releasedMouse && m_ctx && m_ctx->engine && m_ctx->engine->GetInput() && LocalPawnAlive())
-            m_ctx->engine->GetInput()->CaptureMouse(true);
+            Spark::NativeInput(*m_ctx->engine->GetInput()).CaptureMouse(true);
         m_releasedMouse = false;
     }
 
@@ -219,25 +219,27 @@ namespace Terrafront
 
     bool TFDirectivePanel::ServerNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server && m_ctx->IsAuthority();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server && m_ctx &&
+               m_ctx->IsAuthority();
     }
 
     bool TFDirectivePanel::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Client;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client;
     }
 
     void TFDirectivePanel::ServerEnsureHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsg_DirectiveStatusReq), [this](const NetworkMessage& m)
-                           { ServerOnStatusRequest(m.senderID, m.payload.data(), m.payload.size()); });
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            nm, static_cast<MessageType>(kTFMsg_DirectiveStatusReq),
+            [this](const NetworkMessage& m) { ServerOnStatusRequest(m.senderID, m.payload.data(), m.payload.size()); });
         m_serverHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] directive panel server net handler registered");
+        Spark::ModuleLog::Info("[TF] directive panel server net handler registered");
     }
 
     void TFDirectivePanel::ServerReleaseHandlers()
@@ -246,8 +248,9 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsg_DirectiveStatusReq));
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(
+            nm, static_cast<Spark::Net::MessageType>(kTFMsg_DirectiveStatusReq));
         m_serverHandlers = false;
     }
 
@@ -255,9 +258,10 @@ namespace Terrafront
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsg_DirectiveStatus),
-                           [this](const NetworkMessage& m) { ClientOnStatus(m.payload.data(), m.payload.size()); });
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsg_DirectiveStatus),
+                                                           [this](const NetworkMessage& m)
+                                                           { ClientOnStatus(m.payload.data(), m.payload.size()); });
         m_clientHandlers = true;
     }
 
@@ -267,8 +271,9 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsg_DirectiveStatus));
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(
+            nm, static_cast<Spark::Net::MessageType>(kTFMsg_DirectiveStatus));
         m_clientHandlers = false;
     }
 
@@ -299,13 +304,13 @@ namespace Terrafront
                                          });
         rep.count = static_cast<uint8_t>(i);
 
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(kTFMsg_DirectiveStatus);
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(sizeof(rep));
         std::memcpy(msg.payload.data(), &rep, sizeof(rep));
-        nm.SendToClient(sender, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, sender, msg);
         ++m_requestsServed;
     }
 
@@ -407,7 +412,7 @@ namespace Terrafront
 
             // Title line: name + tier tally.
             ImGui::PushStyleColor(ImGuiCol_Text,
-                                  complete ? IM_COL32(140, 235, 160, 255) : IM_COL32(235, 235, 235, 255));
+                                  complete ? TFUi::Ink(TFUi::Role::Success) : TFUi::Ink(TFUi::Role::Text));
             ImGui::TextUnformatted(def.name);
             ImGui::PopStyleColor();
             if (ImGui::IsItemHovered())
@@ -421,7 +426,7 @@ namespace Terrafront
             if (complete)
             {
                 std::snprintf(overlay, sizeof(overlay), "%u — COMPLETE", row.progress);
-                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, IM_COL32(90, 190, 110, 255));
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, TFUi::Ink(TFUi::Role::Success));
                 ImGui::ProgressBar(1.0f, ImVec2(-1.0f, 0.0f), overlay);
                 ImGui::PopStyleColor();
             }
@@ -442,9 +447,9 @@ namespace Terrafront
                 char chip[64];
                 std::snprintf(chip, sizeof(chip), "%s%u: %u  +%uXP +%uF%s", paid ? "" : (active ? "> " : ""),
                               static_cast<unsigned>(t) + 1u, tier.goal, tier.xp, tier.flux, paid ? "  PAID" : "");
-                const ImU32 col = paid     ? IM_COL32(140, 235, 160, 255)
-                                  : active ? IM_COL32(230, 200, 110, 255)
-                                           : IM_COL32(140, 140, 140, 255);
+                const ImU32 col = paid     ? TFUi::Ink(TFUi::Role::Success)
+                                  : active ? TFUi::Ink(TFUi::Role::Warning)
+                                           : TFUi::Ink(TFUi::Role::TextSecondary);
                 if (t > 0)
                     ImGui::SameLine();
                 ImGui::PushStyleColor(ImGuiCol_Text, col);

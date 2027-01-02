@@ -1,0 +1,69 @@
+# Ashveil | SparkGameARPG | tools/art/author_ashveil.py
+newmtl accent
+Kd 0.74902 0.58039 0.3098
+d 1
+illum 1
+newmtl basalt
+Kd 0.15294 0.14902 0.22353
+d 1
+illum 1
+newmtl blood
+Kd 0.40784 0.1098 0.23137
+d 1
+illum 1
+newmtl border
+Kd 0.40784 0.32549 0.39608
+d 1
+illum 1
+newmtl bronze
+Kd 0.58431 0.39216 0.24314
+d 1
+illum 1
+newmtl cap
+Kd 0.4 0.33725 0.43137
+d 1
+illum 1
+newmtl column
+Kd 0.25882 0.20784 0.31765
+d 1
+illum 1
+newmtl crimson
+Kd 0.61569 0.16078 0.27451
+d 1
+illum 1
+newmtl curve
+Kd 0.29412 0.2549 0.36078
+d 1
+illum 1
+newmtl gold
+Kd 0.85882 0.6 0.31765
+d 1
+illum 1
+newmtl night
+Kd 0.08627 0.0902 0.16078
+d 1
+illum 1
+newmtl pearl
+Kd 1 0.64706 0.45098
+d 1
+illum 1
+newmtl pillar
+Kd 0.16863 0.16078 0.25882
+d 1
+illum 1
+newmtl shale
+Kd 0.1451 0.13333 0.22745
+d 1
+illum 1
+newmtl slab
+Kd 0.12941 0.12157 0.20392
+d 1
+illum 1
+newmtl soot
+Kd 0.06275 0.06275 0.12549
+d 1
+illum 1
+newmtl wine
+Kd 0.28235 0.08627 0.2
+d 1
+illum 1

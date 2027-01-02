@@ -6,40 +6,39 @@
  * Extracted from Game.cpp to keep each file focused on one cohesive responsibility.
  */
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSAssert.h"
 #include "Core/FPSLog.h"
-#include "Utils/SparkError.h"
+#include <Spark/NativeDiagnostics.h>
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <windows.h>
 #endif // SPARK_PLATFORM_WINDOWS
 #include <cstdint>
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 
 #include "Game.h"
 #include "ClassSystem.h"
 
-#include "Graphics/GraphicsEngine.h"
-#include "Physics/PhysicsSystem.h"
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/SparkEngineCamera.h>
 #include <Spark/GameObject.h>
 #include <Spark/CubeObject.h>
 #include <Spark/PlaneObject.h>
 #include <Spark/SphereObject.h>
 #include "ModelObject.h"
+#include "FPSPalette.h"
 #include "FPSAssetPaths.h"
+#include "FPSTrainingKitPlacements.h"
 #include "Enemy.h"
 #include "Player.h"
 #include "Projectiles/ProjectilePool.h"
-#include "SceneManager/SceneManager.h"
-#include "Engine/Networking/NetworkManager.h"
-#include "Input/InputManager.h"
+#include <Spark/SceneManager.h>
+#ifdef ENABLE_NETWORKING
+#include <Spark/NativeNetwork.h>
+#endif
 #include "MultiplayerSystem.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
 #include <string_view>
 #include <system_error>
 
@@ -126,7 +125,9 @@ void Game::GetPerformanceStats(int& outDrawCalls, int& outTriangles, int& outAct
     for (const auto& obj : m_gameObjects)
     {
         if (obj && obj->IsActive())
+        {
             activeCount++;
+        }
     }
 
     if (m_sceneManager)
@@ -134,7 +135,9 @@ void Game::GetPerformanceStats(int& outDrawCalls, int& outTriangles, int& outAct
         for (const auto& obj : m_sceneManager->GetObjects())
         {
             if (obj && obj->IsActive())
+            {
                 activeCount++;
+            }
         }
     }
 
@@ -143,7 +146,9 @@ void Game::GetPerformanceStats(int& outDrawCalls, int& outTriangles, int& outAct
         for (const auto& v : m_vehicleSystem->GetVehicles())
         {
             if (v && v->IsActive())
+            {
                 activeCount++;
+            }
         }
     }
 
@@ -152,12 +157,16 @@ void Game::GetPerformanceStats(int& outDrawCalls, int& outTriangles, int& outAct
         for (const auto& obj : m_interactionSystem->GetObjects())
         {
             if (obj && obj->IsActive())
+            {
                 activeCount++;
+            }
         }
     }
 
     if (m_player)
+    {
         activeCount++;
+    }
 
     outDrawCalls = activeCount;
     outTriangles = 0;
@@ -166,7 +175,7 @@ void Game::GetPerformanceStats(int& outDrawCalls, int& outTriangles, int& outAct
     {
         try
         {
-            auto metrics = m_graphics->Console_GetStatistics();
+            auto metrics = NativeRenderer().GetStatistics();
             outDrawCalls = static_cast<int>(metrics.drawCalls);
             outTriangles = static_cast<int>(metrics.triangles);
         }
@@ -235,7 +244,7 @@ bool Game::SpawnObject(const std::string& type, float x, float y, float z)
 
     if (newObject)
     {
-        HRESULT hr = newObject->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+        HRESULT hr = newObject->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
         if (SUCCEEDED(hr))
         {
             newObject->SetPosition({x, y, z});
@@ -258,7 +267,7 @@ bool Game::SpawnObject(const std::string& type, float x, float y, float z)
 
 bool Game::DeleteObject(size_t index)
 {
-    if (!SPARK_BOUNDS_CHECK(index, m_gameObjects.size()))
+    if (!Spark::NativeDiagnostics::CheckIndex("index", index, m_gameObjects.size()))
     {
         FPS_LOG_EVERY_SECONDS(Error, 5, "DeleteObject: index {} out of bounds (size={})", index, m_gameObjects.size());
         return false;
@@ -279,18 +288,23 @@ void Game::ClearScene(bool keepPlayer)
     size_t originalCount = m_gameObjects.size();
     m_enemies.clear();
     m_gameObjects.clear();
+    m_rangeBackdrop.reset();
 
     if (!keepPlayer)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->SetPlayer(nullptr);
+        }
         m_player.reset();
         m_projectilePool.reset();
     }
 
     std::string clearMsg = "Cleared " + std::to_string(originalCount) + " objects from scene";
     if (keepPlayer)
+    {
         clearMsg += " (player preserved)";
+    }
     FPS_CONSOLE(clearMsg, "SUCCESS");
 }
 
@@ -327,8 +341,8 @@ void Game::ApplyGraphicsSettings(bool wireframe, bool vsync, bool showFPS)
     {
         try
         {
-            m_graphics->Console_SetWireframe(wireframe);
-            m_graphics->Console_SetVSync(vsync);
+            NativeRenderer().SetWireframe(wireframe);
+            NativeRenderer().SetVSync(vsync);
             m_showFPS = showFPS;
 
             std::string graphicsMsg =
@@ -358,7 +372,7 @@ void Game::GetGraphicsPerformance(float& outFrameTime, float& outRenderTime, flo
     {
         try
         {
-            auto metrics = m_graphics->Console_GetStatistics();
+            auto metrics = NativeRenderer().GetStatistics();
             outFrameTime = metrics.frameTime;
             outRenderTime = metrics.renderTime;
             outUpdateTime = metrics.presentTime; // Use present time as update time approximation
@@ -379,7 +393,7 @@ void Game::RefreshGraphicsSettings()
         try
         {
             // Trigger a refresh of graphics state
-            m_graphics->Console_ResetDevice();
+            NativeRenderer().ResetDevice();
             FPS_CONSOLE("Graphics settings refreshed successfully", "SUCCESS");
         }
         catch (...)
@@ -400,19 +414,27 @@ void Game::RefreshGraphicsSettings()
 void Game::RefreshAuthoredSceneRuntimeState()
 {
     if (!m_sceneManager)
+    {
         return;
+    }
 
     const SceneNode* authoredCamera = nullptr;
     for (int i = 0; i < m_sceneManager->GetNodeCount(); ++i)
     {
         const SceneNode* node = m_sceneManager->GetNode(i);
         if (!node || node->type != "Camera")
+        {
             continue;
+        }
         const auto projection = node->properties.find("projection");
         if (projection != node->properties.end() && projection->second != "perspective")
+        {
             continue;
+        }
         if (!authoredCamera)
+        {
             authoredCamera = node;
+        }
         const auto main = node->properties.find("isMain");
         if (main != node->properties.end() && (main->second == "true" || main->second == "1"))
         {
@@ -423,7 +445,11 @@ void Game::RefreshAuthoredSceneRuntimeState()
 
     if (m_camera)
     {
-        m_camera->SetPosition(authoredCamera ? authoredCamera->position : DirectX::XMFLOAT3{0.0f, 2.0f, -20.0f});
+        m_camera->SetPosition(authoredCamera ? authoredCamera->position : DirectX::XMFLOAT3{0.0f, 2.0f, -21.5f});
+        if (!authoredCamera)
+        {
+            m_camera->Console_SetFOV(65.0f);
+        }
         if (authoredCamera)
         {
             const auto fovProperty = authoredCamera->properties.find("fov");
@@ -449,14 +475,18 @@ void Game::RefreshAuthoredSceneRuntimeState()
             }
         }
         if (m_player)
+        {
             m_player->SetPosition(m_camera->GetPosition());
+        }
     }
 
     // Rebuild authored spawn bindings while preserving the existing player,
     // score, and event subscriptions.  InitializeRespawnAndVehicles creates a
     // fresh spawn state and reinstalls the player's death callback.
     if (m_respawnSystem)
+    {
         InitializeRespawnAndVehicles();
+    }
 
     if (m_waveSpawner)
     {
@@ -465,10 +495,14 @@ void Game::RefreshAuthoredSceneRuntimeState()
         {
             const SceneNode* node = m_sceneManager->GetNode(i);
             if (!node || node->type != "SpawnPoint")
+            {
                 continue;
+            }
             const auto tag = node->properties.find("tag");
             if (tag != node->properties.end() && tag->second == "wave_spawn")
+            {
                 waveSpawns.push_back(node->position);
+            }
         }
         m_waveSpawner->Initialize(waveSpawns);
     }
@@ -512,13 +546,16 @@ bool Game::LoadScene(const std::string& scenePath)
             // of leaving the player in a mostly empty blue scene.
             m_enemies.clear();
             m_gameObjects.clear();
+            m_rangeBackdrop.reset();
             if (m_renderingEnabled && isBuiltInArena)
             {
                 CreateCombatArena();
                 for (auto& object : m_gameObjects)
                 {
                     if (auto* model = dynamic_cast<ModelObject*>(object.get()))
+                    {
                         model->SetGraphicsEngine(m_graphics);
+                    }
                 }
                 BindSceneMaterialRoots();
             }
@@ -615,11 +652,15 @@ std::vector<std::string> Game::GetAvailableScenes() const
             const std::filesystem::path directory(
                 std::u8string(reinterpret_cast<const char8_t*>(dir.data()), dir.size()));
             if (!std::filesystem::exists(directory))
+            {
                 continue;
+            }
             for (const auto& entry : std::filesystem::directory_iterator(directory))
             {
                 if (!entry.is_regular_file())
+                {
                     continue;
+                }
                 const auto ext = entry.path().extension();
                 if (ext == ".scene" || ext == ".xml" || ext == ".json")
                 {
@@ -672,7 +713,9 @@ void Game::SetPlayerClass(PlayerClass classType)
 PlayerClass Game::GetPlayerClass() const
 {
     if (m_player)
+    {
         return m_player->GetClass();
+    }
     return PlayerClass::SCOUT;
 }
 
@@ -700,26 +743,26 @@ namespace
     std::string ProceduralMaterialFor(const wchar_t* modelPath, const std::string& name)
     {
         if (name == "Center_Building")
+        {
             return "Assets/Materials/Arena_CenterBuilding.json";
+        }
 
         const std::wstring path(modelPath ? modelPath : L"");
-        // Training-kit props (Assets/Models/FPS/Kit) carry palette colours in their MTL files, but the D3D11
-        // Model ignores MTL data, so give each one the procedural material of its dominant surface.
-        if (path.find(L"FPS/Kit/") != std::wstring::npos)
-        {
-            const bool concrete =
-                path.find(L"cover_barrier") != std::wstring::npos || path.find(L"spawn_pad") != std::wstring::npos;
-            return concrete ? "Assets/Materials/Concrete.json" : "Assets/Materials/Metal.json";
-        }
         if (path.find(L"crate.obj") != std::wstring::npos)
+        {
             return "Assets/Materials/Wood.json";
+        }
         if (path.find(L"target.obj") != std::wstring::npos || path.find(L"rifle.obj") != std::wstring::npos ||
             path.find(L"sniper.obj") != std::wstring::npos || path.find(L"lmg.obj") != std::wstring::npos ||
             path.find(L"shotgun.obj") != std::wstring::npos || path.find(L"pistol.obj") != std::wstring::npos)
+        {
             return "Assets/Materials/Metal.json";
+        }
         if (path.find(L"building_small.obj") != std::wstring::npos || path.find(L"barrier.obj") != std::wstring::npos ||
             path.find(L"watchtower.obj") != std::wstring::npos || path.find(L"character.obj") != std::wstring::npos)
+        {
             return "Assets/Materials/Concrete.json";
+        }
         return {};
     }
 
@@ -728,17 +771,27 @@ namespace
                     ID3D11DeviceContext* context, std::vector<std::unique_ptr<GameObject>>& objects,
                     XMFLOAT3 scale = {1.0f, 1.0f, 1.0f}, float yaw = 0.0f)
     {
-        auto obj = std::make_unique<ModelObject>(Spark::FPSAssets::Resolve(modelPath));
+        const bool usePalette = SparkFPS::Palette::IsKit(modelPath);
+        auto obj = std::make_unique<ModelObject>(Spark::FPSAssets::Resolve(modelPath), usePalette);
         HRESULT hr = obj->Initialize(device, context);
         if (FAILED(hr))
+        {
             return;
+        }
         obj->SetPosition(pos);
         obj->SetName(name);
-        obj->SetMaterialPath(ProceduralMaterialFor(modelPath, name));
+        if (!usePalette)
+        {
+            obj->SetMaterialPath(ProceduralMaterialFor(modelPath, name));
+        }
         if (scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f)
+        {
             obj->SetScale(scale);
+        }
         if (yaw != 0.0f)
+        {
             obj->SetRotation({0.0f, yaw, 0.0f});
+        }
         objects.push_back(std::move(obj));
     }
 
@@ -761,8 +814,10 @@ void Game::CreateCombatArena()
 {
     FPS_CONSOLE("Creating enhanced combat arena level...", "INFO");
 
-    auto* device = m_graphics->GetDevice();
-    auto* context = m_graphics->GetContext();
+    auto* device = NativeRenderer().GetDevice();
+    auto* context = NativeRenderer().GetContext();
+
+    m_rangeBackdrop = SparkFPS::Palette::LoadOptional(SparkFPS::Palette::Range, device, context);
 
     // === LARGE GROUND PLANE (200x200 arena) ===
     {
@@ -886,44 +941,23 @@ void Game::CreateCombatArena()
     // x = +/-20), racks and ammo stand at the back of each base (behind Alpha's weapon displays), and the
     // dummies stagger behind the practice targets facing the shooting lane (+X).
     {
-        struct KitPlacement
-        {
-            const wchar_t* model;
-            const char* name;
-            XMFLOAT3 position;
-            float yaw;
-        };
-        const KitPlacement kitPlacements[] = {
-            {L"Models/FPS/Kit/spawn_pad.obj", "North_SpawnPad", {0.0f, 0.0f, -20.0f}, 0.0f},
-            {L"Models/FPS/Kit/spawn_pad.obj", "South_SpawnPad", {0.0f, 0.0f, 20.0f}, XM_PI},
-            {L"Models/FPS/Kit/spawn_pad.obj", "East_SpawnPad", {20.0f, 0.0f, 1.6f}, -XM_PIDIV2},
-            {L"Models/FPS/Kit/spawn_pad.obj", "West_SpawnPad", {-20.0f, 0.0f, 1.6f}, XM_PIDIV2},
-            {L"Models/FPS/Kit/cover_barrier.obj", "North_SpawnCover_1", {-4.0f, 0.0f, -16.0f}, 0.0f},
-            {L"Models/FPS/Kit/cover_barrier.obj", "North_SpawnCover_2", {4.0f, 0.0f, -16.0f}, 0.0f},
-            {L"Models/FPS/Kit/cover_barrier.obj", "South_SpawnCover_1", {-4.0f, 0.0f, 16.0f}, XM_PI},
-            {L"Models/FPS/Kit/cover_barrier.obj", "South_SpawnCover_2", {4.0f, 0.0f, 16.0f}, XM_PI},
-            {L"Models/FPS/Kit/weapon_rack.obj", "Alpha_WeaponRack_1", {-0.8f, 0.0f, -73.5f}, 0.0f},
-            {L"Models/FPS/Kit/weapon_rack.obj", "Alpha_WeaponRack_2", {0.8f, 0.0f, -73.5f}, 0.0f},
-            {L"Models/FPS/Kit/ammo_crate.obj", "Alpha_AmmoCrate_1", {-2.4f, 0.0f, -73.6f}, 0.0f},
-            {L"Models/FPS/Kit/ammo_crate.obj", "Alpha_AmmoCrate_2", {2.4f, 0.0f, -73.6f}, 0.0f},
-            {L"Models/FPS/Kit/weapon_rack.obj", "Bravo_WeaponRack_1", {-0.8f, 0.0f, 73.5f}, XM_PI},
-            {L"Models/FPS/Kit/weapon_rack.obj", "Bravo_WeaponRack_2", {0.8f, 0.0f, 73.5f}, XM_PI},
-            {L"Models/FPS/Kit/ammo_crate.obj", "Bravo_AmmoCrate_1", {-2.4f, 0.0f, 73.6f}, XM_PI},
-            {L"Models/FPS/Kit/ammo_crate.obj", "Bravo_AmmoCrate_2", {2.4f, 0.0f, 73.6f}, XM_PI},
-            {L"Models/FPS/Kit/target_dummy.obj", "Target_Dummy_1", {-58.0f, 0.0f, -7.5f}, XM_PIDIV2},
-            {L"Models/FPS/Kit/target_dummy.obj", "Target_Dummy_2", {-58.0f, 0.0f, -2.5f}, XM_PIDIV2},
-            {L"Models/FPS/Kit/target_dummy.obj", "Target_Dummy_3", {-58.0f, 0.0f, 2.5f}, XM_PIDIV2},
-            {L"Models/FPS/Kit/target_dummy.obj", "Target_Dummy_4", {-58.0f, 0.0f, 7.5f}, XM_PIDIV2},
-        };
-        for (const auto& placement : kitPlacements)
-        {
-            PlaceModel(placement.model, placement.name, placement.position, device, context, m_gameObjects,
-                       {1.0f, 1.0f, 1.0f}, placement.yaw);
-        }
+        const size_t beforeKit = m_gameObjects.size();
+        SparkFPS::ForEachTrainingKitPlacement(
+            [&](const SparkFPS::KitPlacement& placement)
+            {
+                PlaceModel(placement.model, placement.name, placement.position, device, context, m_gameObjects,
+                           {1.0f, 1.0f, 1.0f}, placement.yaw);
+            });
+        PlaceModel(L"Models/FPS/Kit/radar_terminal.obj", "Arena_RearCommsLandmark", {11.0f, 0.0f, 12.0f}, device,
+                   context, m_gameObjects, {2.0f, 2.0f, 2.0f}, XM_PI);
+        // PlaceModel appends only after the renderer accepts the model. Include the scaled rear terminal.
+        const size_t requested = std::size(SparkFPS::TrainingKitPlacements) + 1;
+        const size_t placed = m_gameObjects.size() - beforeKit;
+        const std::string summary = "Combat arena created. Total objects: " + std::to_string(m_gameObjects.size()) +
+                                    ". Training kit models placed: " + std::to_string(placed) + "/" +
+                                    std::to_string(requested);
+        FPS_CONSOLE(summary, placed == requested ? "SUCCESS" : "WARNING");
     }
-
-    std::string totalMsg = "Combat arena created. Total objects: " + std::to_string(m_gameObjects.size());
-    FPS_CONSOLE(totalMsg, "SUCCESS");
 }
 
 void Game::CreateTestScene(const std::string& sceneType)
@@ -933,6 +967,7 @@ void Game::CreateTestScene(const std::string& sceneType)
     // Clear existing objects
     m_enemies.clear();
     m_gameObjects.clear();
+    m_rangeBackdrop.reset();
 
     if (sceneType == "basic")
     {
@@ -950,7 +985,7 @@ void Game::CreateTestScene(const std::string& sceneType)
             for (int z = -10; z <= 10; z += 2)
             {
                 auto cube = std::make_unique<CubeObject>(0.5f);
-                HRESULT hr = cube->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+                HRESULT hr = cube->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
                 if (SUCCEEDED(hr))
                 {
                     cube->SetPosition({static_cast<float>(x), 0.5f, static_cast<float>(z)});
@@ -988,13 +1023,18 @@ void Game::CreateTestScene(const std::string& sceneType)
 Spark::Vehicle* Game::SpawnVehicle(SparkEditor::VehicleType type, float x, float y, float z)
 {
     if (!m_vehicleSystem || !m_graphics)
+    {
         return nullptr;
-    auto* vehicle = m_vehicleSystem->SpawnVehicle(type, {x, y, z}, m_graphics->GetDevice(), m_graphics->GetContext());
+    }
+    auto* vehicle =
+        m_vehicleSystem->SpawnVehicle(type, {x, y, z}, NativeRenderer().GetDevice(), NativeRenderer().GetContext());
     if (vehicle)
     {
         // Wire projectile pool so vehicle weapons can fire
         if (m_projectilePool)
+        {
             vehicle->SetProjectilePool(m_projectilePool.get());
+        }
 
         std::string msg =
             "Vehicle spawned: " + std::string(vehicle->GetVehicleName().begin(), vehicle->GetVehicleName().end()) +
@@ -1007,9 +1047,13 @@ Spark::Vehicle* Game::SpawnVehicle(SparkEditor::VehicleType type, float x, float
 bool Game::PlayerEnterNearestVehicle()
 {
     if (!m_player || !m_vehicleSystem)
+    {
         return false;
+    }
     if (m_player->IsInVehicle())
+    {
         return false;
+    }
 
     auto* vehicle = m_vehicleSystem->FindNearestVehicle(m_player->GetPosition(), 5.0f);
     if (vehicle)
@@ -1024,7 +1068,9 @@ bool Game::PlayerEnterNearestVehicle()
 bool Game::PlayerExitVehicle()
 {
     if (!m_player || !m_player->IsInVehicle())
+    {
         return false;
+    }
     return m_player->ExitVehicle();
 }
 
@@ -1038,7 +1084,9 @@ bool Game::StartServer(uint16_t port, int maxClients)
 {
     auto& multiplayer = SparkFPS::FPSMultiplayerSystem::GetInstance();
     if (multiplayer.IsActive())
+    {
         multiplayer.Shutdown();
+    }
 
     multiplayer.Initialize(true);
     if (maxClients <= 0 || !multiplayer.StartServer(port, static_cast<uint32_t>(maxClients)))
@@ -1058,7 +1106,9 @@ bool Game::ConnectToServer(const std::string& address, uint16_t port)
 {
     auto& multiplayer = SparkFPS::FPSMultiplayerSystem::GetInstance();
     if (multiplayer.IsActive())
+    {
         multiplayer.Shutdown();
+    }
 
     FPS_CONSOLE("Connecting to " + address + ":" + std::to_string(port) + "...", "INFO");
     multiplayer.Initialize(false);
@@ -1076,7 +1126,9 @@ void Game::DisconnectNetwork()
 {
     auto& multiplayer = SparkFPS::FPSMultiplayerSystem::GetInstance();
     if (!multiplayer.IsActive())
+    {
         return;
+    }
 
     const bool wasServer = multiplayer.IsServer();
     multiplayer.Shutdown();
@@ -1145,7 +1197,9 @@ void Game::UpdateMultiplayer(float dt)
     constexpr float kMaxBacklog = 0.1f;
     m_networkInputAccumulator = (std::min)(m_networkInputAccumulator + dt, kMaxBacklog);
     if (m_networkInputAccumulator < kInputStep)
+    {
         return;
+    }
 
     // The same bindings Player::HandleInput reads. Movement is suppressed in a vehicle or
     // while dead, matching what the local player can do.
@@ -1155,12 +1209,14 @@ void Game::UpdateMultiplayer(float dt)
     input.pitch = std::asin(std::clamp(forward.y, -1.0f, 1.0f));
     if (!m_player->IsInVehicle() && m_player->IsAlive())
     {
-        input.forward = (m_input->IsKeyDown('W') ? 1.0f : 0.0f) - (m_input->IsKeyDown('S') ? 1.0f : 0.0f);
-        input.strafe = (m_input->IsKeyDown('D') ? 1.0f : 0.0f) - (m_input->IsKeyDown('A') ? 1.0f : 0.0f);
-        input.jump = m_input->IsKeyDown(VK_SPACE);
-        input.fire = m_input->IsMouseButtonDown(0);
-        input.reload = m_input->IsKeyDown('R');
-        input.crouch = m_input->IsKeyDown(VK_LCONTROL);
+        input.forward =
+            (NativeControls().IsKeyDown('W') ? 1.0f : 0.0f) - (NativeControls().IsKeyDown('S') ? 1.0f : 0.0f);
+        input.strafe =
+            (NativeControls().IsKeyDown('D') ? 1.0f : 0.0f) - (NativeControls().IsKeyDown('A') ? 1.0f : 0.0f);
+        input.jump = NativeControls().IsKeyDown(VK_SPACE);
+        input.fire = NativeControls().IsMouseButtonDown(0);
+        input.reload = NativeControls().IsKeyDown('R');
+        input.crouch = NativeControls().IsKeyDown(VK_LCONTROL);
     }
 
     while (m_networkInputAccumulator >= kInputStep && multiplayer.IsConnected())
@@ -1178,16 +1234,20 @@ bool Game::IsNetworkActive() const
 std::string Game::GetNetworkStatus() const
 {
     if (!m_networkInitialized)
+    {
         return "Networking not initialized";
+    }
     return SparkFPS::FPSMultiplayerSystem::GetInstance().Console_GetStatus() + "\n" +
-           Spark::Net::NetworkManager::GetInstance().Console_GetStatus();
+           Spark::Net::NativeNetwork::Console_GetStatus();
 }
 
 Spark::Net::NetworkStats Game::GetNetworkStats() const
 {
     if (!m_networkInitialized)
+    {
         return {};
-    return Spark::Net::NetworkManager::GetInstance().GetStats();
+    }
+    return Spark::Net::NativeNetwork::GetStats();
 }
 
 #endif // ENABLE_NETWORKING

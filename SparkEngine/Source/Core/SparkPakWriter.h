@@ -60,6 +60,7 @@ namespace Spark
             std::vector<uint8_t> originalData;
             std::vector<uint8_t> compressedData;
             PakCompression compression = PakCompression::Stored;
+            bool valid = true;
         };
 
         std::vector<StagedFile> m_files;

@@ -21,6 +21,7 @@
 #include "Graphics/ShaderDiskCache.h"
 #include "Utils/DaemonClient.h"
 #include "Utils/DaemonConnection.h"
+#include "Utils/HashFNV1a.h"
 #include "Utils/ShaderServiceClient.h"
 
 #include "ControlService.h"
@@ -28,13 +29,17 @@
 #include "ShaderService.h"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -252,15 +257,14 @@ TEST(ShaderDiskCache_NoDaemonBehavesAsBefore)
 
 TEST(ShaderDiskCache_OversizedBlobIsAMiss)
 {
-    // SEC-120: the local cache file's length is untrusted. A blob one byte past
-    // the daemon bytecode cap (grown sparse, so the test itself allocates
-    // nothing) must be reported as a miss instead of sizing an allocation.
+    // SEC-120: reject both inconsistent lengths and an otherwise valid blob one byte over the cap.
     auto localDir = UniqueLocalCache("oversized");
     Spark::Graphics::ShaderDiskCache cache;
     cache.Initialize(localDir);
 
     auto src = MakeSampleSource();
-    cache.Store(src, Spark::Graphics::ShaderTarget::DXBC, MakeSampleBlob({0xD0, 0xD1, 0xD2}));
+    const auto seed = MakeSampleBlob({0xD0, 0xD1, 0xD2});
+    cache.Store(src, Spark::Graphics::ShaderTarget::DXBC, seed);
     ASSERT_TRUE(cache.Lookup(src, Spark::Graphics::ShaderTarget::DXBC).has_value());
 
     std::filesystem::path blobPath;
@@ -276,22 +280,56 @@ TEST(ShaderDiskCache_OversizedBlobIsAMiss)
     }
     ASSERT_EQ(blobFiles, static_cast<size_t>(1));
 
-    // One byte past the cap is 16 MiB + 1, which the sanitizer wrapper's 16 MiB soft
-    // RLIMIT_FSIZE would refuse with EFBIG.
-    const SparkTestFixtures::ScopedUnboundedFileSize fileSizeLimit;
-    std::filesystem::resize_file(blobPath, Spark::Graphics::kMaxShaderDaemonBytecodeBytes + 1ull, ec);
-    ASSERT_FALSE(static_cast<bool>(ec));
-    ASSERT_EQ(std::filesystem::file_size(blobPath, ec), Spark::Graphics::kMaxShaderDaemonBytecodeBytes + 1ull);
+    // Read the v1 header from a real cache entry and verify the fixture's digest convention.
+    struct CacheHeaderV1
+    {
+        uint32_t magic;
+        uint32_t version;
+        uint64_t length;
+        uint64_t digest;
+    };
+    static_assert(sizeof(CacheHeaderV1) == 24);
+    CacheHeaderV1 header{};
+    {
+        std::ifstream in(blobPath, std::ios::binary);
+        in.read(reinterpret_cast<char*>(&header), sizeof(header));
+        ASSERT_TRUE(in.good());
+    }
+    ASSERT_EQ(header.version, 1u);
+    ASSERT_EQ(header.length, seed.bytecode.size());
+    ASSERT_EQ(header.digest, Spark::FNV1a64(seed.bytecode.data(), seed.bytecode.size()));
 
+    // Growing the file leaves a length mismatch with the original three-byte payload.
+    constexpr size_t cap = Spark::Graphics::kMaxShaderDaemonBytecodeBytes;
+    std::filesystem::resize_file(blobPath, cap, ec);
+    ASSERT_FALSE(static_cast<bool>(ec));
+    ASSERT_EQ(std::filesystem::file_size(blobPath), cap);
     EXPECT_FALSE(cache.Lookup(src, Spark::Graphics::ShaderTarget::DXBC).has_value());
 
-    // Exactly at the cap the blob is still served, so the bound is not an
-    // off-by-one that would reject legitimately large shaders.
-    std::filesystem::resize_file(blobPath, Spark::Graphics::kMaxShaderDaemonBytecodeBytes, ec);
-    ASSERT_FALSE(static_cast<bool>(ec));
+    // Both the length and digest must match so only the bytecode cap can reject this entry.
+    // Even an exact-cap payload plus its header exceeds the sanitizer's 16 MiB soft limit.
+    const SparkTestFixtures::ScopedUnboundedFileSize fileSizeLimit;
+    std::vector<uint8_t> payload(cap + 1, 0xA5);
+    header.length = payload.size();
+    header.digest = Spark::FNV1a64(payload.data(), payload.size());
+    {
+        std::ofstream out(blobPath, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(&header), sizeof(header));
+        out.write(reinterpret_cast<const char*>(payload.data()), static_cast<std::streamsize>(payload.size()));
+        out.close();
+        ASSERT_TRUE(out.good());
+    }
+    ASSERT_EQ(std::filesystem::file_size(blobPath), sizeof(header) + cap + 1);
+    EXPECT_FALSE(cache.Lookup(src, Spark::Graphics::ShaderTarget::DXBC).has_value());
+
+    // Reuse the same allocation for the inclusive boundary through the production writer.
+    payload.pop_back();
+    const auto maxBlob = MakeSampleBlob(std::move(payload));
+    cache.Store(src, Spark::Graphics::ShaderTarget::DXBC, maxBlob);
     auto atCap = cache.Lookup(src, Spark::Graphics::ShaderTarget::DXBC);
     ASSERT_TRUE(atCap.has_value());
     EXPECT_EQ(atCap->bytecode.size(), static_cast<size_t>(Spark::Graphics::kMaxShaderDaemonBytecodeBytes));
+    EXPECT_TRUE(atCap->bytecode == maxBlob.bytecode);
 
     std::filesystem::remove_all(localDir, ec);
 }

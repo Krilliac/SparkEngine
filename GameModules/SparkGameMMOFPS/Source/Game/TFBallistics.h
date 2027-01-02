@@ -68,7 +68,7 @@ namespace Terrafront::Ballistics
     constexpr float kMuzzleClearanceM = 0.5f;
 
     /// Closest solid physics hit along origin+dir within maxDist, filtered to
-    /// CollisionLayers::HitscanMask (world statics, players, vehicles,
+    /// Spark::NativeCollisionLayers::HitscanMask (world statics, players, vehicles,
     /// deployables). Returns false — and leaves `out` unblocked — when physics is
     /// unavailable or nothing was hit; callers then rely on their terrain fallback.
     bool RaycastWorld(Spark::IEngineContext* engine, const float origin[3], const float dir[3], float maxDist,

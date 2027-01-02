@@ -33,9 +33,9 @@
 
 #pragma once
 
-#include "Engine/Networking/NetworkManager.h"
-#include "Engine/Networking/ClientPrediction.h"
-#include "Core/Platform.h"
+#include <Spark/NetworkMessageTypes.h>
+#include <Spark/ClientPrediction.h>
+#include <Spark/NativeTypes.h>
 
 #include <array>
 #include <bit>
@@ -46,6 +46,11 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+namespace Spark::Net
+{
+    struct NetworkMessage;
+}
 
 namespace SparkFPS
 {

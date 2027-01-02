@@ -1,0 +1,407 @@
+{
+  "schema_version": 1,
+  "module": "SparkGameOpenWorld",
+  "title": "Highmere, the kingfisher crossing",
+  "blender_version": "5.2.1 LTS",
+  "material_tools": {
+    "Python": "3.12.10",
+    "NumPy": "2.5.2",
+    "Pillow": "12.3.0"
+  },
+  "author_script": {
+    "path": "Art/Blender/SparkGameOpenWorld/Highmere/author.py",
+    "sha256": "311b47ee05fe89afe8e1c7afe51ae5205a98359aae0f56141fb431764085389a"
+  },
+  "source_files": [
+    {
+      "path": "Art/Blender/SparkGameOpenWorld/Highmere/actors.py",
+      "sha256": "7ca6e8cb87d073e74cc9a77f954f8332dbdd9696aa4e2e61357e8d600292ba32"
+    },
+    {
+      "path": "Art/Blender/SparkGameOpenWorld/Highmere/export_highmere.py",
+      "sha256": "2eae11ac336f2beb0e859da7f5374afdadf76c0c511f5b2d90a0d5d9ea59858b"
+    },
+    {
+      "path": "Art/Blender/SparkGameOpenWorld/Highmere/lowlands.py",
+      "sha256": "a14ad3c45c738f3c53dfcd31aeb13e62d615f0e08c554a1c3e9955e840e3d7a2"
+    },
+    {
+      "path": "Art/Blender/SparkGameOpenWorld/Highmere/skyline.py",
+      "sha256": "7f57ebbb6bd728f90166372d90973ea426bcf84ea2307941cf53b66fc7376c07"
+    },
+    {
+      "path": "Art/Blender/SparkGameOpenWorld/Highmere/surface.py",
+      "sha256": "fa3d0bed6e0130ecd098a3e0f6613899b3c130908ee3003108f7f810a6aa9421"
+    },
+    {
+      "path": "Art/Blender/SparkGameOpenWorld/Highmere/workshop.py",
+      "sha256": "b6cbe30452314fec194192dfc9a04ba8bc31ebaccec180c6d21f18fe51042911"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/author_io.py",
+      "sha256": "2207664af19b9acf8bedd86b0a75cf77861fd5fa00cd0f0dfc434fb6e660ef80"
+    }
+  ],
+  "blend": {
+    "path": "Art/Blender/SparkGameOpenWorld/Highmere/highmere.blend",
+    "sha256": "bccebbd5978868327cd68565567a62144c2a533e84c06270db1fa41c5757a74e"
+  },
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0"
+  },
+  "assets": [
+    {
+      "name": "dawn",
+      "triangles": 192,
+      "vertices": 192,
+      "material_ranges": 1,
+      "bounds": [
+        [
+          -720.0,
+          -164.0,
+          -720.0
+        ],
+        [
+          720.0,
+          530.0,
+          720.0
+        ]
+      ],
+      "min_area_m2": 16349.06086397026,
+      "minimum_normal_dot": 0.9994640318509314,
+      "minimum_uv_area": 0.00520799999999999,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/dawn.obj",
+      "obj_sha256": "732da9f8effa4e5bd53b25a95043ddd96eaa2c70d94d0aa3bfb34f9c9539ffbb",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/dawn.mtl",
+      "mtl_sha256": "19b822ef9acb74cb3749ec46918b4b75fc5d4d5b6526f0505de2e629c1bd98cc"
+    },
+    {
+      "name": "flowers",
+      "triangles": 10684,
+      "vertices": 9334,
+      "material_ranges": 11,
+      "bounds": [
+        [
+          -42.707302,
+          -0.018,
+          -21.797363
+        ],
+        [
+          41.038055,
+          0.957624,
+          53.134796
+        ]
+      ],
+      "min_area_m2": 5.3202051000040565e-05,
+      "minimum_normal_dot": 0.9999992088035861,
+      "minimum_uv_area": 5.3202051000040565e-05,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/flowers.obj",
+      "obj_sha256": "b4bec797c19464da9c63df9cc8434daa2e0ea7ddf0b95d68e6701f1815532c72",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/flowers.mtl",
+      "mtl_sha256": "a130380db81a412c0ac7821b55f4250e9ee3ee182f00f6ca069ee90b877f10f4"
+    },
+    {
+      "name": "glaciers",
+      "triangles": 9062,
+      "vertices": 4971,
+      "material_ranges": 11,
+      "bounds": [
+        [
+          -610.477783,
+          -44.0,
+          -601.63031
+        ],
+        [
+          645.795105,
+          105.835274,
+          609.0
+        ]
+      ],
+      "min_area_m2": 0.6909547239050483,
+      "minimum_normal_dot": 0.9999992482177045,
+      "minimum_uv_area": 0.6909547239050483,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/glaciers.obj",
+      "obj_sha256": "7a853e109f10c0b72b1ff6607de26db94643c05a26bd9cbfb6988c9f6c9099b3",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/glaciers.mtl",
+      "mtl_sha256": "f15facbb701310fe9dd4eab6f87c51ba1fcb98f3492ebae731b9bee791e63420"
+    },
+    {
+      "name": "head",
+      "triangles": 912,
+      "vertices": 490,
+      "material_ranges": 5,
+      "bounds": [
+        [
+          -0.433874,
+          -0.180753,
+          -0.398097
+        ],
+        [
+          0.497659,
+          0.885371,
+          0.398097
+        ]
+      ],
+      "min_area_m2": 6.538049999999851e-07,
+      "minimum_normal_dot": 0.9999994168342092,
+      "minimum_uv_area": 6.538049999999851e-07,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/head.obj",
+      "obj_sha256": "9601f51b63fb9ee62b1d46f02b37e9cd658354958db55e3ceab9aae6e8676c4c",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/head.mtl",
+      "mtl_sha256": "5e49c37336a8c60af5f5d8852672efd04d0a64d5aaa00d2a54cf356c811d4c7c"
+    },
+    {
+      "name": "neck",
+      "triangles": 134,
+      "vertices": 71,
+      "material_ranges": 2,
+      "bounds": [
+        [
+          -0.263,
+          -0.122,
+          -0.232058
+        ],
+        [
+          0.293847,
+          1.0,
+          0.232058
+        ]
+      ],
+      "min_area_m2": 0.0007765838352077518,
+      "minimum_normal_dot": 0.9999995324170593,
+      "minimum_uv_area": 0.0006152500000000006,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/neck.obj",
+      "obj_sha256": "d58a3bd0fdb0c44d705165d7ac02bfa97ff7816f2541706b47235d65d6ca5aab",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/neck.mtl",
+      "mtl_sha256": "3433d6043fe60fd16537d39ca6fba89dddaf491cee4a2a91873f0d6cc9c5bbca"
+    },
+    {
+      "name": "pinewood",
+      "triangles": 7370,
+      "vertices": 4125,
+      "material_ranges": 10,
+      "bounds": [
+        [
+          -56.118633,
+          0.0,
+          -18.200609
+        ],
+        [
+          50.371006,
+          10.219051,
+          73.243774
+        ]
+      ],
+      "min_area_m2": 0.0003605222700001682,
+      "minimum_normal_dot": 0.9999992628967065,
+      "minimum_uv_area": 0.0003605222700001682,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/pinewood.obj",
+      "obj_sha256": "dcf271362b4645d2d16598539c724c16ac314c85ed4b9b7cf27c960763e5dff0",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/pinewood.mtl",
+      "mtl_sha256": "6cbbb78c8e96ad4d18b4434e2f3a027f8c7c540e77dda1db9334ca164f578897"
+    },
+    {
+      "name": "riverbank",
+      "triangles": 9180,
+      "vertices": 6412,
+      "material_ranges": 13,
+      "bounds": [
+        [
+          -51.443893,
+          -0.071,
+          9.313104
+        ],
+        [
+          50.797688,
+          1.158194,
+          18.71648
+        ]
+      ],
+      "min_area_m2": 0.0004442026419999925,
+      "minimum_normal_dot": 0.9999992377686289,
+      "minimum_uv_area": 0.0004442026419999925,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/riverbank.obj",
+      "obj_sha256": "b0399a863e654922927abe799065018f865145466e10fe1e00c858b6bec25ac6",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/riverbank.mtl",
+      "mtl_sha256": "194ab77c8a71ef0d937034e2dc5cd6984a6a5ab3283b76cfde62b6c2342d7d2a"
+    },
+    {
+      "name": "roadbed",
+      "triangles": 2,
+      "vertices": 4,
+      "material_ranges": 1,
+      "bounds": [
+        [
+          -0.5,
+          0.035,
+          -0.5
+        ],
+        [
+          0.5,
+          0.035,
+          0.5
+        ]
+      ],
+      "min_area_m2": 0.5,
+      "minimum_normal_dot": 1.0,
+      "minimum_uv_area": 0.5,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/roadbed.obj",
+      "obj_sha256": "c09537dcb9fe94ca87fc8a19e216a2ca6a37242ead2c3b156a2310337cbd0533",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/roadbed.mtl",
+      "mtl_sha256": "0a1d617a2c2305d6864d330763a7a5ba5562cae75b4a0ddcccc5ed5f6b199140"
+    },
+    {
+      "name": "scout",
+      "triangles": 2560,
+      "vertices": 1390,
+      "material_ranges": 20,
+      "bounds": [
+        [
+          -0.845708,
+          0.0,
+          -0.5945
+        ],
+        [
+          0.682596,
+          2.207754,
+          0.458771
+        ]
+      ],
+      "min_area_m2": 1.9990889999999987e-06,
+      "minimum_normal_dot": 0.9999992480020633,
+      "minimum_uv_area": 1.9990889999999987e-06,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/scout.obj",
+      "obj_sha256": "e59fd085614d2468a860eb821f00309edcbc2181d9f9441deaaa46484dec82b3",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/scout.mtl",
+      "mtl_sha256": "62b304cb60ea0ab9accba5eae8d5a205435c122cdef41917847c55f3750d876f"
+    },
+    {
+      "name": "stag",
+      "triangles": 1610,
+      "vertices": 863,
+      "material_ranges": 5,
+      "bounds": [
+        [
+          -1.074764,
+          0.0,
+          -0.382264
+        ],
+        [
+          0.922,
+          1.426549,
+          0.382264
+        ]
+      ],
+      "min_area_m2": 4.779029999999887e-06,
+      "minimum_normal_dot": 0.9999993705731227,
+      "minimum_uv_area": 4.779029999999887e-06,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/stag.obj",
+      "obj_sha256": "6b62758ae0aa5ca22d67fc4ff4ec47960063c990d7040a131e6997f2d6b13f9a",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/stag.mtl",
+      "mtl_sha256": "74088c58dfe3f014b937de763ffd51e6b62e0718d32388ca50fc4867fcc33d0f"
+    },
+    {
+      "name": "trail",
+      "triangles": 6012,
+      "vertices": 3690,
+      "material_ranges": 7,
+      "bounds": [
+        [
+          -2.077978,
+          -0.092354,
+          -32.539379
+        ],
+        [
+          11.460639,
+          1.361354,
+          80.437965
+        ]
+      ],
+      "min_area_m2": 0.0014330934720001897,
+      "minimum_normal_dot": 0.9999992749394888,
+      "minimum_uv_area": 0.0014330934720001897,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/trail.obj",
+      "obj_sha256": "d6022b2ffb9dce0fcbd852a6910706994aed035f3172fa938b87ae054f875fa6",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/trail.mtl",
+      "mtl_sha256": "924ddbfff5df823b245e627baba2883bf72e5e2fe8730f46de469e6083215ce2"
+    },
+    {
+      "name": "watershed",
+      "triangles": 2,
+      "vertices": 4,
+      "material_ranges": 1,
+      "bounds": [
+        [
+          -64.0,
+          -0.007,
+          -48.0
+        ],
+        [
+          64.0,
+          -0.007,
+          80.0
+        ]
+      ],
+      "min_area_m2": 8192.0,
+      "minimum_normal_dot": 1.0,
+      "minimum_uv_area": 0.5,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/watershed.obj",
+      "obj_sha256": "34f54b78431c34b08c964706dfc55636fd50f22bc193824d15c5e651b3eaa7b8",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/watershed.mtl",
+      "mtl_sha256": "ffcd6195b0588f20417f501d22e9a1e02de7c20dab205fe3ce8437a14fb746dc"
+    },
+    {
+      "name": "waypost",
+      "triangles": 396,
+      "vertices": 228,
+      "material_ranges": 8,
+      "bounds": [
+        [
+          -0.887,
+          -0.011,
+          -0.396344
+        ],
+        [
+          1.42024,
+          3.2155,
+          0.396344
+        ]
+      ],
+      "min_area_m2": 1.6775723999999998e-05,
+      "minimum_normal_dot": 0.9999994306752481,
+      "minimum_uv_area": 1.6775723999999998e-05,
+      "obj_path": "Assets/Models/OpenWorld/Highmere/waypost.obj",
+      "obj_sha256": "9ecb09d1f09949ea9245b15bafac18c06384ded9dc14c43f521019d7aa237869",
+      "mtl_path": "Assets/Models/OpenWorld/Highmere/waypost.mtl",
+      "mtl_sha256": "ba7c758795525b717fb27053b1bd92a4cae94c50985e0780aa1c31f1fee26fe0"
+    }
+  ],
+  "surfaces": [
+    {
+      "path": "Assets/Materials/OpenWorld/Highmere/dawn.json",
+      "sha256": "21a7acb8e0cda52b442a910b5cd6d460eb6bfdccd2a5bbbdd9526c6260e9daa7"
+    },
+    {
+      "path": "Assets/Materials/OpenWorld/Highmere/roadbed.json",
+      "sha256": "8672c0dfa2a9d1d612c79a823093c18839d844a7c55428d7823c0922ca0ed97c"
+    },
+    {
+      "path": "Assets/Materials/OpenWorld/Highmere/watershed.json",
+      "sha256": "7ad7e3e069f470e5f29f1c0a5c2187c7293e95b3baf4906aced9385cc256c92c"
+    },
+    {
+      "path": "Assets/Textures/OpenWorld/Highmere/dawn.png",
+      "sha256": "e908e5878c2ba1d95ca9ed032c4f65e541524f918453a7d9b6fa32c064b6a6ea"
+    },
+    {
+      "path": "Assets/Textures/OpenWorld/Highmere/roadbed.png",
+      "sha256": "2a9a4be960961c205128bf8e9a5c47d99249450cbb27ab29eb1e9a56894af0b8"
+    },
+    {
+      "path": "Assets/Textures/OpenWorld/Highmere/watershed.png",
+      "sha256": "7716353bcad29346e5b569b51ec9578c630fdb1e4cdad2a20cd441b2fd47dc4f"
+    }
+  ]
+}

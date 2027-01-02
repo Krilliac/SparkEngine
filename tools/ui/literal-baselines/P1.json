@@ -19,8 +19,10 @@
     "SparkEditor/Source/Panels/ConsolePanel.h": 0,
     "SparkEditor/Source/Panels/GameViewPanel.cpp": 0,
     "SparkEditor/Source/Panels/GameViewPanel.h": 0,
+    "SparkEditor/Source/Panels/HierarchyControls.h": 0,
     "SparkEditor/Source/Panels/HierarchyPanel.cpp": 0,
     "SparkEditor/Source/Panels/HierarchyPanel.h": 0,
+    "SparkEditor/Source/Panels/HierarchyQuery.h": 0,
     "SparkEditor/Source/Panels/InspectorComponentRenderers_2D.cpp": 0,
     "SparkEditor/Source/Panels/InspectorComponentRenderers_Core3D.cpp": 0,
     "SparkEditor/Source/Panels/InspectorComponentRenderers_Gameplay.cpp": 0,
@@ -42,6 +44,8 @@
     "SparkEditor/Source/Panels/PlayModeToolbarPanel.h": 0,
     "SparkEditor/Source/Panels/ProjectBrowserPanel.cpp": 0,
     "SparkEditor/Source/Panels/ProjectBrowserPanel.h": 0,
+    "SparkEditor/Source/Panels/SceneSelection.h": 0,
+    "SparkEditor/Source/Panels/SceneToolbar.h": 0,
     "SparkEditor/Source/Panels/SceneViewPanel.cpp": 0,
     "SparkEditor/Source/Panels/SceneViewPanel.h": 0
   }

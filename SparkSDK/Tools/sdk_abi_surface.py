@@ -52,6 +52,8 @@ DEFAULT_GOLDEN = SDK_ROOT / "ABI" / "sdk-abi-surface.json"
 EXCLUDED_HEADERS = {"PluginABI.h"}
 
 ABI_STRUCTS = ("Spark::ModuleInfo", "SparkModuleCompatibilityDescriptor")
+SDK13_RECORDS = ("Spark::TemplateTransform", "Spark::TemplateSpriteUvRect", "Spark::TemplateColorRgba")
+SDK13_TYPEDEFS = ("TemplateSceneSessionId", "TemplateEntityId")
 ABI_ENUMS = ("Spark::ModuleKind", "Spark::WeatherPreset")
 ABI_MACROS = (
     "SPARK_MODULE_ABI_MAGIC",
@@ -66,6 +68,45 @@ NATIVE_CLASSES_VERSION = 11
 NATIVE_CLASSES = (
     "GameObject", "Model", "CubeObject", "PlaneObject", "SphereObject", "WallObject",
     "Mesh", "Vertex", "MeshSubmesh",
+)
+
+# SDK 12 passes these values across the host/module boundary or calls their
+# native methods directly. std::vector, math types, callbacks and the camera's
+# nested state record cannot be reduced to the scalar LP64 layout model.
+SDK12_RECORDS = (
+    "Spark::Net::NativeHit", "Spark::Net::NativeNetwork", "Spark::Net::NetworkMessage", "Spark::Net::HistorySnapshot",
+    "SceneManager", "SceneMetadata", "SceneNode", "Spark::NativeDiagnostics", "Spark::NativeBranchGuard",
+    "SparkEngineCamera", "Spark::NativeInput", "Spark::NativePhysics", "Spark::NativeGraphics",
+    "Spark::NativeTextureCommands", "Spark::NativeAssetCommands", "Spark::FrameStatistics",
+    "Spark::SaveMetadata", "Spark::ISaveService", "Spark::FracturePiece", "Spark::FracturePattern",
+    "Spark::DialogueChoice", "Spark::DialogueNode", "Spark::Audio::MusicTrack",
+    "Spark::Audio::DynamicMusicState", "Spark::Cinematic::CameraKeyframe", "Spark::Cinematic::FadeKeyframe",
+    "Spark::Cinematic::SubtitleCue", "Spark::Cinematic::EventCue", "Spark::Cinematic::SequenceDefinition",
+    "Spark::Net::NetworkStats", "Spark::PredictedInput", "Spark::PredictedState",
+)
+SDK12_ENUMS = (
+    "Spark::Net::ChannelType", "Spark::Net::ConnectionState",
+    "Spark::DialogueNodeType", "Spark::Audio::AudioBus", "Spark::Audio::CombatIntensity",
+    "Spark::Cinematic::InterpolationMode", "Spark::Net::MessageType",
+)
+
+SDK17_RECORDS = (
+    "Spark::Gateway::AdmissionRequest", "Spark::Gateway::AuthenticationResult",
+    "Spark::Gateway::GatewayAuthenticatorHealth", "Spark::Gateway::GatewayAuthenticatorPolicy",
+    "Spark::Gateway::GuardedGatewayAuthenticator", "Spark::Json::JsonLimits", "Spark::Json::Value",
+    "Spark::NativeBasicMaterialView", "Spark::NativeDbQueryResult", "Spark::NativeDbRow",
+    "Spark::NativeDbTransaction", "Spark::NativeRaycastHit", "Spark::NativeWorldBasicRenderStats",
+    "Spark::NativeWorldOriginStats", "Spark::Net::AreaHandoffParticipantChanged",
+    "Spark::Net::AreaServerConfig", "Spark::Net::AreaServerStats", "Spark::Net::HandoffRequest",
+    "Spark::Net::LagCompensation", "Spark::Net::MigratingEntity", "Spark::Net::NativeClientInfo",
+    "Spark::Net::NativeDiscoveryConfiguration", "Spark::Net::NativeInstabilitySettings",
+    "Spark::Net::NativeMessageSchema", "Spark::Net::NativeReplicatedEntityInfo",
+    "Spark::Net::NativeWorldServerConfig", "Spark::Net::NetworkEndpointPolicy", "Spark::Net::RewindPose",
+)
+SDK17_ENUMS = (
+    "Spark::Json::Type", "Spark::NativeBasicBlendMode", "Spark::NativeBasicDepthMode",
+    "Spark::Net::HandoffPhase", "Spark::Net::HandoffResult", "Spark::Net::NativeNetworkRole",
+    "Spark::Net::NetworkEndpointPolicyError", "Spark::Net::NetworkPeerScope",
 )
 
 # LP64 (Linux/macOS x64/arm64) size and alignment of the scalar types the ABI
@@ -251,7 +292,7 @@ def walk_scope(text: str, prefix: str, header_name: str, surface: Surface) -> No
         header = clean_header(raw_header)
         if body is None:
             using = re.match(r"^using\s+(\w+)\s*=\s*(.+)$", header, re.DOTALL)
-            if using and using.group(1) in ABI_TYPEDEFS:
+            if using and using.group(1) in ABI_TYPEDEFS + SDK13_TYPEDEFS:
                 surface.typedefs[using.group(1)] = normalize_signature(using.group(2))
             continue
         if header.startswith("namespace"):
@@ -277,6 +318,21 @@ def walk_scope(text: str, prefix: str, header_name: str, surface: Surface) -> No
             surface.classes[name] = parse_class(body, klass.group(3), header_name)
             if name in NATIVE_CLASSES:
                 surface.classes[name]["native"] = parse_native_class(body, klass.group(3), header_name, name)
+            if name in SDK12_RECORDS or name in SDK17_RECORDS:
+                surface.classes[name]["declarations"] = record_declarations(body)
+
+
+def record_declarations(body: str) -> list[str]:
+    """Preserve member order and nested type definitions. Ignore inline function bodies."""
+    declarations = []
+    for raw, block in split_statements(body, constructor_initializers=True):
+        header = clean_header(raw)
+        if not header:
+            continue
+        if block is not None and _BLOCK_HEAD.match(header):
+            header += " {" + block + "}"
+        declarations.append(normalize_signature(header))
+    return declarations
 
 
 def parse_class(body: str, bases: str | None, header_name: str) -> dict:
@@ -496,6 +552,38 @@ def extract(include_root: Path) -> tuple[dict, dict]:
         if missing:
             raise ParseError(f"required native SDK classes were not found: {', '.join(missing)}")
         surface_json["native_classes"] = native
+    if facts["sdk_version"] >= 12:
+        records = {}
+        for name in SDK12_RECORDS:
+            if name not in surface.classes or not surface.classes[name]["declarations"]:
+                raise ParseError(f"required SDK record {name} was not found or was empty")
+            info = surface.classes[name]
+            records[name] = {"bases": info["bases"], "declarations": info["declarations"]}
+        surface_json["native_records"] = records
+        for name in SDK12_ENUMS:
+            if name not in surface.enums:
+                raise ParseError(f"ABI enum {name} was not found")
+            enums[name] = surface.enums[name]
+    if facts["sdk_version"] >= 13:
+        for name in SDK13_RECORDS:
+            if name not in surface.classes:
+                raise ParseError(f"ABI struct {name} was not found")
+            structs[name] = lp64_layout(surface.classes[name], surface.enums, name)
+        for name in SDK13_TYPEDEFS:
+            if name not in surface.typedefs:
+                raise ParseError(f"ABI typedef {name} was not found")
+            typedefs[name] = surface.typedefs[name]
+    if facts["sdk_version"] >= 17:
+        records = surface_json.setdefault("native_records", {})
+        for name in SDK17_RECORDS:
+            if name not in surface.classes or not surface.classes[name].get("declarations"):
+                raise ParseError(f"required SDK record {name} was not found or was empty")
+            info = surface.classes[name]
+            records[name] = {"bases": info["bases"], "declarations": info["declarations"]}
+        for name in SDK17_ENUMS:
+            if name not in surface.enums:
+                raise ParseError(f"ABI enum {name} was not found")
+            enums[name] = surface.enums[name]
     return surface_json, facts
 
 

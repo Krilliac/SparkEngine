@@ -53,6 +53,18 @@ namespace Spark
             /// CPU blocks, controlling render latency vs. throughput.
             static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 
+            /// Pure state checks shared by recording and validation, with no allocation or thread affinity.
+            constexpr bool RequiresResourceStateTransition(D3D12_RESOURCE_STATES current,
+                                                           D3D12_RESOURCE_STATES required) noexcept
+            {
+                return required == D3D12_RESOURCE_STATE_COMMON ? current != required : (current & required) != required;
+            }
+
+            constexpr uint32_t ClampRenderTargetCount(uint32_t count) noexcept
+            {
+                return count < D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT ? count : D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT;
+            }
+
             /// Default descriptor heap sizes per type. All four are CPU-only: views are created
             /// here and copied into the shader-visible table pages (D3D12DescriptorPagePool) per draw.
             static constexpr uint32_t CBV_SRV_UAV_HEAP_SIZE = 1'000'000;
@@ -222,7 +234,8 @@ namespace Spark
                 {
                     CbvSrvUav,
                     Rtv,
-                    Dsv
+                    Dsv,
+                    Sampler
                 };
 
                 /// One descriptor range to recycle together with a resource.
@@ -236,7 +249,8 @@ namespace Spark
                 static constexpr size_t kMaxDescriptorsPerResource = 4;
 
                 D3D12DeferredReleaseQueue(const D3D12Fence& fence, DescriptorHeapAllocator& cbvSrvUavHeap,
-                                          DescriptorHeapAllocator& rtvHeap, DescriptorHeapAllocator& dsvHeap);
+                                          DescriptorHeapAllocator& rtvHeap, DescriptorHeapAllocator& dsvHeap,
+                                          DescriptorHeapAllocator* samplerHeap = nullptr);
 
                 /**
                  * @brief Queue a resource and its descriptors for release once the GPU has
@@ -277,6 +291,7 @@ namespace Spark
                 DescriptorHeapAllocator& m_cbvSrvUavHeap;
                 DescriptorHeapAllocator& m_rtvHeap;
                 DescriptorHeapAllocator& m_dsvHeap;
+                DescriptorHeapAllocator* m_samplerHeap = nullptr;
                 mutable std::mutex m_mutex;
                 std::deque<Entry> m_entries; ///< Non-decreasing fenceValue order.
             };
@@ -551,7 +566,12 @@ namespace Spark
             {
               public:
                 D3D12Sampler(const RHISamplerDesc& desc, const DescriptorAllocation& descriptor);
-                ~D3D12Sampler() override = default;
+                ~D3D12Sampler() override;
+
+                void SetReleaseQueue(std::weak_ptr<D3D12DeferredReleaseQueue> queue)
+                {
+                    m_releaseQueue = std::move(queue);
+                }
 
                 const std::string& GetDebugName() const override { return m_debugName; }
                 void SetDebugName(const std::string& name) override { m_debugName = name; }
@@ -564,6 +584,7 @@ namespace Spark
 
               private:
                 RHISamplerDesc m_desc;
+                std::weak_ptr<D3D12DeferredReleaseQueue> m_releaseQueue;
                 mutable DescriptorAllocation m_descriptor;
                 std::string m_debugName;
             };
@@ -633,6 +654,8 @@ namespace Spark
               private:
                 bool CreateBackBufferResources();
                 void ReleaseBackBufferResources();
+                /// Render thread. Waits for queued uses before releasing swap-chain resources.
+                void WaitForGPUIdle();
 
                 RHISwapChainDesc m_desc;
                 ID3D12Device* m_device = nullptr;
@@ -640,6 +663,11 @@ namespace Spark
                 DescriptorHeapAllocator* m_rtvAllocator = nullptr;
 
                 ComPtr<IDXGISwapChain4> m_swapChain;
+                bool m_allowTearing = false;
+                D3D12Fence m_presentFence;
+                uint64_t m_presentFenceValue = 0;
+                ComPtr<ID3D12CommandAllocator> m_presentAllocator;
+                ComPtr<ID3D12GraphicsCommandList> m_presentCommandList;
                 std::array<std::unique_ptr<D3D12Texture>, MAX_BACK_BUFFER_COUNT> m_backBuffers;
                 std::array<DescriptorAllocation, MAX_BACK_BUFFER_COUNT> m_backBufferRTVs;
             };
@@ -687,6 +715,12 @@ namespace Spark
                 void Begin() override;
                 void End() override;
                 void Reset() override;
+                /// Render thread. The device has waited for this frame allocator before binding it.
+                void SetFrameAllocator(ID3D12CommandAllocator* allocator) { m_commandAllocator = allocator; }
+                bool IsRecording() const { return m_isRecording; }
+                /// Render thread. Owns staging resources until the submission fence has passed.
+                void RetainUpload(ComPtr<ID3D12Resource> resource) { m_uploads.push_back(std::move(resource)); }
+                void RetireUploads(D3D12DeferredReleaseQueue& queue, uint64_t fenceValue);
 
                 void SetRenderTargets(IRHITexture* const* renderTargets, uint32_t count,
                                       IRHITexture* depthStencil) override;
@@ -729,7 +763,8 @@ namespace Spark
                 /**
                  * @brief Inserts a resource barrier transition.
                  * @param resource    The texture whose state is changing.
-                 * @param stateBefore The current resource state.
+                 * @param stateBefore Caller-observed state. Equal arguments are a no-op. Otherwise the
+                 *                    tracked state includes pending transitions and takes precedence.
                  * @param stateAfter  The desired resource state.
                  */
                 void TransitionBarrier(D3D12Texture* resource, D3D12_RESOURCE_STATES stateBefore,
@@ -738,8 +773,8 @@ namespace Spark
                 /**
                  * @brief Batches a transition of @p texture to @p state unless its tracked state
                  *        already includes it. SetRenderTargets, the clears and SetShaderResource use
-                 *        it, so RHI callers never issue barriers (the swap-chain PRESENT
-                 *        transition is not covered).
+                 *        it, so RHI callers never issue barriers. Present handles the final
+                 *        swap-chain transition after rendering has been submitted.
                  */
                 void RequireState(D3D12Texture* texture, D3D12_RESOURCE_STATES state);
 
@@ -765,6 +800,12 @@ namespace Spark
                 ID3D12CommandAllocator* GetAllocator() const { return m_commandAllocator.Get(); }
 
               private:
+                friend class D3D12Device;
+                // A partial upload queues a matched pair around the copy. Outside the pair
+                // every mip and slice shares D3D12Texture's tracked state.
+                void QueueTransition(ID3D12Resource* resource, UINT subresource, D3D12_RESOURCE_STATES before,
+                                     D3D12_RESOURCE_STATES after);
+
                 /// Linear cursor into the page a list is currently filling.
                 struct TablePage
                 {
@@ -790,6 +831,8 @@ namespace Spark
 
                 ComPtr<ID3D12GraphicsCommandList> m_commandList;
                 ComPtr<ID3D12CommandAllocator> m_commandAllocator;
+                bool m_isRecording = false;
+                std::vector<ComPtr<ID3D12Resource>> m_uploads;
                 D3D12_COMMAND_LIST_TYPE m_type;
                 ID3D12Device* m_device = nullptr;
                 std::shared_ptr<D3D12DescriptorTables> m_tables;
@@ -798,6 +841,8 @@ namespace Spark
                 std::array<D3D12_GPU_VIRTUAL_ADDRESS, DefaultRootLayout::kConstantBufferCount> m_constantBuffers = {};
                 uint32_t m_dirtyConstantBuffers = 0; ///< Bit i: root CBV i must be re-set.
                 std::array<D3D12_CPU_DESCRIPTOR_HANDLE, DefaultRootLayout::kShaderResourceSlots> m_shaderResources = {};
+                // Non-owning identities only. Native resources follow the descriptor retirement fence.
+                std::array<ID3D12Resource*, DefaultRootLayout::kShaderResourceSlots> m_shaderResourceIds = {};
                 std::array<D3D12_CPU_DESCRIPTOR_HANDLE, DefaultRootLayout::kSamplerSlots> m_samplers = {};
                 uint32_t m_boundShaderResources = 0; ///< Bit i: SRV slot i holds a view.
                 uint32_t m_boundSamplers = 0;        ///< Bit i: sampler slot i holds a sampler.

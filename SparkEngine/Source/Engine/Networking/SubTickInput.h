@@ -81,7 +81,7 @@ namespace Spark::Net
         /**
          * @brief Process all buffered inputs at their exact sub-tick timestamps.
          *
-         * Iterates samples in sequence order, computing each sample's exact
+         * Iterates by tick fraction with serial order breaking ties, computing each sample's exact
          * time within the tick as: tickFraction * tickDuration. The handler
          * receives both the sample and its computed exact time.
          *

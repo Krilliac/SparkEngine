@@ -336,6 +336,27 @@ void Added(const sockaddr_in& address) {
         )
         self.assert_finding(self.scan(source, (allowance,)), "policy result is not fail-closed")
 
+    def test_shipped_peer_guards_require_an_unconditional_false_return(self) -> None:
+        cases = (
+            ("SparkEditor/Source/Communication/CollaborativeEditSession.cpp",
+             "if (!endpointPolicy.AllowsPeerAddress(ntohl(ipv4Address->sin_addr.s_addr)))", "connect", 2),
+            ("SparkEngine/Source/Engine/Networking/UDPTransport.h",
+             "if (!m_endpointPolicy.AllowsPeerAddress(ntohl(dest.sin_addr.s_addr)))", "sendto", 1),
+        )
+        for path, guard, operation, count in cases:
+            source = (REPOSITORY_ROOT / path).read_text(encoding="utf-8")
+            self.assertEqual(source.count(guard), 1, path)
+            self.assertEqual(boundary.scan_source_text(source, path, boundary.RAW_SOCKET_ALLOWLIST), [])
+            start = source.index(guard) + len(guard)
+            end = source.index("}", start) + 1
+            self.assertEqual(source[start:end].split(), ["{", "return", "false;", "}"])
+            for body in ("{ return true; }", "{ if (ready) return false; }", "{} { return false; }"):
+                with self.subTest(path=path, body=body):
+                    changed = source[:start] + " " + body + source[end:]
+                    findings = boundary.scan_source_text(changed, path, boundary.RAW_SOCKET_ALLOWLIST)
+                    message = f"reviewed {operation} policy result is not fail-closed"
+                    self.assertEqual(sum(item.message == message for item in findings), count, findings)
+
     def test_policy_guard_cannot_borrow_return_from_later_block(self) -> None:
         source = """
 void Added(const sockaddr_in& address, bool localOnly) {
@@ -639,10 +660,10 @@ void Added() {
             "SparkAssetPipelineCore/include", "SparkAssetPipelineCore/src", "SparkAutomation/src",
             "SparkBuild/resources", "SparkBuild/src", "cmake",
             "SparkConsole/src", "SparkCooker/src", "SparkCrashReporter/src", "SparkDaemon/src",
-            "SparkEditor/Source", "SparkEngine/Source", "SparkGateway/src", "SparkInstaller/src",
+            "SparkEditor/Source", "SparkEngine/Runtime", "SparkEngine/Source", "SparkGateway/src", "SparkInstaller/src",
             "SparkLauncher/src", "SparkSDK/Include", "SparkServer/src", "SparkShaderCompiler/src", "SparkWorker/src",
             "SparkUI/Include", "SparkUI/Source",
-            "GameModules", "Templates", "Tools",
+            "Examples", "GameModules", "Templates", "Tools",
         }
         self.assertEqual(observed, expected)
 

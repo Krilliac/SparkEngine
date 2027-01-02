@@ -6,6 +6,7 @@
  */
 
 #include "AdvancedAssetPipeline.h"
+#include "ObjMeshLoader.h"
 #include "Graphics/LODGenerator.h"
 #include "Utils/ContainerUtils.h"
 #include "Utils/LogMacros.h"
@@ -123,62 +124,7 @@ namespace SparkEditor
                 return false;
             }
 
-            positions.clear();
-            indices.clear();
-
-            std::vector<std::array<float, 3>> rawPositions;
-            std::string line;
-            while (std::getline(file, line))
-            {
-                std::istringstream iss(line);
-                std::string prefix;
-                iss >> prefix;
-
-                if (prefix == "v")
-                {
-                    std::array<float, 3> p{};
-                    iss >> p[0] >> p[1] >> p[2];
-                    rawPositions.push_back(p);
-                }
-                else if (prefix == "f")
-                {
-                    std::vector<uint32_t> face;
-                    std::string token;
-                    while (iss >> token)
-                    {
-                        std::istringstream tokenStream(token);
-                        std::string indexToken;
-                        std::getline(tokenStream, indexToken, '/');
-                        if (indexToken.empty())
-                        {
-                            continue;
-                        }
-
-                        int idx = std::stoi(indexToken);
-                        if (idx > 0)
-                        {
-                            face.push_back(static_cast<uint32_t>(idx - 1));
-                        }
-                    }
-
-                    for (size_t i = 2; i < face.size(); ++i)
-                    {
-                        indices.push_back(face[0]);
-                        indices.push_back(face[i - 1]);
-                        indices.push_back(face[i]);
-                    }
-                }
-            }
-
-            positions.reserve(rawPositions.size() * 3);
-            for (const auto& p : rawPositions)
-            {
-                positions.push_back(p[0]);
-                positions.push_back(p[1]);
-                positions.push_back(p[2]);
-            }
-
-            return !positions.empty() && indices.size() >= 3;
+            return SparkEditor::LoadOBJMeshForLOD(file, positions, indices);
         }
 
         std::string ComputeFileChecksum(const std::string& filePath)

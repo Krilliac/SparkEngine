@@ -4,6 +4,10 @@
  */
 
 #include "AssetService.h"
+#include "BoundedWireCodec.h"
+#include "ServiceFileIO.h"
+#include "ServiceValidation.h"
+#include "Utils/SaveFileDurability.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -29,7 +33,10 @@ namespace Spark::Daemon
         if (!std::filesystem::is_directory(cacheDir, ec))
             return std::nullopt;
 
+        std::lock_guard persistLock(m_persistMutex);
         std::lock_guard lock(m_mutex);
+        if (m_diskBacked)
+            return std::nullopt;
         m_cacheDir = cacheDir;
         m_diskBacked = true;
 
@@ -53,9 +60,9 @@ namespace Spark::Daemon
             if (m_maxBytes != 0 && blob.size() > m_maxBytes - std::min(m_totalBytes, m_maxBytes))
                 continue;
 
-            m_totalBytes += blob.size();
-            m_lruList.push_front(Entry{std::move(key), std::move(blob)});
-            m_index.emplace(m_lruList.front().key, m_lruList.begin());
+            if (m_index.contains(key))
+                continue;
+            InsertOrReplace(std::move(key), std::move(blob));
             ++loaded;
         }
         return loaded;
@@ -63,15 +70,25 @@ namespace Spark::Daemon
 
     void AssetService::SetMaxBytes(uint64_t maxBytes)
     {
-        std::lock_guard persistLock(m_persistMutex); // eviction deletes disk files
-        std::lock_guard lock(m_mutex);
-        m_maxBytes = maxBytes;
-        EvictUntilUnderBudget();
+        std::lock_guard persistLock(m_persistMutex);
+        std::vector<std::filesystem::path> evictedPaths;
+        {
+            std::lock_guard lock(m_mutex);
+            m_maxBytes = maxBytes;
+            EvictUntilUnderBudget(evictedPaths);
+        }
+        for (const auto& path : evictedPaths)
+        {
+            std::error_code error;
+            std::filesystem::remove(path, error);
+        }
     }
 
     std::optional<ServiceResponse> AssetService::HandleMessage(uint16_t messageType,
                                                                const std::vector<uint8_t>& payload)
     {
+        if (payload.size() > kMaxPayloadSize)
+            return MakeError("asset request exceeds frame bound");
         switch (static_cast<AssetMessage>(messageType))
         {
         case AssetMessage::GetAssetRequest:
@@ -81,8 +98,12 @@ namespace Spark::Daemon
         case AssetMessage::InvalidateAssetRequest:
             return HandleInvalidateAsset(payload);
         case AssetMessage::GetCacheStatsRequest:
+            if (!payload.empty())
+                return MakeError("cache stats request requires an empty payload");
             return HandleGetCacheStats();
         case AssetMessage::ClearCacheRequest:
+            if (!payload.empty())
+                return MakeError("clear cache request requires an empty payload");
             return HandleClearCache();
         default:
             return MakeError("unsupported asset message");
@@ -98,7 +119,9 @@ namespace Spark::Daemon
     ServiceResponse AssetService::HandleGetAsset(const std::vector<uint8_t>& payload)
     {
         GetAssetRequest req;
-        if (!DecodeGetAssetRequest(payload, req))
+        Wire::Reader reader(payload);
+        if (!reader.ReadString(req.key.path, kMaximumAssetKeyBytes) || !reader.Read(req.key.platform) ||
+            !reader.Finished() || !IsValidAssetKey(req.key.path))
             return MakeError("malformed GetAsset request");
 
         Key key{req.key.path, req.key.platform};
@@ -127,45 +150,28 @@ namespace Spark::Daemon
     ServiceResponse AssetService::HandlePutAsset(const std::vector<uint8_t>& payload)
     {
         PutAssetRequest req;
-        if (!DecodePutAssetRequest(payload, req))
+        Wire::Reader reader(payload);
+        if (!reader.ReadString(req.key.path, kMaximumAssetKeyBytes) || !reader.Read(req.key.platform) ||
+            !reader.ReadBytes(req.blob, kMaxPayloadSize) || !reader.Finished() || !IsValidAssetKey(req.key.path))
             return MakeError("malformed PutAsset request");
 
         Key key{req.key.path, req.key.platform};
-        std::vector<uint8_t> blobCopyForDisk;
-        bool entrySurvived = false;
+        // Mutations are serialized, while readers keep seeing the previous
+        // durable value until the atomic write succeeds (including empty blobs).
         std::lock_guard persistLock(m_persistMutex);
+        if (m_diskBacked && !WriteBlobFile(key, req.blob))
+            return MakeError("asset cache write failed");
+
+        std::vector<std::filesystem::path> evictedPaths;
         {
             std::lock_guard lock(m_mutex);
             InsertOrReplace(key, std::move(req.blob));
-            EvictUntilUnderBudget();
-            auto it = m_index.find(key);
-            entrySurvived = (it != m_index.end());
-            if (m_diskBacked && entrySurvived)
-                blobCopyForDisk = it->second->blob;
+            EvictUntilUnderBudget(evictedPaths);
         }
-
-        if (m_diskBacked)
+        for (const auto& path : evictedPaths)
         {
-            if (!entrySurvived)
-            {
-                DeleteBlobFile(key);
-            }
-            else if (!WriteBlobFile(key, blobCopyForDisk))
-            {
-                // Fail closed: never report success for a value that did not
-                // reach disk. Drop it from memory and remove any older file so
-                // a restart cannot resurrect a value the client replaced.
-                {
-                    std::lock_guard lock(m_mutex);
-                    auto it = m_index.find(key);
-                    if (it != m_index.end())
-                    {
-                        EraseByIterator(it->second);
-                    }
-                }
-                DeleteBlobFile(key);
-                return MakeError("asset cache write failed");
-            }
+            std::error_code error;
+            std::filesystem::remove(path, error);
         }
 
         ServiceResponse out;
@@ -176,7 +182,8 @@ namespace Spark::Daemon
     ServiceResponse AssetService::HandleInvalidateAsset(const std::vector<uint8_t>& payload)
     {
         InvalidateAssetRequest req;
-        if (!DecodeInvalidateAssetRequest(payload, req))
+        Wire::Reader reader(payload);
+        if (!reader.ReadString(req.path, kMaximumAssetKeyBytes) || !reader.Finished() || !IsValidAssetKey(req.path))
             return MakeError("malformed InvalidateAsset request");
 
         std::vector<Key> removedKeys;
@@ -267,7 +274,20 @@ namespace Spark::Daemon
             return;
         }
         m_lruList.push_front(Entry{std::move(key), std::move(blob)});
-        m_index.emplace(m_lruList.front().key, m_lruList.begin());
+        try
+        {
+            const bool inserted = m_index.emplace(m_lruList.front().key, m_lruList.begin()).second;
+            if (!inserted)
+            {
+                m_lruList.pop_front();
+                return;
+            }
+        }
+        catch (...)
+        {
+            m_lruList.pop_front();
+            throw;
+        }
         m_totalBytes += m_lruList.front().blob.size();
     }
 
@@ -278,18 +298,17 @@ namespace Spark::Daemon
         m_lruList.erase(it);
     }
 
-    void AssetService::EvictUntilUnderBudget()
+    void AssetService::EvictUntilUnderBudget(std::vector<std::filesystem::path>& evictedPaths)
     {
         if (m_maxBytes == 0)
             return;
         while (m_totalBytes > m_maxBytes && !m_lruList.empty())
         {
             auto victimIter = std::prev(m_lruList.end());
-            Key evictedKey = victimIter->key;
+            if (m_diskBacked)
+                evictedPaths.push_back(BlobPath(victimIter->key));
             EraseByIterator(victimIter);
             m_evictionCount.fetch_add(1, std::memory_order_relaxed);
-            if (m_diskBacked)
-                DeleteBlobFile(evictedKey);
         }
     }
 
@@ -325,46 +344,20 @@ namespace Spark::Daemon
 
     bool AssetService::WriteBlobFile(const Key& key, const std::vector<uint8_t>& blob)
     {
-        auto finalPath = BlobPath(key);
-        auto tmpPath = finalPath;
-        tmpPath += ".tmp";
-
-        {
-            std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
-            if (!out)
-                return false;
-
-            // Header: [u32 pathLen LE][pathBytes]
-            uint32_t pathLen = static_cast<uint32_t>(key.path.size());
-            uint8_t lenBytes[4] = {
-                static_cast<uint8_t>(pathLen & 0xFFu),
-                static_cast<uint8_t>((pathLen >> 8) & 0xFFu),
-                static_cast<uint8_t>((pathLen >> 16) & 0xFFu),
-                static_cast<uint8_t>((pathLen >> 24) & 0xFFu),
-            };
-            out.write(reinterpret_cast<const char*>(lenBytes), sizeof(lenBytes));
-            if (!key.path.empty())
-                out.write(key.path.data(), static_cast<std::streamsize>(key.path.size()));
-            if (!blob.empty())
-                out.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
-            if (!out)
-                return false;
-        }
-
-        std::error_code ec;
-        std::filesystem::rename(tmpPath, finalPath, ec);
-        if (ec)
-        {
-            std::filesystem::remove(tmpPath, ec);
+        Wire::Writer writer;
+        if (!writer.WriteString(key.path, kMaximumAssetKeyBytes))
             return false;
-        }
-        return true;
+        auto bytes = writer.Take();
+        bytes.insert(bytes.end(), blob.begin(), blob.end());
+        std::error_code ec;
+        return Spark::SaveFileDurability::WriteFileAtomically(
+            BlobPath(key), {reinterpret_cast<const char*>(bytes.data()), bytes.size()}, false, ec);
     }
 
     bool AssetService::ReadBlobFile(const std::filesystem::path& file, Key& outKey, std::vector<uint8_t>& outBlob)
     {
-        std::ifstream in(file, std::ios::binary);
-        if (!in)
+        std::vector<uint8_t> bytes;
+        if (!ReadServiceFile(file, kMaxPayloadSize, bytes))
             return false;
 
         // Filename carries the platform — parse it out first so we know which
@@ -404,34 +397,14 @@ namespace Spark::Daemon
         // planted header cannot request more memory than the file holds. No
         // legitimate entry can exceed one wire frame: PutAsset carries the path
         // and the blob inside a single kMaxPayloadSize payload.
-        std::error_code sizeEc;
-        const std::uintmax_t fileSize = std::filesystem::file_size(file, sizeEc);
-        if (sizeEc || fileSize < kBlobHeaderBytes || fileSize > kMaxPayloadSize)
+        if (bytes.size() < kBlobHeaderBytes)
             return false;
-        const auto total = static_cast<size_t>(fileSize);
-
-        uint8_t lenBytes[kBlobHeaderBytes];
-        in.read(reinterpret_cast<char*>(lenBytes), sizeof(lenBytes));
-        if (!in)
+        Wire::Reader reader(bytes);
+        if (!reader.ReadString(outKey.path, kMaximumAssetKeyBytes) || !IsValidAssetKey(outKey.path))
             return false;
-        const uint32_t pathLen = static_cast<uint32_t>(lenBytes[0]) | (static_cast<uint32_t>(lenBytes[1]) << 8) |
-                                 (static_cast<uint32_t>(lenBytes[2]) << 16) |
-                                 (static_cast<uint32_t>(lenBytes[3]) << 24);
-        if (pathLen > total - kBlobHeaderBytes)
-            return false;
-
-        outKey.path.resize(pathLen);
-        if (pathLen > 0)
-            in.read(outKey.path.data(), static_cast<std::streamsize>(pathLen));
-        if (!in)
-            return false;
-
-        // Remaining bytes = blob. The stream already sits right after the path.
-        const size_t blobSize = total - kBlobHeaderBytes - pathLen;
-        outBlob.resize(blobSize);
-        if (blobSize > 0)
-            in.read(reinterpret_cast<char*>(outBlob.data()), static_cast<std::streamsize>(blobSize));
-        return static_cast<bool>(in);
+        const auto blobOffset = bytes.size() - reader.Remaining();
+        outBlob.assign(bytes.begin() + static_cast<std::ptrdiff_t>(blobOffset), bytes.end());
+        return true;
     }
 
     void AssetService::DeleteBlobFile(const Key& key)

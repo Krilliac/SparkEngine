@@ -86,7 +86,8 @@ namespace Terrafront
         const float scale = UiScale();
 
         // Backdrop
-        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(8, 10, 14, 235));
+        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
+                          TFUi::Ink(TFUi::Role::SurfaceOverlay, 235));
 
         // ---- layout: auto-fit the axial bounds into the viewport ---------------
         float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
@@ -101,7 +102,7 @@ namespace Terrafront
         if (regions.empty())
         {
             AddTextCentered(dl, 24.0f * scale, ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f),
-                            IM_COL32(220, 220, 220, 220), "NO REGION DATA");
+                            TFUi::Ink(TFUi::Role::Text, 220), "NO REGION DATA");
             return;
         }
         const float availW = vp->Size.x * 0.78f;
@@ -146,7 +147,7 @@ namespace Terrafront
                 if (!nd)
                     continue;
                 const ImVec2 b = screenOf(*nd);
-                ImU32 col = IM_COL32(120, 128, 140, 90);
+                ImU32 col = TFUi::Ink(TFUi::Role::TextSecondary, 90);
                 if (rs)
                 {
                     const FactionId fa = rs->OwnerOf(rd.id);
@@ -222,21 +223,21 @@ namespace Terrafront
             dl->AddConvexPolyFilled(corners, 6, FactionCol(owner, fillA));
 
             // Outline: hovered bright; selected cyan; deploy hint gold; default faint.
-            ImU32 outline = IM_COL32(210, 214, 220, 70);
+            ImU32 outline = TFUi::Ink(TFUi::Role::Text, 70);
             float thick = 1.5f;
             if (rd.id == m_deployHint)
             {
-                outline = IM_COL32(255, 200, 60, 220);
+                outline = TFUi::Ink(TFUi::Role::Warning, 220);
                 thick = 3.0f;
             }
             if (rd.id == m_selected)
             {
-                outline = IM_COL32(90, 220, 255, 230); // W7 inspect selection
+                outline = TFUi::Ink(TFUi::Role::Info, 230); // W7 inspect selection
                 thick = 3.0f;
             }
             if (rd.id == m_hovered)
             {
-                outline = IM_COL32(255, 255, 255, 230);
+                outline = TFUi::Ink(TFUi::Role::Text, 230);
                 thick = 3.0f;
             }
             dl->AddPolyline(corners, 6, outline, ImDrawFlags_Closed, thick);
@@ -252,8 +253,8 @@ namespace Terrafront
                     const float wr = m_hexSize * 0.30f;
                     const ImVec2 dia[4] = {ImVec2(c.x, c.y - wr), ImVec2(c.x + wr, c.y), ImVec2(c.x, c.y + wr),
                                            ImVec2(c.x - wr, c.y)};
-                    dl->AddConvexPolyFilled(dia, 4, IM_COL32(110, 235, 140, 220));
-                    dl->AddPolyline(dia, 4, IM_COL32(16, 40, 24, 230), ImDrawFlags_Closed, 2.0f);
+                    dl->AddConvexPolyFilled(dia, 4, TFUi::Ink(TFUi::Role::Success, 220));
+                    dl->AddPolyline(dia, 4, TFUi::Ink(TFUi::Role::SurfaceOverlay, 230), ImDrawFlags_Closed, 2.0f);
                 }
             }
 
@@ -262,7 +263,7 @@ namespace Terrafront
             {
                 const float a0 = m_time * 3.0f;
                 dl->PathArcTo(c, m_hexSize * 0.78f, a0, a0 + kPi * 1.4f, 24);
-                dl->PathStroke(IM_COL32(255, 200, 60, 230), 0, 3.5f);
+                dl->PathStroke(TFUi::Ink(TFUi::Role::Warning, 230), 0, 3.5f);
             }
 
             // Capture progress ring in the capturing faction's color.
@@ -282,11 +283,12 @@ namespace Terrafront
 
             // Tier glyph inside, name (truncated) below.
             const float hexTextSize = 12.0f * scale;
-            AddTextCentered(dl, hexTextSize, ImVec2(c.x, c.y + m_hexSize * 0.38f), IM_COL32(235, 235, 235, 190),
+            AddTextCentered(dl, hexTextSize, ImVec2(c.x, c.y + m_hexSize * 0.38f), TFUi::Ink(TFUi::Role::Text, 190),
                             TierTag(rd.tier));
             char name[20];
             std::snprintf(name, sizeof(name), "%.16s%s", rd.name.c_str(), rd.name.size() > 16 ? ".." : "");
-            AddTextCentered(dl, hexTextSize, ImVec2(c.x, c.y + m_hexSize * 1.06f), IM_COL32(210, 210, 214, 200), name);
+            AddTextCentered(dl, hexTextSize, ImVec2(c.x, c.y + m_hexSize * 1.06f), TFUi::Ink(TFUi::Role::Text, 200),
+                            name);
 
             // W6: friendly presence badge (top-left of the hex) + you-are-here.
             if (auto it = friendlyCount.find(rd.id); it != friendlyCount.end())
@@ -296,8 +298,8 @@ namespace Terrafront
                 const ImVec2 bp(c.x - m_hexSize * 0.52f, c.y - m_hexSize * 0.52f);
                 const float badgeRadius = 8.0f * scale;
                 dl->AddCircleFilled(bp, badgeRadius, FactionCol(myFaction, 0.85f));
-                dl->AddCircle(bp, badgeRadius, IM_COL32(15, 17, 22, 200), 0, 1.5f * scale);
-                AddTextCentered(dl, hexTextSize, bp, IM_COL32(250, 250, 250, 240), cnt);
+                dl->AddCircle(bp, badgeRadius, TFUi::Ink(TFUi::Role::SurfaceOverlay, 200), 0, 1.5f * scale);
+                AddTextCentered(dl, hexTextSize, bp, TFUi::Ink(TFUi::Role::Text, 240), cnt);
             }
             // W7: squad-member badge (top-right, green diamond) — replicated
             // pawn data filtered through TFSquadSystem::IsLocalSquadMember.
@@ -308,16 +310,16 @@ namespace Terrafront
                 const ImVec2 bp(c.x + m_hexSize * 0.52f, c.y - m_hexSize * 0.52f);
                 const float s = 9.0f * scale;
                 dl->AddQuadFilled(ImVec2(bp.x, bp.y - s), ImVec2(bp.x + s, bp.y), ImVec2(bp.x, bp.y + s),
-                                  ImVec2(bp.x - s, bp.y), IM_COL32(96, 220, 140, 220));
+                                  ImVec2(bp.x - s, bp.y), TFUi::Ink(TFUi::Role::Success, 220));
                 dl->AddQuad(ImVec2(bp.x, bp.y - s), ImVec2(bp.x + s, bp.y), ImVec2(bp.x, bp.y + s),
-                            ImVec2(bp.x - s, bp.y), IM_COL32(15, 17, 22, 200), 1.5f * scale);
-                AddTextCentered(dl, hexTextSize, bp, IM_COL32(12, 24, 16, 255), cnt);
+                            ImVec2(bp.x - s, bp.y), TFUi::Ink(TFUi::Role::SurfaceOverlay, 200), 1.5f * scale);
+                AddTextCentered(dl, hexTextSize, bp, TFUi::Ink(TFUi::Role::TextOnAccent), cnt);
             }
             if (rd.id == myRegion)
             {
-                dl->AddCircle(c, m_hexSize * 0.30f, IM_COL32(255, 255, 255, 220), 0, 2.5f);
-                AddTextCentered(dl, 11.0f * scale, ImVec2(c.x, c.y - m_hexSize * 0.12f), IM_COL32(255, 255, 255, 230),
-                                "YOU");
+                dl->AddCircle(c, m_hexSize * 0.30f, TFUi::Ink(TFUi::Role::Text, 220), 0, 2.5f);
+                AddTextCentered(dl, 11.0f * scale, ImVec2(c.x, c.y - m_hexSize * 0.12f),
+                                TFUi::Ink(TFUi::Role::Text, 230), "YOU");
             }
 
             // Deployable highlight while dead.
@@ -326,8 +328,7 @@ namespace Terrafront
                 ImVec2 big[6];
                 HexCorners(c, m_hexSize * 1.02f, big);
                 const float a = 0.55f + 0.35f * std::sin(m_time * 4.0f);
-                dl->AddPolyline(big, 6, ImGui::ColorConvertFloat4ToU32(ImVec4(0.55f, 0.95f, 0.55f, a)),
-                                ImDrawFlags_Closed, 2.0f);
+                dl->AddPolyline(big, 6, TFUi::FadedInk(TFUi::Role::Success, a), ImDrawFlags_Closed, 2.0f);
             }
         }
 
@@ -362,15 +363,15 @@ namespace Terrafront
                     const ImVec2 pts[4] = {ImVec2(p.x, p.y - s), ImVec2(p.x + s, p.y), ImVec2(p.x, p.y + s),
                                            ImVec2(p.x - s, p.y)};
                     dl->AddConvexPolyFilled(pts, 4, u32);
-                    dl->AddPolyline(pts, 4, IM_COL32(10, 12, 16, 230), ImDrawFlags_Closed, 1.5f);
+                    dl->AddPolyline(pts, 4, TFUi::Ink(TFUi::Role::SurfaceOverlay, 230), ImDrawFlags_Closed, 1.5f);
                 });
         }
 
         // ---- title + legend -------------------------------------------------------
         AddTextCentered(dl, 30.0f * scale, ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + 34.0f * scale),
-                        IM_COL32(235, 235, 235, 235), "CINDRAL WASTES  -  TERRITORY");
+                        TFUi::Ink(TFUi::Role::Text, 235), "CINDRAL WASTES  -  TERRITORY");
         AddTextCentered(dl, 14.0f * scale, ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + 60.0f * scale),
-                        IM_COL32(170, 174, 180, 200),
+                        TFUi::Ink(TFUi::Role::TextSecondary, 200),
                         dead ? "Click a highlighted region to deploy  |  M / Esc closes"
                              : "Click a region to inspect / redeploy  |  M / Esc closes");
 
@@ -382,19 +383,20 @@ namespace Terrafront
             std::snprintf(line, sizeof(line), "REDEPLOYING TO %s IN %.1f s", td ? td->name.c_str() : "?",
                           std::max(0.0f, m_redeployCountdown));
             AddTextCentered(dl, 22.0f * scale, ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.88f),
-                            IM_COL32(255, 200, 60, 235), line);
+                            TFUi::Ink(TFUi::Role::Warning, 235), line);
         }
         else if (m_statusTTL > 0.0f && m_status[0] != '\0')
         {
             AddTextCentered(dl, 16.0f * scale, ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.88f),
-                            m_statusIsError ? IM_COL32(255, 120, 110, 230) : IM_COL32(140, 235, 160, 230), m_status);
+                            m_statusIsError ? TFUi::Ink(TFUi::Role::Error, 230) : TFUi::Ink(TFUi::Role::Success, 230),
+                            m_status);
         }
         else if (m_cooldownLeft > 0.0f && !dead)
         {
             char line[64];
             std::snprintf(line, sizeof(line), "Redeploy ready in %.0f s", std::ceil(m_cooldownLeft));
             AddTextCentered(dl, 14.0f * scale, ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.88f),
-                            IM_COL32(180, 184, 190, 200), line);
+                            TFUi::Ink(TFUi::Role::TextSecondary, 200), line);
         }
 
         {
@@ -406,8 +408,8 @@ namespace Terrafront
             const float plateH = rowStep * 4.0f + 4.0f * scale + platePad;
             const ImVec2 base(vp->Pos.x + 28.0f * scale, vp->Pos.y + vp->Size.y - 22.0f * scale - plateH);
             dl->AddRectFilled(ImVec2(base.x - platePad, base.y - platePad),
-                              ImVec2(base.x - platePad + plateW, base.y + plateH), IM_COL32(14, 16, 20, 200),
-                              4.0f * scale);
+                              ImVec2(base.x - platePad + plateW, base.y + plateH),
+                              TFUi::Ink(TFUi::Role::SurfaceOverlay, 200), 4.0f * scale);
             const float swatch = 12.0f * scale;
             const float swatchY = (ImGui::GetTextLineHeight() - swatch) * 0.5f;
             float y = base.y;
@@ -418,7 +420,7 @@ namespace Terrafront
                 char line[80];
                 std::snprintf(line, sizeof(line), "%s  %s  -  %u regions", FactionTag(f), FactionName(f),
                               rs ? rs->RegionsHeld(f) : 0u);
-                dl->AddText(ImVec2(base.x + 22.0f * scale, y), IM_COL32(225, 225, 228, 220), line);
+                dl->AddText(ImVec2(base.x + 22.0f * scale, y), TFUi::Ink(TFUi::Role::Text, 220), line);
                 y += rowStep;
             }
             if (m_deployHint != kInvalidRegion)
@@ -426,7 +428,7 @@ namespace Terrafront
                 const RegionDef* hd = m_ctx->data->GetRegion(m_deployHint);
                 char line[80];
                 std::snprintf(line, sizeof(line), "Rally hint: %s", hd ? hd->name.c_str() : "?");
-                dl->AddText(ImVec2(base.x, y + 4.0f * scale), IM_COL32(255, 200, 60, 220), line);
+                dl->AddText(ImVec2(base.x, y + 4.0f * scale), TFUi::Ink(TFUi::Role::Warning, 220), line);
             }
         }
 
@@ -451,11 +453,11 @@ namespace Terrafront
             if (rs && myFaction != FactionId::None)
             {
                 if (dead && rs->CanSpawnAt(rd.id, myFaction))
-                    ImGui::TextColored(ImVec4(0.55f, 0.95f, 0.55f, 1.0f), "DEPLOY AVAILABLE - click");
+                    ImGui::TextColored(TFUi::Tint(TFUi::Role::Success), "DEPLOY AVAILABLE - click");
                 else if (!dead && CanRedeployTo(rd.id) == kTFRedeployOk)
-                    ImGui::TextColored(ImVec4(0.55f, 0.95f, 0.55f, 1.0f), "REDEPLOY AVAILABLE - click to inspect");
+                    ImGui::TextColored(TFUi::Tint(TFUi::Role::Success), "REDEPLOY AVAILABLE - click to inspect");
                 else if (rs->IsCapturable(rd.id, myFaction))
-                    ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.45f, 1.0f), "Conduit-linked: capturable");
+                    ImGui::TextColored(TFUi::Tint(TFUi::Role::Warning), "Conduit-linked: capturable");
             }
             ImGui::EndTooltip();
         }

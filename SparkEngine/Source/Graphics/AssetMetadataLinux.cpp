@@ -7,6 +7,8 @@
 
 
 #include "AssetPipeline.h"
+#include "GraphicsEngineRHI.h"
+#include <utility>
 #include "Utils/LogMacros.h"
 #include <sstream>
 #include <algorithm>
@@ -162,8 +164,34 @@ void AssetPipeline::CheckForChangedAssets()
             if (assetIt != m_assets.end() && assetIt->second)
             {
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics, "Hot-reload: asset changed '%s', reloading", path.c_str());
-                assetIt->second->Unload();
-                assetIt->second->Load(m_device);
+                if (assetIt->second->GetType() == AssetType::Mesh)
+                {
+                    // Stage import AND upload. Partial writes and transient device failures must
+                    // retain the old drawable mesh and retry even if the timestamp stays the same.
+                    auto& current = static_cast<MeshAsset&>(*assetIt->second);
+                    auto replacement = LoadMesh(path);
+                    if (!replacement || !replacement->GetVertexCount() || !replacement->GetIndexCount())
+                    {
+                        continue;
+                    }
+
+                    const bool needsUpload = Spark::Graphics::Detail::GetRHI().initialized ||
+                                             current.GetRHIVertexBuffer() || current.GetRHIIndexBuffer();
+                    if (needsUpload && (!replacement->GetRHIVertexBuffer() || !replacement->GetRHIIndexBuffer()))
+                    {
+                        continue;
+                    }
+
+                    current.CommitReload(std::move(*replacement), currentTimestamp);
+                }
+                else
+                {
+                    assetIt->second->Unload();
+                    if (assetIt->second->Load(m_device) != S_OK)
+                    {
+                        continue;
+                    }
+                }
                 pair.second = currentTimestamp;
             }
         }

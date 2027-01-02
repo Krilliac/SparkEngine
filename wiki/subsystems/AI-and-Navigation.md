@@ -34,7 +34,27 @@ All classes reside in the `Spark::AI` namespace.
 
 ## Behavior Trees
 
-The behavior tree framework in `BehaviorTree.h` enables complex NPC decision-making through a tree of reusable nodes.
+Game modules include `<Spark/BehaviorTree.h>` for the tree, node types and
+`AIAgentConfig`. The installed SDK owns these header-only definitions. The
+engine's `Engine/AI/BehaviorTree*.h` headers forward to the same definitions,
+which keeps runtime and module types consistent. SparkGameFPS uses the public
+include in `Enemy.h`.
+
+The engine compatibility header also declares `Spark::AI::FPSBehaviors` factories
+implemented in `AISystem.cpp`. These factories require the engine runtime.
+A module can construct its own tree using the public composite, decorator and
+leaf nodes without linking a behavior-tree implementation library.
+
+Trees own their node graphs through `std::unique_ptr` and keep one Blackboard
+per instance. Use one thread per tree, or synchronize externally. Cloning creates
+new nodes with reset runtime state and copies callbacks. Anything captured by
+reference must outlive every clone. Construction, cloning and Blackboard writes
+can allocate. A tick traverses the active nodes through virtual calls and adds
+no framework container allocation.
+
+The isolated `behavior_tree.cpp` consumer exercises typed Blackboard reads,
+running-node resumption, clone independence, fallback, repetition and ownership
+transfer using the installed public headers.
 
 ### Node Status
 
@@ -83,7 +103,7 @@ bool visible = bb.Get<bool>("enemyVisible", false);      // default if not found
 XMFLOAT3 pos = bb.Get<XMFLOAT3>("targetPosition", {});
 ```
 
-The Blackboard supports any type via `std::any`. Common entries written by the AISystem:
+The Blackboard stores `bool`, `int`, `float`, `std::string` and `XMFLOAT3` in a `std::variant`. Reads of an absent key or a different supported type return the supplied default. Common entries written by the AISystem:
 
 | Key | Type | Written By | Description |
 |-----|------|------------|-------------|

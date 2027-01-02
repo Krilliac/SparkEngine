@@ -27,6 +27,8 @@
 
 namespace Platformer
 {
+    class PlatformerLevelFlow;
+
     /// @brief Non-owning pointers to the gameplay systems whose progress is persisted.
     struct PlatformerProgressSystems
     {
@@ -34,6 +36,7 @@ namespace Platformer
         PlatformerCollectibleSystem* collectibles = nullptr;
         PlatformerCheckpointSystem* checkpoints = nullptr;
         PlatformerPlayerController* player = nullptr;
+        PlatformerLevelFlow* presentation = nullptr; ///< Optional live view. Never serialized.
 
         /// @brief True when every system is bound.
         bool IsComplete() const { return level && collectibles && checkpoints && player; }

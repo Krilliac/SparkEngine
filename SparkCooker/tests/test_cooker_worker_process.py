@@ -44,8 +44,8 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="spark-cooker-worker-smoke-") as temporary:
         root = Path(temporary)
-        source = root / "source"
-        output = root / "output"
+        source = root / "source with spaces"
+        output = root / "output with spaces"
         scratch = root / "scratch"
         (source / "nested").mkdir(parents=True)
         scratch.mkdir()
@@ -92,11 +92,39 @@ def main() -> int:
         require(dry_run.returncode == 0, f"worker dry-run failed:\n{dry_run.stdout}")
         require(not dry_output.exists(), "worker dry-run published output")
 
-        invalid_jobs = invoke(cooker, environment, "--source", str(source), "--output", str(output),
-                              "--worker", str(worker), "--jobs", "65")
-        require(invalid_jobs.returncode == 2 and "--jobs" in invalid_jobs.stdout, invalid_jobs.stdout)
+        for value in ("0", "-1", "65", "abc", "1x", "4294967296", ""):
+            invalid_jobs = invoke(cooker, environment, "--source", str(source), "--output", str(output),
+                                  "--worker", str(worker), "--jobs", value)
+            require(invalid_jobs.returncode == 2 and "--jobs" in invalid_jobs.stdout, invalid_jobs.stdout)
         missing_worker = invoke(cooker, environment, "--source", str(source), "--output", str(output), "--jobs", "2")
         require(missing_worker.returncode == 2, missing_worker.stdout)
+        for flag in ("--source", "--output", "--manifest", "--worker", "--jobs"):
+            incomplete = invoke(cooker, environment, flag)
+            require(incomplete.returncode == 2, incomplete.stdout)
+            empty = invoke(cooker, environment, "--source", str(source), "--output", str(output), flag, "")
+            require(empty.returncode == 2, empty.stdout)
+        flag_as_value = invoke(cooker, environment, "--source", str(source), "--output", "--dry-run")
+        require(flag_as_value.returncode == 2, flag_as_value.stdout)
+
+        empty_source = root / "empty-source"
+        empty_source.mkdir()
+        empty_result = invoke(cooker, environment, "--source", str(empty_source), "--output", str(root / "empty-output"),
+                              "--worker", str(worker), "--jobs", "2")
+        require(empty_result.returncode == 0 and "0 asset(s)" in empty_result.stdout, empty_result.stdout)
+
+        # Worker staging must preserve the original request's root constraints.
+        overlap = source / "overlapping-output"
+        overlapping = invoke(cooker, environment, "--source", str(source), "--output", str(overlap),
+                             "--worker", str(worker), "--jobs", "2")
+        require(overlapping.returncode == 1 and "overlap" in overlapping.stdout, overlapping.stdout)
+        require(not overlap.exists(), "overlapping worker cook published inside the source tree")
+
+        for dry_arguments in ((), ("--dry-run",)):
+            conflicting = invoke(cooker, environment, *common, "--manifest", str(output / "alpha.txt"),
+                                 *dry_arguments)
+            require(conflicting.returncode == 1 and "conflicts" in conflicting.stdout, conflicting.stdout)
+            require(manifest_path.read_bytes() == published_manifest,
+                    "manifest collision changed the published generation")
 
         failed_worker = invoke(
             cooker, environment,

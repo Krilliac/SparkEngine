@@ -12,7 +12,7 @@
  */
 #include "Game/TFViewModel.h"
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/TFTypes.h"
 #include "Data/TFDataTables.h"
 #include "Game/TFOpticsSystem.h" // W11 weapon-optics lane: ADS sights
@@ -23,8 +23,8 @@
 #include "Game/TFWeaponSystem.h"
 #include "Net/TFRepProtocol.h" // QuantAim::WrapPi
 
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
+#include <Spark/NativeGraphics.h>
+#include <Spark/Mesh.h>
 
 #include <algorithm>
 #include <chrono>
@@ -115,7 +115,8 @@ namespace Terrafront
     {
         using namespace DirectX;
 
-        if (!gfx || !gfx->GetDevice() || !gfx->GetContext() || !ctx.HasLocalPlayer() || !ctx.players || !ctx.weapons)
+        if (!gfx || !Spark::NativeGraphics(*gfx).GetDevice() || !Spark::NativeGraphics(*gfx).GetContext() ||
+            !ctx.HasLocalPlayer() || !ctx.players || !ctx.weapons)
             return;
 
         PawnInfo pawn{};
@@ -293,9 +294,9 @@ namespace Terrafront
         if (strap)
             strap->Update(gripToWorld(kStrapAnchor), dt);
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
-        gfx->SetBasicTexture(nullptr); // arms/charm/muzzle below are solid color
+        ID3D11DeviceContext* dc = Spark::NativeGraphics(*gfx).GetContext();
+        Spark::NativeGraphics(*gfx).SetBasicShaders();
+        Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr); // arms/charm/muzzle below are solid color
 
         // ------------------------------------------------------------ weapon
         // Fully scoped with the 4x optic: the weapon/arms/charm/flash draws are
@@ -322,8 +323,8 @@ namespace Terrafront
             const auto& submeshes = vm->GetSubmeshes();
             if (submeshes.empty())
             {
-                gfx->UpdateBasicConstants(weaponWorld, view, proj, gunmetal, {1.0f, 1.0f});
-                gfx->SetBasicTexture(nullptr);
+                Spark::NativeGraphics(*gfx).UpdateBasicConstants(weaponWorld, view, proj, gunmetal, {1.0f, 1.0f});
+                Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr);
                 vm->Render(dc);
             }
             else
@@ -331,13 +332,15 @@ namespace Terrafront
                 for (const MeshSubmesh& smesh : submeshes)
                 {
                     ID3D11ShaderResourceView* srv =
-                        smesh.diffuseTexture.empty() ? nullptr : gfx->GetOrLoadTextureSRV(smesh.diffuseTexture);
+                        smesh.diffuseTexture.empty()
+                            ? nullptr
+                            : Spark::NativeGraphics(*gfx).GetOrLoadTextureSRV(smesh.diffuseTexture);
                     const XMFLOAT4 tint = srv ? XMFLOAT4{1.0f, 1.0f, 1.0f, 1.0f} : gunmetal;
-                    gfx->UpdateBasicConstants(weaponWorld, view, proj, tint, {1.0f, 1.0f});
-                    gfx->SetBasicTexture(srv);
+                    Spark::NativeGraphics(*gfx).UpdateBasicConstants(weaponWorld, view, proj, tint, {1.0f, 1.0f});
+                    Spark::NativeGraphics(*gfx).SetBasicTexture(srv);
                     vm->RenderRange(dc, smesh.indexStart, smesh.indexCount);
                 }
-                gfx->SetBasicTexture(nullptr);
+                Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr);
             }
         }
 
@@ -345,7 +348,7 @@ namespace Terrafront
         if (!m_cube)
         {
             m_cube = std::make_unique<Mesh>();
-            m_cube->Initialize(gfx->GetDevice(), gfx->GetContext());
+            m_cube->Initialize(Spark::NativeGraphics(*gfx).GetDevice(), Spark::NativeGraphics(*gfx).GetContext());
             m_cube->CreateCube(1.0f);
         }
         if (m_cube && m_cube->GetIndexCount() > 0 && !hideForScope)
@@ -359,7 +362,7 @@ namespace Terrafront
 
             const auto drawBox = [&](const XMMATRIX& local, const XMFLOAT4& color)
             {
-                gfx->UpdateBasicConstants(local * gripFrame, view, proj, color, {1.0f, 1.0f});
+                Spark::NativeGraphics(*gfx).UpdateBasicConstants(local * gripFrame, view, proj, color, {1.0f, 1.0f});
                 m_cube->Render(dc);
             };
             const auto drawHand = [&](const float at[3])
@@ -386,7 +389,7 @@ namespace Terrafront
             // already composed every viewmodel motion source via the anchors).
             const auto drawWorldBox = [&](const XMMATRIX& world, const XMFLOAT4& color)
             {
-                gfx->UpdateBasicConstants(world, view, proj, color, {1.0f, 1.0f});
+                Spark::NativeGraphics(*gfx).UpdateBasicConstants(world, view, proj, color, {1.0f, 1.0f});
                 m_cube->Render(dc);
             };
             if (charm && charm->Ready())
@@ -436,7 +439,7 @@ namespace Terrafront
             if (!m_quad)
             {
                 m_quad = std::make_unique<Mesh>();
-                m_quad->Initialize(gfx->GetDevice(), gfx->GetContext());
+                m_quad->Initialize(Spark::NativeGraphics(*gfx).GetDevice(), Spark::NativeGraphics(*gfx).GetContext());
                 m_quad->CreatePlane(1.0f, 1.0f); // XZ plane, +Y normal, 0..1 UVs
             }
             if (m_quad && m_quad->GetIndexCount() > 0)
@@ -460,22 +463,23 @@ namespace Terrafront
                 bb.r[3] = XMVectorSetW(muzzleW, 1.0f);
 
                 const MuzzleFxDef& fx = pres.muzzleFx;
-                gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Additive);
+                Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Additive);
                 // Depth READ-ONLY (W9): the flash is a burst of light, not
                 // geometry — it must never write depth over the view model.
-                gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::ReadOnly);
-                gfx->SetBasicTexture(gfx->GetOrLoadTextureSRV(MuzzleSheetForWeapon(vmPath, pawn.faction)));
-                gfx->UpdateBasicConstants(
+                Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::ReadOnly);
+                Spark::NativeGraphics(*gfx).SetBasicTexture(
+                    Spark::NativeGraphics(*gfx).GetOrLoadTextureSRV(MuzzleSheetForWeapon(vmPath, pawn.faction)));
+                Spark::NativeGraphics(*gfx).UpdateBasicConstants(
                     bb, view, proj, XMFLOAT4(fx.flashColor[0], fx.flashColor[1], fx.flashColor[2], fx.flashColor[3]),
                     {1.0f / kFlashFrames, 1.0f}, /*emissive*/ 1.0f, /*alpha*/ 1.0f,
                     XMFLOAT2(static_cast<float>(frame) / kFlashFrames, 0.0f));
                 m_quad->Render(dc);
-                gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::Default);
-                gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Opaque);
+                Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+                Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
             }
         }
 
-        gfx->SetBasicTexture(nullptr);
+        Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr);
     }
 
 } // namespace Terrafront

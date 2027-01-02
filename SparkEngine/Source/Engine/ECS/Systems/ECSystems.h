@@ -61,6 +61,9 @@
 #include "../../../Utils/Assert.h"
 #include "../../../Utils/DeferredDeletion.h"
 #include "../../../Utils/Validate.h"
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -69,6 +72,7 @@
 // Forward declarations for engine subsystems that systems depend on.
 // Full headers are included in the .cpp implementations.
 class GraphicsEngine;    ///< Rendering backend (DirectX 11)
+class PhysicsBody;       ///< Rigid body wrapper owned by PhysicsSystem
 class PhysicsSystem;     ///< Bullet Physics simulation world
 class AudioEngine;       ///< XAudio2 audio backend
 class AngelScriptEngine; ///< AngelScript VM and entity callback dispatcher
@@ -202,17 +206,48 @@ namespace Spark::ECS
      */
         void Update(World& world, float deltaTime) override;
 
+        /**
+         * @brief Pre-simulation sync: auto-creates missing PhysicsBody instances and pushes
+         *        Kinematic ECS Transform state into the physics engine before stepping.
+         */
+        void SyncBeforeStep(World& world);
+
+        /**
+         * @brief Post-simulation sync: pulls simulated Dynamic PhysicsBody transforms and
+         *        velocities back into ECS components after stepping.
+         */
+        void SyncAfterStep(World& world);
+
         const char* GetName() const override { return "PhysicsUpdateSystem"; }
 
         float GetInterpolationAlpha() const { return m_interpolationAlpha; }
         float GetFixedTimestep() const { return m_fixedTimestep; }
+        size_t GetLiveBodiesScratchCapacity() const noexcept { return m_liveBodiesScratch.capacity(); }
+        size_t GetDirtyStackScratchCapacity() const noexcept { return m_dirtyStackScratch.capacity(); }
 
       private:
+        struct DirtyVisitedSlot
+        {
+            EntityID entity = entt::null;
+            uint32_t stamp = 0;
+        };
+
+        void RefreshLiveBodiesScratch();
+        bool IsLiveBody(const PhysicsBody* body) const noexcept;
+        bool SyncBeforeStepInternal(World& world);
+        void SyncAfterStepInternal(World& world, bool refreshLiveBodies);
+        void MarkWorldMatrixDirtyHierarchy(entt::registry& registry, EntityID root);
+
         PhysicsSystem* m_physics;
         float m_fixedTimestep = 1.0f / 60.0f;
         float m_accumulator = 0.0f;
         float m_maxAccumulator = 0.25f;
         float m_interpolationAlpha = 0.0f;
+        std::vector<const PhysicsBody*> m_liveBodiesScratch;
+        std::vector<EntityID> m_dirtyStackScratch;
+        std::vector<EntityID> m_dirtyVisitedScratch;
+        std::vector<DirtyVisitedSlot> m_dirtyVisitedTable;
+        uint32_t m_dirtyVisitStamp = 0;
     };
 
     // =============================================================================
@@ -782,14 +817,20 @@ namespace Spark::ECS
      */
         void UpdateAll(World& world, float deltaTime)
         {
-            SPARK_WARN_IF(Spark::LogCategory::ECS, deltaTime < 0.0f,
-                          "SystemManager::UpdateAll called with negative deltaTime");
+            SPARK_WARN_IF(Spark::LogCategory::ECS, !std::isfinite(deltaTime) || deltaTime < 0.0f,
+                          "SystemManager::UpdateAll called with invalid or negative deltaTime");
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
+                deltaTime = 0.0f;
+            }
             SPARK_WARN_IF(Spark::LogCategory::ECS, deltaTime > 1.0f,
                           "SystemManager::UpdateAll called with deltaTime > 1s — possible frame hang");
             for (auto& system : m_systems)
             {
                 if (system->IsEnabled())
+                {
                     system->Update(world, deltaTime);
+                }
             }
         }
 

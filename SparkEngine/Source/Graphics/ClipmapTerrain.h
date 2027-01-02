@@ -108,7 +108,7 @@ namespace Spark::Graphics
          * @brief Sample terrain height at a world position.
          *
          * Bilinearly interpolates the heightmap. Returns 0 if no heightmap
-         * is loaded or the position is outside the heightmap bounds.
+         * is loaded. Finite positions outside the heightmap clamp to its edge.
          *
          * @param worldX World X coordinate
          * @param worldZ World Z coordinate

@@ -24,16 +24,17 @@ namespace OpenWorld
 
         // Start in the Emerald Meadows center
         m_worldState.posX = 0.0f;
-        m_worldState.posY = 5.0f;
+        m_worldState.posY = 0.0f;
         m_worldState.posZ = 0.0f;
         m_worldState.yaw = 0.0f;
         m_worldState.currentRegionId = 1;
 
         // Full survival stats
         m_survival = SurvivalState{};
+        m_survivalTickTimer = 0.0;
 
         // Register starting fast travel point
-        UnlockFastTravel({1, "Meadow Campfire", 0.0f, 5.0f, 0.0f, 1});
+        UnlockFastTravel({1, "Meadow Campfire", 0.0f, 0.0f, 0.0f, 1});
 
         m_initialized = true;
         Spark::ModuleLog::Info(m_context, "Open world player system initialized");
@@ -43,22 +44,31 @@ namespace OpenWorld
 
     void OWPlayerSystem::Update(float deltaTime)
     {
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         {
             return;
         }
 
-        m_survivalTickTimer += deltaTime;
-        if (m_survivalTickTimer >= 1.0f)
+        // Retain subsecond time across frames and saves. One-second ticks keep threshold
+        // crossings (starvation, thirst and regeneration) independent of render cadence.
+        const double elapsed = m_survivalTickTimer + deltaTime;
+        const double ticks = std::floor(elapsed);
+        m_survivalTickTimer = elapsed - ticks;
+        // Bound catch-up work after a long suspension, accounting for the excess in one step.
+        constexpr int maxTicks = 60;
+        for (int i = 0; i < ticks && i < maxTicks; ++i)
         {
-            UpdateSurvival(m_survivalTickTimer);
-            m_survivalTickTimer = 0.0f;
+            UpdateSurvival(1.0f);
+        }
+        if (ticks > maxTicks)
+        {
+            UpdateSurvival(static_cast<float>(ticks - maxTicks));
         }
     }
 
     void OWPlayerSystem::FixedUpdate(float fixedDeltaTime)
     {
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
         {
             return;
         }
@@ -255,7 +265,7 @@ namespace OpenWorld
 
     PlayerSaveState OWPlayerSystem::CaptureSaveState() const
     {
-        return {m_survival, m_worldState, m_fastTravelPoints, m_survivalTickTimer};
+        return {m_survival, m_worldState, m_fastTravelPoints, static_cast<float>(m_survivalTickTimer)};
     }
 
     bool OWPlayerSystem::RestoreSaveState(const PlayerSaveState& state, std::string* error)
@@ -335,6 +345,7 @@ namespace OpenWorld
         ss << "Stamina: " << m_survival.stamina << "/" << m_survival.maxStamina << "\n";
         ss << "Hunger: " << m_survival.hunger << "/100\n";
         ss << "Thirst: " << m_survival.thirst << "/100\n";
+        ss << "Supplies: " << m_survival.SupplyAdvice() << "\n";
         ss << "Temperature: " << m_survival.temperature << "C\n";
         ss << "Fast Travel Points: " << m_fastTravelPoints.size() << "\n";
         return ss.str();

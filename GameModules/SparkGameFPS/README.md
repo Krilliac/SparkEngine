@@ -16,14 +16,16 @@ frames; `report` opens the GitHub playtest issue form. The shipped
 `bin/PLAYTESTING.md` explains the workflow and safe report contents. These
 commands do not certify the still-blocked `stable-v1` release.
 
-- `WASD` moves, left mouse fires, `R` reloads, and `Space` jumps.
-- On Windows, click in the window to capture the mouse for mouse-look; `Esc` releases it.
+- `WASD` moves with normalized horizontal acceleration and ground friction, left mouse fires (right mouse ADS), `R` reloads, and `Space` jumps with coyote-time and landing jump-buffer support.
+- On Windows, click in the window to capture the mouse for mouse-look; `Esc` releases it, and holding `Tab` displays the tactical loadout and match summary overlay.
 - `1`-`4` select loadout slots; `F` and `G` activate class abilities.
 - `F2` saves the current world and local profile; `F3` restores the saved slot. Release before pressing again.
   Use one key at a time. These controls work without the developer console.
 - `F5`-`F10` select a class, while `[` and `]` cycle classes.
 - `V` enters or exits the nearest vehicle.
 - `F11` starts or restarts the survival match (this also revives the player).
+
+When ImGui is active on the host (`SPARK_HAS_IMGUI`), `OnImGui` renders a non-interactive perimeter tactical HUD styled through `Spark::Ui::Sdk` runtime theme tokens (dynamic spread crosshair with 3-tier body/critical/kill X-markers and directional damage arcs, shield/armor/health/stamina vitality cluster, weapon ammo/reload bar with loadout slots and ability cooldown pills, wave objective and combo banner, rotating tactical radar, and pause/loadout summary) alongside the developer **Spark Arena** panel in non-Shipping builds.
 
 The death -> respawn -> score loop is complete: `Player::TakeDamage` fires a death callback that `Game` routes to
 `RespawnSystem::OnPlayerDeath` and `GameMode::RecordKill`; the respawn timer publishes `PlayerRespawnEvent`, and
@@ -84,7 +86,9 @@ and facing are preserved; they require root transforms, unit scale, supported pi
 highest-priority selector, keeping its first-stored tie behavior. The component
 delay is a point-reuse cooldown; it does not replace the player's death-to-respawn
 timer. Other spawn settings, including `wave_spawn`, reject the scene. In particular,
-the component's default radius 1 and cooldown 5 need explicit authoring changes.
+the generic component's default radius 1 and cooldown 5 need explicit authoring changes.
+Use **GameObject → Environment → FPS Spawn Point** to create an exact point with both
+values set to zero. Set priority and facing in the Inspector.
 This support does not establish a playable arena, collision fidelity or a completed match.
 
 Only an absent `Startup.sparkscene` permits the legacy `Assets/Scenes/level1.scene`
@@ -155,15 +159,45 @@ The module entrypoint implements only the installed `Spark::IModule` contract an
 lookups are not part of SparkGameFPS. The installed-SDK consumer compiles `Core/SparkGameFPS.h` using only staged
 `Spark/` headers and a source-boundary regression rejects either legacy dependency if it returns.
 
-This proves the entrypoint boundary, not the complete DLL. Gameplay implementation files still include private engine
-headers, the Windows module still links `SparkEngineLib`, and full public-SDK-only build/link qualification remains open.
+The isolated `SparkFPSGameplayConsumer` builds the production class, ability, gravity, respawn and game-mode sources against
+the staged public headers. It exercises spawn beacons, gravity zones, scoring and delayed respawn events without an engine archive.
+The scene adapter in `FPSSceneSpawns.cpp` translates engine nodes to the module's spawn values.
+The same isolated build compiles the real model, bullet and projectile sources against `Spark/NativeTypes.h`
+and the shared `Spark/BoundingSphere.h` declaration. Those objects still require the host's actor methods to link.
+The complete module builds with only the FPS source and public SDK headers.
+On Windows, `cmake --install <build> --component game-sdk --prefix <prefix> --config Release`
+provides the native import library and its matching DLL. Configure this
+directory with `-DCMAKE_PREFIX_PATH=<prefix>` to exercise the standalone path.
+The player and game modules import the same `SparkRuntime.dll`.
+
+## Installed arena input check
+
+Run from the checkout with a fresh installed prefix containing the host, FPS sample, sidecar and runtime assets.
+The output directory must be new. The default mode uses WARP and expects a development build.
+
+```powershell
+python -B Tests/PackageSmoke/RunFPSArenaInput.py --install $prefix --out $results --build-dir $build --source-sha (git rev-parse HEAD)
+```
+
+Use a clean checkout and the CMake build directory that produced the installation. The probe compares
+the staged host, shared runtime, module and ABI sidecar hashes to the build and records the checkout revision.
+For a separately compiled SDK module, pass `--sdk-module-build <consumer-build>`.
+Add `--hardware --shipping` for the primary RTX 5070 Ti row with developer commands disabled.
+The probe opens a small game window, checks its process identity, sends F11 and W only to that window,
+and verifies the authored arena screenshot, module lifecycle and horizontal player and camera movement.
+The device record comes from the created D3D11 device. Manually dispatching the GPU certification
+workflow runs this hardware diagnostic separately from the certification ledger.
+
+For a one-minute interactive combat check add `--require-combat`. After the initial movement, play normally.
+The check needs a kill with a score increase, followed by player death and revival. A completed movement
+check alone supplies no combat evidence. The probe never enables autoplay.
 
 ## Installed persistence smoke
 
-`FPSPackage_InstalledRuntime` stages the MinSizeRel stable-v1 runtime, validates the real installed NullRHI module
-lifecycle, then launches two separate D3D11 WARP processes with isolated `LOCALAPPDATA`. The writer moves progression
-from 0 to 37 XP and writes `fps_quicksave`; the fresh reader proves an initial 0 XP state, loads the same slot, and
-restores 37 XP without changing the save bytes. The runner retains child output, semantic command audits, binary/save
+`FPSPackage_InstalledRuntime` stages the runtime, validates the installed NullRHI module
+lifecycle, then launches two separate D3D11 WARP processes with isolated `LOCALAPPDATA`. In development builds
+the writer moves progression from 0 to 37 XP and writes `fps_quicksave`. A fresh reader loads the same slot.
+Plain Shipping rejects the XP command and verifies a zero-XP round trip. The runner retains child output, semantic command audits, binary/save
 hashes, build configuration, source identity, and host metadata under its per-attempt test root.
 
 This is a bounded local progression-persistence slice, not stable-v1 certification. It does not yet prove every

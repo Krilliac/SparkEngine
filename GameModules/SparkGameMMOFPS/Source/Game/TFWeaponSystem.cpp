@@ -14,12 +14,11 @@
 #include "Net/TFClientNet.h"
 #include "UI/TFHUD.h"
 #include "World/TFWorldSetup.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
-#include "Audio/AudioEngine.h"
-#include "Camera/SparkEngineCamera.h"
-#include "Input/InputManager.h"
+#include <Spark/SparkEngineCamera.h>
+#include <Spark/NativeInput.h>
 #include "Spark/IEngineContext.h"
 
 #ifdef SPARK_HAS_IMGUI
@@ -41,7 +40,9 @@ namespace Terrafront
     TFWeaponSystem::~TFWeaponSystem()
     {
         if (m_initialized)
+        {
             Shutdown();
+        }
     }
 
     bool TFWeaponSystem::Initialize(TFGameContext& ctx, TFEventBus& events)
@@ -54,19 +55,23 @@ namespace Terrafront
             [this](const EvPlayerSpawned& ev)
             {
                 if (m_ctx && ev.player == m_ctx->localPlayer)
+                {
                     m_localPawn = kNoPawnEntity;
+                }
             });
         events.Subscribe<EvDataReloaded>([this](const EvDataReloaded&) { m_localPawn = kNoPawnEntity; });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFWeaponSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFWeaponSystem initialized");
         return true;
     }
 
     void TFWeaponSystem::Update(float deltaTime)
     {
         if (!m_initialized)
+        {
             return;
+        }
         m_clock += deltaTime;
 
         // W8 audio-polish: nearby-remote-fire heat decays toward calm (~6 s
@@ -74,13 +79,17 @@ namespace Terrafront
         m_remoteFireHeat *= std::exp(-deltaTime * 0.1155245f); // ln(2)/6
 
         if (!m_ctx->HasLocalPlayer())
+        {
             return; // dedicated server has no local weapon state
+        }
 
         RefreshLocalLoadout();
         if (m_localPawn == kNoPawnEntity)
         {
             if (m_ctx->hud)
+            {
                 m_ctx->hud->SetWeaponStatus(nullptr, -1, -1, false); // dead / no pawn -> clear
+            }
             return;
         }
 
@@ -93,16 +102,22 @@ namespace Terrafront
         {
             const SlotState& slot = m_slots[m_activeSlot];
             if (slot.IsValid())
+            {
                 m_ctx->hud->SetWeaponStatus(slot.def.name.c_str(), slot.magAmmo, slot.reserveAmmo, m_reloading);
+            }
             else
+            {
                 m_ctx->hud->SetWeaponStatus(nullptr, -1, -1, false);
+            }
         }
     }
 
     void TFWeaponSystem::FixedUpdate(float fixedDeltaTime)
     {
         if (!m_initialized || !m_ctx->IsAuthority())
+        {
             return;
+        }
         m_serverClock += fixedDeltaTime;
         ServerStepProjectiles(fixedDeltaTime);
     }
@@ -119,10 +134,14 @@ namespace Terrafront
     std::string TFWeaponSystem::ActiveWeaponModel() const
     {
         if (m_localPawn == kNoPawnEntity)
+        {
             return {};
+        }
         const SlotState& slot = m_slots[m_activeSlot];
         if (!slot.IsValid() || slot.def.model.empty())
+        {
             return {};
+        }
         // weapons.json paths are Assets-relative (e.g. "Models/MMOFPS/weapons/...").
         const std::string& m = slot.def.model;
         return m.rfind("Assets/", 0) == 0 ? m : "Assets/" + m;
@@ -133,9 +152,26 @@ namespace Terrafront
         // W11 weapon-optics lane: presentation-side read of the active slot's
         // resolved def (see the header note; never fed back into gameplay).
         if (m_localPawn == kNoPawnEntity)
+        {
             return nullptr;
+        }
         const SlotState& slot = m_slots[m_activeSlot];
         return slot.IsValid() ? &slot.def : nullptr;
+    }
+
+    float TFWeaponSystem::ReloadProgress01Local() const
+    {
+        if (!m_reloading || m_localPawn == kNoPawnEntity)
+        {
+            return 0.0f;
+        }
+        const SlotState& slot = m_slots[m_activeSlot];
+        if (!slot.IsValid() || slot.def.reloadSec <= 0.0f)
+        {
+            return 0.0f;
+        }
+        const double remaining = std::max(0.0, m_reloadEndTime - m_clock);
+        return std::clamp(1.0f - static_cast<float>(remaining / static_cast<double>(slot.def.reloadSec)), 0.0f, 1.0f);
     }
 
     // ---------------------------------------------------------------------------
@@ -145,28 +181,42 @@ namespace Terrafront
     void TFWeaponSystem::ClientTriggerFire()
     {
         if (!m_initialized || !m_ctx->HasLocalPlayer() || !m_ctx->players)
+        {
             return;
+        }
 
         PawnInfo pawn;
         if (!m_ctx->players->GetPawnByPlayer(m_ctx->localPlayer, pawn) || !pawn.alive)
+        {
             return;
+        }
 
         SlotState& slot = m_slots[m_activeSlot];
         if (!slot.IsValid())
+        {
             return;
+        }
         if (slot.def.kind == "beam")
+        {
             return; // TF-W3: repair torch / med applicator beam channel
+        }
 
         if (m_clock < m_nextFireTime || m_clock < m_swapEndTime)
+        {
             return;
+        }
 
         if (m_reloading)
         {
             // Shell-by-shell reloads (shotgun) can be interrupted by firing.
             if (slot.def.reloadPerShell && slot.magAmmo > 0)
+            {
                 m_reloading = false;
+            }
             else
+            {
                 return;
+            }
         }
 
         if (slot.def.magSize > 0 && slot.magAmmo <= 0)
@@ -178,7 +228,9 @@ namespace Terrafront
 
         float origin[3], dir[3];
         if (!BuildViewRay(pawn, origin, dir))
+        {
             return;
+        }
         WeaponMath::PerturbCone(dir, m_ads ? slot.def.spreadAdsDeg : slot.def.spreadHipDeg, m_rng);
         // TF-W2: apply recoilVert/recoilHoriz kick to the view.
 
@@ -193,22 +245,32 @@ namespace Terrafront
         ev.dirZ = dir[2];
 
         if (m_ctx->clientNet && m_ctx->clientNet->IsConnected())
+        {
             m_ctx->clientNet->SendMsg(TFMsg::FireEvent, &ev, sizeof(ev));
+        }
         // Standalone (no server connection): fx-only dry fire for local testing.
 
         if (slot.def.magSize > 0)
+        {
             --slot.magAmmo;
+        }
         float rof = std::max(1.0f, slot.def.rofRpm);
         if (m_ctx->abilities)
+        {
             rof *= m_ctx->abilities->RoFMultiplierLocal(); // class-abilities lane (W9)
+        }
         m_nextFireTime = m_clock + 60.0 / rof;
 
         // Round-robin fire one-shots so sustained fire does not machine-gun one
         // identical clip; falls back to audioFire via the parser-populated list.
         if (!slot.def.audioFireVariants.empty())
+        {
             PlayWeaponAudio(slot.def.audioFireVariants[m_fireAudioSeq++ % slot.def.audioFireVariants.size()]);
+        }
         else
+        {
             PlayWeaponAudio(slot.def.audioFire);
+        }
         if (m_ctx->world)
         {
             m_ctx->world->SpawnMuzzleFx(origin, dir);
@@ -221,7 +283,9 @@ namespace Terrafront
         // W10 sanctuary-v2: cosmetic local-shot seam (target-range dummies).
         // Same ray as the TF_FireEvent above; consumers are presentation-only.
         if (m_localShotHook)
+        {
             m_localShotHook(origin, dir, slot.def);
+        }
     }
 
     // ---------------------------------------------------------------------------
@@ -231,7 +295,9 @@ namespace Terrafront
     void TFWeaponSystem::RefreshLocalLoadout()
     {
         if (!m_ctx->players || !m_ctx->data || !m_ctx->data->IsLoaded())
+        {
             return;
+        }
 
         PawnInfo pawn;
         if (!m_ctx->players->GetPawnByPlayer(m_ctx->localPlayer, pawn) || !pawn.alive)
@@ -240,22 +306,30 @@ namespace Terrafront
             return;
         }
         if (pawn.entity == m_localPawn)
+        {
             return;
+        }
 
         // Fresh pawn: build the W1 default loadout for its class + faction.
         // TF-W3: TF_LoadoutChange lets players customise slots.
         m_localPawn = pawn.entity;
         for (SlotState& s : m_slots)
+        {
             s = SlotState{};
+        }
 
         const ClassDef* cls = m_ctx->data->GetClass(pawn.cls);
         if (!cls)
+        {
             return;
+        }
 
         const auto equip = [&](int slotIdx, WeaponId id)
         {
             if (id == kInvalidWeapon)
+            {
                 return;
+            }
             SlotState& s = m_slots[slotIdx];
             s.weapon = id;
             s.def = m_ctx->data->ResolveWeapon(id, pawn.faction);
@@ -264,7 +338,9 @@ namespace Terrafront
         };
 
         if (!cls->primarySlots.empty())
+        {
             equip(SlotPrimary, FindWeaponForSlotKey(cls->primarySlots.front(), pawn.faction));
+        }
         equip(SlotSecondary, FindWeaponForSlotKey(cls->secondarySlot, pawn.faction));
         equip(SlotTool, FindToolWeapon(cls->toolKey));
         equip(SlotMelee, FindWeaponForSlotKey("melee", pawn.faction));
@@ -275,26 +351,34 @@ namespace Terrafront
         m_nextFireTime = m_clock;
         m_swapEndTime = m_clock;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] Loadout: %s / %s (class %u, %s)",
-                       m_slots[SlotPrimary].IsValid() ? m_slots[SlotPrimary].def.name.c_str() : "-",
-                       m_slots[SlotSecondary].IsValid() ? m_slots[SlotSecondary].def.name.c_str() : "-",
-                       static_cast<unsigned>(pawn.cls), FactionTag(pawn.faction));
+        Spark::ModuleLog::Info("[TF] Loadout: {} / {} (class {}, {})",
+                               m_slots[SlotPrimary].IsValid() ? m_slots[SlotPrimary].def.name.c_str() : "-",
+                               m_slots[SlotSecondary].IsValid() ? m_slots[SlotSecondary].def.name.c_str() : "-",
+                               static_cast<unsigned>(pawn.cls), FactionTag(pawn.faction));
     }
 
     WeaponId TFWeaponSystem::FindWeaponForSlotKey(const std::string& slotKey, FactionId faction) const
     {
         if (slotKey.empty() || slotKey == "none")
+        {
             return kInvalidWeapon;
+        }
 
         WeaponId commonPool = kInvalidWeapon;
         for (const WeaponDef& w : m_ctx->data->AllWeapons())
         {
             if (w.slot != slotKey)
+            {
                 continue;
+            }
             if (w.faction == faction)
+            {
                 return w.id; // faction-specific weapon wins
+            }
             if (w.faction == FactionId::None && commonPool == kInvalidWeapon)
+            {
                 commonPool = w.id; // common pool ("ALL") fallback, e.g. shotgun
+            }
         }
         return commonPool;
     }
@@ -302,9 +386,13 @@ namespace Terrafront
     WeaponId TFWeaponSystem::FindToolWeapon(const std::string& toolKey) const
     {
         if (toolKey.empty() || toolKey == "none")
+        {
             return kInvalidWeapon;
+        }
         if (const WeaponDef* w = m_ctx->data->GetWeaponByKey(toolKey))
+        {
             return w->id;
+        }
 
         // classes.json tool keys -> weapons.json common-pool tool keys
         static constexpr std::pair<const char*, const char*> kAliases[] = {
@@ -316,7 +404,9 @@ namespace Terrafront
             if (toolKey == from)
             {
                 if (const WeaponDef* w = m_ctx->data->GetWeaponByKey(to))
+                {
                     return w->id;
+                }
             }
         }
         return kInvalidWeapon; // recon_dart etc. — TF-W3
@@ -330,17 +420,24 @@ namespace Terrafront
     {
         InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
         if (!input)
+        {
             return;
+        }
 
-        m_ads = input->IsMouseButtonDown(1); // RMB = ADS (mirrors TFB_AltFire)
+        const Spark::NativeInput controls(*input);
+        m_ads = controls.IsMouseButtonDown(1); // RMB = ADS (mirrors TFB_AltFire)
 
-        if (input->WasKeyPressed('R'))
+        if (controls.WasKeyPressed('R'))
+        {
             StartReload();
+        }
 
         for (int i = 0; i < SlotCount; ++i)
         {
-            if (input->WasKeyPressed('1' + i))
+            if (controls.WasKeyPressed('1' + i))
+            {
                 SwitchSlot(i);
+            }
         }
     }
 
@@ -348,9 +445,13 @@ namespace Terrafront
     {
         SlotState& slot = m_slots[m_activeSlot];
         if (!slot.IsValid() || m_reloading || slot.def.magSize <= 0)
+        {
             return;
+        }
         if (slot.magAmmo >= slot.def.magSize || slot.reserveAmmo <= 0)
+        {
             return;
+        }
 
         m_reloading = true;
         m_reloadEndTime = m_clock + slot.def.reloadSec; // per-shell: time for the first shell
@@ -360,7 +461,9 @@ namespace Terrafront
     void TFWeaponSystem::UpdateReload()
     {
         if (!m_reloading || m_clock < m_reloadEndTime)
+        {
             return;
+        }
 
         SlotState& slot = m_slots[m_activeSlot];
         if (!slot.IsValid())
@@ -377,9 +480,13 @@ namespace Terrafront
                 --slot.reserveAmmo;
             }
             if (slot.reserveAmmo > 0 && slot.magAmmo < slot.def.magSize)
+            {
                 m_reloadEndTime = m_clock + slot.def.reloadSec;
+            }
             else
+            {
                 m_reloading = false;
+            }
         }
         else
         {
@@ -393,9 +500,13 @@ namespace Terrafront
     void TFWeaponSystem::SwitchSlot(int slotIdx)
     {
         if (slotIdx == m_activeSlot || slotIdx < 0 || slotIdx >= SlotCount)
+        {
             return;
+        }
         if (!m_slots[slotIdx].IsValid())
+        {
             return;
+        }
 
         m_activeSlot = slotIdx;
         m_reloading = false;
@@ -431,7 +542,9 @@ namespace Terrafront
     void TFWeaponSystem::PlayWeaponAudio(const std::string& assetPath, float volume)
     {
         if (assetPath.empty() || !m_ctx->engine)
+        {
             return;
+        }
         ::AudioEngine* audio = m_ctx->engine->GetAudio();
         if (!audio)
         {
@@ -439,7 +552,7 @@ namespace Terrafront
             if (!s_warnedNoAudio)
             {
                 s_warnedNoAudio = true;
-                Spark::SimpleConsole::GetInstance().LogWarning("[TFAudio] no audio system (GetAudio null)");
+                Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx->engine, "[TFAudio] no audio system (GetAudio null)");
             }
             return;
         }
@@ -447,11 +560,15 @@ namespace Terrafront
         if (m_loadedSounds.insert(assetPath).second)
         {
             const std::string full = "Assets/" + assetPath; // weapons.json paths are Assets-relative
-            if (FAILED(audio->LoadSound(assetPath, std::wstring(full.begin(), full.end()))))
-                Spark::SimpleConsole::GetInstance().LogWarning("[TFAudio] load FAIL " + assetPath);
+            if (!Spark::NativeDiagnostics::AudioLoadSound(audio, assetPath, full))
+            {
+                Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx->engine, "[TFAudio] load FAIL " + assetPath);
+            }
         }
-        if (!audio->PlaySound(assetPath, volume))
-            Spark::SimpleConsole::GetInstance().LogWarning("[TFAudio] play FAIL " + assetPath);
+        if (!Spark::NativeDiagnostics::AudioPlaySound(audio, assetPath, volume))
+        {
+            Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx->engine, "[TFAudio] play FAIL " + assetPath);
+        }
     }
 
     // ---------------------------------------------------------------------------

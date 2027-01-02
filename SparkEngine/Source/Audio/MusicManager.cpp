@@ -16,6 +16,14 @@
 using namespace DirectX;
 namespace Spark::Audio
 {
+    namespace
+    {
+        bool IsValidBus(AudioBus bus)
+        {
+            return static_cast<unsigned int>(bus) < static_cast<unsigned int>(AudioBus::Count);
+        }
+    } // namespace
+
 
     // ============================================================================
     // Playlist
@@ -24,21 +32,29 @@ namespace Spark::Audio
     std::string Playlist::GetCurrentTrack() const
     {
         if (trackNames.empty() || currentIndex < 0 || currentIndex >= static_cast<int>(trackNames.size()))
+        {
             return "";
+        }
         return trackNames[currentIndex];
     }
 
     std::string Playlist::GetNextTrack() const
     {
         if (trackNames.empty())
+        {
             return "";
+        }
         int next = currentIndex + 1;
         if (next >= static_cast<int>(trackNames.size()))
         {
             if (mode == PlaylistMode::Loop || mode == PlaylistMode::Shuffle)
+            {
                 next = 0;
+            }
             else
+            {
                 return "";
+            }
         }
         return trackNames[next];
     }
@@ -46,17 +62,25 @@ namespace Spark::Audio
     void Playlist::Advance()
     {
         if (trackNames.empty())
+        {
             return;
+        }
         if (mode == PlaylistMode::LoopOne)
+        {
             return;
+        }
 
         currentIndex++;
         if (currentIndex >= static_cast<int>(trackNames.size()))
         {
             if (mode == PlaylistMode::Loop || mode == PlaylistMode::Shuffle)
+            {
                 currentIndex = 0;
+            }
             else
+            {
                 currentIndex = static_cast<int>(trackNames.size()); // Past end
+            }
         }
     }
 
@@ -83,53 +107,116 @@ namespace Spark::Audio
 
     void AudioBusMixer::SetBusVolume(AudioBus bus, float volume)
     {
+        if (!IsValidBus(bus) || !std::isfinite(volume))
+        {
+            return;
+        }
         m_buses[static_cast<int>(bus)].volume = (std::max)(0.0f, (std::min)(2.0f, volume));
     }
 
     float AudioBusMixer::GetBusVolume(AudioBus bus) const
     {
-        return m_buses[static_cast<int>(bus)].volume;
+        return IsValidBus(bus) ? m_buses[static_cast<int>(bus)].volume : 0.0f;
     }
 
     void AudioBusMixer::SetBusMuted(AudioBus bus, bool muted)
     {
-        m_buses[static_cast<int>(bus)].muted = muted;
+        if (IsValidBus(bus))
+        {
+            m_buses[static_cast<int>(bus)].muted = muted;
+        }
     }
 
     bool AudioBusMixer::IsBusMuted(AudioBus bus) const
     {
-        return m_buses[static_cast<int>(bus)].muted;
+        return !IsValidBus(bus) || m_buses[static_cast<int>(bus)].muted;
     }
 
     float AudioBusMixer::GetEffectiveVolume(AudioBus bus) const
     {
-        if (m_buses[static_cast<int>(bus)].muted)
-            return 0.0f;
-
-        float vol = m_buses[static_cast<int>(bus)].volume;
-        AudioBus parent = m_buses[static_cast<int>(bus)].parent;
-
-        // Cascade through parent chain (but stop if we reach Master or self)
-        if (bus != AudioBus::Master && parent != bus)
+        uint64_t visited = 0;
+        float volume = 1.0f;
+        while (IsValidBus(bus))
         {
-            vol *= GetEffectiveVolume(parent);
+            const auto idx = static_cast<unsigned int>(bus);
+            const uint64_t bit = uint64_t{1} << idx;
+            if ((visited & bit) != 0 || m_buses[idx].muted)
+            {
+                return 0.0f;
+            }
+            visited |= bit;
+            volume *= m_buses[idx].volume;
+            if (bus == AudioBus::Master)
+            {
+                return volume;
+            }
+            bus = m_buses[idx].parent;
         }
+        return 0.0f;
+    }
 
-        return vol;
+    bool AudioBusMixer::SetBusParent(AudioBus bus, AudioBus parent)
+    {
+        if (!IsValidBus(bus) || !IsValidBus(parent) || (bus == AudioBus::Master && parent != bus))
+        {
+            return false;
+        }
+        uint64_t visited = 0;
+        AudioBus cursor = parent;
+        while (IsValidBus(cursor))
+        {
+            if (cursor == bus)
+            {
+                if (bus != AudioBus::Master)
+                {
+                    return false;
+                }
+                break;
+            }
+            const uint64_t bit = uint64_t{1} << static_cast<unsigned int>(cursor);
+            if ((visited & bit) != 0)
+            {
+                return false;
+            }
+            visited |= bit;
+            if (cursor == AudioBus::Master)
+            {
+                break;
+            }
+            cursor = m_buses[static_cast<int>(cursor)].parent;
+        }
+        if (!IsValidBus(cursor))
+        {
+            return false;
+        }
+        m_buses[static_cast<int>(bus)].parent = parent;
+        return true;
     }
 
     void AudioBusMixer::SetBusSettings(AudioBus bus, const MixerBusSettings& settings)
     {
+        if (!std::isfinite(settings.volume) || !std::isfinite(settings.lowPassCutoff) ||
+            !std::isfinite(settings.highPassCutoff) || !SetBusParent(bus, settings.parent))
+        {
+            return;
+        }
         m_buses[static_cast<int>(bus)] = settings;
+        SetBusVolume(bus, settings.volume);
     }
 
     const MixerBusSettings& AudioBusMixer::GetBusSettings(AudioBus bus) const
     {
-        return m_buses[static_cast<int>(bus)];
+        static const MixerBusSettings invalid{0.0f, true, AudioBus::Master};
+        return IsValidBus(bus) ? m_buses[static_cast<int>(bus)] : invalid;
     }
 
     void AudioBusMixer::FadeBus(AudioBus bus, float targetVolume, float duration)
     {
+        if (!IsValidBus(bus) || !std::isfinite(targetVolume) || !std::isfinite(duration))
+        {
+            return;
+        }
+        targetVolume = std::clamp(targetVolume, 0.0f, 2.0f);
         // Remove existing fade for this bus
         m_activeFades.erase(std::remove_if(m_activeFades.begin(), m_activeFades.end(),
                                            [bus](const FadeState& f) { return f.bus == bus; }),
@@ -152,9 +239,14 @@ namespace Spark::Audio
 
     void AudioBusMixer::Update(float deltaTime)
     {
+        if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
+            return;
+        }
         for (auto it = m_activeFades.begin(); it != m_activeFades.end();)
         {
-            it->elapsed += deltaTime;
+            it->elapsed = static_cast<float>(
+                std::min(static_cast<double>(it->elapsed) + deltaTime, static_cast<double>(it->duration)));
             float t = (std::min)(it->elapsed / it->duration, 1.0f);
             // Smooth interpolation
             t = t * t * (3.0f - 2.0f * t); // Smoothstep
@@ -196,6 +288,31 @@ namespace Spark::Audio
         return instance;
     }
 
+    void MusicManager::SetBackendCallbacks(BackendCallbacks callbacks)
+    {
+        m_backend = std::move(callbacks);
+        NotifyBackendVolume();
+        if (m_isPlaying)
+        {
+            if (const MusicTrack* track = GetTrack(m_currentTrack); track && m_backend.play)
+            {
+                m_backend.play(*track, 0.0f);
+            }
+            if (m_backend.pause)
+            {
+                m_backend.pause(m_isPaused);
+            }
+        }
+    }
+
+    void MusicManager::NotifyBackendVolume()
+    {
+        if (m_backend.volume)
+        {
+            m_backend.volume(AudioBusMixer::GetInstance().GetEffectiveVolume(AudioBus::Music));
+        }
+    }
+
     void MusicManager::Initialize()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Audio);
@@ -207,12 +324,19 @@ namespace Spark::Audio
 
     void MusicManager::Update(float deltaTime)
     {
-        if (!m_isPlaying || m_isPaused)
+        if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
             return;
+        }
+        AudioBusMixer::GetInstance().Update(deltaTime);
+        NotifyBackendVolume();
+        if (!m_isPlaying || m_isPaused)
+        {
+            return;
+        }
 
         SPARK_GUARDED_UPDATE("Audio:Crossfade", "Audio", { UpdateCrossfade(deltaTime); });
         SPARK_GUARDED_UPDATE("Audio:DynamicMusic", "Audio", { UpdateDynamicMusic(deltaTime); });
-        SPARK_GUARDED_UPDATE("Audio:BusMixer", "Audio", { AudioBusMixer::GetInstance().Update(deltaTime); });
     }
 
     void MusicManager::Shutdown()
@@ -223,6 +347,14 @@ namespace Spark::Audio
         m_tracks.clear();
         m_playlists.clear();
         m_reverbZones.clear();
+        m_activeReverbZone = nullptr;
+        m_backend = {};
+    }
+
+    void MusicManager::SetBusVolume(AudioBus bus, float volume)
+    {
+        AudioBusMixer::GetInstance().SetBusVolume(bus, volume);
+        NotifyBackendVolume();
     }
 
     void MusicManager::RegisterTrack(const MusicTrack& track)
@@ -246,15 +378,23 @@ namespace Spark::Audio
         SPARK_TRACE_ENTER(Spark::LogCategory::Audio);
         SPARK_VALIDATE_NOT_EMPTY(Spark::LogCategory::Audio, trackName);
         if (!Spark::ContainerUtils::Contains(m_tracks, trackName))
+        {
             return;
+        }
 
         m_currentTrack = trackName;
+        m_isCrossfading = false;
+        m_nextTrack.clear();
         m_isPlaying = true;
         m_isPaused = false;
 
-        if (fadeInDuration > 0.0f)
+        fadeInDuration = std::isfinite(fadeInDuration) ? std::max(0.0f, fadeInDuration) : 0.0f;
+        // The backend owns the track envelope. A playback fade must never
+        // overwrite the configured Music bus gain or mute the next track.
+        NotifyBackendVolume();
+        if (m_backend.play)
         {
-            AudioBusMixer::GetInstance().FadeBus(AudioBus::Music, 0.7f, fadeInDuration);
+            m_backend.play(m_tracks.at(trackName), fadeInDuration);
         }
     }
 
@@ -262,9 +402,10 @@ namespace Spark::Audio
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Audio);
         SPARK_LOG_INFO(Spark::LogCategory::Audio, "MusicManager::Stop fadeOut=%.2fs", fadeOutDuration);
-        if (fadeOutDuration > 0.0f)
+        fadeOutDuration = std::isfinite(fadeOutDuration) ? std::max(0.0f, fadeOutDuration) : 0.0f;
+        if (m_backend.stop)
         {
-            AudioBusMixer::GetInstance().FadeBus(AudioBus::Music, 0.0f, fadeOutDuration);
+            m_backend.stop(fadeOutDuration);
         }
         m_isPlaying = false;
         m_isCrossfading = false;
@@ -273,10 +414,18 @@ namespace Spark::Audio
     void MusicManager::Pause()
     {
         m_isPaused = true;
+        if (m_backend.pause)
+        {
+            m_backend.pause(true);
+        }
     }
     void MusicManager::Resume()
     {
         m_isPaused = false;
+        if (m_backend.pause)
+        {
+            m_backend.pause(false);
+        }
     }
 
     void MusicManager::CrossfadeTo(const std::string& trackName, float duration)
@@ -284,14 +433,38 @@ namespace Spark::Audio
         SPARK_TRACE_ENTER(Spark::LogCategory::Audio);
         SPARK_VALIDATE_NOT_EMPTY(Spark::LogCategory::Audio, trackName);
         if (!Spark::ContainerUtils::Contains(m_tracks, trackName))
+        {
             return;
-        if (trackName == m_currentTrack)
+        }
+        if (m_isPlaying && !m_isCrossfading && trackName == m_currentTrack)
+        {
             return;
+        }
 
+        duration = std::isfinite(duration) ? std::max(0.0f, duration) : 0.0f;
+        if (!m_isPlaying)
+        {
+            Play(trackName, duration);
+            return;
+        }
+        // Finish bookkeeping before calling user code. Copies keep the callback
+        // and track alive if the backend replaces itself or unregisters a track.
+        const MusicTrack track = m_tracks.at(trackName);
+        const auto play = m_backend.play;
         m_nextTrack = trackName;
         m_crossfadeDuration = duration;
         m_crossfadeProgress = 0.0f;
         m_isCrossfading = true;
+        if (duration <= 0.0f)
+        {
+            m_currentTrack = m_nextTrack;
+            m_nextTrack.clear();
+            m_isCrossfading = false;
+        }
+        if (play)
+        {
+            play(track, duration);
+        }
     }
 
     void MusicManager::RegisterPlaylist(const Playlist& playlist)
@@ -317,45 +490,65 @@ namespace Spark::Audio
         it->second.currentIndex = 0;
         std::string firstTrack = it->second.GetCurrentTrack();
         if (!firstTrack.empty())
+        {
             Play(firstTrack);
+        }
     }
 
     void MusicManager::NextTrack()
     {
         if (m_activePlaylist.empty())
+        {
             return;
+        }
         auto it = m_playlists.find(m_activePlaylist);
         if (it == m_playlists.end())
+        {
             return;
+        }
 
         it->second.Advance();
         std::string next = it->second.GetCurrentTrack();
         if (!next.empty())
+        {
             CrossfadeTo(next);
+        }
     }
 
     void MusicManager::PreviousTrack()
     {
         if (m_activePlaylist.empty())
+        {
             return;
+        }
         auto it = m_playlists.find(m_activePlaylist);
         if (it == m_playlists.end())
+        {
             return;
+        }
 
         if (it->second.currentIndex > 0)
+        {
             it->second.currentIndex--;
+        }
         std::string prev = it->second.GetCurrentTrack();
         if (!prev.empty())
+        {
             CrossfadeTo(prev);
+        }
     }
 
     void MusicManager::SetPlaylistMode(PlaylistMode mode)
     {
         if (m_activePlaylist.empty())
+        {
             return;
+        }
         auto it = m_playlists.find(m_activePlaylist);
         if (it != m_playlists.end())
+        {
             it->second.mode = mode;
+        }
     }
 
     void MusicManager::SetDynamicMusicState(const DynamicMusicState& state)
@@ -366,7 +559,9 @@ namespace Spark::Audio
     void MusicManager::SetCombatIntensity(CombatIntensity intensity)
     {
         if (intensity == m_dynamicState.currentIntensity)
+        {
             return;
+        }
 
         m_targetIntensity = intensity;
         std::string targetTrack;
@@ -443,7 +638,9 @@ namespace Spark::Audio
         constexpr float kUnoccludedCutoff = 22000.0f;
         MusicOcclusionResult result{0.0f, kUnoccludedCutoff};
         if (!m_occlusionSettings.enabled)
+        {
             return result;
+        }
 
         // Occlusion is traced once, by the shared AudioMixer, which owns the
         // engine's physics reference (AudioMixer::SetPhysics). When no physics
@@ -452,7 +649,9 @@ namespace Spark::Audio
         // sight — so bail out explicitly instead of pretending to have traced.
         const AudioMixer& mixer = AudioMixer::GetInstance();
         if (!mixer.IsOcclusionAvailable())
+        {
             return result;
+        }
 
         const OcclusionResult traced = mixer.CalculateOcclusion(listenerPos, sourcePos);
         const float ceiling = std::clamp(m_occlusionSettings.maxOcclusionFactor, 0.0f, 1.0f);
@@ -464,11 +663,15 @@ namespace Spark::Audio
 
     void MusicManager::UpdateCrossfade(float deltaTime)
     {
-        if (!m_isCrossfading)
+        if (!m_isCrossfading || !std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
             return;
+        }
 
-        m_crossfadeProgress += deltaTime;
-        float t = (m_crossfadeDuration > 0.0f) ? (std::min)(m_crossfadeProgress / m_crossfadeDuration, 1.0f) : 1.0f;
+        m_crossfadeProgress = static_cast<float>(
+            std::min(static_cast<double>(m_crossfadeProgress) + deltaTime, static_cast<double>(m_crossfadeDuration)));
+        const float t =
+            m_crossfadeDuration > 0.0f ? std::clamp(m_crossfadeProgress / m_crossfadeDuration, 0.0f, 1.0f) : 1.0f;
 
         if (t >= 1.0f)
         {
@@ -516,7 +719,9 @@ namespace Spark::Audio
         }
         ss << "\nReverb Zones: " << m_reverbZones.size() << "\n";
         if (m_activeReverbZone)
+        {
             ss << "Active Reverb: " << m_activeReverbZone->name << "\n";
+        }
         return ss.str();
     }
 

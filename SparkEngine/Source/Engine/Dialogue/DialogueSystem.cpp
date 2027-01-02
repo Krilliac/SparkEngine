@@ -8,6 +8,9 @@
 #include "../../Utils/Validate.h"
 
 #include <sstream>
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace Spark
 {
@@ -36,6 +39,19 @@ namespace Spark
         return true;
     }
 
+    void DialogueSystem::RegisterDialogue(const std::string& treeId, const std::string& start,
+                                          const std::vector<DialogueNode>& nodes)
+    {
+        auto tree = std::make_unique<DialogueTree>();
+        tree->SetId(treeId);
+        tree->SetStartNodeId(start);
+        for (const auto& node : nodes)
+        {
+            tree->AddNode(node);
+        }
+        RegisterTree(treeId, std::move(tree));
+    }
+
     void DialogueSystem::RegisterTree(const std::string& treeId, std::unique_ptr<DialogueTree> tree)
     {
         SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Game, tree);
@@ -56,6 +72,11 @@ namespace Spark
             return false;
         }
 
+        if (m_instantPath.size() >= kMaxProcessDepth || !it->second->GetNode(it->second->GetStartNodeId()))
+        {
+            return false;
+        }
+        ++m_conversationGeneration;
         m_state.treeId = treeId;
         m_state.currentNodeId = it->second->GetStartNodeId();
         m_state.nodeTimer = 0.0f;
@@ -76,12 +97,20 @@ namespace Spark
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Game);
         SPARK_LOG_INFO(Spark::LogCategory::Game, "Ending conversation with tree '%s'", m_state.treeId.c_str());
+        if (!m_state.isActive)
+        {
+            return;
+        }
         std::string treeId = m_state.treeId;
+        ++m_conversationGeneration;
         m_state.isActive = false;
         m_state.currentNodeId.clear();
         m_state.treeId.clear();
+        m_state.waitingForInput = false;
+        m_state.nodeTimer = 0.0f;
 
-        for (const auto& callback : m_endCallbacks)
+        const auto callbacksSnapshot = m_endCallbacks;
+        for (const auto& callback : callbacksSnapshot)
         {
             SPARK_GUARDED_UPDATE("Dialogue:EndCallback", "Dialogue", { callback(treeId); });
         }
@@ -90,12 +119,13 @@ namespace Spark
     void DialogueSystem::Update(float deltaTime)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Game);
-        if (!m_state.isActive)
+        if (!m_state.isActive || !std::isfinite(deltaTime) || deltaTime < 0.0f)
         {
             return;
         }
 
-        m_state.nodeTimer += deltaTime;
+        m_state.nodeTimer = static_cast<float>(std::min(static_cast<double>(m_state.nodeTimer) + deltaTime,
+                                                        static_cast<double>(std::numeric_limits<float>::max())));
 
         const auto* node = GetCurrentNode();
         if (!node)
@@ -122,8 +152,11 @@ namespace Spark
             return false;
         }
 
+        const auto generation = m_conversationGeneration;
+        const auto nodeId = m_state.currentNodeId;
         auto available = GetAvailableChoices();
-        if (choiceIndex >= available.size())
+        if (generation != m_conversationGeneration || nodeId != m_state.currentNodeId || !m_state.isActive ||
+            choiceIndex >= available.size())
         {
             return false;
         }
@@ -203,20 +236,39 @@ namespace Spark
             return {};
         }
 
+        // A condition may itself call SelectChoice, or remove the tree while
+        // the choices are being filtered.
+        if (m_checkingChoices)
+        {
+            return {};
+        }
+        m_checkingChoices = true;
+        struct ChoiceGuard
+        {
+            bool& checking;
+            ~ChoiceGuard() { checking = false; }
+        } guard{m_checkingChoices};
+        const auto generation = m_conversationGeneration;
+        const auto choices = node->choices;
         std::vector<DialogueChoice> available;
-        for (const auto& choice : node->choices)
+        for (const auto& choice : choices)
         {
             if (choice.condition.empty() || EvaluateCondition(choice.condition))
             {
                 available.push_back(choice);
             }
+            if (generation != m_conversationGeneration)
+            {
+                return {};
+            }
         }
         return available;
     }
 
-    void DialogueSystem::RegisterCondition(const std::string& name, std::function<bool(const std::string&)> evaluator)
+    void DialogueSystem::RegisterCondition(const std::string& name, std::function<bool(const std::string&)> evaluator,
+                                           const void* owner)
     {
-        m_conditionEvaluators[name] = std::move(evaluator);
+        m_conditionEvaluators[name].Set(owner, std::move(evaluator));
     }
 
     void DialogueSystem::SetVariable(const std::string& name, const std::string& value)
@@ -241,43 +293,62 @@ namespace Spark
     }
 
     void DialogueSystem::RegisterEventAction(const std::string& actionName,
-                                             std::function<void(const std::string& payload)> handler)
+                                             std::function<void(const std::string& payload)> handler, const void* owner)
     {
         if (actionName.empty())
         {
             return;
         }
-        m_eventActionHandlers[actionName] = std::move(handler);
+        m_eventActionHandlers[actionName].Set(owner, std::move(handler));
     }
 
-    void DialogueSystem::ProcessNode(const DialogueNode& node)
+    void DialogueSystem::RemoveOwnedActions(const void* owner)
     {
-        // RAII depth guard: increments on entry and decrements on EVERY exit path,
-        // including the cycle-abort path below. The previous code zeroed the counter on
-        // a cycle trip but let each still-unwinding recursive frame run its own
-        // decrement, driving m_processDepth deeply negative and defeating the guard for
-        // all subsequent conversations. With the guard the counter always returns to 0.
-        struct DepthGuard
+        if (!owner)
         {
-            int& depth;
-            explicit DepthGuard(int& d) : depth(d) { ++depth; }
-            ~DepthGuard() { --depth; }
-        } depthGuard(m_processDepth);
+            return;
+        }
+        auto detach = [owner](auto& bindings)
+        {
+            for (auto& [name, slot] : bindings)
+            {
+                slot.Remove(owner);
+            }
+            std::erase_if(bindings, [](const auto& pair) { return !pair.second.Current(); });
+        };
+        detach(m_conditionEvaluators);
+        detach(m_eventActionHandlers);
+    }
 
-        if (m_processDepth > kMaxProcessDepth)
+    void DialogueSystem::ProcessNode(const DialogueNode& inputNode)
+    {
+        // Own the current definition while module callbacks can unregister its tree.
+        const DialogueNode node = inputNode;
+        const auto generation = m_conversationGeneration;
+        const auto nodeId = m_state.currentNodeId;
+        const auto stillCurrent = [&]()
+        { return generation == m_conversationGeneration && m_state.isActive && nodeId == m_state.currentNodeId; };
+        // Stop an instant cycle before replaying its event side effects. The path
+        // unwinds when a text/choice node yields, so later player visits are legal.
+        const auto visit = std::make_pair(generation, nodeId);
+        if (m_instantPath.size() >= kMaxProcessDepth ||
+            std::find(m_instantPath.begin(), m_instantPath.end(), visit) != m_instantPath.end())
         {
-            SPARK_LOG_WARN("Dialogue",
-                           "ProcessNode exceeded max recursion depth (%d) - possible cycle at node '%s'. "
-                           "Ending conversation.",
-                           kMaxProcessDepth, node.id.c_str());
+            SPARK_LOG_WARN(Spark::LogCategory::Core, "Dialogue: instant cycle or depth limit at '%s'", node.id.c_str());
             EndConversation();
             return;
         }
+        m_instantPath.push_back(visit);
+        struct VisitGuard
+        {
+            decltype(m_instantPath)& path;
+            ~VisitGuard() { path.pop_back(); }
+        } guard{m_instantPath};
 
         switch (node.type)
         {
         case DialogueNodeType::Text:
-            m_state.waitingForInput = (node.displayDuration <= 0.0f);
+            m_state.waitingForInput = !std::isfinite(node.displayDuration) || node.displayDuration <= 0.0f;
             break;
 
         case DialogueNodeType::Choice:
@@ -287,24 +358,46 @@ namespace Spark
         case DialogueNodeType::Branch:
         {
             bool result = EvaluateCondition(node.condition);
+            if (!stillCurrent())
+            {
+                return;
+            }
             m_state.currentNodeId = result ? node.trueNodeId : node.falseNodeId;
             m_state.nodeTimer = 0.0f;
             if (const auto* nextNode = GetCurrentNode())
             {
                 ProcessNode(*nextNode);
             }
+            else
+            {
+                EndConversation();
+            }
             break;
         }
 
         case DialogueNodeType::Event:
+        {
             if (auto actionIt = m_eventActionHandlers.find(node.eventName); actionIt != m_eventActionHandlers.end())
             {
-                SPARK_GUARDED_UPDATE("Dialogue:EventAction", "Dialogue", { actionIt->second(node.eventData); });
+                if (const auto* action = actionIt->second.Current())
+                {
+                    const auto actionSnapshot = *action;
+                    SPARK_GUARDED_UPDATE("Dialogue:EventAction", "Dialogue", { actionSnapshot(node.eventData); });
+                }
             }
-            for (const auto& callback : m_eventCallbacks)
+            if (!stillCurrent())
+            {
+                return;
+            }
+            const auto eventCallbacksSnapshot = m_eventCallbacks;
+            for (const auto& callback : eventCallbacksSnapshot)
             {
                 SPARK_GUARDED_UPDATE("Dialogue:EventCallback", "Dialogue",
                                      { callback(node.eventName, node.eventData); });
+                if (!stillCurrent())
+                {
+                    return;
+                }
             }
             // Auto-advance past event nodes
             if (!node.nextNodeId.empty())
@@ -315,8 +408,17 @@ namespace Spark
                 {
                     ProcessNode(*nextNode);
                 }
+                else
+                {
+                    EndConversation();
+                }
+            }
+            else
+            {
+                EndConversation();
             }
             break;
+        }
 
         case DialogueNodeType::End:
             EndConversation();
@@ -347,7 +449,11 @@ namespace Spark
         auto evalIt = m_conditionEvaluators.find(funcName);
         if (evalIt != m_conditionEvaluators.end())
         {
-            return evalIt->second(param);
+            if (const auto* evaluate = evalIt->second.Current())
+            {
+                const auto evaluator = *evaluate;
+                return evaluator(param);
+            }
         }
 
         return false;

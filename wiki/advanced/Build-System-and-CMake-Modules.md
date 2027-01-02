@@ -142,8 +142,14 @@ Xvfb :99 -screen 0 1024x768x24 &
 DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 ./build/bin/SparkEngine
 ```
 
-The GLAD OpenGL loader is bundled in `ThirdParty/glad/`. A bare
-`RHIFactory::CreateDevice` call does not retry a failed backend, but runtime
+The GLAD OpenGL loader is bundled in `ThirdParty/glad/`. Linux builds still
+need development headers at configure time. The engine loads libGL and its
+EGL or GLX context functions when the OpenGL device starts. This lets
+`SPARK_RHI_BACKEND=null` run CPU tests from an OpenGL-enabled `SparkTests`
+binary without `libGLdispatch.so.0`. Selecting OpenGL still requires a working
+driver stack, as do the editor, launcher and graphical installer.
+
+A bare `RHIFactory::CreateDevice` call does not retry a failed backend, but runtime
 `RHIBridge::Initialize` retries its available GPU candidates after device or
 swap-chain setup fails and creates `NullRHIDevice` only after all candidates
 fail. That no-render resilience path is in `stable-v1` only on Windows 11 x64;
@@ -340,6 +346,7 @@ not evidence of automatic fallback or uniform runtime probing.
 | Target | Type | Description |
 |--------|------|-------------|
 | `SparkEngineLib` | Static library | Core engine systems (all subsystems linked here) |
+| `SparkRuntime` | Windows shared library | One engine implementation shared by the player and game DLLs |
 | `SparkEngine` | Executable | Runtime host (loads game modules) |
 | `SparkGame` | Shared library | Default game module DLL |
 | [SparkEditor](../gameplay-tools/SparkEditor.md) | Executable | ImGui visual editor with Windows and experimental non-Windows build paths |
@@ -436,8 +443,8 @@ spark_add_game_module(MyGame ${GAME_SOURCES})
 |------|--------|
 | 1 | Creates a `SHARED` library from provided sources |
 | 2 | Defines `SPARK_MODULE_DLL` and `SPARK_GAME_DLL` compile definitions |
-| 3 | Links against `Spark::SparkEngineLib` (private) |
-| 4 | Sets SDK include directories (`SPARK_ENGINE_INCLUDE_DIR`, `Spark/`, `SparkEngine/`) |
+| 3 | Imports `Spark::SparkRuntime` on Windows or uses `Spark::SparkEngineInterface` on POSIX |
+| 4 | Sets public SDK include directories (`SPARK_ENGINE_INCLUDE_DIR`, `Spark/`) |
 | 5 | Enforces C++23 via `target_compile_features(cxx_std_23)` |
 | 6 | On MSVC: sets runtime library to `MultiThreaded$<$<CONFIG:Debug>:Debug>DLL` |
 
@@ -464,6 +471,7 @@ The `spark_preflight_check()` function searches candidate directories and verifi
 |---------------|---------|
 | `SparkEngineConfig.cmake` | CMake package configuration |
 | `SparkEngineTargets.cmake` | Imported target definitions for `Spark::SparkEngineLib` |
+| `SparkRuntimeTargets.cmake` | Windows module import target for the shared runtime |
 | `SparkGameModule.cmake` | Game module helper function |
 
 If any file is missing, it emits a `FATAL_ERROR` with the exact missing path and remediation steps (re-run `cmake --install`).
@@ -540,7 +548,9 @@ build when the source directory holds no fonts. Install rules stay with each con
 
 ### SparkEngineConfig.cmake
 
-Enables `find_package(SparkEngine)` for standalone game projects. Defines the `Spark::SparkEngineLib` imported target.
+Enables `find_package(SparkEngine)` for standalone game projects. On Windows
+the `GameModules` component loads only the shared game runtime and module helpers.
+The full development package also exports `Spark::SparkEngineLib` for tools.
 
 ## Build Scripts
 

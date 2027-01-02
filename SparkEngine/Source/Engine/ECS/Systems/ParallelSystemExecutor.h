@@ -34,8 +34,10 @@
 #include "ECSystems.h"
 #include "../../../Core/FaultIsolation.h"
 #include "../../../Utils/JobSystem.h"
+#include <cmath>
 #include <functional>
 #include <typeindex>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 #include <string>
@@ -74,27 +76,47 @@ namespace Spark::ECS
     {
       public:
         ParallelSystemExecutor() = default;
+        ParallelSystemExecutor(const ParallelSystemExecutor&) = delete;
+        ParallelSystemExecutor& operator=(const ParallelSystemExecutor&) = delete;
+        ParallelSystemExecutor(ParallelSystemExecutor&&) noexcept = default;
+        ParallelSystemExecutor& operator=(ParallelSystemExecutor&&) noexcept = default;
 
         /**
          * @brief Declare the component access pattern for a system.
          *
+         * Rejects null pointers and duplicate registrations for the same system so
+         * a system can never be scheduled twice or race against itself.
+         *
          * @param system  The system to declare access for.
          * @param reads   Set of component type_index values the system reads.
          * @param writes  Set of component type_index values the system writes.
+         * @return true if newly registered, false if null or duplicate.
          */
-        void DeclareAccess(ISystem* system, std::unordered_set<std::type_index> reads,
+        bool DeclareAccess(ISystem* system, std::unordered_set<std::type_index> reads,
                            std::unordered_set<std::type_index> writes)
         {
+            if (!system)
+            {
+                return false;
+            }
+            for (const auto& existing : m_declarations)
+            {
+                if (existing.system == system)
+                {
+                    return false;
+                }
+            }
             SystemAccessDecl decl;
             decl.system = system;
             decl.reads = std::move(reads);
             decl.writes = std::move(writes);
             m_declarations.push_back(std::move(decl));
             m_scheduleDirty = true;
+            return true;
         }
 
         /**
-         * @brief Convenience template for declaring access.
+         * @brief Convenience template for declaring access (automatically registers component pool warmers).
          *
          * @code
          *   executor.DeclareReads<Transform, MeshRenderer>(renderSystem);
@@ -103,16 +125,102 @@ namespace Spark::ECS
          */
         template <typename... ReadComponents> void DeclareReads(ISystem* system)
         {
+            if (!system)
+                return;
             auto& decl = FindOrCreateDecl(system);
             (decl.reads.insert(std::type_index(typeid(ReadComponents))), ...);
+            (RegisterPoolWarmer<ReadComponents>(), ...);
             m_scheduleDirty = true;
         }
 
         template <typename... WriteComponents> void DeclareWrites(ISystem* system)
         {
+            if (!system)
+                return;
             auto& decl = FindOrCreateDecl(system);
             (decl.writes.insert(std::type_index(typeid(WriteComponents))), ...);
+            (RegisterPoolWarmer<WriteComponents>(), ...);
             m_scheduleDirty = true;
+        }
+
+        /**
+         * @brief Register a custom component type so its EnTT storage pool is assured on the main thread
+         *        before parallel batches dispatch (S4-HIGH-06).
+         */
+        template <typename Component> void RegisterPoolWarmer()
+        {
+            const std::type_index key(typeid(Component));
+            m_poolWarmers.try_emplace(key, [](entt::registry& reg) { (void)reg.view<Component>(); });
+        }
+
+        /**
+         * @brief Pre-warm / assure all declared component storage pools on the main thread
+         *        so concurrent worker `registry.view<...>()` calls never race on lazy `registry.pools`
+         *        hash-map insertion (S4-HIGH-06).
+         */
+        void PrewarmPools(World& world) const
+        {
+            auto& reg = world.GetRegistry();
+
+            // Assure all component types registered via DeclareReads/DeclareWrites/RegisterPoolWarmer
+            for (const auto& [typeIdx, warmer] : m_poolWarmers)
+            {
+                if (warmer)
+                {
+                    warmer(reg);
+                }
+            }
+
+            // Assure standard engine component types referenced via raw type_index DeclareAccess
+            auto warmStandardType = [&reg](const std::type_index& ti)
+            {
+                if (ti == std::type_index(typeid(Transform)))
+                    (void)reg.view<Transform>();
+                else if (ti == std::type_index(typeid(MeshRenderer)))
+                    (void)reg.view<MeshRenderer>();
+                else if (ti == std::type_index(typeid(RigidBodyComponent)))
+                    (void)reg.view<RigidBodyComponent>();
+                else if (ti == std::type_index(typeid(ColliderComponent)))
+                    (void)reg.view<ColliderComponent>();
+                else if (ti == std::type_index(typeid(AudioSourceComponent)))
+                    (void)reg.view<AudioSourceComponent>();
+                else if (ti == std::type_index(typeid(LightComponent)))
+                    (void)reg.view<LightComponent>();
+                else if (ti == std::type_index(typeid(AnimationController)))
+                    (void)reg.view<AnimationController>();
+                else if (ti == std::type_index(typeid(::AIComponent)))
+                    (void)reg.view<::AIComponent>();
+                else if (ti == std::type_index(typeid(HealthComponent)))
+                    (void)reg.view<HealthComponent>();
+                else if (ti == std::type_index(typeid(ActiveComponent)))
+                    (void)reg.view<ActiveComponent>();
+                else if (ti == std::type_index(typeid(TagComponent)))
+                    (void)reg.view<TagComponent>();
+                else if (ti == std::type_index(typeid(Script)))
+                    (void)reg.view<Script>();
+                else if (ti == std::type_index(typeid(Camera)))
+                    (void)reg.view<Camera>();
+                else if (ti == std::type_index(typeid(ParticleEmitterComponent)))
+                    (void)reg.view<ParticleEmitterComponent>();
+                else if (ti == std::type_index(typeid(DecalComponent)))
+                    (void)reg.view<DecalComponent>();
+                else if (ti == std::type_index(typeid(ProjectileComponent)))
+                    (void)reg.view<ProjectileComponent>();
+                else if (ti == std::type_index(typeid(SplineComponent)))
+                    (void)reg.view<SplineComponent>();
+                else if (ti == std::type_index(typeid(SplineFollowerComponent)))
+                    (void)reg.view<SplineFollowerComponent>();
+                else if (ti == std::type_index(typeid(AbilityComponent)))
+                    (void)reg.view<AbilityComponent>();
+            };
+
+            for (const auto& decl : m_declarations)
+            {
+                for (const auto& ti : decl.reads)
+                    warmStandardType(ti);
+                for (const auto& ti : decl.writes)
+                    warmStandardType(ti);
+            }
         }
 
         /**
@@ -166,10 +274,19 @@ namespace Spark::ECS
          */
         void Execute(World& world, float deltaTime)
         {
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
+                deltaTime = 0.0f;
+            }
+
             if (m_scheduleDirty)
             {
                 BuildSchedule();
             }
+
+            // Pre-warm all declared component pools on the main thread before any
+            // parallel worker touches registry.view<...>() (S4-HIGH-06).
+            PrewarmPools(world);
 
             auto& jobs = Spark::JobSystem::Get();
 
@@ -185,15 +302,18 @@ namespace Spark::ECS
                 }
                 else
                 {
-                    // Multiple systems — run in parallel
-                    std::vector<std::future<void>> futures;
-                    futures.reserve(batch.systems.size());
+                    // Multiple systems — run in parallel (reuse persistent buffer to avoid per-frame alloc)
+                    m_batchFutures.clear();
+                    if (m_batchFutures.capacity() < batch.systems.size())
+                    {
+                        m_batchFutures.reserve(batch.systems.size());
+                    }
 
                     for (auto* system : batch.systems)
                     {
                         if (system->IsEnabled())
                         {
-                            futures.push_back(jobs.Submit(
+                            m_batchFutures.push_back(jobs.Submit(
                                 [system, &world, deltaTime]() {
                                     SPARK_GUARDED_UPDATE("ECS:BatchSystem", "ECS",
                                                          { system->Update(world, deltaTime); });
@@ -202,10 +322,11 @@ namespace Spark::ECS
                     }
 
                     // Wait for all systems in this batch to complete
-                    for (auto& f : futures)
+                    for (auto& f : m_batchFutures)
                     {
                         f.get();
                     }
+                    m_batchFutures.clear();
                 }
             }
         }
@@ -231,6 +352,11 @@ namespace Spark::ECS
          * @brief Get the number of parallel batches in the schedule.
          */
         size_t GetBatchCount() const { return m_batches.size(); }
+
+        /**
+         * @brief Get the number of registered systems.
+         */
+        size_t GetRegisteredSystemCount() const { return m_declarations.size(); }
 
         /**
          * @brief Get debug information about the schedule.
@@ -329,6 +455,8 @@ namespace Spark::ECS
         std::vector<SystemAccessDecl> m_declarations;
         std::vector<SystemBatch> m_batches;
         std::vector<StringAccessDecl> m_stringDeclarations;
+        std::unordered_map<std::type_index, std::function<void(entt::registry&)>> m_poolWarmers;
+        std::vector<std::future<void>> m_batchFutures;
         bool m_scheduleDirty = true;
     };
 

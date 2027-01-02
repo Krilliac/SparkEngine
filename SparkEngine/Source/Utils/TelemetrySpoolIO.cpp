@@ -7,6 +7,8 @@
 
 #include <limits>
 #include <system_error>
+#include <array>
+#include <cstring>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -227,10 +229,76 @@ namespace Spark::TelemetryDetail
             return TelemetrySpoolResult::Rejected;
 
 #ifdef _WIN32
-        HANDLE file =
-            CreateFileW(staging.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        // The staging file owns its protected DACL from creation. The process-user
+        // SID, descriptor and ACL remain alive until CreateFileW has consumed them.
+        HANDLE token = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+            return TelemetrySpoolResult::IoFailure;
+        DWORD tokenBytes = 0;
+        GetTokenInformation(token, TokenUser, nullptr, 0, &tokenBytes);
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || tokenBytes == 0)
+        {
+            CloseHandle(token);
+            return TelemetrySpoolResult::IoFailure;
+        }
+        std::vector<uint8_t> tokenData;
+        if (!TryResize(tokenData, tokenBytes))
+        {
+            CloseHandle(token);
+            return TelemetrySpoolResult::IoFailure;
+        }
+        const bool gotUser = GetTokenInformation(token, TokenUser, tokenData.data(), tokenBytes, &tokenBytes) != FALSE;
+        CloseHandle(token);
+        if (!gotUser)
+            return TelemetrySpoolResult::IoFailure;
+        const auto* user = reinterpret_cast<const TOKEN_USER*>(tokenData.data());
+        if (!IsValidSid(user->User.Sid))
+            return TelemetrySpoolResult::IoFailure;
+
+        constexpr size_t aclBytes = sizeof(ACL) + sizeof(ACCESS_ALLOWED_ACE) + SECURITY_MAX_SID_SIZE;
+        std::array<DWORD, (aclBytes + sizeof(DWORD) - 1) / sizeof(DWORD)> aclStorage{};
+        auto* acl = reinterpret_cast<PACL>(aclStorage.data());
+        SECURITY_DESCRIPTOR descriptor{};
+        if (!InitializeAcl(acl, static_cast<DWORD>(sizeof(aclStorage)), ACL_REVISION) ||
+            !AddAccessAllowedAceEx(acl, ACL_REVISION, 0, FILE_ALL_ACCESS, user->User.Sid) ||
+            !InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION) ||
+            !SetSecurityDescriptorOwner(&descriptor, user->User.Sid, FALSE) ||
+            !SetSecurityDescriptorDacl(&descriptor, TRUE, acl, FALSE) ||
+            !SetSecurityDescriptorControl(&descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED))
+        {
+            return TelemetrySpoolResult::IoFailure;
+        }
+        SECURITY_ATTRIBUTES attributes{};
+        attributes.nLength = sizeof(attributes);
+        attributes.lpSecurityDescriptor = &descriptor;
+        // Rename through this same checked handle. A path-based reopen can target a
+        // different file, and restricted processes may not be able to reopen a
+        // newly protected file for DELETE even when they can create it.
+        std::error_code pathError;
+        const auto destination = std::filesystem::absolute(artifact, pathError);
+        if (pathError || destination.native().size() > 32767)
+            return TelemetrySpoolResult::IoFailure;
+        const auto nameBytes = static_cast<DWORD>(destination.native().size() * sizeof(wchar_t));
+        std::vector<uint8_t> renameData(sizeof(FILE_RENAME_INFO) + nameBytes);
+        auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(renameData.data());
+        rename->ReplaceIfExists = TRUE;
+        rename->FileNameLength = nameBytes;
+        std::memcpy(rename->FileName, destination.c_str(), nameBytes);
+        HANDLE file = CreateFileW(staging.c_str(), GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES, 0, &attributes,
+                                  CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (file == INVALID_HANDLE_VALUE)
             return TelemetrySpoolResult::IoFailure;
+
+        BY_HANDLE_FILE_INFORMATION information{};
+        if (!GetFileInformationByHandle(file, &information) ||
+            (information.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 ||
+            information.nNumberOfLinks != 1)
+        {
+            FILE_DISPOSITION_INFO discard{TRUE};
+            SetFileInformationByHandle(file, FileDispositionInfo, &discard, sizeof(discard));
+            CloseHandle(file);
+            return TelemetrySpoolResult::Rejected;
+        }
 
         size_t offset = 0;
         bool written = true;
@@ -247,18 +315,15 @@ namespace Spark::TelemetryDetail
             offset += count;
         }
         written = written && FlushFileBuffers(file) != FALSE;
+        if (!written ||
+            !SetFileInformationByHandle(file, FileRenameInfo, rename, static_cast<DWORD>(renameData.size())))
+        {
+            FILE_DISPOSITION_INFO discard{TRUE};
+            SetFileInformationByHandle(file, FileDispositionInfo, &discard, sizeof(discard));
+            CloseHandle(file);
+            return TelemetrySpoolResult::IoFailure;
+        }
         CloseHandle(file);
-        if (!written)
-        {
-            DeleteFileW(staging.c_str());
-            return TelemetrySpoolResult::IoFailure;
-        }
-
-        if (!MoveFileExW(staging.c_str(), artifact.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        {
-            DeleteFileW(staging.c_str());
-            return TelemetrySpoolResult::IoFailure;
-        }
 #else
         const int file = open(staging.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
         if (file < 0)

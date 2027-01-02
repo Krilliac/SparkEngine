@@ -22,7 +22,7 @@
  * `m_persistMutex` across their in-memory update and disk write or delete,
  * so disk state follows the same mutation order as memory; lookups never
  * wait on disk I/O. Lock order: `m_persistMutex` before `m_mutex`. A Put
- * whose disk write fails drops the entry and returns an error.
+ * whose disk write fails preserves the previous entry and returns an error.
  *
  * ## LRU semantics
  *
@@ -130,8 +130,9 @@ namespace Spark::Daemon
 
         ServiceResponse MakeError(const std::string& message) const;
 
-        // Requires m_mutex held.
-        void EvictUntilUnderBudget();
+        // Requires m_mutex held. Owns no files. Collects paths for the caller
+        // to unlink after unlocking, while still holding m_persistMutex.
+        void EvictUntilUnderBudget(std::vector<std::filesystem::path>& evictedPaths);
         void InsertOrReplace(const Key& key, std::vector<uint8_t> blob);
 
         [[nodiscard]] std::filesystem::path BlobPath(const Key& key) const;

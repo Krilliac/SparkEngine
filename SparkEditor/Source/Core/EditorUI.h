@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <vector>
 #include <string>
 #include <memory>
@@ -49,6 +50,8 @@ struct ID3D11DeviceContext;
 
 namespace SparkEditor
 {
+    class PlayControlPanel;
+    struct WorkspacePreset;
 
     /// Destructive document operation waiting for unsaved-change confirmation.
     enum class DocumentTransitionAction
@@ -110,6 +113,7 @@ namespace SparkEditor
     };
 
     // Forward declarations
+    enum class PanelCategory : uint8_t;
     class EditorPanel;
     class EditorPluginManager;
     class ProjectBrowserPanel;
@@ -148,6 +152,10 @@ namespace SparkEditor
         // Simple panel management
         bool IsPanelVisible(const std::string& panelName) const;
         void SetPanelVisible(const std::string& panelName, bool visible);
+        bool QueueTakeRender(const std::string& name, bool gif);
+        bool TakeRenderFinished() const { return m_takeSucceeded || !m_takeError.empty(); }
+        bool TakeRenderSucceeded() const { return m_takeSucceeded; }
+        const std::string& TakeRenderError() const { return m_takeError; }
 
         // Simple accessors
         EditorLayoutManager* GetLayoutManager() const { return m_layoutManager.get(); }
@@ -184,6 +192,7 @@ namespace SparkEditor
         void SetPluginManager(EditorPluginManager* pluginManager) { m_pluginManager = pluginManager; }
 
         // Project operations (triggered from menu bar)
+        void QueueDroppedAsset(const std::filesystem::path& path);
         void ShowNewProjectDialog();
         void ShowOpenProjectDialog();
         void ShowProjectBrowser();
@@ -276,6 +285,12 @@ namespace SparkEditor
 
         // Simple recovery
         bool HasRecoveryData();
+        /** @brief UI-thread request to persist the next healthy document boundary. Owns no World or callback. */
+        void RequestRecoveryCapture()
+        {
+            m_recoveryCaptureRequested = true;
+            m_playDirty = true;
+        }
 
         // Exit request (set by File > Exit)
         bool IsExitRequested() const { return m_exitRequested; }
@@ -354,6 +369,7 @@ namespace SparkEditor
         bool m_showDemoWindow = false;
         bool m_firstFrame = true;
         bool m_defaultDockLayoutResetRequested = false;
+        const WorkspacePreset* m_workspacePreset = nullptr; // Borrowed from kWorkspacePresets.
 
         // Appearance, Start page and the persisted preferences behind them, adopted from EditorApplication's single
         // startup read. Test-mode launches never write the preferences file (m_persistPreferences stays false), so
@@ -363,7 +379,11 @@ namespace SparkEditor
         bool m_notificationHistoryRequested = false; ///< OpenNotificationHistory() was called; opens next Render()
         EditorAppearanceWindow m_appearanceWindow;
         EditorStartPage m_startPage;
-        ImGuiID m_centreDockId = 0; ///< Centre dock node of the default layout; the Start page joins it
+        ImGuiID m_leftDockId = 0;        ///< Left dock node (Hierarchy)
+        ImGuiID m_rightDockId = 0;       ///< Right dock node (Inspector & contextual tools)
+        ImGuiID m_bottomDockId = 0;      ///< Bottom dock node (Console, Asset Browser, diagnostics)
+        ImGuiID m_centreDockId = 0;      ///< Centre dock node (Scene View, Game View, Start, graph/material editors)
+        std::string m_pendingFocusPanel; ///< Panel key to focus on next RenderPanels() pass
 
         // Toolbar Layout dropdown: Save Layout As and Delete run as top-level popups opened by these requests.
         bool m_saveLayoutAsRequested = false;
@@ -413,6 +433,8 @@ namespace SparkEditor
         // or discards it, so an older recovery record cannot be silently
         // replaced before its explicit decision UI is shown.
         std::unique_ptr<EditorRecoveryStore> m_recoveryStore;
+        uint64_t m_recoveryHistoryListener = 0;
+        bool m_recoveryCaptureRequested = false;
         EditorRecoveryController m_recoveryController;
         EditorRecoveryCaptureGate m_recoveryCaptureGate;
         std::deque<std::string> m_recentRecoveryOperations;
@@ -442,9 +464,6 @@ namespace SparkEditor
         };
         TransformSpace m_transformSpace = TransformSpace::World;
 
-        bool m_snapEnabled = false;
-        float m_snapValue = 1.0f;
-
         // The document: the single live ECS World being edited and the
         // selected entity (entt::null when nothing is selected). Panels that
         // display/manipulate scene content (SceneView, Hierarchy, Inspector)
@@ -468,6 +487,9 @@ namespace SparkEditor
 
         // Exit state
         bool m_exitRequested = false;
+        bool m_takeRequested = false;
+        bool m_takeSucceeded = false;
+        std::string m_takeError;
 
         // Scene state
         std::string m_currentScenePath;
@@ -491,6 +513,21 @@ namespace SparkEditor
         /// creation in SetGraphicsDevice() route through it.
         void SwapWorld(std::unique_ptr<::World> newWorld);
         void StopPlayModeForDocumentTransition();
+        PlayControlPanel* ProjectControls();
+        bool IsProjectPlaying();
+        void PlayProject();
+        void StopProject();
+        bool PublishPlayScene(std::string& error);
+        void ReleasePlayScene();
+        void UpdatePlayScene();
+        std::string m_playRoot;
+        std::string m_playSnapshot;
+        std::string m_lastPlayContents;
+        bool m_playSyncFailed = false;
+        bool m_playPublishing = false;
+        bool m_playDirty = false;
+        std::chrono::steady_clock::time_point m_nextPlayHeartbeat{};
+        std::chrono::steady_clock::time_point m_nextPlaySync{};
         bool RequestDocumentTransition(DocumentTransitionAction action);
         bool ExecuteDocumentTransition(DocumentTransitionAction action);
         void ClearPendingProjectTransition();
@@ -498,6 +535,7 @@ namespace SparkEditor
         void ResetWorldAfterProjectClose();
         void ShowOpenSceneDialogNow();
         void RenderUnsavedChangesDialog();
+        std::string UnsavedProjectAssets(DocumentTransitionAction action, std::string* firstPanel = nullptr) const;
         std::string GetCanonicalActiveProjectIdentity() const;
         std::string GetProjectRelativeCurrentScenePath() const;
         void RecordRecoveryOperation(const std::string& description);
@@ -518,6 +556,7 @@ namespace SparkEditor
         /// selection consumers their platform-neutral EditorUI owner. Must be
         /// called any time the World is (re)assigned.
         void RewirePanelsToWorld();
+        void SelectPrimaryWorldEntity();
         void RenderMainMenuBar();
         void RenderFileMenu();
         void RenderFileSceneItems();
@@ -536,14 +575,32 @@ namespace SparkEditor
         void RenderBuildMenu();
         void RenderHelpMenu();
         void RenderToolbar();
+        void RenderToolbarQuickActions();
         void RenderToolbarTransformTools();
         void RenderToolbarPlayControls(float btnSize);
         void RenderToolbarSnapControls();
+        void RenderToolbarRightCluster();
         void RenderToolbarLayoutMenu();
+        void SelectWorkspace(const WorkspacePreset& preset, bool startup);
+        ImGuiID ResolvePreferredDockNode(const std::string& panelKey, PanelCategory category) const;
         void RenderStatusBar();
         void RenderStatusBarMetrics();
         void RenderLayoutDialogs();
         void RenderStartPage();
+        void StartFirstPlayGuide();
+        void RenderFirstPlayGuide(float sceneLeft, float sceneTop);
+        bool m_showPanelHelp = false;
+        std::string m_helpPanel;
+        void RenderDroppedAssets();
+        std::vector<std::string> m_pendingDrops;
+        std::string m_dropProject;
+        std::string m_dropFolder;
+        bool m_dropPopupRequested = false;
+        uint64_t m_guideSequence = 0;
+        ::EntityID m_guideSelection = entt::null;
+        float m_guidePositionX = 0.f;
+        std::string m_guidePreviousSession;
+        bool NeedsPreviewCamera() const;
         void RenderAppearanceWindow();
         void RenderNotificationHistory();
         void SavePreferences();

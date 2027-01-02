@@ -40,9 +40,11 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
+#include <unordered_set>
 
 namespace Spark::Graphics
 {
@@ -87,6 +89,10 @@ namespace Spark::Graphics
 
         /// Priority: higher values are dispatched first within a flush
         int32_t priority = 0;
+
+        /// Optional CPU work in place of a shader. Runs synchronously under the scheduler lock.
+        /// Return true only after producing the output. Do not re-enter the scheduler.
+        std::function<bool()> executeCPU;
     };
 
     // ============================================================================
@@ -100,6 +106,8 @@ namespace Spark::Graphics
         uint32_t pendingItems = 0;        ///< Items waiting to be flushed
         float lastFlushTimeMs = 0.0f;     ///< Time of the most recent Flush() call
         float totalFlushTimeMs = 0.0f;    ///< Cumulative flush time
+        uint32_t rejectedItems = 0;       ///< Invalid, failed or dependency-blocked items in the current frame
+        uint32_t dependencyErrors = 0;    ///< Batches rejected due to cycles, unknown or duplicate IDs
         uint32_t flushCount = 0;          ///< Number of Flush() calls
     };
 
@@ -144,7 +152,7 @@ namespace Spark::Graphics
          * @brief Dispatch all pending compute work items.
          *
          * On D3D11 this issues Dispatch() calls on the immediate context.
-         * Items are dispatched in priority order (highest first).
+         * Ready items run in priority order. Failed items block their descendants for the frame.
          */
         void Flush();
 
@@ -181,6 +189,7 @@ namespace Spark::Graphics
 
         mutable std::mutex m_mutex;
         std::vector<PendingWork> m_pendingQueue;
+        std::unordered_set<uint64_t> m_completedHandles;
         std::atomic<uint64_t> m_nextHandleId{0};
         std::atomic<bool> m_initialized{false};
 
@@ -191,8 +200,8 @@ namespace Spark::Graphics
         std::vector<std::pair<std::string, ID3D11ComputeShader*>> m_registeredShaders;
 
         ID3D11ComputeShader* FindShader(const std::string& name) const;
-        void DispatchWorkItem(const ComputeWorkItem& item);
 #endif
+        bool DispatchWorkItem(const ComputeWorkItem& item);
     };
 
 } // namespace Spark::Graphics

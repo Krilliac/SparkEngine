@@ -2286,7 +2286,7 @@ def write_codemodel_reply(
         ),
         "SPARK_TOOLCHAIN_CXX_COMPILER": MSVC_CXX_COMPILER_PATH,
         "SPARK_TOOLCHAIN_CXX_COMPILER_ID": "MSVC",
-        "SPARK_TOOLCHAIN_CXX_COMPILER_VERSION": "19.44.35229.0" if configuration == "MinSizeRel" else "19.44.35228.0",
+        "SPARK_TOOLCHAIN_CXX_COMPILER_VERSION": "19.44.35230.0" if configuration == "MinSizeRel" else "19.44.35228.0",
         "SPARK_TOOLCHAIN_CXX_ARCHITECTURE": "x64",
         "SPARK_TOOLCHAIN_WINDOWS_SDK_VERSION": "10.0.26100.0",
     }
@@ -2603,7 +2603,9 @@ class CodemodelProvenanceTests(unittest.TestCase):
 
     def test_capture_owns_query_configure_and_new_matching_index(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as raw:
-            trust_root = Path(raw)
+            # The real capture resolves the executable. Match the actual casing
+            # of a Windows TEMP path when writing the synthetic producer record.
+            trust_root = Path(raw).resolve(strict=True)
             source = trust_root / "source"
             build = source / "build" / "windows-shipping"
             source.mkdir()
@@ -3542,6 +3544,197 @@ class CodemodelProvenanceTests(unittest.TestCase):
                         set(),
                     )
 
+    def test_reviewed_installed_fps_target_requires_exact_record_and_consumer_cache(self) -> None:
+        declarations = inventory.extract_cmake_targets()
+        record = next(item for item in declarations if item["target"] == "SparkGameFPSObjects")
+        self.assertEqual(record, {
+            "target": "SparkGameFPSObjects", "kind": "object_library",
+            "file": "GameModules/SparkGameFPS/cmake/InstalledFPS.cmake", "line": 15,
+            "conditionFrames": [], "definitionScope": ["spark_add_installed_fps"],
+            "origin": "function-template", "resolved": True,
+        })
+        cache = {
+            "CMAKE_GENERATOR": "Visual Studio 17 2022",
+            "CMAKE_GENERATOR_PLATFORM": "x64",
+            "CMAKE_GENERATOR_TOOLSET": "v143",
+        }
+        self.assertEqual(
+            inventory.reviewed_configured_function_targets(declarations, "installed-sdk-consumer", cache),
+            {"SparkGameFPSObjects"},
+        )
+        for profile in ("windows-shipping", "windows-validation", "", "unknown"):
+            with self.subTest(profile=profile):
+                self.assertEqual(
+                    inventory.reviewed_configured_function_targets(declarations, profile, cache), set()
+                )
+        for key, changed in (("CMAKE_GENERATOR", "Ninja Multi-Config"),
+                             ("CMAKE_GENERATOR_PLATFORM", "ARM64"),
+                             ("CMAKE_GENERATOR_TOOLSET", "v142")):
+            for value in (None, "", changed):
+                with self.subTest(cache_key=key, value=value):
+                    altered = dict(cache)
+                    if value is None:
+                        altered.pop(key)
+                    else:
+                        altered[key] = value
+                    self.assertEqual(
+                        inventory.reviewed_configured_function_targets(
+                            declarations, "installed-sdk-consumer", altered
+                        ), set(),
+                    )
+        for key, value in (("line", 16), ("file", "cmake/Invented.cmake"),
+                           ("target", "Invented"), ("kind", "static_library"),
+                           ("definitionScope", []), ("origin", "declaration"),
+                           ("conditionFrames", [{"branches": ["FALSE"]}]), ("resolved", False)):
+            with self.subTest(record_key=key):
+                altered = copy.deepcopy(record)
+                altered[key] = value
+                self.assertEqual(
+                    inventory.reviewed_configured_function_targets(
+                        [altered], "installed-sdk-consumer", cache
+                    ), set(),
+                )
+        self.assertEqual(
+            inventory.reviewed_configured_function_targets([], "installed-sdk-consumer", cache), set()
+        )
+
+    def test_reviewed_installed_fps_target_requires_unconditional_zero_argument_consumer_call(self) -> None:
+        declarations = inventory.extract_cmake_targets()
+        cache = {
+            "CMAKE_GENERATOR": "Visual Studio 17 2022",
+            "CMAKE_GENERATOR_PLATFORM": "x64",
+            "CMAKE_GENERATOR_TOOLSET": "v143",
+        }
+        source = (REPO_ROOT / "Tests/PackageSmoke/CMakeLists.txt").read_text(encoding="utf-8")
+        call = "spark_add_installed_fps()"
+        self.assertEqual(source.count(call), 1)
+        for replacement in ("", "spark_add_installed_fps(SparkGameFPSObjects)",
+                            f"if(UNKNOWN_GUARD)\n{call}\nendif()",
+                            f"function(unused)\n{call}\nendfunction()",
+                            f"macro(unused)\n{call}\nendmacro()", f"{call}\n{call}",
+                            "# " + call, "spark_add_installed_fps("):
+            with self.subTest(replacement=replacement):
+                with mock.patch.object(Path, "read_text", return_value=source.replace(call, replacement)):
+                    self.assertEqual(
+                        inventory.reviewed_configured_function_targets(
+                            declarations, "installed-sdk-consumer", cache
+                        ), set(),
+                    )
+        with mock.patch.object(Path, "read_text", side_effect=OSError("missing consumer")):
+            self.assertEqual(
+                inventory.reviewed_configured_function_targets(
+                    declarations, "installed-sdk-consumer", cache
+                ), set(),
+            )
+
+    def test_in_tree_fps_objects_require_exact_profile_cache_and_declaration(self) -> None:
+        record = next(item for item in self.data["cmakeTargetDeclarations"]
+                      if item["target"] == "SparkGameFPSObjects")
+        for profile, toolset, configuration, modules in (
+            ("windows-shipping", "v143,host=x64,version=14.44.35207", "MinSizeRel", "SparkGameFPS"),
+            ("windows-validation", "v143", "Release", ""),
+        ):
+            cache = {
+                "CMAKE_GENERATOR": "Visual Studio 17 2022",
+                "CMAKE_GENERATOR_PLATFORM": "x64",
+                "CMAKE_GENERATOR_TOOLSET": toolset,
+                "CMAKE_BUILD_TYPE": configuration,
+                "SPARK_TOOLCHAIN_CXX_COMPILER_ID": "MSVC",
+                "SPARK_TOOLCHAIN_CXX_ARCHITECTURE": "x64",
+                "BUILD_GAME_MODULES": "ON",
+                "SPARK_GAME_MODULES": modules,
+            }
+            with self.subTest(profile=profile):
+                reviewed = inventory.reviewed_configured_function_targets
+                self.assertEqual(reviewed([record], profile, cache), {"SparkGameFPSObjects"})
+                self.assertEqual(reviewed([record], "unknown", cache), set())
+                for name in cache:
+                    altered = cache.copy()
+                    del altered[name]
+                    self.assertEqual(reviewed([record], profile, altered), set(), name)
+                    altered[name] = "unexpected"
+                    self.assertEqual(reviewed([record], profile, altered), set(), name)
+                for selector in ("SparkGameRPG", "sparkgamefps", "SparkGameFPS;SparkGameRPG",
+                                 "" if modules else "SparkGameFPS"):
+                    altered = dict(cache, SPARK_GAME_MODULES=selector)
+                    self.assertEqual(reviewed([record], profile, altered), set(), selector)
+                for key, value in (("line", 16), ("kind", "static_library"), ("file", "Invented.cmake"),
+                                   ("origin", "declaration"), ("definitionScope", []), ("resolved", False),
+                                   ("conditionFrames", [{"branches": ["FALSE"]}])):
+                    self.assertEqual(reviewed([{**record, key: value}], profile, cache), set(), key)
+
+    def test_in_tree_fps_objects_require_object_library_in_the_file_api_reply(self) -> None:
+        for profile, preset, configuration in (
+            ("windows-shipping", "windows-shipping", "MinSizeRel"),
+            ("windows-validation", "windows-release", "Release"),
+        ):
+            resolved = inventory.resolve_configure_preset(self.data["cmakePresets"], preset)
+            cache = {name: str(value) for name, value in resolved["cacheVariables"].items()}
+            cache.setdefault("BUILD_GAME_MODULES", "ON")
+            cache.setdefault("SPARK_GAME_MODULES", "")
+            for kind in ("OBJECT_LIBRARY", "UTILITY"):
+                with self.subTest(profile=profile, kind=kind), tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as raw:
+                    directory = Path(raw)
+                    write_codemodel_reply(
+                        directory, source_dir=REPO_ROOT.as_posix(), build_dir=directory.as_posix(),
+                        configuration=configuration, cache=cache,
+                        targets=(("SparkEngine", "EXECUTABLE"), ("SparkGameFPSObjects", kind)),
+                    )
+                    write_synthetic_transaction_provenance(directory, profile, repository_root=REPO_ROOT.as_posix())
+                    with (
+                        synthetic_capture_contract(directory, profile),
+                        mock.patch.dict(os.environ, synthetic_ci_environment(), clear=False),
+                    ):
+                        evidence = inventory.extract_codemodel_targets(directory, profile, "0" * 40)
+                    target = next(item for item in evidence["targets"] if item["target"] == "SparkGameFPSObjects")
+                    self.assertEqual(target["kind"], kind.lower())
+                    findings = check_parity.check_codemodel_provenance(self.bound_data(evidence))
+                    self.assertNotIn("configured-target-undeclared", finding_categories(findings))
+                    self.assertIn("codemodel-producer-authority-unavailable", finding_categories(findings))
+                    mismatches = [item for item in findings if item.category == "configured-target-kind-mismatch"]
+                    if kind == "UTILITY":
+                        self.assertEqual(len(mismatches), 1)
+                        self.assertEqual(mismatches[0].severity, "error")
+                        self.assertIn("SparkGameFPSObjects", mismatches[0].message)
+                        self.assertIn("object_library", mismatches[0].message)
+                    else:
+                        self.assertEqual(mismatches, [])
+
+    def test_in_tree_fps_objects_require_the_real_objects_only_invocation(self) -> None:
+        with tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as raw:
+            evidence = self.shipping_evidence(
+                Path(raw), targets=(("SparkEngine", "EXECUTABLE"), ("SparkGameFPSObjects", "OBJECT_LIBRARY")),
+            )
+        data = self.bound_data(evidence)
+        findings = check_parity.check_codemodel_provenance(data)
+        self.assertNotIn("configured-target-undeclared", finding_categories(findings))
+        self.assertIn("codemodel-producer-authority-unavailable", finding_categories(findings))
+
+        source = (REPO_ROOT / "GameModules/SparkGameFPS/CMakeLists.txt").read_text(encoding="utf-8")
+        call = "spark_add_installed_fps(OBJECTS_ONLY)"
+        self.assertEqual(source.count(call), 1)
+        mutations = [
+            source.replace(call, replacement)
+            for replacement in ("", "spark_add_installed_fps()", "spark_add_installed_fps(OBJECTS_ONLY EXTRA)",
+                                f"if(UNKNOWN_GUARD)\n{call}\nendif()", f"function(unused)\n{call}\nendfunction()",
+                                f"macro(unused)\n{call}\nendmacro()", f"{call}\n{call}", "# " + call,
+                                "spark_add_installed_fps(")
+        ]
+        mutations.extend((
+            source.replace("SPARK_GAME_FPS_STANDALONE AND", "UNKNOWN_GUARD AND"),
+            source.replace("    spark_add_installed_fps()", "    " + call),
+            source.replace("    return()", ""),
+            source.replace("cmake/InstalledFPS.cmake", "cmake/Invented.cmake"),
+            source.replace("$<TARGET_OBJECTS:SparkGameFPSObjects>", "Other.cpp"),
+        ))
+        record = next(item for item in data["cmakeTargetDeclarations"] if item["target"] == "SparkGameFPSObjects")
+        for index, mutated in enumerate(mutations):
+            with self.subTest(mutation=index), mock.patch.object(Path, "read_text", return_value=mutated):
+                self.assertNotEqual(mutated, source)
+                self.assertEqual(inventory.reviewed_configured_function_targets(
+                    [record], "windows-shipping", evidence["cacheVariables"]
+                ), set())
+
     def test_real_isa_utility_is_corroborated_without_granting_producer_authority(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as raw:
             cache = dict(self.shipping_cache)
@@ -4366,6 +4559,51 @@ class TargetInventoryTests(unittest.TestCase):
             self.assertIn(name, self.targets)
             self.assertTrue(self.targets[name]["buildable"])
             self.assertIn("wrapper-call", self.targets[name]["origins"])
+
+    def test_starter_module_loop_has_ten_concrete_shared_libraries(self) -> None:
+        expected = {
+            "Blank3D", "Cinematic", "EmptyProject", "FPSStarter", "MMOStarter",
+            "MultiplayerArena", "PlatformerKit", "RPGStarter", "ThirdPersonStarter", "TopDownStarter",
+        }
+        starters = {name for name in self.targets if name.startswith("SparkStarter_")}
+        self.assertEqual(starters, {"SparkStarter_" + name for name in expected})
+        for name in starters:
+            self.assertTrue(self.targets[name]["buildable"])
+            self.assertEqual(self.targets[name]["kind"], "shared_library")
+            self.assertEqual(self.targets[name]["origins"], ["wrapper-call"])
+
+    def test_wrapper_loop_rejects_dynamic_or_ambiguous_assignments(self) -> None:
+        source = """function(add_game target)
+    add_library(${target} SHARED game.cpp)
+endfunction()
+if(ENABLE_EDITOR)
+    foreach(item IN ITEMS One Two)
+        set(alias Starter_${item})
+        add_game(${alias})
+    endforeach()
+endif()
+"""
+        with tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as directory:
+            path = Path(directory) / "CMakeLists.txt"
+
+            def calls(text):
+                path.write_text(text, encoding="utf-8")
+                return [item for item in inventory.extract_cmake_targets([path]) if item["origin"] == "wrapper-call"]
+
+            resolved = calls(source)
+            self.assertEqual([item["target"] for item in resolved], ["Starter_One", "Starter_Two"])
+            self.assertTrue(all(item["conditionFrames"][0]["branches"] == ["ENABLE_EDITOR"] for item in resolved))
+            for original, changed in (
+                ("One Two", "One ${item_list}"),
+                ("IN ITEMS One Two", "IN LISTS items"),
+                ("Starter_${item}", "Starter_${other}"),
+                ("Starter_${item}", "[[Starter_${item}]]"),
+                ("set(alias Starter_${item})", "if(READY)\nset(alias Starter_${item})\nendif()"),
+                ("add_game(${alias})", "unset(alias)\nadd_game(${alias})"),
+            ):
+                with self.subTest(changed=changed):
+                    result = calls(source.replace(original, changed))
+                    self.assertEqual([(item["target"], item["resolved"]) for item in result], [("${alias}", False)])
 
     def test_required_external_targets_are_corroborated_without_becoming_products(self) -> None:
         for target in ("Jolt", "angelscript"):

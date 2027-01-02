@@ -6,12 +6,19 @@
 #include "UIDesignerSystem.h"
 
 #include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace SparkEditor
 {
 
     void UIDesignerSystem::Initialize()
     {
+        if (m_initialized)
+        {
+            return;
+        }
         RegisterBuiltinPresets();
         m_initialized = true;
     }
@@ -48,7 +55,9 @@ namespace SparkEditor
         auto it = std::find_if(m_screens.begin(), m_screens.end(),
                                [screenId](const DesignerScreen& s) { return s.screenId == screenId; });
         if (it == m_screens.end())
+        {
             return false;
+        }
         m_screens.erase(it);
         return true;
     }
@@ -76,7 +85,9 @@ namespace SparkEditor
         for (auto& s : m_screens)
         {
             if (s.screenId == screenId)
+            {
                 return &s;
+            }
         }
         return nullptr;
     }
@@ -86,7 +97,9 @@ namespace SparkEditor
         for (const auto& s : m_screens)
         {
             if (s.screenId == screenId)
+            {
                 return &s;
+            }
         }
         return nullptr;
     }
@@ -95,8 +108,16 @@ namespace SparkEditor
                                          uint32_t parentId)
     {
         auto* screen = GetScreen(screenId);
-        if (!screen)
+        if (!screen || type >= DesignerWidgetType::Count || !ValidateHierarchy(*screen))
+        {
             return 0;
+        }
+
+        if (parentId != 0 && std::none_of(screen->widgets.begin(), screen->widgets.end(),
+                                          [parentId](const DesignerWidget& w) { return w.widgetId == parentId; }))
+        {
+            return 0;
+        }
 
         DesignerWidget widget;
         widget.widgetId = m_nextWidgetId++;
@@ -113,28 +134,56 @@ namespace SparkEditor
     {
         auto* screen = GetScreen(screenId);
         if (!screen || screen->widgets.empty())
+        {
             return false;
+        }
 
         // Don't remove root
-        if (screen->widgets.front().widgetId == widgetId)
+        if (screen->widgets.front().widgetId == widgetId ||
+            std::none_of(screen->widgets.begin(), screen->widgets.end(),
+                         [widgetId](const DesignerWidget& widget) { return widget.widgetId == widgetId; }))
+        {
             return false;
+        }
 
-        std::erase_if(screen->widgets,
-                      [widgetId](const DesignerWidget& w) { return w.widgetId == widgetId || w.parentId == widgetId; });
-        return true;
+        std::unordered_multimap<uint32_t, uint32_t> children;
+        for (const auto& widget : screen->widgets)
+        {
+            children.emplace(widget.parentId, widget.widgetId);
+        }
+
+        const auto root = screen->widgets.front().widgetId;
+        std::unordered_set<uint32_t> removed{widgetId};
+        std::vector<uint32_t> pending{widgetId};
+        while (!pending.empty())
+        {
+            const auto [begin, end] = children.equal_range(pending.back());
+            pending.pop_back();
+            for (auto it = begin; it != end; ++it)
+            {
+                if (it->second != root && removed.insert(it->second).second)
+                {
+                    pending.push_back(it->second);
+                }
+            }
+        }
+        return std::erase_if(screen->widgets,
+                             [&](const DesignerWidget& widget) { return removed.contains(widget.widgetId); }) != 0;
     }
 
     bool UIDesignerSystem::SetWidgetPosition(uint32_t screenId, uint32_t widgetId, float x, float y)
     {
         auto* screen = GetScreen(screenId);
         if (!screen)
+        {
             return false;
+        }
         for (auto& w : screen->widgets)
         {
             if (w.widgetId == widgetId)
             {
-                w.posX = x;
-                w.posY = y;
+                w.posX = ClampDesignerBound(x);
+                w.posY = ClampDesignerBound(y);
                 return true;
             }
         }
@@ -145,24 +194,51 @@ namespace SparkEditor
     {
         auto* screen = GetScreen(screenId);
         if (!screen)
+        {
             return false;
+        }
         for (auto& widget : screen->widgets)
         {
             if (widget.widgetId == widgetId)
             {
-                widget.width = w;
-                widget.height = h;
+                widget.width = ClampDesignerBound(w);
+                widget.height = ClampDesignerBound(h);
                 return true;
             }
         }
         return false;
     }
 
+    bool UIDesignerSystem::SetWidgetParent(uint32_t screenId, uint32_t widgetId, uint32_t parentId)
+    {
+        auto* screen = GetScreen(screenId);
+        if (!screen || !ValidateHierarchy(*screen) || screen->widgets.front().widgetId == widgetId)
+        {
+            return false;
+        }
+        const auto widget = std::find_if(screen->widgets.begin(), screen->widgets.end(),
+                                         [widgetId](const DesignerWidget& w) { return w.widgetId == widgetId; });
+        if (widget == screen->widgets.end())
+        {
+            return false;
+        }
+        const auto previous = widget->parentId;
+        widget->parentId = parentId == 0 ? screen->widgets.front().widgetId : parentId;
+        if (!ValidateHierarchy(*screen))
+        {
+            widget->parentId = previous;
+            return false;
+        }
+        return true;
+    }
+
     bool UIDesignerSystem::SetWidgetText(uint32_t screenId, uint32_t widgetId, const std::string& text)
     {
         auto* screen = GetScreen(screenId);
         if (!screen)
+        {
             return false;
+        }
         for (auto& w : screen->widgets)
         {
             if (w.widgetId == widgetId)
@@ -178,7 +254,9 @@ namespace SparkEditor
     {
         auto* screen = GetScreen(screenId);
         if (!screen)
+        {
             return false;
+        }
         for (auto& w : screen->widgets)
         {
             if (w.widgetId == widgetId)
@@ -194,7 +272,9 @@ namespace SparkEditor
     {
         auto* screen = GetScreen(screenId);
         if (!screen)
+        {
             return false;
+        }
         for (auto& w : screen->widgets)
         {
             if (w.widgetId == widgetId)
@@ -210,7 +290,9 @@ namespace SparkEditor
     {
         auto* screen = GetScreen(screenId);
         if (!screen)
+        {
             return 0;
+        }
         DesignerStyle style;
         style.styleId = m_nextStyleId++;
         style.name = name;
@@ -222,7 +304,9 @@ namespace SparkEditor
     {
         auto* screen = GetScreen(screenId);
         if (!screen)
+        {
             return false;
+        }
         for (auto& w : screen->widgets)
         {
             if (w.widgetId == widgetId)
@@ -239,7 +323,9 @@ namespace SparkEditor
         uint32_t id = CreateScreen("UI_HUD", "HUD");
         auto* screen = GetScreen(id);
         if (!screen || screen->widgets.empty())
+        {
             return id;
+        }
 
         uint32_t rootId = screen->widgets.front().widgetId;
 
@@ -284,7 +370,9 @@ namespace SparkEditor
         uint32_t id = CreateScreen("UI_MainMenu", "Menu");
         auto* screen = GetScreen(id);
         if (!screen || screen->widgets.empty())
+        {
             return id;
+        }
 
         uint32_t rootId = screen->widgets.front().widgetId;
 
@@ -320,7 +408,9 @@ namespace SparkEditor
         uint32_t id = CreateScreen("UI_Inventory", "Popup");
         auto* screen = GetScreen(id);
         if (!screen || screen->widgets.empty())
+        {
             return id;
+        }
 
         uint32_t rootId = screen->widgets.front().widgetId;
 

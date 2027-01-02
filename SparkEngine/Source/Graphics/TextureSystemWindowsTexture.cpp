@@ -16,6 +16,7 @@
 #include <wincodec.h>
 #include <string>
 #include <vector>
+#include <limits>
 
 using namespace DirectX;
 
@@ -54,7 +55,11 @@ HRESULT Texture::CreateFromFile(const std::string& filePath, ID3D11Device* devic
     if (FAILED(hr))
         return hr;
 
-    pFrame->GetSize(&width, &height);
+    hr = pFrame->GetSize(&width, &height);
+    if (FAILED(hr))
+    {
+        return hr;
+    }
     m_desc.width = width;
     m_desc.height = height;
 
@@ -115,15 +120,50 @@ HRESULT Texture::CreateFromData(const void* data, size_t dataSize, ID3D11Device*
     texDesc.Usage = D3D11_USAGE_DEFAULT;
     texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 
+    size_t rowBytes = 0;
+    size_t rows = m_desc.height;
+    switch (texDesc.Format)
+    {
+    case DXGI_FORMAT_R16_FLOAT:
+        rowBytes = size_t(m_desc.width) * 2;
+        break;
+    case DXGI_FORMAT_R16G16B16A16_FLOAT:
+        rowBytes = size_t(m_desc.width) * 8;
+        break;
+    case DXGI_FORMAT_R32G32B32A32_FLOAT:
+        rowBytes = size_t(m_desc.width) * 16;
+        break;
+    case DXGI_FORMAT_BC1_UNORM:
+    case DXGI_FORMAT_BC1_UNORM_SRGB:
+        rowBytes = ((size_t(m_desc.width) + 3) / 4) * 8;
+        rows = (size_t(m_desc.height) + 3) / 4;
+        break;
+    case DXGI_FORMAT_BC3_UNORM:
+    case DXGI_FORMAT_BC3_UNORM_SRGB:
+    case DXGI_FORMAT_BC7_UNORM:
+    case DXGI_FORMAT_BC7_UNORM_SRGB:
+        rowBytes = ((size_t(m_desc.width) + 3) / 4) * 16;
+        rows = (size_t(m_desc.height) + 3) / 4;
+        break;
+    default:
+        rowBytes = size_t(m_desc.width) * 4;
+        break;
+    }
+    if (rowBytes > std::numeric_limits<UINT>::max() || rows > dataSize / rowBytes)
+    {
+        return E_INVALIDARG;
+    }
+
     D3D11_SUBRESOURCE_DATA initData = {};
     initData.pSysMem = data;
-    initData.SysMemPitch = m_desc.width * 4;
+    initData.SysMemPitch = static_cast<UINT>(rowBytes);
 
-    HRESULT hr = device->CreateTexture2D(&texDesc, &initData, m_texture.GetAddressOf());
+    Release();
+    HRESULT hr = device->CreateTexture2D(&texDesc, &initData, m_texture.ReleaseAndGetAddressOf());
     if (SUCCEEDED(hr))
     {
         hr = CreateViews(device);
-        m_loaded = true;
+        m_loaded = SUCCEEDED(hr);
         m_memoryUsage = dataSize;
     }
 
@@ -145,16 +185,21 @@ HRESULT Texture::CreateRenderTarget(ID3D11Device* device)
     texDesc.Usage = D3D11_USAGE_DEFAULT;
     texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 
-    HRESULT hr = device->CreateTexture2D(&texDesc, nullptr, m_texture.GetAddressOf());
+    Release();
+    HRESULT hr = device->CreateTexture2D(&texDesc, nullptr, m_texture.ReleaseAndGetAddressOf());
     if (SUCCEEDED(hr))
     {
         // Create render target view
-        hr = device->CreateRenderTargetView(m_texture.Get(), nullptr, m_rtv.GetAddressOf());
+        hr = device->CreateRenderTargetView(m_texture.Get(), nullptr, m_rtv.ReleaseAndGetAddressOf());
         if (SUCCEEDED(hr))
         {
             hr = CreateViews(device);
-            m_loaded = true;
-            m_memoryUsage = static_cast<size_t>(m_desc.width * m_desc.height * 4);
+            m_loaded = SUCCEEDED(hr);
+            const size_t bytesPerPixel = texDesc.Format == DXGI_FORMAT_R32G32B32A32_FLOAT   ? 16
+                                         : texDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8
+                                         : texDesc.Format == DXGI_FORMAT_R16_FLOAT          ? 2
+                                                                                            : 4;
+            m_memoryUsage = size_t(m_desc.width) * m_desc.height * bytesPerPixel;
         }
     }
 
@@ -176,12 +221,13 @@ HRESULT Texture::CreateDepthStencil(ID3D11Device* device)
     texDesc.Usage = D3D11_USAGE_DEFAULT;
     texDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
 
-    HRESULT hr = device->CreateTexture2D(&texDesc, nullptr, m_texture.GetAddressOf());
+    Release();
+    HRESULT hr = device->CreateTexture2D(&texDesc, nullptr, m_texture.ReleaseAndGetAddressOf());
     if (SUCCEEDED(hr))
     {
-        hr = device->CreateDepthStencilView(m_texture.Get(), nullptr, m_dsv.GetAddressOf());
-        m_loaded = true;
-        m_memoryUsage = static_cast<size_t>(m_desc.width * m_desc.height * 4);
+        hr = device->CreateDepthStencilView(m_texture.Get(), nullptr, m_dsv.ReleaseAndGetAddressOf());
+        m_loaded = SUCCEEDED(hr);
+        m_memoryUsage = size_t(m_desc.width) * m_desc.height * 4;
     }
 
     return hr;
@@ -244,7 +290,7 @@ HRESULT Texture::CreateViews(ID3D11Device* device)
             srvDesc.Texture2D.MipLevels = texDesc.MipLevels;
         }
 
-        hr = device->CreateShaderResourceView(m_texture.Get(), &srvDesc, m_srv.GetAddressOf());
+        hr = device->CreateShaderResourceView(m_texture.Get(), &srvDesc, m_srv.ReleaseAndGetAddressOf());
         if (FAILED(hr))
             return hr;
     }
@@ -257,7 +303,7 @@ HRESULT Texture::CreateViews(ID3D11Device* device)
         uavDesc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
         uavDesc.Texture2D.MipSlice = 0;
 
-        hr = device->CreateUnorderedAccessView(m_texture.Get(), &uavDesc, m_uav.GetAddressOf());
+        hr = device->CreateUnorderedAccessView(m_texture.Get(), &uavDesc, m_uav.ReleaseAndGetAddressOf());
         if (FAILED(hr))
             return hr;
     }

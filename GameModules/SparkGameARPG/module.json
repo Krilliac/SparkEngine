@@ -24,7 +24,8 @@
     "files": [
       "Tests/TestGameModulePlatformerARPG.cpp",
       "Tests/TestMOD330ARPGDungeonReal.cpp",
-      "Tests/TestMOD330ARPGWorldActors.cpp"
+      "Tests/TestMOD330ARPGWorldActors.cpp",
+      "Tests/TestWave17Ashveil.cpp"
     ],
     "prefixes": [
       {
@@ -38,6 +39,10 @@
       {
         "prefix": "ARPGBoss_",
         "count": 3
+      },
+      {
+        "prefix": "Wave17Ashveil_",
+        "count": 8
       }
     ]
   },

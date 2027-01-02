@@ -19,6 +19,8 @@
 
 #include "Spark/IEngineContext.h"
 #include "Enums/PlatformerEnums.h"
+
+#include <Spark/ITemplateSceneService.h>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -58,6 +60,12 @@ namespace Platformer
         int collectedStars = 0;
         int totalKeys = 0;
         int collectedKeys = 0;
+
+        [[nodiscard]] int Remaining() const
+        {
+            return (totalCoins - collectedCoins) + (totalGems - collectedGems) + (totalStars - collectedStars) +
+                   (totalKeys - collectedKeys);
+        }
     };
 
     /// @brief Gameplay effect emitted when an item is collected.
@@ -134,14 +142,17 @@ namespace Platformer
         std::string GetCollectionString() const;
 
       private:
+        friend class PlatformerLevelFlow;
         void BuildDemoCollectibles();
         void SpawnCollectibleLine(float startX, float y, float z, int count, float spacing, CollectibleType type);
-        void PlaceCoinMeshes();
-        void RemoveCoinMeshes();
+        void PlacePickupMeshes();
+        void RemovePickupMeshes();
 
         Spark::IEngineContext* m_context{nullptr};
+        Spark::ITemplateSceneService* m_sceneService{nullptr};
+        Spark::TemplateSceneSessionId m_sceneSession{Spark::InvalidTemplateSceneSession};
         std::vector<CollectibleInstance> m_collectibles;
-        std::vector<uint32_t> m_coinEntities; ///< coin kit mesh per m_collectibles index (0 = none)
+        std::vector<Spark::TemplateEntityId> m_pickupEntities; ///< One slot per stable collectible id in build order
         uint32_t m_nextId{1};
 
         // Global counters

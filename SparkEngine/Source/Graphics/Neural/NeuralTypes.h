@@ -11,7 +11,9 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -43,6 +45,12 @@ namespace Spark::Graphics::Neural
         ActivationType activation = ActivationType::ReLU; ///< Activation after this layer
     };
 
+    /** @brief Maximum layers supported by a single dispatch (shader constant). */
+    static constexpr uint32_t kMaxNetworkLayers = 8;
+
+    /** @brief Maximum neurons per layer (shader shared memory constraint). */
+    static constexpr uint32_t kMaxNeuronsPerLayer = 256;
+
     // =========================================================================
     // Network descriptor
     // =========================================================================
@@ -57,17 +65,50 @@ namespace Spark::Graphics::Neural
         /** @brief Total number of trainable parameters (weights + biases). */
         uint32_t GetTotalParameters() const
         {
-            uint32_t total = 0;
+            uint64_t total = 0;
             for (const auto& layer : layers)
             {
-                total += layer.inputSize * layer.outputSize; // weights
-                total += layer.outputSize;                   // biases
+                const uint64_t count = static_cast<uint64_t>(layer.inputSize) * layer.outputSize + layer.outputSize;
+                if (count > std::numeric_limits<uint32_t>::max() - total)
+                {
+                    return 0;
+                }
+                total += count;
             }
-            return total;
+            return static_cast<uint32_t>(total);
+        }
+
+        /** @brief Validate shader-sized, connected layers without allocating or reading weights. */
+        bool IsValid() const
+        {
+            if (layers.empty() || layers.size() > kMaxNetworkLayers)
+            {
+                return false;
+            }
+            uint32_t previousOutput = 0;
+            for (size_t i = 0; i < layers.size(); ++i)
+            {
+                const auto& layer = layers[i];
+                if (layer.inputSize > kMaxNeuronsPerLayer || layer.outputSize == 0 ||
+                    layer.outputSize > kMaxNeuronsPerLayer ||
+                    static_cast<uint32_t>(layer.activation) > static_cast<uint32_t>(ActivationType::None) ||
+                    (i != 0 && layer.inputSize != previousOutput))
+                {
+                    return false;
+                }
+                previousOutput = layer.outputSize;
+            }
+            return GetTotalParameters() != 0;
         }
 
         /** @brief Total weight data size in bytes (float32). */
-        size_t GetWeightDataSize() const { return static_cast<size_t>(GetTotalParameters()) * sizeof(float); }
+        size_t GetWeightDataSize() const
+        {
+            const uint32_t count = GetTotalParameters();
+            return count <= std::numeric_limits<size_t>::max() / sizeof(float)
+                       ? static_cast<size_t>(count) * sizeof(float)
+                       : 0;
+        }
 
         /** @brief Input size of the first layer. */
         uint32_t GetInputSize() const { return layers.empty() ? 0 : layers.front().inputSize; }
@@ -96,12 +137,6 @@ namespace Spark::Graphics::Neural
     // GPU constant buffer layout for neural inference shader
     // =========================================================================
 
-    /** @brief Maximum layers supported by a single dispatch (shader constant). */
-    static constexpr uint32_t kMaxNetworkLayers = 8;
-
-    /** @brief Maximum neurons per layer (shader shared memory constraint). */
-    static constexpr uint32_t kMaxNeuronsPerLayer = 256;
-
     /** @brief Thread group size for neural inference compute shader. */
     static constexpr uint32_t kNeuralThreadGroupSize = 64;
 
@@ -120,7 +155,13 @@ namespace Spark::Graphics::Neural
         uint32_t layerInputSizes[kMaxNetworkLayers];    ///< Per-layer input sizes
         uint32_t layerOutputSizes[kMaxNetworkLayers];   ///< Per-layer output sizes
         uint32_t layerActivations[kMaxNetworkLayers];   ///< Per-layer activation type
-        uint32_t layerWeightOffsets[kMaxNetworkLayers]; ///< Byte offset into weight buffer
+        uint32_t layerWeightOffsets[kMaxNetworkLayers]; ///< Float index into weight buffer
     };
 
+    // HLSL uses two uint4 registers per array. Scalar arrays there would pad each element to 16 bytes.
+    static_assert(offsetof(NeuralInferenceCB, layerInputSizes) == 16);
+    static_assert(offsetof(NeuralInferenceCB, layerOutputSizes) == 48);
+    static_assert(offsetof(NeuralInferenceCB, layerActivations) == 80);
+    static_assert(offsetof(NeuralInferenceCB, layerWeightOffsets) == 112);
+    static_assert(sizeof(NeuralInferenceCB) == 144);
 } // namespace Spark::Graphics::Neural

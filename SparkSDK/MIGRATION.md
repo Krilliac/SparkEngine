@@ -5,7 +5,91 @@ The SDK ABI is an exact-match contract. `SPARK_SDK_VERSION` is defined in
 rebuilt against the installed SDK before loading. There is no N-1 module load
 or automatic ABI migration.
 
-## Current version: SDK ABI v11
+## Current version: SDK ABI v17
+
+Rebuild the host, modules and sidecars together. All 99 `IEngineContext` slots
+retain their v16 order. Use `<Spark/...>` headers for utilities, JSON and area
+networking. Native bridges now expose filtered physics, basic rendering, mouse
+input, server lifecycles, and host services. Release handles and unregister
+commands with the same owner before unload. Drain database callbacks before
+unloading their module. Custom components must be trivially copyable, use a
+stable key and size, and fit within `std::max_align_t` alignment. Their pointers
+expire on removal, entity destruction or world teardown.
+
+## Previous version: SDK ABI v16
+
+Rebuild the host, modules and sidecars together. All 99 `IEngineContext` slots
+and the first 43 `ITemplateSceneService` slots retain their v15 order. Scene
+service implementations must provide ten additional methods for time, weather,
+audio cues, area streaming and origin rebasing. The seven new built-in state
+rules use values 3 through 9. Native modules can use `NativePhysics` and
+`NativeDiagnostics` for engine-owned bodies, vehicles and gameplay services.
+Stop callbacks and release owned handles before unloading a module.
+
+## Previous version: SDK ABI v15
+
+Rebuild the host, every module and the matching sidecars together. All 99
+`IEngineContext` virtual slots retain their v13–v14 order. `ITemplateSceneService`
+appends 11 live-world gameplay-host slots (`OpenLiveWorldSession`,
+`CreateMeshProp`, `SetMeshPropAsset`, `SetEntityColorTint`, `CreateMainCamera`,
+`DestroyOwnedEntity`, `AddBuiltinStateRule`, `SetTimeOfDay`,
+`ConfigureSaveSystem`, `StopReplayPlayback`, and `LoadLocalizationLanguage`)
+plus `BuiltinStateRuleKind`. `SparkGameRTS` and `SparkGamePlatformer` join
+`SparkGameFPS` and all nine starter templates on pure `SparkPublicSDK`
+(`COMPONENTS GameModules`) with zero private `SparkEngine/Source` or
+`ThirdParty` include paths. The module descriptor remains at version 1 and 64
+bytes, the runtime ABI remains at 1, and save and network formats are unchanged.
+
+## Previous version: SDK ABI v14
+
+Rebuild the host, every module and the matching sidecars together. All 99
+`IEngineContext` virtual slots retain their v13 order. `ITemplateSceneService`
+appends 14 gameplay, visual-state, project-root and input slots, and
+`Spark/TemplateHud.h` publishes header-only ImGui overlay helpers over
+`Spark/UiTheme.h`. All nine starter templates (`EmptyProject`, `Blank3D`,
+`FPSStarter`, `MMOStarter`, `MultiplayerArena`, `PlatformerKit`, `RPGStarter`,
+`ThirdPersonStarter`, and `TopDownStarter`) now build purely against the
+public `GameModules` CMake component with zero private `SparkEngine` or
+`ThirdParty` include paths. The module descriptor remains at version 1 and 64
+bytes, the runtime ABI remains at 1, and save and network formats are unchanged.
+
+## Previous version: SDK ABI v13
+
+Rebuild the host, every module and the matching sidecars together. The first
+98 context slots retain their order. Slot 99 adds `GetTemplateSceneService()`.
+The module descriptor remains at version 1 and 64 bytes. The runtime ABI
+remains at 1. Save and network formats are unchanged.
+
+EmptyProject now uses `Spark/ITemplateSceneService.h` through the public
+`GameModules` CMake component. Remove private include paths when migrating
+a similar template. Check the borrowed service for null, open a session,
+load a camera scene and close the session on failure or unload. Keep hot
+reload disabled while retaining scene handles.
+
+## Previous version: SDK ABI v12
+
+Rebuild the host and all modules together, including their ABI sidecars.
+The first 92 context slots retain their order. The six new optional getters
+bring the total to 98. The descriptor stays at version 1 and 64 bytes, and
+the runtime ABI stays at 1. Save data and network message formats are unchanged.
+
+Use the services documented in [the API reference](API-REFERENCE.md) for
+save/load, music, dialogue, destruction, replay and sequences. Keep the
+service lookup on the game thread and check for an unavailable service.
+Register dialogue and sequences with value data so that the engine owns the
+result even after the calling module unloads.
+
+The public native headers now include the camera, scenes, game-thread
+diagnostics, input, graphics, physics and network access. Behavior trees
+and client prediction are available to header-only consumers. On Windows,
+rebuild all game modules with `spark_add_game_module` and deploy the matching
+`SparkRuntime.dll` next to the player. The helper selects the shared runtime
+and sets `SPARK_SHARED_RUNTIME` so new modules use the same context, console
+and detector as the player. Rebuild even older SDK 12 binaries linked to a
+static engine. The SDK number alone does not identify the linkage model.
+See [the README](README.md) for the archive-free install.
+
+## Previous version: SDK ABI v11
 
 Version 11 publishes the production `GameObject`, `Model`, primitive actor,
 `Mesh`, `Vertex`, and `MeshSubmesh` declarations through `Spark/` headers. Their
@@ -20,10 +104,8 @@ submesh value types. The validating `Vertex` constructor is implemented by the
 engine library, with its existing debug assertion behavior. Link the matching
 installed library through the SDK's exported CMake targets.
 
-`IEngineContext` still has 92 virtual slots. The module descriptor remains
-version 1/64 bytes and runtime ABI1. This slice makes the actor header closure
-public; the production FPS module still has other private dependencies and
-static engine-library coupling. It does not establish full FPS SDK isolation.
+`IEngineContext` had 92 virtual slots in v11. This release made the actor header
+closure public. The full FPS module still required private headers at v11.
 Earlier SDK10 qualification results continue to describe their original binaries.
 
 ## Previous version: SDK ABI v10

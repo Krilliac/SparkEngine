@@ -59,7 +59,7 @@ namespace Spark::Ui
 
     void DrawLogomark(ImDrawList* drawList, ImVec2 center, float size, bool glow, ImU32 tint)
     {
-        if (drawList == nullptr || size <= 0.0f)
+        if (drawList == nullptr || !OverlayRect{center.x - size * 0.5f, center.y - size * 0.5f, size, size}.Valid())
         {
             return;
         }
@@ -105,10 +105,12 @@ namespace Spark::Ui
 
     void DrawBrandGradient(ImDrawList* drawList, ImVec2 min, ImVec2 max, float alpha, bool vertical)
     {
-        if (drawList == nullptr || max.x <= min.x || max.y <= min.y)
+        if (drawList == nullptr || !OverlayRect{min.x, min.y, max.x - min.x, max.y - min.y}.Valid() ||
+            !std::isfinite(alpha))
         {
             return;
         }
+        alpha = std::clamp(alpha, 0.0f, 1.0f);
         if (vertical)
         {
             const float middle = (min.y + max.y) * 0.5f;

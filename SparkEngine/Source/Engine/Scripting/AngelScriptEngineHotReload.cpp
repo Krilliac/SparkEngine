@@ -14,6 +14,7 @@
 
 #include "AngelScriptEngine.h"
 #include "../../Utils/LogMacros.h"
+#include "../../Utils/ScriptDiagnostic.h"
 
 #include <algorithm>
 #include <cstring>
@@ -191,7 +192,7 @@ bool AngelScriptEngine::HotReloadModule(const std::string& moduleName)
     }
     // Copied: the map may rehash while this runs.
     const std::string filePath = fileIt->second;
-    return StageAndCommitReload(moduleName, "'" + filePath + "'", [&filePath](CScriptBuilder& builder)
+    return StageAndCommitReload(moduleName, "'" + filePath + "'", filePath, true, [&filePath](CScriptBuilder& builder)
                                 { return builder.AddSectionFromFile(filePath.c_str()); });
 }
 
@@ -213,7 +214,7 @@ bool AngelScriptEngine::HotReloadModuleFromSource(const std::string& moduleName,
     }
 
     // The section is named after the module, as CompileScriptFromString() names it.
-    return StageAndCommitReload(moduleName, "module '" + moduleName + "' source",
+    return StageAndCommitReload(moduleName, "module '" + moduleName + "' source", {}, false,
                                 [&moduleName, &source](CScriptBuilder& builder) {
                                     return builder.AddSectionFromMemory(moduleName.c_str(), source.c_str(),
                                                                         static_cast<unsigned int>(source.size()));
@@ -221,6 +222,7 @@ bool AngelScriptEngine::HotReloadModuleFromSource(const std::string& moduleName,
 }
 
 bool AngelScriptEngine::StageAndCommitReload(const std::string& moduleName, const std::string& origin,
+                                             const std::string& includeRootFilePath, bool allowFileIncludes,
                                              const std::function<int(CScriptBuilder&)>& addSection)
 {
     // 1. Snapshot every entity script of this module before anything changes.
@@ -253,6 +255,8 @@ bool AngelScriptEngine::StageAndCommitReload(const std::string& moduleName, cons
     const std::string stagingModule = moduleName + "$hotreload_stage";
     m_firstCompileError.clear();
     CScriptBuilder builder;
+    IncludeBuildContext includeCtx;
+    ConfigureBuilderIncludes(builder, includeCtx, includeRootFilePath, allowFileIncludes);
     const bool staged = builder.StartNewModule(m_engine, stagingModule.c_str()) >= 0 && addSection(builder) >= 0 &&
                         builder.BuildModule() >= 0;
     asIScriptModule* stage = m_engine->GetModule(stagingModule.c_str());
@@ -264,7 +268,7 @@ bool AngelScriptEngine::StageAndCommitReload(const std::string& moduleName, cons
         }
         SetLastError("Hot-reload rejected: recompilation of " + origin + " failed (" + m_firstCompileError +
                      "); live scripts left intact.");
-        SPARK_LOG_ERROR(Spark::LogCategory::Scripting, "%s", m_lastError.c_str());
+        Spark::LogScriptCompileError(m_lastError, !m_firstCompileError.empty());
         return false;
     }
 

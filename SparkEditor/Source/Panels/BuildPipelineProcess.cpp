@@ -10,11 +10,18 @@
 
 #include "BuildPipeline.h"
 
+#include <Spark/StringUtils.h>
+
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <filesystem>
+#include <limits>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <regex>
+#include <stdexcept>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -37,39 +44,123 @@ namespace SparkEditor
 #ifdef _WIN32
     namespace
     {
-        std::string QuoteWindowsArgument(const std::string& argument)
+        std::wstring WideFromUtf8(const std::string& text)
         {
-            if (argument.empty())
-                return "\"\"";
-
-            const bool needsQuotes = argument.find_first_of(" \t\"") != std::string::npos;
-            if (!needsQuotes)
-                return argument;
-
-            std::string quoted = "\"";
-            size_t backslashes = 0;
-            for (char c : argument)
+            if (text.empty())
             {
-                if (c == '\\')
+                return {};
+            }
+            if (text.size() > static_cast<size_t>((std::numeric_limits<int>::max)()) ||
+                text.find('\0') != std::string::npos)
+            {
+                throw std::runtime_error("Subprocess argument is too long or contains NUL");
+            }
+            const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+                                                 static_cast<int>(text.size()), nullptr, 0);
+            if (size <= 0)
+            {
+                throw std::runtime_error("Subprocess argument is not UTF-8");
+            }
+            std::wstring wide(static_cast<size_t>(size), L'\0');
+            if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
+                                    wide.data(), size) != size)
+            {
+                throw std::runtime_error("Subprocess argument conversion failed");
+            }
+            return wide;
+        }
+
+        std::wstring QuoteWindowsArgument(const std::wstring& argument)
+        {
+            std::wstring quoted = L"\"";
+            size_t backslashes = 0;
+            for (const wchar_t character : argument)
+            {
+                if (character == L'\\')
                 {
                     ++backslashes;
                     continue;
                 }
-                if (c == '"')
-                {
-                    quoted.append(backslashes * 2 + 1, '\\');
-                    quoted.push_back(c);
-                }
-                else
-                {
-                    quoted.append(backslashes, '\\');
-                    quoted.push_back(c);
-                }
+                quoted.append(backslashes * (character == L'"' ? 2 : 1) + (character == L'"' ? 1 : 0), L'\\');
+                quoted.push_back(character);
                 backslashes = 0;
             }
-            quoted.append(backslashes * 2, '\\');
-            quoted.push_back('"');
+            quoted.append(backslashes * 2, L'\\');
+            quoted.push_back(L'"');
             return quoted;
+        }
+
+        // Worker-thread-only lookup. Explicit absolute PATH entries keep SearchPathW out of CWD.
+        std::filesystem::path ResolveExecutable(const std::string& executable)
+        {
+            namespace fs = std::filesystem;
+            const fs::path declared(WideFromUtf8(executable));
+            if (declared.is_absolute())
+            {
+                return declared;
+            }
+            if (declared.has_parent_path())
+            {
+                return {};
+            }
+            std::error_code error;
+            const auto cwd = fs::weakly_canonical(fs::current_path(error), error);
+            if (error)
+            {
+                return {};
+            }
+            std::wstring searchPath;
+            const DWORD length = GetEnvironmentVariableW(L"PATH", nullptr, 0);
+            std::wstring environmentPath(length, L'\0');
+            const DWORD copied = length == 0 ? 0 : GetEnvironmentVariableW(L"PATH", environmentPath.data(), length);
+            if (copied == 0 || copied >= length)
+            {
+                return {};
+            }
+            environmentPath.resize(copied);
+            size_t begin = 0;
+            while (begin <= environmentPath.size())
+            {
+                const size_t end = environmentPath.find(L';', begin);
+                std::wstring directory = environmentPath.substr(begin, end - begin);
+                if (directory.size() >= 2 && directory.front() == L'"' && directory.back() == L'"')
+                {
+                    directory = directory.substr(1, directory.size() - 2);
+                }
+                const fs::path path(directory);
+                if (path.is_absolute())
+                {
+                    error.clear();
+                    const auto canonical = fs::weakly_canonical(path, error);
+                    const bool isCurrentDirectory = !error && fs::equivalent(canonical, cwd, error);
+                    if (!error && !isCurrentDirectory)
+                    {
+                        if (!searchPath.empty())
+                        {
+                            searchPath.push_back(L';');
+                        }
+                        searchPath += canonical.wstring();
+                    }
+                }
+                if (end == std::wstring::npos)
+                {
+                    break;
+                }
+                begin = end + 1;
+            }
+            if (searchPath.empty())
+            {
+                return {};
+            }
+            std::wstring resolved(32768, L'\0');
+            const DWORD found = SearchPathW(searchPath.c_str(), declared.c_str(), L".exe",
+                                            static_cast<DWORD>(resolved.size()), resolved.data(), nullptr);
+            if (found == 0 || found >= resolved.size())
+            {
+                return {};
+            }
+            resolved.resize(found);
+            return fs::path(resolved);
         }
     } // namespace
 #endif
@@ -83,6 +174,18 @@ namespace SparkEditor
         if (m_cancelRequested.load())
             return 1;
 #ifdef _WIN32
+        const auto application = ResolveExecutable(executable);
+        if (application.empty())
+        {
+            PushLog(BuildLogLine::Level::Error, "Executable was not found in an absolute PATH directory outside CWD");
+            return -1;
+        }
+        std::wstring commandLine = QuoteWindowsArgument(application.wstring());
+        for (const auto& argument : arguments)
+        {
+            commandLine.push_back(L' ');
+            commandLine += QuoteWindowsArgument(WideFromUtf8(argument));
+        }
         // Non-inheritable pipe; only the child's write end is made inheritable,
         // and the handle list below hands the child that end and nothing else.
         // This worker thread launches while the main thread may be launching
@@ -111,8 +214,8 @@ namespace SparkEditor
             return -1;
         }
 
-        STARTUPINFOEXA startupEx = {};
-        STARTUPINFOA& startup = startupEx.StartupInfo;
+        STARTUPINFOEXW startupEx = {};
+        STARTUPINFOW& startup = startupEx.StartupInfo;
         startup.cb = sizeof(startupEx);
         startup.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
         startup.hStdOutput = writePipe;
@@ -121,14 +224,7 @@ namespace SparkEditor
         startupEx.lpAttributeList = inherited.Attributes();
 
         PROCESS_INFORMATION process = {};
-        std::string commandLine = QuoteWindowsArgument(executable);
-        for (const auto& argument : arguments)
-        {
-            commandLine.push_back(' ');
-            commandLine += QuoteWindowsArgument(argument);
-        }
-
-        BOOL ok = CreateProcessA(nullptr, commandLine.data(), nullptr, nullptr, TRUE,
+        BOOL ok = CreateProcessW(application.c_str(), commandLine.data(), nullptr, nullptr, TRUE,
                                  CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
                                  &startup, &process);
         CloseHandle(writePipe);
@@ -437,16 +533,20 @@ namespace SparkEditor
         std::smatch match;
         if (std::regex_search(line, match, progressPct))
         {
-            float pct = std::stof(match[1].str()) / 100.0f;
-            m_progress.store(m_cooking.load() ? 0.10f + pct * 0.85f : 0.15f + pct * 0.80f);
+            const auto percent = Spark::StringUtils::ParseFloatingExact<float>(match[1].str());
+            if (percent && std::isfinite(*percent))
+            {
+                const float pct = std::clamp(*percent, 0.0f, 100.0f) / 100.0f;
+                m_progress.store(m_cooking.load() ? 0.10f + pct * 0.85f : 0.15f + pct * 0.80f);
+            }
         }
         else if (std::regex_search(line, match, progressFrac))
         {
-            float current = std::stof(match[1].str());
-            float total = std::stof(match[2].str());
-            if (total > 0.0f)
+            const auto current = Spark::StringUtils::ParseFloatingExact<float>(match[1].str());
+            const auto total = Spark::StringUtils::ParseFloatingExact<float>(match[2].str());
+            if (current && total && std::isfinite(*current) && std::isfinite(*total) && *total > 0.0f)
             {
-                float pct = current / total;
+                const float pct = std::clamp(*current / *total, 0.0f, 1.0f);
                 m_progress.store(m_cooking.load() ? 0.10f + pct * 0.85f : 0.15f + pct * 0.80f);
 
                 std::lock_guard lk(m_statusMutex);

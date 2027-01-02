@@ -192,6 +192,8 @@ bool Shader::CompileWithRHI(const std::string& sourceFile, ShaderType type, int 
         outputPath = outputPath.substr(0, dotPos);
     }
 
+    outputPath += "." + std::to_string(targetBackend) + "." + std::to_string(static_cast<int>(type));
+
     // Determine output extension based on target
     Spark::RHI::GraphicsBackend backend = static_cast<Spark::RHI::GraphicsBackend>(targetBackend);
     if (backend == Spark::RHI::GraphicsBackend::Vulkan)
@@ -203,7 +205,12 @@ bool Shader::CompileWithRHI(const std::string& sourceFile, ShaderType type, int 
         outputPath += ".compiled";
     }
 
-    Spark::RHI::SaveCompiledShader(outputPath, result.bytecode);
+    if (!Spark::RHI::SaveCompiledShader(outputPath, result.bytecode))
+    {
+        std::lock_guard<std::mutex> lock(m_metricsMutex);
+        m_metrics.failedCompilations++;
+        return false;
+    }
 
     m_isCompiled = true;
 

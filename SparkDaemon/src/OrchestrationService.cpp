@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <system_error>
 
@@ -34,7 +35,9 @@ namespace Spark::Daemon
         bool IsValidId(std::string_view id)
         {
             if (id.empty() || id.size() > kMaximumProcessIdLength)
+            {
                 return false;
+            }
             return std::all_of(id.begin(), id.end(), [](unsigned char c)
                                { return std::isalnum(c) != 0 || c == '-' || c == '_' || c == '.'; });
         }
@@ -62,7 +65,9 @@ namespace Spark::Daemon
                     continue;
                 }
                 if (written < 0 && errno == EINTR)
+                {
                     continue;
+                }
                 break;
             }
         }
@@ -74,9 +79,13 @@ namespace Spark::Daemon
             {
                 const ssize_t received = ::read(descriptor, &token, sizeof(token));
                 if (received == static_cast<ssize_t>(sizeof(token)))
+                {
                     return token == kExecReleaseToken;
+                }
                 if (received < 0 && errno == EINTR)
+                {
                     continue;
+                }
                 // EOF means the daemon died or rejected the launch before it
                 // could durably publish ownership. Never enter exec in either
                 // case, because no future daemon could safely discover us.
@@ -90,9 +99,13 @@ namespace Spark::Daemon
             {
                 const ssize_t written = ::write(descriptor, &kExecReleaseToken, sizeof(kExecReleaseToken));
                 if (written == static_cast<ssize_t>(sizeof(kExecReleaseToken)))
+                {
                     return true;
+                }
                 if (written < 0 && errno == EINTR)
+                {
                     continue;
+                }
                 return false;
             }
         }
@@ -166,7 +179,9 @@ namespace Spark::Daemon
             std::error_code error;
             auto canonical = std::filesystem::canonical(root, error);
             if (!error && std::filesystem::is_directory(canonical, error))
+            {
                 m_allowedRoots.push_back(std::move(canonical));
+            }
         }
         LoadJournalLocked();
         m_monitorThread = std::thread(&OrchestrationService::MonitorMain, this);
@@ -180,6 +195,10 @@ namespace Spark::Daemon
     std::optional<ServiceResponse> OrchestrationService::HandleMessage(uint16_t messageType,
                                                                        const std::vector<uint8_t>& payload)
     {
+        if (payload.size() > kMaxPayloadSize)
+        {
+            return MakeError("orchestration request exceeds frame bound");
+        }
         switch (static_cast<OrchestrationMessage>(messageType))
         {
         case OrchestrationMessage::DefineRequest:
@@ -208,20 +227,30 @@ namespace Spark::Daemon
         MutationKey key;
         ProcessDefinition definition;
         if (!DecodeProcessDefinition(payload, key, definition))
+        {
             return MakeError("malformed or unsupported process definition");
+        }
         std::string error;
         if (!NormalizeDefinition(definition, error))
+        {
             return MakeError(std::move(error));
+        }
 
         std::lock_guard lock(m_mutex);
         if (auto replay =
                 BeginMutationLocked(key, static_cast<uint16_t>(OrchestrationMessage::DefineRequest), definition.id))
+        {
             return *replay;
+        }
         auto existing = m_records.find(definition.id);
         if (existing != m_records.end() && IsActive(existing->second.status.state))
+        {
             return RememberMutationLocked(key, MakeError("cannot replace a running process definition"));
+        }
         if (existing == m_records.end() && m_records.size() >= m_config.maximumDefinitions)
+        {
             return RememberMutationLocked(key, MakeError("process definition limit reached"));
+        }
 
         Record record;
         record.status.id = definition.id;
@@ -235,15 +264,23 @@ namespace Spark::Daemon
         MutationKey key;
         std::string id;
         if (!DecodeProcessMutation(payload, key, id))
+        {
             return MakeError("malformed undefine request");
+        }
         std::lock_guard lock(m_mutex);
         if (auto replay = BeginMutationLocked(key, static_cast<uint16_t>(OrchestrationMessage::UndefineRequest), id))
+        {
             return *replay;
+        }
         auto it = m_records.find(id);
         if (it == m_records.end())
+        {
             return RememberMutationLocked(key, MakeError("unknown process definition"));
+        }
         if (IsActive(it->second.status.state) || it->second.status.state == SupervisedProcessState::Backoff)
+        {
             return RememberMutationLocked(key, MakeError("cannot undefine an active process"));
+        }
         m_records.erase(it);
         return RememberMutationLocked(key, MakeAck(OrchestrationMessage::UndefineResponse));
     }
@@ -253,17 +290,27 @@ namespace Spark::Daemon
         MutationKey key;
         std::string id;
         if (!DecodeProcessMutation(payload, key, id))
+        {
             return MakeError("malformed start request");
+        }
         std::lock_guard lock(m_mutex);
         if (auto replay = BeginMutationLocked(key, static_cast<uint16_t>(OrchestrationMessage::StartRequest), id))
+        {
             return *replay;
+        }
         auto it = m_records.find(id);
         if (it == m_records.end())
+        {
             return RememberMutationLocked(key, MakeError("unknown process definition"));
+        }
         if (IsActive(it->second.status.state))
+        {
             return RememberMutationLocked(key, MakeError("process is already active"));
+        }
         if (RunningCountLocked() >= m_config.maximumRunningProcesses)
+        {
             return RememberMutationLocked(key, MakeError("running process limit reached"));
+        }
         it->second.desiredRunning = true;
         std::string error;
         if (!LaunchLocked(it->second, error))
@@ -279,22 +326,32 @@ namespace Spark::Daemon
         MutationKey key;
         std::string id;
         if (!DecodeProcessMutation(payload, key, id))
+        {
             return MakeError(draining ? "malformed drain request" : "malformed stop request");
+        }
         std::lock_guard lock(m_mutex);
         if (auto replay = BeginMutationLocked(key,
                                               static_cast<uint16_t>(draining ? OrchestrationMessage::DrainRequest
                                                                              : OrchestrationMessage::StopRequest),
                                               id))
+        {
             return *replay;
+        }
         auto it = m_records.find(id);
         if (it == m_records.end())
+        {
             return RememberMutationLocked(key, MakeError("unknown process definition"));
+        }
         it->second.desiredRunning = false;
         it->second.restartAfterStop = false;
         if (IsActive(it->second.status.state))
+        {
             RequestStopLocked(it->second, draining);
+        }
         else
+        {
             it->second.status.state = SupervisedProcessState::Stopped;
+        }
         m_wake.notify_all();
         return RememberMutationLocked(
             key, MakeAck(draining ? OrchestrationMessage::DrainResponse : OrchestrationMessage::StopResponse));
@@ -305,13 +362,19 @@ namespace Spark::Daemon
         MutationKey key;
         std::string id;
         if (!DecodeProcessMutation(payload, key, id))
+        {
             return MakeError("malformed restart request");
+        }
         std::lock_guard lock(m_mutex);
         if (auto replay = BeginMutationLocked(key, static_cast<uint16_t>(OrchestrationMessage::RestartRequest), id))
+        {
             return *replay;
+        }
         auto it = m_records.find(id);
         if (it == m_records.end())
+        {
             return RememberMutationLocked(key, MakeError("unknown process definition"));
+        }
         if (IsActive(it->second.status.state))
         {
             it->second.desiredRunning = true;
@@ -324,7 +387,9 @@ namespace Spark::Daemon
             // committed to the journal with the error, and recovery after an abrupt daemon exit
             // would turn it into a Backoff launch of a request the caller was told failed.
             if (RunningCountLocked() >= m_config.maximumRunningProcesses)
+            {
                 return RememberMutationLocked(key, MakeError("running process limit reached"));
+            }
             it->second.desiredRunning = true;
             std::string error;
             if (!LaunchLocked(it->second, error))
@@ -341,15 +406,21 @@ namespace Spark::Daemon
     {
         std::string id;
         if (!DecodeProcessId(payload, id))
+        {
             return MakeError("malformed status request");
+        }
         std::lock_guard lock(m_mutex);
         auto it = m_records.find(id);
         if (it == m_records.end())
+        {
             return MakeError("unknown process definition");
+        }
         ServiceResponse response;
         response.messageType = static_cast<uint16_t>(OrchestrationMessage::StatusResponse);
         if (!EncodeProcessStatuses({it->second.status}, response.payload))
+        {
             return MakeError("could not encode process status");
+        }
         return response;
     }
 
@@ -357,12 +428,16 @@ namespace Spark::Daemon
     {
         Wire::Reader reader(payload);
         if (!Wire::ReadVersion(reader) || !reader.Finished())
+        {
             return MakeError("malformed list request");
+        }
         auto statuses = Snapshot();
         ServiceResponse response;
         response.messageType = static_cast<uint16_t>(OrchestrationMessage::ListResponse);
         if (!EncodeProcessStatuses(statuses, response.payload))
+        {
             return MakeError("could not encode process list");
+        }
         return response;
     }
 
@@ -372,7 +447,9 @@ namespace Spark::Daemon
         std::vector<ProcessStatus> result;
         result.reserve(m_records.size());
         for (const auto& [id, record] : m_records)
+        {
             result.push_back(record.status);
+        }
         std::sort(result.begin(), result.end(), [](const auto& lhs, const auto& rhs) { return lhs.id < rhs.id; });
         return result;
     }
@@ -398,13 +475,19 @@ namespace Spark::Daemon
         if (it == m_mutations.end())
         {
             if (m_mutations.size() >= m_config.maximumClientInstances)
+            {
                 return MakeError("orchestration client-instance limit reached");
+            }
             return std::nullopt;
         }
         if (key.sequence == it->second.lastSequence)
+        {
             return it->second.lastResponse;
+        }
         if (key.sequence < it->second.lastSequence)
+        {
             return MakeError("stale orchestration mutation sequence");
+        }
         return std::nullopt;
     }
 
@@ -412,8 +495,14 @@ namespace Spark::Daemon
                                                                              uint16_t messageType,
                                                                              std::string_view processId)
     {
+        if (!m_journalHealthy)
+        {
+            return MakeError("orchestration journal is unavailable or corrupt");
+        }
         if (auto replay = ReplayOrRejectMutationLocked(key))
+        {
             return replay;
+        }
         if (!m_config.journalPath.empty())
         {
             OrchestrationIntent intent;
@@ -427,7 +516,9 @@ namespace Spark::Daemon
                 intent.processStartTokenBefore = record->second.status.processStartToken;
             }
             if (!AppendOrchestrationIntent(m_config.journalPath, intent))
+            {
                 return MakeError("could not durably record orchestration intent");
+            }
         }
         return std::nullopt;
     }
@@ -441,6 +532,7 @@ namespace Spark::Daemon
             !AppendOrchestrationCommit(m_config.journalPath, key, MakeJournalStateLocked()))
         {
             state.lastResponse = MakeError("orchestration operation completed but durable commit failed");
+            m_journalHealthy = false;
             return state.lastResponse;
         }
         return response;
@@ -458,29 +550,42 @@ namespace Spark::Daemon
             process.desiredRunning = record.desiredRunning;
             process.crashTimestampsUnixMilliseconds.reserve(record.recentCrashes.size());
             for (const auto& timestamp : record.recentCrashes)
+            {
                 process.crashTimestampsUnixMilliseconds.push_back(
                     std::chrono::duration_cast<std::chrono::milliseconds>(timestamp.time_since_epoch()).count());
+            }
             state.processes.push_back(std::move(process));
         }
         state.mutations.reserve(m_mutations.size());
         for (const auto& [client, mutation] : m_mutations)
+        {
             state.mutations.push_back({client, mutation.lastSequence, mutation.lastResponse});
+        }
         return state;
     }
 
     void OrchestrationService::LoadJournalLocked()
     {
         if (m_config.journalPath.empty())
+        {
             return;
+        }
         auto recovered = RecoverOrchestrationJournal(m_config.journalPath, m_config.maximumDefinitions,
                                                      m_config.maximumClientInstances);
         if (!recovered)
-            return; // Fail closed: malformed journal is never partially applied.
+        {
+            // Losing the replay ledger would permit a prior mutation to run
+            // again. Preserve the evidence and refuse all new mutations.
+            m_journalHealthy = false;
+            return;
+        }
         for (auto& persisted : recovered->processes)
         {
             std::string error;
             if (!NormalizeDefinition(persisted.definition, error))
+            {
                 continue;
+            }
             Record record;
             record.definition = std::move(persisted.definition);
             record.status = std::move(persisted.status);
@@ -491,7 +596,9 @@ namespace Spark::Daemon
             {
                 const auto crashTime = std::chrono::system_clock::time_point{std::chrono::milliseconds(timestamp)};
                 if (crashTime <= wallNow && wallNow - crashTime <= std::chrono::minutes(1))
+                {
                     record.recentCrashes.push_back(crashTime);
+                }
             }
             record.status.crashLoopCount = static_cast<uint32_t>(record.recentCrashes.size());
             if (record.recentCrashes.size() >= m_config.maximumCrashesPerMinute)
@@ -499,31 +606,42 @@ namespace Spark::Daemon
                 record.desiredRunning = false;
                 record.status.state = SupervisedProcessState::Quarantined;
             }
-            bool reconciled = !interruptedLaunch && record.status.processId > 0 && StillOwnsProcessLocked(record);
+            bool reconciled = !interruptedLaunch && record.status.processId > 0;
 #if defined(_WIN32)
             if (reconciled)
             {
-                HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE,
+                // AssignProcessToJobObject requires both SET_QUOTA and TERMINATE on the reopened handle.
+                HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE |
+                                                   PROCESS_SET_QUOTA,
                                                FALSE, static_cast<DWORD>(record.status.processId));
+                // Validate the birth token on the exact handle assigned to the job, even if a PID was reused.
+                record.nativeProcessHandle = reinterpret_cast<std::intptr_t>(process);
                 HANDLE job = ::CreateJobObjectW(nullptr, nullptr);
                 JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                if (!process || !job ||
+                limits.BasicLimitInformation.LimitFlags =
+                    m_config.killOnDaemonExit ? JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE : 0;
+                if (!process || !job || !StillOwnsProcessLocked(record) ||
                     !::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
                     !::AssignProcessToJobObject(job, process))
                 {
                     if (process)
+                    {
                         ::CloseHandle(process);
+                    }
+                    record.nativeProcessHandle = 0;
                     if (job)
+                    {
                         ::CloseHandle(job);
+                    }
                     reconciled = false;
                 }
                 else
                 {
-                    record.nativeProcessHandle = reinterpret_cast<std::intptr_t>(process);
                     record.nativeJobHandle = reinterpret_cast<std::intptr_t>(job);
                 }
             }
+#else
+            reconciled = reconciled && StillOwnsProcessLocked(record);
 #endif
             if (interruptedLaunch)
             {
@@ -538,15 +656,19 @@ namespace Spark::Daemon
                 {
                     const pid_t pid = static_cast<pid_t>(record.status.processId);
                     if (::kill(-pid, SIGKILL) != 0 && errno == ESRCH)
+                    {
                         (void)::kill(pid, SIGKILL);
+                    }
                 }
 #endif
                 record.status.processId = 0;
                 record.status.processStartToken = 0;
                 record.status.health = ProcessHealth::Unknown;
                 if (record.status.state != SupervisedProcessState::Quarantined)
+                {
                     record.status.state =
                         record.desiredRunning ? SupervisedProcessState::Backoff : SupervisedProcessState::Stopped;
+                }
                 record.restartAt = std::chrono::steady_clock::now();
             }
             else if (reconciled)
@@ -573,15 +695,19 @@ namespace Spark::Daemon
                 record.status.processStartToken = 0;
                 record.status.health = ProcessHealth::Unknown;
                 if (record.status.state != SupervisedProcessState::Quarantined)
+                {
                     record.status.state =
                         record.desiredRunning ? SupervisedProcessState::Backoff : SupervisedProcessState::Stopped;
+                }
                 record.restartAt = std::chrono::steady_clock::now();
             }
             m_records.emplace(record.definition.id, std::move(record));
         }
         for (auto& mutation : recovered->mutations)
+        {
             m_mutations.emplace(std::move(mutation.clientInstance),
                                 ClientMutationState{mutation.sequence, std::move(mutation.response)});
+        }
         for (const auto& interrupted : recovered->interruptedMutations)
         {
             auto& mutation = m_mutations[interrupted.clientInstance];
@@ -591,13 +717,18 @@ namespace Spark::Daemon
                 mutation.lastResponse = MakeError("prior orchestration mutation was interrupted and reconciled");
             }
         }
-        (void)CompactOrchestrationJournal(m_config.journalPath, MakeJournalStateLocked());
+        m_journalHealthy = CompactOrchestrationJournal(m_config.journalPath, MakeJournalStateLocked());
     }
 
     bool OrchestrationService::PersistSystemStateLocked()
     {
-        return m_config.journalPath.empty() ||
-               CompactOrchestrationJournal(m_config.journalPath, MakeJournalStateLocked());
+        if (!m_journalHealthy)
+        {
+            return false;
+        }
+        m_journalHealthy =
+            m_config.journalPath.empty() || CompactOrchestrationJournal(m_config.journalPath, MakeJournalStateLocked());
+        return m_journalHealthy;
     }
 
     bool OrchestrationService::NormalizeDefinition(ProcessDefinition& definition, std::string& error) const
@@ -605,6 +736,14 @@ namespace Spark::Daemon
         if (!IsValidId(definition.id))
         {
             error = "process id must use 1-64 alphanumeric, dot, dash, or underscore characters";
+            return false;
+        }
+        if (definition.executable.find('\0') != std::string::npos ||
+            definition.workingDirectory.find('\0') != std::string::npos ||
+            std::any_of(definition.arguments.begin(), definition.arguments.end(),
+                        [](const std::string& argument) { return argument.find('\0') != std::string::npos; }))
+        {
+            error = "process paths and arguments must not contain NUL bytes";
             return false;
         }
         if (m_allowedRoots.empty())
@@ -670,10 +809,14 @@ namespace Spark::Daemon
             std::error_code error;
             auto relative = std::filesystem::relative(path, root, error);
             if (error || relative.empty())
+            {
                 continue;
+            }
             auto first = relative.begin();
             if (!relative.is_absolute() && first != relative.end() && *first != "..")
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -714,7 +857,7 @@ namespace Spark::Daemon
             return false;
         }
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits.BasicLimitInformation.LimitFlags = m_config.killOnDaemonExit ? JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE : 0;
         if (!::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
         {
             ::CloseHandle(job);
@@ -805,7 +948,9 @@ namespace Spark::Daemon
         argv.reserve(record.definition.arguments.size() + 2);
         argv.push_back(record.definition.executable.data());
         for (auto& argument : record.definition.arguments)
+        {
             argv.push_back(argument.data());
+        }
         argv.push_back(nullptr);
 
         record.status.state = SupervisedProcessState::Starting;
@@ -820,7 +965,9 @@ namespace Spark::Daemon
             // means the daemon died or rejected the launch before ownership
             // became recoverable, so fail closed without running user code.
             if (!WaitForExecRelease(releasePipe[0]))
+            {
                 _exit(125);
+            }
             ::close(releasePipe[0]);
             if (::chdir(record.definition.workingDirectory.c_str()) != 0)
             {
@@ -850,11 +997,17 @@ namespace Spark::Daemon
         const auto failPendingLaunch = [&](std::string message)
         {
             if (releasePipe[1] >= 0)
+            {
                 ::close(releasePipe[1]);
+            }
             if (errorPipe[0] >= 0)
+            {
                 ::close(errorPipe[0]);
+            }
             if (::kill(-pid, SIGKILL) != 0 && errno == ESRCH)
+            {
                 (void)::kill(pid, SIGKILL);
+            }
             (void)::waitpid(pid, nullptr, 0);
             record.status.processId = 0;
             record.status.processStartToken = 0;
@@ -864,7 +1017,9 @@ namespace Spark::Daemon
             return false;
         };
         if (record.status.processStartToken == 0)
+        {
             return failPendingLaunch("could not establish child process start token");
+        }
 #if !defined(__linux__)
         // A live parent-child relationship is the only portable identity
         // primitive available on generic POSIX. This in-memory marker is
@@ -875,13 +1030,19 @@ namespace Spark::Daemon
         // intent. If the daemon dies from this point until the final mutation
         // commit, recovery can identify and terminate this exact launch.
         if (!m_config.journalPath.empty() && !WriteOrchestrationJournal(m_config.journalPath, MakeJournalStateLocked()))
+        {
             return failPendingLaunch("could not durably record child process identity");
+        }
 
         if (m_config.beforeExecReleaseForTesting)
+        {
             m_config.beforeExecReleaseForTesting(record.status.processId);
+        }
 
         if (!ReleaseExec(releasePipe[1]))
+        {
             return failPendingLaunch("could not release durably recorded child process");
+        }
         ::close(releasePipe[1]);
         releasePipe[1] = -1;
 
@@ -905,7 +1066,9 @@ namespace Spark::Daemon
             return false;
         }
         if (received < 0)
+        {
             return failPendingLaunch(std::string("could not read child exec status: ") + std::strerror(errno));
+        }
 
         record.status.state = SupervisedProcessState::Running;
         record.status.health = ProcessHealth::Healthy;
@@ -920,10 +1083,26 @@ namespace Spark::Daemon
     {
 #if defined(_WIN32)
         if (record.status.processId > 0 && StillOwnsProcessLocked(record))
-            (void)::GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, static_cast<DWORD>(record.status.processId));
+        {
+            if (!::GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, static_cast<DWORD>(record.status.processId)))
+            {
+                const DWORD consoleError = ::GetLastError();
+                const std::wstring eventName = L"Local\\SparkDaemonStop-" + std::to_wstring(record.status.processId);
+                HANDLE stopEvent = ::OpenEventW(EVENT_MODIFY_STATE, FALSE, eventName.c_str());
+                const bool signaled = stopEvent && ::SetEvent(stopEvent) != FALSE;
+                const DWORD eventError = signaled ? ERROR_SUCCESS : ::GetLastError();
+                if (stopEvent)
+                    ::CloseHandle(stopEvent);
+                std::cerr << "Orchestration: GenerateConsoleCtrlEvent failed for PID " << record.status.processId
+                          << " (Windows error " << consoleError << "); named stop-event fallback "
+                          << (signaled ? "signaled" : "failed") << " (Windows error " << eventError << ")\n";
+            }
+        }
 #else
         if (record.status.processId > 0 && StillOwnsProcessLocked(record))
+        {
             (void)::kill(-static_cast<pid_t>(record.status.processId), SIGTERM);
+        }
 #endif
         record.status.state = draining ? SupervisedProcessState::Draining : SupervisedProcessState::Stopping;
         record.status.health = ProcessHealth::Unknown;
@@ -977,7 +1156,9 @@ namespace Spark::Daemon
                         record.recentCrashes.push_back(wallNow);
                         while (!record.recentCrashes.empty() &&
                                wallNow - record.recentCrashes.front() > std::chrono::minutes(1))
+                        {
                             record.recentCrashes.pop_front();
+                        }
                     }
                     record.status.crashLoopCount = static_cast<uint32_t>(record.recentCrashes.size());
                     if (!expectedExit && record.recentCrashes.size() >= m_config.maximumCrashesPerMinute)
@@ -1009,12 +1190,15 @@ namespace Spark::Daemon
                          now >= record.stopDeadline)
                 {
                     if (StillOwnsProcessLocked(record))
+                    {
                         (void)::kill(-static_cast<pid_t>(record.status.processId), SIGKILL);
+                    }
                     record.stopDeadline = now + std::chrono::hours(24);
                 }
             }
 
-            if (!m_stopping && record.status.state == SupervisedProcessState::Backoff && now >= record.restartAt)
+            if (!m_stopping && m_journalHealthy && record.status.state == SupervisedProcessState::Backoff &&
+                now >= record.restartAt)
             {
                 if (RunningCountLocked() >= m_config.maximumRunningProcesses)
                 {
@@ -1101,7 +1285,8 @@ namespace Spark::Daemon
                 }
             }
 
-            if (!m_stopping && record.status.state == SupervisedProcessState::Backoff && now >= record.restartAt)
+            if (!m_stopping && m_journalHealthy && record.status.state == SupervisedProcessState::Backoff &&
+                now >= record.restartAt)
             {
                 if (RunningCountLocked() >= m_config.maximumRunningProcesses)
                 {
@@ -1120,7 +1305,9 @@ namespace Spark::Daemon
         }
 #endif
         if (stateChanged)
+        {
             (void)PersistSystemStateLocked();
+        }
     }
 
     void OrchestrationService::StopAll()
@@ -1128,19 +1315,25 @@ namespace Spark::Daemon
         {
             std::lock_guard lock(m_mutex);
             if (m_stopping)
+            {
                 return;
+            }
             m_stopping = true;
             for (auto& [id, record] : m_records)
             {
                 record.desiredRunning = false;
                 record.restartAfterStop = false;
                 if (IsActive(record.status.state))
+                {
                     RequestStopLocked(record, false);
+                }
             }
         }
         m_wake.notify_all();
         if (m_monitorThread.joinable())
+        {
             m_monitorThread.join();
+        }
 
         std::unique_lock lock(m_mutex);
         const auto finalDeadline =
@@ -1157,12 +1350,16 @@ namespace Spark::Daemon
         for (auto& [id, record] : m_records)
         {
             if (record.status.processId <= 0)
+            {
                 continue;
+            }
             if (StillOwnsProcessLocked(record))
             {
                 const pid_t pid = static_cast<pid_t>(record.status.processId);
                 if (::kill(-pid, SIGKILL) != 0 && errno == ESRCH)
+                {
                     (void)::kill(pid, SIGKILL);
+                }
             }
         }
         bool childrenRemain = true;
@@ -1172,7 +1369,9 @@ namespace Spark::Daemon
             for (auto& [id, record] : m_records)
             {
                 if (record.status.processId <= 0)
+                {
                     continue;
+                }
                 int waitStatus = 0;
                 const pid_t result = ::waitpid(static_cast<pid_t>(record.status.processId), &waitStatus, WNOHANG);
                 if (result == 0)
@@ -1193,12 +1392,16 @@ namespace Spark::Daemon
                 record.status.health = reaped ? ProcessHealth::Unknown : ProcessHealth::Unhealthy;
             }
             if (childrenRemain)
+            {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
         }
         for (auto& [id, record] : m_records)
         {
             if (record.status.processId <= 0)
+            {
                 continue;
+            }
             // Never block daemon teardown indefinitely. A child that cannot be
             // reaped by the deadline is no longer represented as safely owned.
             record.status.processId = 0;
@@ -1275,16 +1478,22 @@ namespace Spark::Daemon
         std::ifstream statFile("/proc/" + std::to_string(processId) + "/stat");
         std::string line;
         if (!std::getline(statFile, line))
+        {
             return 0;
+        }
         const auto closeParen = line.rfind(')');
         if (closeParen == std::string::npos || closeParen + 2 >= line.size())
+        {
             return 0;
+        }
         std::istringstream fields(line.substr(closeParen + 2));
         std::string field;
         for (size_t index = 0; index <= 19; ++index)
         {
             if (!(fields >> field))
+            {
                 return 0;
+            }
         }
         try
         {

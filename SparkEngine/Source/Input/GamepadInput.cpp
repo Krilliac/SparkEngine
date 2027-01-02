@@ -16,6 +16,7 @@ GamepadInput::~GamepadInput()
 void GamepadInput::Update(float deltaTime)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Input);
+    deltaTime = std::isfinite(deltaTime) && deltaTime > 0.0f ? deltaTime : 0.0f;
     m_connectionPollTimer += deltaTime;
 
     for (int i = 0; i < MAX_CONTROLLERS; ++i)
@@ -58,6 +59,8 @@ void GamepadInput::Update(float deltaTime)
         state.leftStick.y *= m_stickSensitivity;
         state.rightStick.x *= m_stickSensitivity;
         state.rightStick.y *= m_stickSensitivity;
+        state.leftStick = ProcessRadialDeadZone(state.leftStick.x, state.leftStick.y, 0.0f);
+        state.rightStick = ProcessRadialDeadZone(state.rightStick.x, state.rightStick.y, 0.0f);
 
         // Process triggers
         state.leftTrigger = NormalizeTrigger(state.xinputState.Gamepad.bLeftTrigger);
@@ -201,9 +204,9 @@ void GamepadInput::SetVibration(float leftMotor, float rightMotor, float duratio
         return;
 
     auto& state = m_states[controllerIndex];
-    state.leftMotor = std::clamp(leftMotor, 0.0f, 1.0f);
-    state.rightMotor = std::clamp(rightMotor, 0.0f, 1.0f);
-    state.vibrationTimer = duration;
+    state.leftMotor = std::isfinite(leftMotor) ? std::clamp(leftMotor, 0.0f, 1.0f) : 0.0f;
+    state.rightMotor = std::isfinite(rightMotor) ? std::clamp(rightMotor, 0.0f, 1.0f) : 0.0f;
+    state.vibrationTimer = std::isfinite(duration) ? std::max(duration, 0.0f) : 0.0f;
 
     XINPUT_VIBRATION vibration;
     vibration.wLeftMotorSpeed = static_cast<WORD>(state.leftMotor * 65535.0f);
@@ -243,7 +246,7 @@ void GamepadInput::SetDeadZone(GamepadStick stick, float deadZone)
     SPARK_TRACE_ENTER(Spark::LogCategory::Input);
     SPARK_WARN_IF(Spark::LogCategory::Input, deadZone < 0.0f || deadZone > 1.0f,
                   "Dead zone value out of [0,1] range, will be clamped");
-    deadZone = std::clamp(deadZone, 0.0f, 1.0f);
+    deadZone = std::isfinite(deadZone) ? std::clamp(deadZone, 0.0f, 1.0f) : 1.0f;
     if (stick == GamepadStick::Left)
         m_leftStickDeadZone = deadZone;
     else
@@ -368,18 +371,14 @@ XMFLOAT2 GamepadInput::ApplyDeadZone(short rawX, short rawY, float deadZone) con
 
     if (m_deadZoneMode == DeadZoneMode::Circular)
     {
-        float magnitude = sqrtf(x * x + y * y);
-        if (magnitude <= deadZone)
-            return {0, 0};
-
-        // Remap from [deadZone..1] to [0..1]
-        float range = 1.0f - deadZone;
-        float normalized = (range > 0.0f) ? std::clamp((magnitude - deadZone) / range, 0.0f, 1.0f) : 0.0f;
-        float scale = normalized / magnitude;
-        return {x * scale, y * scale};
+        return ProcessRadialDeadZone(x, y, deadZone);
     }
     else // Axial
     {
+        if (!std::isfinite(deadZone) || deadZone >= 1.0f)
+        {
+            return {0.0f, 0.0f};
+        }
         if (fabsf(x) < deadZone)
             x = 0.0f;
         else

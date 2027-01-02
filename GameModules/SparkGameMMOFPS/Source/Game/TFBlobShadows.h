@@ -22,9 +22,8 @@
  *    feet-exact the way PawnInfo.pos is documented to be) but the direction
  *    is always right: higher above ground -> smaller/fainter, never wrong-way.
  *  - Sun-direction offset: nudges the blob toward the ground projection
- *    opposite the sun (Spark::TimeOfDaySystem::GetInstance(), the SAME
- *    per-module-image instance TFDayNight drives -- both live in this DLL, so
- *    no cross-DLL / GraphicsEngine plumbing is needed to read it). Magnitude
+ *    opposite the sun (queried from the host through
+ *    Spark::NativeDiagnostics::TimeOfDayGetSunState). Magnitude
  *    is clamped small; this is a cheap directional feel, not a true shadow
  *    projection.
  *  - Distance-culled from the camera and capped at kMaxBlobs process-wide.
@@ -41,10 +40,7 @@
 
 #include "Core/TFTypes.h"
 
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
+#include <Spark/NativeTypes.h> // DirectXMath on Windows / vector-math stubs on Linux
 
 #include <cstdint>
 #include <memory>
@@ -77,12 +73,12 @@ namespace Terrafront
                              const DirectX::XMMATRIX& proj);
 
         // Tuning surfaced for readability / debug UI.
-        static constexpr std::size_t kMaxBlobs = 128;   ///< hard process-wide cap per frame
-        static constexpr float kMaxDrawDistM = 70.0f;   ///< camera-distance cull radius
-        static constexpr float kFadeStartM = 0.3f;      ///< height above ground where fade begins
-        static constexpr float kFadeEndM = 2.5f;        ///< height above ground where the blob is gone
-        static constexpr float kBaseAlpha = 0.45f;      ///< peak opacity at ground level
-        static constexpr float kMaxSunOffsetM = 0.5f;   ///< cap on the sun-direction ground offset
+        static constexpr std::size_t kMaxBlobs = 128; ///< hard process-wide cap per frame
+        static constexpr float kMaxDrawDistM = 70.0f; ///< camera-distance cull radius
+        static constexpr float kFadeStartM = 0.3f;    ///< height above ground where fade begins
+        static constexpr float kFadeEndM = 2.5f;      ///< height above ground where the blob is gone
+        static constexpr float kBaseAlpha = 0.45f;    ///< peak opacity at ground level
+        static constexpr float kMaxSunOffsetM = 0.5f; ///< cap on the sun-direction ground offset
 
       private:
         TFBlobShadows() = default;
@@ -103,8 +99,8 @@ namespace Terrafront
         /// Push one candidate into m_scratch if it survives distance culling
         /// and the height fade doesn't zero it out. `pos` is feet/ground-level
         /// position; `radiusM` is the undimmed footprint radius.
-        void Consider(TFGameContext& ctx, const float pos[3], float radiusM, const float camPos[3],
-                     float sunOffX, float sunOffZ);
+        void Consider(TFGameContext& ctx, const float pos[3], float radiusM, const float camPos[3], float sunOffX,
+                      float sunOffZ);
 
         std::vector<BlobDraw> m_scratch; ///< rebuilt each frame; capacity reused (not a particle pool)
         std::unique_ptr<Mesh> m_quad;    ///< unit ground plane (XZ, +Y normal), scaled per blob (lazy)

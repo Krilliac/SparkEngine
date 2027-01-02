@@ -32,8 +32,8 @@ endforeach()
 
 file(GLOB manifest_files "${SPARK_TEMPLATE_ROOT}/*/Assets/manifest.json")
 list(LENGTH manifest_files manifest_count)
-if(NOT manifest_count EQUAL 9)
-    message(FATAL_ERROR "Expected 9 template asset manifests, found ${manifest_count}")
+if(NOT manifest_count EQUAL 10)
+    message(FATAL_ERROR "Expected 10 template asset manifests, found ${manifest_count}")
 endif()
 
 set(declared_asset_count 0)

@@ -1,6 +1,6 @@
 /**
  * @file EditorAppearanceWindow.h
- * @brief View > Appearance: palette, appearance, density, UI scale and accessibility settings.
+ * @brief View > Appearance: searchable appearance, accessibility and secondary shortcut settings.
  *
  * The window edits an EditorPreferences value owned by EditorUI and reports every change, so the caller can
  * apply it (ApplyPreferences) and persist it. It never reads or writes the preferences file itself, which keeps
@@ -47,6 +47,7 @@ namespace SparkEditor
         void Close() { m_open = false; }
         /// @brief True while the window is shown.
         bool IsOpen() const { return m_open; }
+        bool OwnsSearch() const { return m_open && m_focused; }
 
         /**
          * @brief Draw the window when open (or when RequestOpen() was called).
@@ -57,7 +58,7 @@ namespace SparkEditor
 
         /**
          * @brief Push @p prefs onto the live editor: appearance override, density, palette, UI scale, focus
-         *        visibility and reduced motion. Scale changes land at the start of the next frame.
+         *        visibility, status cues and reduced motion. Scale changes land at the start of the next frame.
          */
         static void ApplyPreferences(const EditorPreferences& prefs);
 
@@ -87,13 +88,17 @@ namespace SparkEditor
         static void NormalizePalette(EditorPreferences& prefs);
 
       private:
+        bool DrawSettings(EditorPreferences& prefs);
         bool DrawPaletteSection(EditorPreferences& prefs);
         bool DrawAppearanceSection(EditorPreferences& prefs);
         bool DrawScaleSection(EditorPreferences& prefs);
         bool DrawAccessibilitySection(EditorPreferences& prefs);
+        bool DrawShortcutSection(EditorPreferences& prefs, bool& matched);
         void DrawAuditBadge();
 
         bool m_open = false;
+        bool m_focused = false;
+        char m_search[128]{};
         std::uint64_t m_auditRevision = 0;   ///< Theme revision the cached audit belongs to
         bool m_auditValid = false;           ///< False until the first audit ran
         std::size_t m_auditFailureCount = 0; ///< Failures in the current theme's token audit

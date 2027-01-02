@@ -7,6 +7,7 @@
 
 #include "RHIBridge.h"
 #include "RHIFactory.h"
+#include "RHIFormatUtils.h"
 #include "NullRHIDevice.h"
 #include "../../Utils/ContainerUtils.h"
 #include "../../Utils/Validate.h"
@@ -184,8 +185,16 @@ namespace Spark
         {
             SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
             SPARK_LOG_INFO(Spark::LogCategory::Graphics, "RHIBridge::Initialize %ux%u", width, height);
+            const bool headlessRequest = windowHandle == nullptr || backend == GraphicsBackend::None;
+            const uint32_t limit = headlessRequest ? RHIDeviceCapabilities{}.maxTextureSize : INT32_MAX;
+            if (!IsValidTextureExtent(width, height, limit))
+            {
+                return false;
+            }
             if (m_initialized)
+            {
                 Shutdown();
+            }
 
             // A re-initialized bridge must not report the previous device's count.
             m_nullResourcesLiveAtShutdown.reset();
@@ -225,7 +234,8 @@ namespace Spark
             // Try the preferred backend first, then fall back to alternatives.
             // This handles the common case where Vulkan is preferred on Linux but
             // no Vulkan driver is present — the engine falls back to OpenGL.
-            auto backendsToTry = GetAvailableBackends();
+            auto backendsToTry =
+                backend == GraphicsBackend::None ? std::vector{GraphicsBackend::None} : GetAvailableBackends();
 
             // Move the preferred backend to the front of the list.
             //
@@ -292,6 +302,13 @@ namespace Spark
                     continue;
                 }
 
+                if (!IsValidTextureExtent(width, height, m_device->GetCapabilities().maxTextureSize))
+                {
+                    m_device->Shutdown();
+                    m_device.reset();
+                    continue;
+                }
+
                 // The NullRHIDevice explicitly does not own a swap chain, so
                 // don't try to build one on top of it — leave that to the
                 // headless branch below.
@@ -332,8 +349,7 @@ namespace Spark
                 // A windowed request that cannot get a GPU must fail, not silently
                 // become headless: the caller would present an empty window and
                 // report a successful initialization.
-                const bool headlessRequested = (windowHandle == nullptr) || backend == GraphicsBackend::None;
-                if (!headlessRequested && !allowHeadlessFallback)
+                if (!headlessRequest && backend != GraphicsBackend::None && !allowHeadlessFallback)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                                     "All GPU backends failed for a windowed surface — refusing the silent headless "
@@ -355,17 +371,27 @@ namespace Spark
             // but the device itself is valid for non-rendering work (ECS, physics, etc.)
             if (m_device->GetBackendType() == GraphicsBackend::None)
             {
+                if (!IsValidTextureExtent(width, height, m_device->GetCapabilities().maxTextureSize))
+                {
+                    m_device->Shutdown();
+                    m_device.reset();
+                    return false;
+                }
                 m_headless = true;
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                                "RHIBridge initialized in headless mode (NullRHIDevice) — no swap chain or "
                                "depth buffer");
                 m_initialized = true;
+                m_surfaceValid = true;
                 return true;
             }
 
             // At this point the swap chain was created inside the backend
             // loop above. Only the depth buffer is left to stand up.
-            if (!CreateDepthBufferInternal(width, height))
+            m_width = m_swapChain->GetWidth();
+            m_height = m_swapChain->GetHeight();
+            m_depthBuffer = CreateDepthBuffer(m_width, m_height);
+            if (!m_depthBuffer)
             {
                 m_swapChain.reset();
                 m_device->Shutdown();
@@ -374,6 +400,7 @@ namespace Spark
             }
 
             m_initialized = true;
+            m_surfaceValid = true;
             return true;
         }
 
@@ -381,85 +408,115 @@ namespace Spark
         {
             SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
             SPARK_LOG_INFO(Spark::LogCategory::Graphics, "RHIBridge::Shutdown");
+            std::ranges::fill(m_renderTargets, nullptr);
+            m_surfaceValid = false;
             if (!m_initialized)
+            {
                 return;
+            }
 
+            // In-flight frames may still refer to the cached shaders and either attachment.
+            m_device->WaitForIdle();
             m_shaderCache.Clear(m_device.get());
 
             m_depthBuffer.reset();
 
             m_swapChain.reset();
 
-            if (m_device)
+            m_device->Shutdown();
+            if (const auto* nullDevice = dynamic_cast<const NullRHIDevice*>(m_device.get()))
             {
-                m_device->WaitForIdle();
-                m_device->Shutdown();
-                if (const auto* nullDevice = dynamic_cast<const NullRHIDevice*>(m_device.get()))
-                    m_nullResourcesLiveAtShutdown = nullDevice->GetLiveResourceCountAtShutdown();
-                m_device.reset();
+                m_nullResourcesLiveAtShutdown = nullDevice->GetLiveResourceCountAtShutdown();
             }
-
+            m_device.reset();
+            m_windowHandle = nullptr;
+            m_width = m_height = 0;
+            m_headless = false;
             m_initialized = false;
         }
 
         bool RHIBridge::Resize(uint32_t width, uint32_t height)
         {
-            if (!m_initialized)
+            if (!m_initialized || !IsValidTextureExtent(width, height, GetCapabilities().maxTextureSize))
+            {
                 return false;
-            if (width == 0 || height == 0)
-                return false;
-
-            if (m_device)
-                m_device->WaitForIdle();
-
-            // Release old depth buffer
-            m_depthBuffer.reset();
+            }
 
             // Headless mode has no swap chain or depth buffer; track the new
             // size but skip the GPU resource recreation.
             if (!m_swapChain)
             {
+                std::ranges::fill(m_renderTargets, nullptr);
                 m_width = width;
                 m_height = height;
                 return true;
             }
 
-            // Resize swap chain
-            if (!m_swapChain->Resize(width, height))
+            // Depth is independent of the swap chain. Keep the old allocation alive until
+            // both replacements succeed. A failure before changing the surface preserves
+            // the previous attachments and platform-owned target registrations.
+            m_device->WaitForIdle();
+            auto depth = CreateDepthBuffer(width, height);
+            if (!depth)
+            {
                 return false;
+            }
+            const auto before = m_swapChain->GetDestructiveResizeCount();
+            const bool resized = m_swapChain->Resize(width, height);
+            if (!resized && before == m_swapChain->GetDestructiveResizeCount())
+            {
+                return false;
+            }
 
-            m_width = width;
-            m_height = height;
-
-            // Recreate depth buffer
-            return CreateDepthBufferInternal(width, height);
+            // DXGI and Vulkan can discard the old views even when recreation fails.
+            // Do not probe GetBackBuffer here: that can acquire a Vulkan image.
+            std::ranges::fill(m_renderTargets, nullptr);
+            m_surfaceValid = false;
+            if (!resized)
+            {
+                return false;
+            }
+            m_width = m_swapChain->GetWidth();
+            m_height = m_swapChain->GetHeight();
+            // A surface can constrain the requested extent (notably Vulkan).
+            if (width != m_width || height != m_height)
+            {
+                depth = CreateDepthBuffer(m_width, m_height);
+            }
+            if (!depth)
+            {
+                return false;
+            }
+            m_depthBuffer = std::move(depth);
+            m_surfaceValid = true;
+            return true;
         }
 
         void RHIBridge::BeginFrame()
         {
-            if (m_device)
+            if (m_device && m_surfaceValid)
                 m_device->BeginFrame();
         }
 
         void RHIBridge::EndFrame()
         {
-            if (m_device)
+            if (m_device && m_surfaceValid)
                 m_device->EndFrame();
         }
 
         bool RHIBridge::Present(bool vsync)
         {
-            return m_swapChain ? m_swapChain->Present(vsync) : false;
+            return m_surfaceValid && m_swapChain ? m_swapChain->Present(vsync) : false;
         }
 
         IRHICommandList* RHIBridge::GetCommandList() const
         {
-            return m_device ? m_device->GetImmediateCommandList() : nullptr;
+            return m_device && m_surfaceValid ? m_device->GetImmediateCommandList() : nullptr;
         }
 
         IRHITexture* RHIBridge::GetBackBuffer() const
         {
-            return m_swapChain ? m_swapChain->GetBackBuffer() : nullptr;
+            return m_swapChain && m_surfaceValid ? m_swapChain->GetBackBuffer() : nullptr;
         }
 
         GraphicsBackend RHIBridge::GetActiveBackend() const
@@ -511,8 +568,14 @@ namespace Spark
         std::unique_ptr<IRHITexture> RHIBridge::CreateTexture2D(uint32_t width, uint32_t height, PixelFormat format,
                                                                 RHITextureUsage usage, const void* data)
         {
-            if (!m_device)
+            if (!m_device || !IsValidTextureExtent(width, height, GetCapabilities().maxTextureSize) ||
+                !GetFormatSize(format) || std::to_underlying(usage) == 0 ||
+                ((usage & RHITextureUsage::DepthStencil) && !IsDepthStencilFormat(format)) ||
+                ((usage & RHITextureUsage::RenderTarget) &&
+                 (IsDepthStencilFormat(format) || IsCompressedFormat(format))))
+            {
                 return nullptr;
+            }
             RHITextureDesc desc;
             desc.width = width;
             desc.height = height;
@@ -531,34 +594,19 @@ namespace Spark
 
         std::unique_ptr<IRHITexture> RHIBridge::CreateDepthBuffer(uint32_t width, uint32_t height, PixelFormat format)
         {
-            if (!m_device)
-                return nullptr;
-            RHITextureDesc desc;
-            desc.width = width;
-            desc.height = height;
-            desc.format = format;
-            desc.usage = RHITextureUsage::DepthStencil;
-            desc.mipLevels = 1;
-            return m_device->CreateTexture(desc);
+            return CreateTexture2D(width, height, format, RHITextureUsage::DepthStencil);
         }
 
         std::unique_ptr<IRHITexture> RHIBridge::CreateRenderTarget(uint32_t width, uint32_t height, PixelFormat format)
         {
-            if (!m_device)
-                return nullptr;
-            RHITextureDesc desc;
-            desc.width = width;
-            desc.height = height;
-            desc.format = format;
-            desc.usage = RHITextureUsage::RenderTarget | RHITextureUsage::ShaderResource;
-            desc.mipLevels = 1;
-            return m_device->CreateTexture(desc);
+            const auto usage = RHITextureUsage::RenderTarget | RHITextureUsage::ShaderResource;
+            return CreateTexture2D(width, height, format, usage);
         }
 
         void RHIBridge::RegisterRenderTarget(RenderTargetSlot slot, IRHITexture* texture)
         {
             const auto idx = static_cast<uint32_t>(slot);
-            if (idx >= static_cast<uint32_t>(RenderTargetSlot::Count))
+            if ((m_initialized && !m_surfaceValid) || idx >= static_cast<uint32_t>(RenderTargetSlot::Count))
                 return;
             m_renderTargets[idx] = texture;
         }
@@ -756,12 +804,6 @@ namespace Spark
         GraphicsBackend RHIBridge::SelectBestBackend() const
         {
             return GetRecommendedBackend();
-        }
-
-        bool RHIBridge::CreateDepthBufferInternal(uint32_t width, uint32_t height)
-        {
-            m_depthBuffer = CreateDepthBuffer(width, height);
-            return m_depthBuffer != nullptr;
         }
 
     } // namespace RHI

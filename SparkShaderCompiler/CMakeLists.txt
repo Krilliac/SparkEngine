@@ -58,6 +58,7 @@ endif()
 if(SPARK_VULKAN_AVAILABLE)
     list(APPEND RHI_SOURCES
         "${CMAKE_SOURCE_DIR}/SparkEngine/Source/Graphics/RHI/Vulkan/VulkanDevice.cpp"
+        "${CMAKE_SOURCE_DIR}/SparkEngine/Source/Graphics/RHI/Vulkan/VulkanLoader.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEngine/Source/Graphics/RHI/Vulkan/VulkanCommandList.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEngine/Source/Graphics/RHI/Vulkan/VulkanFormatHelpers.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEngine/Source/Graphics/RHI/Vulkan/VulkanSwapChain.cpp"
@@ -96,6 +97,7 @@ if(WIN32)
     target_link_libraries(SparkShaderCompiler PRIVATE ${_SHADER_LIBS})
     target_compile_definitions(SparkShaderCompiler PRIVATE SPARK_PLATFORM_WINDOWS WIN32_LEAN_AND_MEAN NOMINMAX)
     if(MINGW)
+        target_link_options(SparkShaderCompiler PRIVATE -municode)
         target_compile_definitions(SparkShaderCompiler PRIVATE SPARK_NO_D3D12)
     endif()
 else()
@@ -113,6 +115,9 @@ endif()
 # Vulkan backend for shader compilation
 if(SPARK_VULKAN_AVAILABLE)
     target_compile_definitions(SparkShaderCompiler PRIVATE SPARK_VULKAN_SUPPORT)
+    if(CMAKE_DL_LIBS)
+        target_link_libraries(SparkShaderCompiler PRIVATE ${CMAKE_DL_LIBS})
+    endif()
     if(Vulkan_FOUND)
         target_link_libraries(SparkShaderCompiler PRIVATE Vulkan::Vulkan)
     else()

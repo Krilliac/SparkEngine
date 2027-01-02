@@ -17,6 +17,7 @@
 #include "Graphics/Neural/CpuNeuralInference.h"
 #include "Graphics/Neural/CpuNeuralTraining.h"
 #include "Graphics/Neural/NeuralFunctionApproximator.h"
+#include "Graphics/Neural/NeuralInference.h"
 #include "Graphics/Neural/NeuralRadianceCache.h"
 #include "Graphics/Neural/NeuralTypes.h"
 #include "Graphics/Neural/NeuralWeights.h"
@@ -373,13 +374,27 @@ TEST(NNW_V2LoadsV1FileAsNoOptimizer)
 
 TEST(NRC_RealBackpropDecreasesLoss)
 {
+    auto& engine = NeuralInferenceEngine::GetInstance();
+    const bool owned = !engine.IsInitialized();
+    ASSERT_TRUE(engine.Initialize());
+    struct RestoreEngine
+    {
+        bool owned;
+        ~RestoreEngine()
+        {
+            if (owned)
+            {
+                NeuralInferenceEngine::GetInstance().Shutdown();
+            }
+        }
+    } restore{owned};
     NeuralRadianceCache cache;
     RadianceCacheConfig cfg;
     cfg.hashTableSize = 1024;
     cfg.mlpHiddenSize = 32;
     cfg.mlpHiddenLayers = 2;
     cfg.learningRate = 5e-3f;
-    cache.Initialize(cfg);
+    ASSERT_TRUE(cache.Initialize(cfg));
 
     // Fabricate a small batch of samples around a fixed point with a consistent
     // target radiance. Training should drive the predicted radiance toward
@@ -399,12 +414,14 @@ TEST(NRC_RealBackpropDecreasesLoss)
     }
 
     cache.Update(samples.data(), static_cast<uint32_t>(samples.size()), 0.016f);
+    EXPECT_EQ(cache.GetStats().totalSamplesProcessed, samples.size());
     float initialLoss = cache.GetStats().averageTrainingLoss;
 
     for (int iter = 0; iter < 20; ++iter)
     {
         cache.Update(samples.data(), static_cast<uint32_t>(samples.size()), 0.016f);
     }
+    EXPECT_EQ(cache.GetStats().totalSamplesProcessed, samples.size() * 21);
     float finalLoss = cache.GetStats().averageTrainingLoss;
 
     // New backprop path must monotonically (on average) reduce loss. Allow

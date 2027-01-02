@@ -37,10 +37,12 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Spark::Animation
@@ -121,10 +123,13 @@ namespace Spark::Animation
         std::vector<AnimNotifyEvent> events;
 
         /**
-         * @brief Sort events by trigger time (call after adding events)
+         * @brief Remove invalid timestamps and sort events by trigger time.
          */
         void SortByTime()
         {
+            // NaN timestamps do not satisfy std::sort's strict ordering contract.
+            std::erase_if(events, [](const AnimNotifyEvent& event)
+                          { return !std::isfinite(event.triggerTime) || event.triggerTime < 0.0f; });
             std::sort(events.begin(), events.end(),
                       [](const AnimNotifyEvent& a, const AnimNotifyEvent& b) { return a.triggerTime < b.triggerTime; });
         }
@@ -133,8 +138,10 @@ namespace Spark::Animation
     /**
      * @brief Manages animation notifies across all clips
      *
-     * Singleton that stores notify tracks per animation clip and evaluates them
-     * during playback. Handlers are registered via callbacks.
+     * Singleton that owns notify tracks and callbacks, accessed on the main thread.
+     * Registration allocates track and callback storage. Dispatch copies event strings into triggers.
+     * Invalid numeric event fields are rejected. Non-finite evaluation times fire no events.
+     * Handlers are registered via callbacks.
      */
     class AnimNotifyManager
     {
@@ -169,10 +176,15 @@ namespace Spark::Animation
         /**
          * @brief Add a notify event to a clip's track
          * @param clipName Name of the animation clip
-         * @param event The notify event to add
+         * @param event Event with finite numeric fields and non-negative time and duration.
          */
         void AddNotify(const std::string& clipName, const AnimNotifyEvent& event)
         {
+            if (!std::isfinite(event.triggerTime) || event.triggerTime < 0.0f || !std::isfinite(event.duration) ||
+                event.duration < 0.0f || !std::isfinite(event.magnitude))
+            {
+                return;
+            }
             m_tracks[clipName].events.push_back(event);
             m_tracks[clipName].SortByTime();
         }
@@ -204,7 +216,13 @@ namespace Spark::Animation
          * @brief Register a handler for notify events
          * @param handler Callback invoked when any notify fires
          */
-        void OnNotifyTriggered(NotifyCallback handler) { m_handlers.push_back(std::move(handler)); }
+        void OnNotifyTriggered(NotifyCallback handler)
+        {
+            if (handler)
+            {
+                m_handlers.push_back(std::move(handler));
+            }
+        }
 
         /**
          * @brief Evaluate notifies for a clip between two time points
@@ -222,9 +240,16 @@ namespace Spark::Animation
         int Evaluate(const std::string& clipName, uint32_t entityId, float previousTime, float currentTime,
                      float clipDuration = 0.0f)
         {
+            if (!std::isfinite(previousTime) || !std::isfinite(currentTime) || !std::isfinite(clipDuration) ||
+                clipDuration < 0.0f)
+            {
+                return 0;
+            }
             auto it = m_tracks.find(clipName);
             if (it == m_tracks.end())
+            {
                 return 0;
+            }
 
             const auto& track = it->second;
             int fired = 0;
@@ -278,7 +303,9 @@ namespace Spark::Animation
             std::string status = "AnimNotifyManager: ";
             size_t totalNotifies = 0;
             for (const auto& [name, track] : m_tracks)
+            {
                 totalNotifies += track.events.size();
+            }
             status += std::to_string(m_tracks.size()) + " tracks, ";
             status += std::to_string(totalNotifies) + " notifies, ";
             status += std::to_string(m_handlers.size()) + " handlers";

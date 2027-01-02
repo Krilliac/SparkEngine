@@ -18,7 +18,7 @@
  * Thread affinity: the thread that runs NetworkManager::ProcessIncoming (game thread).
  * Ownership: owned by NetworkManager; holds only addresses and counters.
  * Allocation: one hash-map node per tracked source, bounded by MAX_TRACKED_SOURCES.
- * Scalability tier: connection setup only; O(1) per Connect, O(n) only when the table is full.
+ * Scalability tier: connection setup only; O(1) per Connect, O(n) at capacity or on a server heartbeat.
  */
 
 #pragma once
@@ -62,18 +62,20 @@ namespace Spark::Net
         /** @brief Forget every tracked source (server start/stop). */
         void Clear() { m_buckets.clear(); }
 
+        /// Only remove fully replenished budgets. A disconnect must not refund a shared IPv4 bucket.
+        void ForgetRefilledSources(float now);
+
         /** @brief Number of sources currently tracked. */
         [[nodiscard]] size_t TrackedSources() const { return m_buckets.size(); }
 
       private:
         struct Bucket
         {
-            float tokens = 0.0f;
+            double tokens = 0.0;
             float lastRefill = 0.0f;
         };
 
-        [[nodiscard]] float Refilled(const Bucket& bucket, float now) const;
-        void ForgetRefilledSources(float now);
+        [[nodiscard]] double Refilled(const Bucket& bucket, float now) const;
 
         ConnectRateLimit m_limit;
         std::unordered_map<uint32_t, Bucket> m_buckets;

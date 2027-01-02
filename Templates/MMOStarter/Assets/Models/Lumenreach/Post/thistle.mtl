@@ -1,0 +1,42 @@
+newmtl blue
+Kd 0.200000 0.376471 0.654902
+illum 1
+newmtl brass
+Kd 0.772549 0.403922 0.188235
+illum 1
+newmtl coal
+Kd 0.090196 0.054902 0.156863
+illum 1
+newmtl coral
+Kd 0.952941 0.313725 0.321569
+illum 1
+newmtl eye
+Kd 0.988235 1.000000 1.000000
+illum 1
+newmtl ivory
+Kd 1.000000 0.901961 0.690196
+illum 1
+newmtl light
+Kd 1.000000 0.956863 0.552941
+illum 1
+newmtl lilac
+Kd 0.929412 0.588235 1.000000
+illum 1
+newmtl night
+Kd 0.141176 0.098039 0.207843
+illum 1
+newmtl peach
+Kd 1.000000 0.576471 0.396078
+illum 1
+newmtl plum
+Kd 0.380392 0.192157 0.372549
+illum 1
+newmtl russet
+Kd 0.545098 0.219608 0.250980
+illum 1
+newmtl saffron
+Kd 1.000000 0.705882 0.231373
+illum 1
+newmtl violet
+Kd 0.549020 0.305882 0.682353
+illum 1

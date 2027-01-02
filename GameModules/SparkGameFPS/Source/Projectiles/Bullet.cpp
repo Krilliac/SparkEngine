@@ -1,6 +1,6 @@
 #include "Bullet.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 // Bullet.cpp
 #include "Core/FPSAssert.h"
 
@@ -13,6 +13,7 @@ Bullet::Bullet()
     m_damage = 15.0f;
     m_speed = 100.0f;
     m_maxLifeTime = 3.0f;
+    SetDragFactor(0.997f);
 
     // Validate scale values are positive
     XMFLOAT3 scale = {0.05f, 0.05f, 0.2f};

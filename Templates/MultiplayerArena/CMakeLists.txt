@@ -10,7 +10,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(SparkEngine CONFIG REQUIRED)
+find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
 
 set(GAME_SOURCES
     Source/GameModule.cpp
@@ -19,12 +19,6 @@ set(GAME_SOURCES
 
 spark_add_game_module(MultiplayerArena ${GAME_SOURCES})
 target_include_directories(MultiplayerArena PRIVATE "Source")
-
-add_custom_command(TARGET MultiplayerArena POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MultiplayerArena>/Shaders"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MultiplayerArena>/Assets"
-    COMMENT "Creating asset directories"
-)
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Assets")
     add_custom_command(TARGET MultiplayerArena POST_BUILD

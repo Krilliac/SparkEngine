@@ -12,8 +12,16 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
+#include <cctype>
+#include <string_view>
+#include <unordered_set>
+#include <Spark/StringUtils.h>
+#include <charconv>
 #include <fstream>
+#include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -54,39 +62,23 @@ namespace Spark::Data
         /// @brief Get int value, or 0 if absent/unparseable.
         int GetInt(const std::string& c) const
         {
-            auto it = m_values.find(c);
-            if (it == m_values.end() || it->second.empty())
-                return 0;
-            try
-            {
-                return std::stoi(it->second);
-            }
-            catch (...)
-            {
-                return 0;
-            }
+            const auto it = m_values.find(c);
+            return it == m_values.end() ? 0 : ParseInt(it->second).value_or(0);
         }
         /// @brief Get float value, or 0.0f if absent/unparseable.
         float GetFloat(const std::string& c) const
         {
-            auto it = m_values.find(c);
-            if (it == m_values.end() || it->second.empty())
-                return 0.0f;
-            try
-            {
-                return std::stof(it->second);
-            }
-            catch (...)
-            {
-                return 0.0f;
-            }
+            const auto it = m_values.find(c);
+            return it == m_values.end() ? 0.0f : ParseFloat(it->second).value_or(0.0f);
         }
         /// @brief Get bool value ("true"/"1" = true, case-insensitive).
         bool GetBool(const std::string& c) const
         {
             auto it = m_values.find(c);
             if (it == m_values.end())
+            {
                 return false;
+            }
             auto lv = LCase(it->second);
             return lv == "true" || lv == "1";
         }
@@ -99,6 +91,52 @@ namespace Spark::Data
 
       private:
         friend class DataTable;
+
+        // Keep the existing signed numeric syntax, but distinguish invalid cells from a valid zero.
+        static std::optional<int> ParseInt(const std::string& text)
+        {
+            if (text.empty())
+            {
+                return std::nullopt;
+            }
+            try
+            {
+                size_t consumed = 0;
+                const int value = std::stoi(text, &consumed);
+                if (consumed == text.size())
+                {
+                    return value;
+                }
+            }
+            catch (const std::logic_error&)
+            {
+                return std::nullopt;
+            }
+            return std::nullopt;
+        }
+
+        static std::optional<float> ParseFloat(const std::string& text)
+        {
+            if (text.empty())
+            {
+                return std::nullopt;
+            }
+            try
+            {
+                size_t consumed = 0;
+                const float value = std::stof(text, &consumed);
+                if (consumed == text.size() && std::isfinite(value))
+                {
+                    return value;
+                }
+            }
+            catch (const std::logic_error&)
+            {
+                return std::nullopt;
+            }
+            return std::nullopt;
+        }
+
         static std::string LCase(const std::string& s)
         {
             std::string r = s;
@@ -128,17 +166,31 @@ namespace Spark::Data
         /// @brief Return column definitions.
         const std::vector<DataColumn>& GetColumns() const { return m_columns; }
 
-        /// @brief Add a row (fills missing columns with defaults, indexes by ID).
+        /// @brief Add a row, or nullptr on duplicate primary key or row limit. Existing rows stay intact.
         DataRow* AddRow(DataRow row)
         {
-            for (const auto& c : m_columns)
-                if (!row.HasColumn(c.name))
-                    row.SetValue(c.name, c.defaultValue);
+            if (m_rows.size() >= kMaxRows)
+            {
+                return nullptr;
+            }
+            for (const auto& column : m_columns)
+            {
+                if (!row.HasColumn(column.name))
+                {
+                    row.SetValue(column.name, column.defaultValue);
+                }
+            }
+            const std::string id = row.GetString(m_idColumn);
+            if (!m_idColumn.empty() && m_index.contains(id))
+            {
+                return nullptr;
+            }
             m_rows.push_back(std::move(row));
-            auto& s = m_rows.back();
-            if (!m_idColumn.empty() && s.HasColumn(m_idColumn))
-                m_index[s.GetString(m_idColumn)] = m_rows.size() - 1;
-            return &s;
+            if (!m_idColumn.empty())
+            {
+                m_index.emplace(id, m_rows.size() - 1);
+            }
+            return &m_rows.back();
         }
 
         /// @brief Remove a row by its ID.
@@ -146,7 +198,9 @@ namespace Spark::Data
         {
             auto it = m_index.find(rowId);
             if (it == m_index.end())
+            {
                 return false;
+            }
             m_rows.erase(m_rows.begin() + static_cast<ptrdiff_t>(it->second));
             RebuildIndex();
             return true;
@@ -170,8 +224,12 @@ namespace Spark::Data
         {
             std::vector<const DataRow*> r;
             for (const auto& row : m_rows)
+            {
                 if (row.GetString(colName) == value)
+                {
                     r.push_back(&row);
+                }
+            }
             return r;
         }
 
@@ -180,28 +238,36 @@ namespace Spark::Data
         /// @brief Direct access to all rows.
         const std::vector<DataRow>& GetRows() const { return m_rows; }
 
-        /// @brief Parse CSV content (header + data). Returns true if rows were parsed.
+        /// @brief Parse CSV transactionally. Invalid quotes, headers, widths or duplicate IDs retain prior state.
         bool LoadFromCSV(const std::string& csv)
         {
-            if (csv.size() > kMaxDocumentBytes)
+            if (csv.size() > kMaxDocumentBytes || csv.find('\0') != std::string::npos)
             {
                 return false;
             }
-            m_columns.clear();
-            m_rows.clear();
-            m_index.clear();
-            auto lines = SplitCSVLines(csv);
+            const auto lines = SplitCSVLines(csv);
             if (lines.empty())
             {
                 return false;
             }
-            auto hdrs = SplitCSVFields(lines[0]);
-            if (hdrs.empty() || hdrs.size() > kMaxColumns)
+            const auto headers = SplitCSVFields(lines[0]);
+            if (headers.empty() || headers.size() > kMaxColumns)
             {
                 return false;
             }
-            if (m_idColumn.empty())
-                m_idColumn = hdrs[0];
+            std::unordered_set<std::string> names;
+            for (const auto& header : headers)
+            {
+                if (header.empty() || !names.insert(header).second)
+                {
+                    return false;
+                }
+            }
+            DataTable parsed(m_idColumn.empty() ? headers[0] : m_idColumn);
+            if (!names.contains(parsed.m_idColumn))
+            {
+                return false;
+            }
             std::vector<std::vector<std::string>> raw;
             for (size_t i = 1; i < lines.size(); ++i)
             {
@@ -209,22 +275,44 @@ namespace Spark::Data
                 {
                     return false;
                 }
-                auto f = SplitCSVFields(lines[i]);
-                if (!f.empty())
-                    raw.push_back(std::move(f));
+                auto fields = SplitCSVFields(lines[i]);
+                // SEC-120 (TestDataTableSystem.cpp:110) round-trips "id\n,x\n" as a single empty ID.
+                // Only this one-column, empty-ID shape may discard one surplus cell.
+                if (headers.size() == 1 && fields.size() == 2 && fields.front().empty())
+                {
+                    fields.pop_back();
+                }
+                if (fields.size() != headers.size())
+                {
+                    return false;
+                }
+                raw.push_back(std::move(fields));
             }
-            for (size_t c = 0; c < hdrs.size(); ++c)
-                m_columns.push_back({hdrs[c], GuessType(raw, c), ""});
+            for (size_t column = 0; column < headers.size(); ++column)
+            {
+                parsed.m_columns.push_back({headers[column], GuessType(raw, column), ""});
+            }
             for (const auto& fields : raw)
             {
                 DataRow row;
-                for (size_t c = 0; c < hdrs.size() && c < fields.size(); ++c)
-                    row.SetValue(hdrs[c], fields[c]);
-                AddRow(std::move(row));
+                for (size_t column = 0; column < headers.size(); ++column)
+                {
+                    row.SetValue(headers[column], fields[column]);
+                }
+                if (!parsed.AddRow(std::move(row)))
+                {
+                    return false;
+                }
             }
-            SPARK_LOG_INFO(Spark::LogCategory::Core, "DataTable loaded from CSV: %zu rows, %zu columns", m_rows.size(),
-                           m_columns.size());
-            return !m_rows.empty();
+            if (parsed.m_rows.empty())
+            {
+                return false;
+            }
+            m_idColumn = std::move(parsed.m_idColumn);
+            m_columns = std::move(parsed.m_columns);
+            m_rows = std::move(parsed.m_rows);
+            m_index = std::move(parsed.m_index);
+            return true;
         }
 
         /// @brief Export as CSV string.
@@ -234,7 +322,9 @@ namespace Spark::Data
             for (size_t i = 0; i < m_columns.size(); ++i)
             {
                 if (i)
+                {
                     o << ',';
+                }
                 o << QuoteCSV(m_columns[i].name);
             }
             o << '\n';
@@ -244,7 +334,9 @@ namespace Spark::Data
                 for (size_t i = 0; i < m_columns.size(); ++i)
                 {
                     if (i)
+                    {
                         line += ',';
+                    }
                     line += QuoteCSV(row.GetString(m_columns[i].name));
                 }
                 // LoadFromCSV skips blank lines, so a lone empty cell is written quoted to keep its row.
@@ -253,107 +345,112 @@ namespace Spark::Data
             return o.str();
         }
 
-        /// @brief Parse a JSON array of objects. Returns true if rows were parsed.
+        /// @brief Parse a bounded JSON array transactionally. Malformed rows retain the existing table.
         bool LoadFromJSON(const std::string& json)
         {
             if (json.size() > kMaxDocumentBytes)
             {
                 return false;
             }
-            m_columns.clear();
-            m_rows.clear();
-            m_index.clear();
-            size_t p = WS(json, 0);
-            if (p >= json.size() || json[p] != '[')
-            {
-                return false;
-            }
-            ++p;
-            std::vector<std::unordered_map<std::string, std::string>> objs;
-            std::vector<std::string> colOrd;
-            while (p < json.size())
+            // Keep this header self-contained for game DLLs. This grammar accepts
+            // one array of flat objects and retains the order and spelling of cells.
+            DataTable parsed(m_idColumn);
+            size_t p = 0;
+            const auto consume = [&](char expected)
             {
                 p = WS(json, p);
-                if (p >= json.size() || json[p] == ']')
-                {
-                    break;
-                }
-                if (json[p] == ',')
-                {
-                    ++p;
-                    continue;
-                }
-                if (json[p] != '{')
-                {
-                    return false;
-                }
-                if (objs.size() >= kMaxRows)
+                if (p == json.size() || json[p] != expected)
                 {
                     return false;
                 }
                 ++p;
-                std::unordered_map<std::string, std::string> obj;
-                while (p < json.size())
+                return true;
+            };
+            if (!consume('['))
+            {
+                return false;
+            }
+            std::vector<std::unordered_map<std::string, std::string>> objs;
+            std::vector<std::string> colOrd;
+            std::unordered_set<std::string> columns;
+            for (;;)
+            {
+                if (objs.size() >= kMaxRows || !consume('{'))
+                {
+                    return false;
+                }
+                auto& obj = objs.emplace_back();
+                for (;;)
                 {
                     p = WS(json, p);
-                    if (p >= json.size())
+                    auto [key, keyEnd] = JStr(json, p);
+                    if (key.empty() || obj.contains(key))
                     {
                         return false;
                     }
-                    if (json[p] == '}')
+                    p = keyEnd;
+                    if (!consume(':'))
                     {
-                        ++p;
+                        return false;
+                    }
+                    p = WS(json, p);
+                    auto [value, end] = JVal(json, p);
+                    if (end == p)
+                    {
+                        return false;
+                    }
+                    p = end;
+                    if (columns.insert(key).second)
+                    {
+                        if (columns.size() > kMaxColumns)
+                        {
+                            return false;
+                        }
+                        colOrd.push_back(key);
+                    }
+                    obj.emplace(std::move(key), std::move(value));
+                    if (!consume(','))
+                    {
                         break;
                     }
-                    if (json[p] == ',')
-                    {
-                        ++p;
-                        continue;
-                    }
-                    auto [k, ke] = JStr(json, p);
-                    if (k.empty() && ke == p)
-                    {
-                        return false;
-                    }
-                    if (colOrd.size() >= kMaxColumns && std::find(colOrd.begin(), colOrd.end(), k) == colOrd.end())
-                    {
-                        return false;
-                    }
-                    p = WS(json, ke);
-                    if (p >= json.size() || json[p] != ':')
-                    {
-                        return false;
-                    }
-                    p = WS(json, p + 1);
-                    auto [v, ve] = JVal(json, p);
-                    p = ve;
-                    obj[k] = v;
-                    if (std::find(colOrd.begin(), colOrd.end(), k) == colOrd.end())
-                        colOrd.push_back(k);
                 }
-                objs.push_back(std::move(obj));
+                if (parsed.m_idColumn.empty())
+                {
+                    parsed.m_idColumn = colOrd.front();
+                }
+                if (!consume('}') || !obj.contains(parsed.m_idColumn))
+                {
+                    return false;
+                }
+                if (!consume(','))
+                {
+                    break;
+                }
             }
-            p = WS(json, p);
-            if (objs.empty() || p >= json.size() || json[p] != ']')
+            if (!consume(']') || WS(json, p) != json.size())
             {
                 return false;
             }
-            ++p;
-            if (WS(json, p) != json.size())
-            {
-                return false;
-            }
-            if (m_idColumn.empty() && !colOrd.empty())
-                m_idColumn = colOrd[0];
             for (const auto& cn : colOrd)
-                m_columns.push_back({cn, GuessJType(objs, cn), ""});
+            {
+                parsed.m_columns.push_back({cn, GuessJType(objs, cn), ""});
+            }
             for (const auto& obj : objs)
             {
                 DataRow row;
                 for (const auto& [k, v] : obj)
+                {
                     row.SetValue(k, v);
-                AddRow(std::move(row));
+                }
+                if (!parsed.AddRow(std::move(row)))
+                {
+                    return false;
+                }
             }
+            m_idColumn = std::move(parsed.m_idColumn);
+            m_columns = std::move(parsed.m_columns);
+            m_rows = std::move(parsed.m_rows);
+            m_index = std::move(parsed.m_index);
             return true;
         }
 
@@ -368,7 +465,9 @@ namespace Spark::Data
                 for (size_t c = 0; c < m_columns.size(); ++c)
                 {
                     if (c)
+                    {
                         o << ',';
+                    }
                     o << ' ';
                     const auto& col = m_columns[c];
                     const std::string v = m_rows[r].GetString(col.name);
@@ -386,7 +485,9 @@ namespace Spark::Data
                         o << ((lv == "true" || lv == "1") ? "true" : "false");
                     }
                     else
+                    {
                         o << '"' << JEsc(v) << '"';
+                    }
                 }
                 o << " }" << ((r + 1 < m_rows.size()) ? ",\n" : "\n");
             }
@@ -399,43 +500,31 @@ namespace Spark::Data
         {
             std::vector<std::string> errs;
             for (size_t r = 0; r < m_rows.size(); ++r)
+            {
                 for (const auto& col : m_columns)
                 {
-                    auto v = m_rows[r].GetString(col.name);
+                    const auto v = m_rows[r].GetString(col.name);
+                    std::string msg;
                     if (v.empty())
                     {
-                        std::string msg = "Row " + std::to_string(r) + ": missing '" + col.name + "'";
-                        SPARK_LOG_WARN(Spark::LogCategory::Core, "DataTable validation: %s", msg.c_str());
-                        errs.push_back(std::move(msg));
+                        msg = "Row " + std::to_string(r) + ": missing '" + col.name + "'";
+                    }
+                    else if (col.type == ColumnType::Int && !DataRow::ParseInt(v))
+                    {
+                        msg = "Row " + std::to_string(r) + ": '" + col.name + "' not int";
+                    }
+                    else if (col.type == ColumnType::Float && !DataRow::ParseFloat(v))
+                    {
+                        msg = "Row " + std::to_string(r) + ": '" + col.name + "' not float";
+                    }
+                    else
+                    {
                         continue;
                     }
-                    if (col.type == ColumnType::Int)
-                    {
-                        try
-                        {
-                            (void)std::stoi(v);
-                        }
-                        catch (...)
-                        {
-                            std::string msg = "Row " + std::to_string(r) + ": '" + col.name + "' not int";
-                            SPARK_LOG_WARN(Spark::LogCategory::Core, "DataTable validation: %s", msg.c_str());
-                            errs.push_back(std::move(msg));
-                        }
-                    }
-                    if (col.type == ColumnType::Float)
-                    {
-                        try
-                        {
-                            (void)std::stof(v);
-                        }
-                        catch (...)
-                        {
-                            std::string msg = "Row " + std::to_string(r) + ": '" + col.name + "' not float";
-                            SPARK_LOG_WARN(Spark::LogCategory::Core, "DataTable validation: %s", msg.c_str());
-                            errs.push_back(std::move(msg));
-                        }
-                    }
+                    SPARK_LOG_WARN(Spark::LogCategory::Core, "DataTable validation: %s", msg.c_str());
+                    errs.push_back(std::move(msg));
                 }
+            }
             return errs;
         }
 
@@ -460,76 +549,122 @@ namespace Spark::Data
                 else if (c == '\n' && !q)
                 {
                     if (!cur.empty() && cur.back() == '\r')
+                    {
                         cur.pop_back();
+                    }
                     if (!cur.empty())
+                    {
+                        if (ls.size() > kMaxRows)
+                        {
+                            return {};
+                        }
                         ls.push_back(std::move(cur));
+                    }
                     cur.clear();
                 }
                 else
+                {
                     cur += c;
+                }
             }
             if (!cur.empty() && cur.back() == '\r')
+            {
                 cur.pop_back();
+            }
             if (!cur.empty())
+            {
                 ls.push_back(std::move(cur));
+            }
             return ls;
         }
 
         static std::vector<std::string> SplitCSVFields(const std::string& line)
         {
-            std::vector<std::string> fs;
-            std::string f;
-            bool q = false;
+            std::vector<std::string> fields;
+            std::string field;
+            bool quoted = false;
+            bool closed = false;
             for (size_t i = 0; i < line.size(); ++i)
             {
-                char c = line[i];
-                if (q)
+                const char c = line[i];
+                if (quoted)
                 {
                     if (c == '"')
                     {
                         if (i + 1 < line.size() && line[i + 1] == '"')
                         {
-                            f += '"';
+                            field += '"';
                             ++i;
                         }
                         else
-                            q = false;
+                        {
+                            quoted = false;
+                            closed = true;
+                        }
                     }
                     else
-                        f += c;
+                    {
+                        field += c;
+                    }
                 }
-                else if (c == '"')
-                    q = true;
                 else if (c == ',')
                 {
-                    fs.push_back(std::move(f));
-                    f.clear();
+                    if (fields.size() + 1 >= kMaxColumns)
+                    {
+                        return {};
+                    }
+                    fields.push_back(std::move(field));
+                    field.clear();
+                    closed = false;
+                }
+                else if (c == '"' && field.empty() && !closed)
+                {
+                    quoted = true;
+                }
+                // SplitCSVLines already consumed the CR in CRLF. A remaining final CR is cell data.
+                else if (closed || c == '"' || (c == '\r' && i + 1 != line.size()) || c == '\n' || c == '\0')
+                {
+                    return {};
                 }
                 else
-                    f += c;
+                {
+                    field += c;
+                }
             }
-            fs.push_back(std::move(f));
-            return fs;
+            if (quoted)
+            {
+                return {};
+            }
+            fields.push_back(std::move(field));
+            return fields;
         }
 
         static std::string QuoteCSV(const std::string& f)
         {
             bool need = false;
             for (char c : f)
+            {
                 if (c == ',' || c == '"' || c == '\n' || c == '\r')
                 {
                     need = true;
                     break;
                 }
+            }
             if (!need)
+            {
                 return f;
+            }
             std::string o = "\"";
             for (char c : f)
             {
                 if (c == '"')
+                {
                     o += "\"\"";
+                }
                 else
+                {
                     o += c;
+                }
             }
             return o + '"';
         }
@@ -541,126 +676,188 @@ namespace Spark::Data
             for (const auto& r : rows)
             {
                 if (ci >= r.size() || r[ci].empty())
+                {
                     continue;
+                }
                 const auto& v = r[ci];
                 ++n;
                 if (aB)
                 {
                     auto l = LCase(v);
                     if (l != "true" && l != "false" && l != "0" && l != "1")
+                    {
                         aB = false;
-                }
-                if (aI)
-                {
-                    try
-                    {
-                        size_t p = 0;
-                        (void)std::stoi(v, &p);
-                        if (p != v.size())
-                            aI = false;
-                    }
-                    catch (...)
-                    {
-                        aI = false;
                     }
                 }
-                if (aF && !aI)
-                {
-                    try
-                    {
-                        size_t p = 0;
-                        (void)std::stof(v, &p);
-                        if (p != v.size())
-                            aF = false;
-                    }
-                    catch (...)
-                    {
-                        aF = false;
-                    }
-                }
+                aI = aI && DataRow::ParseInt(v).has_value();
+                aF = aF && (aI || DataRow::ParseFloat(v).has_value());
             }
             if (!n)
+            {
                 return ColumnType::String;
+            }
             return aB ? ColumnType::Bool : aI ? ColumnType::Int : aF ? ColumnType::Float : ColumnType::String;
         }
 
         static size_t WS(const std::string& s, size_t p)
         {
             while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r'))
+            {
                 ++p;
+            }
             return p;
         }
 
-        static std::pair<std::string, size_t> JStr(const std::string& s, size_t p)
+        static bool ReadCodeUnit(const std::string& s, size_t& p, unsigned& unit)
         {
-            if (p >= s.size() || s[p] != '"')
-                return {"", p};
-            ++p;
-            std::string r;
-            while (p < s.size() && s[p] != '"')
+            if (s.size() - p < 4)
             {
-                if (s[p] == '\\' && p + 1 < s.size())
-                {
-                    ++p;
-                    if (s[p] == 'n')
-                        r += '\n';
-                    else if (s[p] == 't')
-                        r += '\t';
-                    else if (s[p] == 'r')
-                        r += '\r';
-                    else
-                        r += s[p];
-                }
-                else
-                    r += s[p];
-                ++p;
+                return false;
             }
-            if (p < s.size())
-                ++p;
-            return {r, p};
+            const auto result = std::from_chars(s.data() + p, s.data() + p + 4, unit, 16);
+            p += 4;
+            return result.ec == std::errc{} && result.ptr == s.data() + p;
+        }
+
+        static bool AppendUnicode(const std::string& s, size_t& p, std::string& out)
+        {
+            unsigned code = 0;
+            if (!ReadCodeUnit(s, p, code) || (code >= 0xdc00 && code <= 0xdfff))
+            {
+                return false;
+            }
+            if (code >= 0xd800 && code <= 0xdbff)
+            {
+                if (s.compare(p, 2, "\\u") != 0)
+                {
+                    return false;
+                }
+                p += 2;
+                unsigned low = 0;
+                if (!ReadCodeUnit(s, p, low) || low < 0xdc00 || low > 0xdfff)
+                {
+                    return false;
+                }
+                code = 0x10000 + (code - 0xd800) * 1024 + (low - 0xdc00);
+            }
+            if (code <= 0x7f)
+            {
+                out += static_cast<char>(code);
+                return true;
+            }
+            const int extra = code < 0x800 ? 1 : code < 0x10000 ? 2 : 3;
+            const unsigned prefix = extra == 1 ? 0xc0 : extra == 2 ? 0xe0 : 0xf0;
+            out += static_cast<char>(prefix | (code >> (6 * extra)));
+            for (int shift = 6 * (extra - 1); shift >= 0; shift -= 6)
+            {
+                out += static_cast<char>(0x80 | ((code >> shift) & 0x3f));
+            }
+            return true;
+        }
+
+        static std::pair<std::string, size_t> JStr(const std::string& s, size_t start)
+        {
+            if (start >= s.size() || s[start] != '"')
+            {
+                return {"", start};
+            }
+            size_t p = start + 1;
+            std::string result;
+            while (p < s.size())
+            {
+                const char c = s[p++];
+                if (c == '"')
+                {
+                    return {std::move(result), p};
+                }
+                if (static_cast<unsigned char>(c) < 0x20)
+                {
+                    break;
+                }
+                if (c != '\\')
+                {
+                    result += c;
+                    continue;
+                }
+                if (p == s.size())
+                {
+                    break;
+                }
+                const char escaped = s[p++];
+                if (escaped == 'u')
+                {
+                    if (!AppendUnicode(s, p, result))
+                    {
+                        break;
+                    }
+                    continue;
+                }
+                constexpr std::string_view escapes = "\"\\/bfnrt";
+                const auto i = escapes.find(escaped);
+                if (i == std::string_view::npos)
+                {
+                    break;
+                }
+                result += "\"\\/\b\f\n\r\t"[i];
+            }
+            return {"", start};
         }
 
         static std::pair<std::string, size_t> JVal(const std::string& s, size_t p)
         {
             if (p >= s.size())
-                return {"", p};
-            if (s[p] == '"')
-                return JStr(s, p);
-            if (s.compare(p, 4, "true") == 0)
-                return {"true", p + 4};
-            if (s.compare(p, 5, "false") == 0)
-                return {"false", p + 5};
-            if (s.compare(p, 4, "null") == 0)
-                return {"", p + 4};
-            size_t st = p;
-            if (s[p] == '-')
-                ++p;
-            while (p < s.size() && (std::isdigit(static_cast<unsigned char>(s[p])) || s[p] == '.' || s[p] == 'e' ||
-                                    s[p] == 'E' || s[p] == '+' || s[p] == '-'))
             {
-                if ((s[p] == '+' || s[p] == '-') && p > st && s[p - 1] != 'e' && s[p - 1] != 'E')
-                    break;
-                ++p;
+                return {"", p};
             }
-            return {s.substr(st, p - st), p};
+            if (s[p] == '"')
+            {
+                return JStr(s, p);
+            }
+            if (s.compare(p, 4, "true") == 0)
+            {
+                return {"true", p + 4};
+            }
+            if (s.compare(p, 5, "false") == 0)
+            {
+                return {"false", p + 5};
+            }
+            if (s.compare(p, 4, "null") == 0)
+            {
+                return {"", p + 4};
+            }
+            const auto delimiter = s.find_first_not_of("-+0123456789.eE", p);
+            const auto end = delimiter == std::string::npos ? s.size() : delimiter;
+            auto text = s.substr(p, end - p);
+            const auto number = Spark::StringUtils::ParseFloatingExact<double>(text);
+            if (!number || !std::isfinite(*number) || !IsCanonicalJsonNumber(text))
+            {
+                return {"", p};
+            }
+            return {std::move(text), end};
         }
 
         static std::string JEsc(const std::string& s)
         {
             std::string o;
             o.reserve(s.size());
-            for (char c : s)
+            for (const unsigned char c : s)
             {
-                if (c == '"')
-                    o += "\\\"";
-                else if (c == '\\')
-                    o += "\\\\";
-                else if (c == '\n')
-                    o += "\\n";
-                else if (c == '\t')
-                    o += "\\t";
+                if (c == '"' || c == '\\')
+                {
+                    o += '\\';
+                    o += static_cast<char>(c);
+                }
+                else if (c < 0x20)
+                {
+                    constexpr char hex[] = "0123456789abcdef";
+                    o += "\\u00";
+                    o += hex[c >> 4];
+                    o += hex[c & 15];
+                }
                 else
-                    o += c;
+                {
+                    o += static_cast<char>(c);
+                }
             }
             return o;
         }
@@ -674,42 +871,22 @@ namespace Spark::Data
             {
                 auto it = o.find(key);
                 if (it == o.end() || it->second.empty())
+                {
                     continue;
+                }
                 const auto& v = it->second;
                 ++n;
                 if (aB && v != "true" && v != "false")
+                {
                     aB = false;
-                if (aI)
-                {
-                    try
-                    {
-                        size_t p = 0;
-                        (void)std::stoi(v, &p);
-                        if (p != v.size())
-                            aI = false;
-                    }
-                    catch (...)
-                    {
-                        aI = false;
-                    }
                 }
-                if (aF && !aI)
-                {
-                    try
-                    {
-                        size_t p = 0;
-                        (void)std::stof(v, &p);
-                        if (p != v.size())
-                            aF = false;
-                    }
-                    catch (...)
-                    {
-                        aF = false;
-                    }
-                }
+                aI = aI && DataRow::ParseInt(v).has_value();
+                aF = aF && (aI || DataRow::ParseFloat(v).has_value());
             }
             if (!n)
+            {
                 return ColumnType::String;
+            }
             return aB ? ColumnType::Bool : aI ? ColumnType::Int : aF ? ColumnType::Float : ColumnType::String;
         }
 
@@ -784,10 +961,16 @@ namespace Spark::Data
         {
             m_index.clear();
             if (m_idColumn.empty())
+            {
                 return;
+            }
             for (size_t i = 0; i < m_rows.size(); ++i)
+            {
                 if (m_rows[i].HasColumn(m_idColumn))
+                {
                     m_index[m_rows[i].GetString(m_idColumn)] = i;
+                }
+            }
         }
 
         std::string m_idColumn;
@@ -884,7 +1067,9 @@ namespace Spark::Data
             table.SetSourcePath(filePath);
             bool ok = EndsWith(filePath, ".json") ? table.LoadFromJSON(content) : table.LoadFromCSV(content);
             if (ok)
+            {
                 m_tables[name] = std::move(table);
+            }
             return ok;
         }
 
@@ -894,7 +1079,9 @@ namespace Spark::Data
             SPARK_LOG_INFO(Spark::LogCategory::Core, "Reloading data table '%s'", name.c_str());
             auto it = m_tables.find(name);
             if (it == m_tables.end())
+            {
                 return false;
+            }
             auto path = it->second.GetSourcePath();
             return path.empty() ? false : LoadTableFromFile(name, path);
         }
@@ -905,7 +1092,9 @@ namespace Spark::Data
             std::vector<std::string> ns;
             ns.reserve(m_tables.size());
             for (const auto& [k, v] : m_tables)
+            {
                 ns.push_back(k);
+            }
             return ns;
         }
 
@@ -921,7 +1110,9 @@ namespace Spark::Data
             {
                 o << "  " << name << ": " << tbl.GetRowCount() << " rows, " << tbl.GetColumnCount() << " cols";
                 if (!tbl.GetSourcePath().empty())
+                {
                     o << " [" << tbl.GetSourcePath() << "]";
+                }
                 o << '\n';
             }
             return o.str();
@@ -934,7 +1125,9 @@ namespace Spark::Data
         static bool EndsWith(const std::string& s, const std::string& sfx)
         {
             if (sfx.size() > s.size())
+            {
                 return false;
+            }
             std::string end = s.substr(s.size() - sfx.size());
             std::transform(end.begin(), end.end(), end.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

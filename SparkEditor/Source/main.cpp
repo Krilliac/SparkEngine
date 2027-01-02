@@ -29,6 +29,7 @@
 #include <atomic>
 #include <cstdint>
 #include <system_error>
+#include <string_view>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -100,7 +101,9 @@ static bool WriteSmokeResult(const std::string& path, const char* status, bool p
                              const std::string& graphicsBackend = "unknown")
 {
     if (path.empty())
+    {
         return true;
+    }
     const std::filesystem::path destination = std::filesystem::u8path(path.begin(), path.end());
     if (destination.empty() || destination.filename().empty())
     {
@@ -258,6 +261,8 @@ int main(int argc, char* argv[])
     std::string projectPathArg;
     std::string startupTheme;
     std::string startupPanel;
+    std::string renderTake;
+    bool renderGif = false;
     std::string saveScenePath;   // --save-scene <path>: save seeded World then exit (D2 acceptance)
     std::string openScenePath;   // --open-scene <path>: boot directly into a scene, skipping the project browser
     std::string smokeResultPath; // --smoke-result <path>: structured CI executable-smoke result
@@ -267,6 +272,19 @@ int main(int argc, char* argv[])
     // Check command line arguments
     for (int i = 1; i < argc; i++)
     {
+        // Never consume the next command as an argument. A swallowed render flag
+        // could otherwise let --save-scene overwrite a file instead of rejecting the run.
+        const std::string_view option(argv[i]);
+        const bool needsValue = option == "--project" || option == "--open-scene" || option == "--save-scene" ||
+                                option == "--render-gif" || option == "--render-mp4" || option == "--open-panel" ||
+                                option == "--smoke-result" || option == "--test-frames" || option == "--theme" ||
+                                option == "--collab-port" || option == "--collab-name" ||
+                                option == "--editor-plugin-dir";
+        if (needsValue && (i + 1 >= argc || !argv[i + 1][0] || std::string_view(argv[i + 1]).starts_with("--")))
+        {
+            WriteCommandOutput(std::format("Missing value for {}.\n", option));
+            return 2;
+        }
         if (strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-v") == 0)
         {
             showVersion = true;
@@ -313,6 +331,15 @@ int main(int argc, char* argv[])
         {
             startupTheme = argv[++i];
         }
+        else if (strcmp(argv[i], "--render-mp4") == 0 || strcmp(argv[i], "--render-gif") == 0)
+        {
+            if (!renderTake.empty() || i + 1 >= argc || !argv[i + 1][0])
+            {
+                return EXIT_FAILURE;
+            }
+            renderGif = strcmp(argv[i], "--render-gif") == 0;
+            renderTake = argv[++i];
+        }
         else if (strcmp(argv[i], "--open-panel") == 0 && i + 1 < argc)
         {
             startupPanel = argv[++i];
@@ -329,6 +356,15 @@ int main(int argc, char* argv[])
         {
             smokeResultPath = argv[++i];
         }
+    }
+
+    // Reject incompatible modes before opening a project or writing a scene.
+    if (!renderTake.empty() && (showVersion || collabServerMode || projectPathArg.empty() || !saveScenePath.empty() ||
+                                !startupPanel.empty() || !smokeResultPath.empty()))
+    {
+        WriteCommandOutput("Use --project with one render mode, optionally with --open-scene. "
+                           "Run other editor commands separately.\n");
+        return EXIT_FAILURE;
     }
 
     // Version introspection must work in staged packages and on machines without a display or GPU,
@@ -349,6 +385,12 @@ int main(int argc, char* argv[])
     if (!openScenePath.empty())
     {
         testMode = true;
+    }
+
+    // Keep stdout inherited so batch render failures reach the invoking process.
+    if (!renderTake.empty())
+    {
+        showDebugConsole = false;
     }
 
     // Headless collab server mode — no GUI, just networking
@@ -458,7 +500,9 @@ int main(int argc, char* argv[])
             std::string smokeResultError;
             if (!WriteSmokeResult(smokeResultPath, "initialize-failed", false, -1, smokeResultError) &&
                 !smokeResultPath.empty())
+            {
                 std::cerr << "Failed to publish SparkEditor smoke result: " << smokeResultError << std::endl;
+            }
             if (waitForConsoleOnExit)
             {
                 std::cout << "Press Enter to exit..." << std::endl;
@@ -481,7 +525,9 @@ int main(int argc, char* argv[])
             std::string smokeResultError;
             if (!WriteSmokeResult(smokeResultPath, "project-load-failed", false, -1, smokeResultError, renderedFrames,
                                   presentFailures, graphicsBackend))
+            {
                 console.LogError("Failed to publish SparkEditor smoke result: " + smokeResultError);
+            }
             console.Shutdown();
             return -1;
         }
@@ -574,10 +620,21 @@ int main(int argc, char* argv[])
                 std::string smokeResultError;
                 if (!WriteSmokeResult(smokeResultPath, "scene-open-failed", smokeProjectLoaded, -1, smokeResultError) &&
                     !smokeResultPath.empty())
+                {
                     console.LogError("Failed to publish SparkEditor smoke result: " + smokeResultError);
+                }
                 console.Shutdown();
                 return -1;
             }
+        }
+
+        if (!renderTake.empty() &&
+            (!smokeProjectLoaded || !app->GetUI() || !app->GetUI()->QueueTakeRender(renderTake, renderGif)))
+        {
+            WriteCommandOutput(
+                "Take export requires a loaded project scene and one take name without the .sparkseq extension.\n");
+            app->Shutdown();
+            return EXIT_FAILURE;
         }
 
         if (showDebugConsole)
@@ -589,6 +646,13 @@ int main(int argc, char* argv[])
         console.LogInfo("Starting SparkEditor main loop...");
         // Run the editor
         int result = app->Run();
+        if (!renderTake.empty() && (!app->GetUI() || !app->GetUI()->TakeRenderSucceeded()))
+        {
+            const auto error = app->GetUI() ? app->GetUI()->TakeRenderError() : std::string{};
+            WriteCommandOutput("Take export failed: " +
+                               (error.empty() ? std::string("Editor exited before capture finished.") : error) + "\n");
+            result = EXIT_FAILURE;
+        }
 
         console.LogInfo("SparkEditor main loop ended with result: " + std::to_string(result));
 
@@ -608,6 +672,13 @@ int main(int argc, char* argv[])
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "SparkEditor shutdown complete");
         console.LogSuccess("SparkEditor application shutdown complete");
         std::string smokeResultError;
+        // A clean event-loop exit alone cannot prove presentation on an occluded desktop.
+        const uint64_t requiredFrames = testFrameLimit > 0 ? static_cast<uint64_t>(testFrameLimit) : 1;
+        if (!smokeResultPath.empty() && result == 0 && (renderedFrames < requiredFrames || presentFailures != 0))
+        {
+            console.LogError("SparkEditor smoke failed to present the requested frames");
+            result = 4;
+        }
         if (!WriteSmokeResult(smokeResultPath, result == 0 ? "passed" : "run-failed", smokeProjectLoaded, result,
                               smokeResultError, renderedFrames, presentFailures, graphicsBackend) &&
             !smokeResultPath.empty())

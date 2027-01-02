@@ -222,6 +222,10 @@ namespace Terrafront
         /// TFServerSim::CleanupPlayerSession's other ClearPlayer calls).
         void ClearPlayer(PlayerId player);
 
+        /// Module unload hygiene: clear all per-player counters and audit history
+        /// so reloading TERRAFRONT in the same process starts from a clean slate.
+        void Reset();
+
         const std::unordered_map<PlayerId, TFViolationStats>& Stats() const { return m_stats; }
 
       private:

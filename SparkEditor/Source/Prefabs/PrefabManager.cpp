@@ -6,7 +6,10 @@
  */
 
 #include "PrefabManager.h"
-#include "../SceneSystem/SceneComponentCodec.h"
+#include "PrefabComponentFields.h"
+#include "PrefabProjectFiles.h"
+#include "PrefabTextFormat.h"
+#include <iterator>
 #include "Utils/SaveFileDurability.h"
 #include "Utils/ContainerUtils.h"
 #include "Utils/LogMacros.h"
@@ -33,17 +36,6 @@ namespace SparkEditor
         {
             const std::u8string utf8 = path.u8string();
             return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
-        }
-
-        /// One file-name segment: the same rule EditorLayoutManager applies to layout names.
-        bool IsSafePrefabFileName(const std::string& name)
-        {
-            if (name.empty() || name == "." || name == "..")
-            {
-                return false;
-            }
-            return std::none_of(name.begin(), name.end(),
-                                [](unsigned char c) { return c < 0x20 || c == '/' || c == '\\' || c == ':'; });
         }
 
         /// Bytes PrefabAsset::TryLoad would read from @p path: 0 for a missing file, a symbolic
@@ -76,6 +68,10 @@ namespace SparkEditor
     PrefabAsset* PrefabManager::CreatePrefabFromEntity(uint64_t entityId, const std::string& prefabName)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
+        if (prefabName.empty() || (m_scene && !HasValidParentChain(*m_scene, static_cast<ObjectID>(entityId))))
+        {
+            return nullptr;
+        }
         PrefabAsset prefab(prefabName);
 
         // Query the scene for the entity's transform and components
@@ -98,7 +94,18 @@ namespace SparkEditor
                 for (auto* comp : comps)
                 {
                     SerializedComponent sc;
-                    sc.typeName = std::to_string(static_cast<uint32_t>(comp->type));
+                    const char* typeName = SceneComponentTypeName(comp->type);
+                    PrefabComponentFields payload;
+                    std::string error;
+                    if (!typeName || !EncodeSceneComponentPayload(*comp, payload, error))
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Cannot encode prefab component: %s",
+                                        error.c_str());
+                        return nullptr;
+                    }
+                    sc.typeName = typeName;
+                    sc.properties = std::move(payload.fields);
+                    sc.properties["schema"] = static_cast<int>(SCENE_COMPONENT_SCHEMA_VERSION);
                     sc.properties["enabled"] = comp->enabled;
                     prefab.AddComponent(sc);
                 }
@@ -121,6 +128,11 @@ namespace SparkEditor
             prefab.AddComponent(transform);
         }
 
+        std::string validationError;
+        if (!PrefabTextFormat::Validate(prefabName, prefab.GetComponents(), validationError))
+        {
+            return nullptr;
+        }
         m_prefabs[prefabName] = std::move(prefab);
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Created prefab from entity %" PRIu64 ": '%s'", entityId,
                        prefabName.c_str());
@@ -130,6 +142,10 @@ namespace SparkEditor
 
     PrefabAsset* PrefabManager::CreateEmptyPrefab(const std::string& name)
     {
+        if (name.empty() || m_prefabs.contains(name))
+        {
+            return nullptr;
+        }
         PrefabAsset prefab(name);
 
         // Add a default Transform component
@@ -154,17 +170,27 @@ namespace SparkEditor
             return 0;
         }
 
+        std::string validationError;
+        if (!PrefabTextFormat::Validate(it->second.GetName(), it->second.GetComponents(), validationError))
+        {
+            return 0;
+        }
+
         // Create a scene object from the prefab data
         if (m_scene)
         {
-            ObjectID newId = m_scene->GetNextObjectID();
+            const ObjectID newId = m_scene->GetNextObjectID();
+            if (newId == INVALID_OBJECT_ID)
+            {
+                return 0;
+            }
             SceneObject obj;
             obj.id = newId;
             obj.name = prefabName;
             obj.active = true;
 
-            // Materialize the template: full transform (rotation included) plus the component type list, so
-            // an instance of a prefab carrying Camera/RigidBody/Collider is not a bare SceneObject.
+            // Stage all records before publishing the object. Never leave dangling type declarations.
+            std::vector<Component> records;
             for (const auto& comp : it->second.GetComponents())
             {
                 if (comp.typeName == "Transform")
@@ -173,19 +199,25 @@ namespace SparkEditor
                     if (posIt != comp.properties.end())
                     {
                         if (auto* val = std::get_if<XMFLOAT3>(&posIt->second))
+                        {
                             obj.transform.position = *val;
+                        }
                     }
                     auto rotIt = comp.properties.find("rotation");
                     if (rotIt != comp.properties.end())
                     {
                         if (auto* val = std::get_if<XMFLOAT4>(&rotIt->second))
+                        {
                             obj.transform.rotation = *val;
+                        }
                     }
                     auto scaleIt = comp.properties.find("scale");
                     if (scaleIt != comp.properties.end())
                     {
                         if (auto* val = std::get_if<XMFLOAT3>(&scaleIt->second))
+                        {
                             obj.transform.scale = *val;
+                        }
                     }
                     continue;
                 }
@@ -198,14 +230,115 @@ namespace SparkEditor
                                    prefabName.c_str(), comp.typeName.c_str());
                     continue;
                 }
-                if (!Spark::ContainerUtils::Contains(obj.componentTypes, componentType))
-                    obj.componentTypes.push_back(componentType);
+                if (Spark::ContainerUtils::Contains(obj.componentTypes, componentType))
+                {
+                    return 0;
+                }
+
+                Component record;
+                record.objectID = newId;
+                record.type = componentType;
+                std::string error;
+                if (auto enabled = comp.properties.find("enabled"); enabled != comp.properties.end())
+                {
+                    const auto* flag = std::get_if<bool>(&enabled->second);
+                    if (!flag)
+                    {
+                        return 0;
+                    }
+                    record.enabled = *flag;
+                }
+                if (auto schema = comp.properties.find("schema"); schema != comp.properties.end())
+                {
+                    const auto* version = std::get_if<int>(&schema->second);
+                    PrefabComponentFields payload;
+                    payload.fields = comp.properties;
+                    if (!version || *version != static_cast<int>(SCENE_COMPONENT_SCHEMA_VERSION) ||
+                        !DecodeSceneComponentPayload(componentType, payload, record, error))
+                    {
+                        return 0;
+                    }
+                }
+                else
+                {
+                    // Older templates (including samples) have only partial, unversioned fields.
+                    if (!InitializeDefaultSceneComponentPayload(record, error))
+                    {
+                        return 0;
+                    }
+                    PrefabComponentFields defaults;
+                    if (!EncodeSceneComponentPayload(record, defaults, error))
+                    {
+                        return 0;
+                    }
+                    defaults.fields["enabled"] = record.enabled;
+                    defaults.fields["schema"] = static_cast<int>(SCENE_COMPONENT_SCHEMA_VERSION);
+                    for (const auto& [key, value] : comp.properties)
+                    {
+                        if (key.starts_with("payload."))
+                        {
+                            return 0;
+                        }
+                        std::string name = key;
+                        if (componentType == ComponentType::CAMERA)
+                        {
+                            if (key == "fov")
+                            {
+                                name = "fieldOfView";
+                            }
+                            else if (key == "nearClip")
+                            {
+                                name = "nearPlane";
+                            }
+                            else if (key == "farClip")
+                            {
+                                name = "farPlane";
+                            }
+                        }
+                        if (key == "meshPath")
+                        {
+                            name = "meshAssetPath";
+                        }
+                        if (componentType == ComponentType::COLLIDER && key == "type")
+                        {
+                            if (const auto* shape = std::get_if<std::string>(&value))
+                            {
+                                if (*shape == "Capsule")
+                                {
+                                    defaults.fields["payload.type"] = std::to_string(Collider::CAPSULE);
+                                }
+                                else if (*shape == "Box")
+                                {
+                                    defaults.fields["payload.type"] = std::to_string(Collider::BOX);
+                                }
+                            }
+                            continue;
+                        }
+                        auto field = defaults.fields.find("payload." + name);
+                        if (field != defaults.fields.end() && field->second.index() == value.index())
+                        {
+                            field->second = value;
+                        }
+                    }
+                    if (!DecodeSceneComponentPayload(componentType, defaults, record, error))
+                    {
+                        return 0;
+                    }
+                }
+                obj.componentTypes.push_back(componentType);
+                records.push_back(std::move(record));
             }
 
+            m_scene->components.reserve(m_scene->components.size() + records.size());
             m_scene->objects.push_back(std::move(obj));
+            m_scene->components.insert(m_scene->components.end(), std::make_move_iterator(records.begin()),
+                                       std::make_move_iterator(records.end()));
 
             SPARK_LOG_INFO(Spark::LogCategory::Editor, "Instantiated prefab '%s' as entity %llu", prefabName.c_str(),
                            (unsigned long long)newId);
+            // The scene allocates the lowest unused ID. A deleted object's stale overrides
+            // must never migrate to a new instance that reuses the same ID.
+            UnregisterInstance(newId);
             RegisterInstance(newId, prefabName);
             return newId;
         }
@@ -227,7 +360,7 @@ namespace SparkEditor
         {
             return false;
         }
-        if (!IsSafePrefabFileName(name))
+        if (it->second.GetName() != name || !PrefabProjectFiles::ValidName(name))
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Editor,
                             "Prefab '%s' was not saved: its name is not a valid file name (no '/', '\\', ':', "
@@ -249,20 +382,74 @@ namespace SparkEditor
                             name.c_str());
             return false;
         }
-        std::error_code directoryError;
-        std::filesystem::create_directories(m_projectPrefabDirectory, directoryError);
-        if (directoryError)
+        if (it->second.GetFilePath().empty())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Prefab '%s' was not saved: could not create '%s': %s",
-                            name.c_str(), PathToUtf8(m_projectPrefabDirectory).c_str(),
-                            directoryError.message().c_str());
+            std::string error;
+            if (!PrefabProjectFiles::SaveNew(it->second, m_projectPrefabDirectory, error))
+            {
+                SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Cannot save prefab '%s': %s", name.c_str(), error.c_str());
+                return false;
+            }
+            return true;
+        }
+
+        // A loaded asset can update only its own project file. A mismatched embedded
+        // name must never make Save overwrite a different prefab, even after a switch.
+        const auto target = m_projectPrefabDirectory / PathFromUtf8(fileName);
+        if (!PrefabProjectFiles::SafeDirectory(m_projectPrefabDirectory) ||
+            Spark::SaveFileDurability::IsLinkOrReparsePoint(target) ||
+            AssetBrowserDetail::PathFromUtf8(it->second.GetFilePath()) != target)
+        {
             return false;
         }
-        return it->second.Save(PathToUtf8(m_projectPrefabDirectory / PathFromUtf8(fileName)));
+        return it->second.Save(it->second.GetFilePath());
+    }
+
+    bool PrefabManager::CreateProjectPrefab(PrefabAsset prefab, std::string& error)
+    {
+        error.clear();
+        const auto name = prefab.GetName();
+        if (m_prefabs.contains(name))
+        {
+            error = "A prefab with that name is already loaded.";
+            return false;
+        }
+        if (!PrefabProjectFiles::SaveNew(prefab, m_projectPrefabDirectory, error))
+        {
+            return false;
+        }
+        m_prefabs.emplace(name, std::move(prefab));
+        NotifyPrefabsChanged();
+        return true;
+    }
+
+    size_t PrefabManager::OpenProjectPrefabs(std::filesystem::path directory, std::vector<std::string>& diagnostics)
+    {
+        Shutdown();
+        Initialize();
+        SetProjectPrefabDirectory(std::move(directory));
+        return LoadProjectPrefabs(diagnostics);
     }
 
     void PrefabManager::SetProjectPrefabDirectory(std::filesystem::path directory)
     {
+        if (!directory.empty())
+        {
+            std::error_code ec;
+            directory = std::filesystem::absolute(directory, ec).lexically_normal();
+            if (ec)
+            {
+                directory.clear();
+            }
+        }
+        if (directory != m_projectPrefabDirectory && !m_projectPrefabDirectory.empty())
+        {
+            // Retain pending edits, but don't offer clean files from a previous project.
+            std::erase_if(m_prefabs, [](const auto& entry)
+                          { return !entry.second.GetFilePath().empty() && !entry.second.IsModified(); });
+            std::erase_if(m_instances,
+                          [this](const auto& instance) { return !m_prefabs.contains(instance.sourcePrefabName); });
+        }
         m_projectPrefabDirectory = std::move(directory);
     }
 
@@ -270,7 +457,8 @@ namespace SparkEditor
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         std::error_code error;
-        if (m_projectPrefabDirectory.empty() || !std::filesystem::is_directory(m_projectPrefabDirectory, error))
+        if (!PrefabProjectFiles::SafeDirectory(m_projectPrefabDirectory) ||
+            !std::filesystem::is_directory(m_projectPrefabDirectory, error))
         {
             return 0; // no project open, or a project without prefabs
         }
@@ -364,6 +552,16 @@ namespace SparkEditor
         }
 
         std::string name = prefab.GetName();
+        if (const auto previous = m_prefabs.find(name); previous != m_prefabs.end() && previous->second.IsModified())
+        {
+            const auto warning = "Kept unsaved edits to '" + name + "'. Save them before loading " + filePath;
+            if (error)
+            {
+                *error = warning;
+            }
+            SPARK_LOG_WARN(Spark::LogCategory::Editor, "%s", warning.c_str());
+            return nullptr;
+        }
         m_prefabs[name] = std::move(prefab);
         NotifyPrefabsChanged();
         return &m_prefabs[name];
@@ -453,6 +651,7 @@ namespace SparkEditor
             collider.properties["radius"] = 0.4f;
             player.AddComponent(collider);
 
+            player.SetModified(false);
             m_prefabs["FPS Player"] = std::move(player);
         }
 
@@ -474,6 +673,7 @@ namespace SparkEditor
             lightComp.properties["castShadows"] = true;
             light.AddComponent(lightComp);
 
+            light.SetModified(false);
             m_prefabs["Point Light"] = std::move(light);
         }
 
@@ -499,6 +699,7 @@ namespace SparkEditor
             collider.properties["isTrigger"] = true;
             pickup.AddComponent(collider);
 
+            pickup.SetModified(false);
             m_prefabs["Weapon Pickup"] = std::move(pickup);
         }
 
@@ -530,6 +731,7 @@ namespace SparkEditor
             collider.properties["isTrigger"] = false;
             crate.AddComponent(collider);
 
+            crate.SetModified(false);
             m_prefabs["Crate"] = std::move(crate);
         }
     }

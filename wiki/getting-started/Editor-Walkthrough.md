@@ -24,6 +24,63 @@ or read the keyboard-shortcut sheet. Clear **Show at startup** to stop it
 appearing; **Help > Welcome...** (or **View > Start Page**) brings it back, and
 Esc closes it.
 
+### Set up a workspace
+
+Choose **Beginner** in the workspace menu for the scene, hierarchy, inspector
+and files. **Advanced** adds profiling, history, console and game panels.
+Rearrange tabs and use **Save Layout As...** to name your own arrangement.
+The editor restores the last selected preset or named layout at startup.
+
+In **Appearance**, use **Ctrl+F** to search settings. Try **Show status labels**
+or **Show status patterns** to distinguish status without relying on color.
+You can also assign an additional **Ctrl+Shift+F1** through **Ctrl+Shift+F12**
+binding to any of eight actions. A key already in use identifies its owner.
+Clear the old assignment before reusing the key.
+
+Press **F1** in a panel to see a short example and open a related tool.
+In the Material Editor, try dragging the preview to turn the model, or
+switch between Studio and Unlit to separate surface color from lighting.
+The CPU preview uses the material parameters and an albedo thumbnail.
+Custom shaders and additional maps still need a check in the running game.
+
+### Compare a scene edit
+
+1. Open **Undo History**, enter a name such as `Before moving pickups` and choose **Capture**.
+2. Move a coin in the Inspector, then select your checkpoint and choose **Compare**.
+3. Review the changed fields. **Restore** applies the saved state as an undoable edit.
+
+Checkpoints live in memory for the current scene, up to 16 entries and 64 MiB.
+Use **Save Scene** to keep work between sessions.
+
+### Bring in files and fix broken links
+
+Drop a model and its companion files onto the editor. Check the destination
+and filenames before confirming. Use an empty folder for linked sets such
+as a glTF and its external buffer. Spark does not rewrite internal file references.
+For a first material, try `Rock.obj`, `Rock_albedo.png`, `Rock_normal.png`
+and `Rock_roughness.png`. Select the model and use **Create material**.
+To repair a missing project mesh or material, use **Find missing assets**
+in the Inspector, drag a replacement of the same type onto the row and
+undo the change if necessary.
+
+Changes to the selected asset or the current folder refresh the Asset Browser.
+The Material Editor reloads valid external changes to the selected clean
+`.spkmat` file. If you have unsaved changes, duplicate the material before
+reopening it.
+
+### Run and reload a scene script
+
+For a Script component on an active object, use a path like
+`Assets/Scripts/Spinner.as`, class `Spinner`, and a blank module name or
+`Spinner`. Keep the file directly in that folder. Review the project code
+before enabling it. Press F5 and open **Script Editor > Hot Reload**.
+Choose **Run trusted scripts this session** only if you trust the scripts
+attached to this scene. This permission ends when you stop play.
+
+Enable **Hot Reload** to watch those modules for edits. Save the source and
+check the panel for the result. A compile error leaves the last working
+version running. Correct the error and save again.
+
 ### The Status Bar and Notifications
 
 The bar along the bottom of the window shows the editor mode (EDIT, or PREVIEW
@@ -166,6 +223,38 @@ Open from **Window → Terrain Editor**. Sculpt heightmap terrain:
 
 ## Gameplay & Design Panels
 
+### Visual Script
+
+1. Select one object in **Hierarchy**. Open **Visual Script** and choose **New**.
+2. Choose the movement starter. **D** moves the object one step along X.
+   Change the key on the input node or the distance on **Add**. For a first
+   experiment, use a stationary prop with no gameplay controller.
+3. **Compile & Attach** saves the editable graph and generates AngelScript in
+   `Assets/Scripts`. Use a name such as `VS_Move`. A conflicting Script on
+   the selected object blocks attachment. Undo removes the attachment and
+   keeps the files. A saved graph alone does not run.
+4. Press **F5**, then enable **Run trusted scripts this session** under
+   **Script Editor > Hot Reload** after reviewing the code. Focus the game
+   and tap D. Release before pressing again. To test a new distance during
+   play, enable **Hot Reload**, edit the graph, and compile again.
+
+The welcome starter prints at startup. The score starter adds ten points on
+each new E press and prints the total. Use a new graph name to preserve
+manual edits to a generated `.as` file.
+
+### Prefab Editor
+
+Select a standalone object, for example a Cube with a material and a tint.
+Use **From Selection** and give the prefab a new name. The editor saves
+it under the project's `Prefabs` directory. **Instantiate** creates a
+selected copy at the saved transform. Move it to see both objects. Undo
+returns to your prior selection. Each instance is independent.
+
+Use one root object without children. Supported components include a
+transform, mesh, light, camera, rigid body, collider, spawn point, sprite,
+audio source and particle emitter. The editor rejects unsupported components
+instead of silently dropping them. Attach scripts after making the instance.
+
 ### Weapon Editor
 
 Open from **Window → Weapon Editor**. It is a balance calculator (DPS chart and comparison table); edits are session-only -- the panel cannot save and no game module reads them:
@@ -190,12 +279,30 @@ Open from **Window → Dialogue Editor**. Author branching dialogue trees:
 
 ### Cinematic Sequencer
 
-Open from **Window → Cinematic Sequencer**. Create cutscenes:
+Open **Game View** and **Cinematic Sequencer** together. Keep Game View visible
+while previewing or exporting. A scene Camera is required. In Platformer Kit
+open the take named `Windpost` to try a six-second camera move.
 
-- Add tracks (camera, actor, audio, event)
-- Place keyframes on the timeline
-- Scrub the timeline for preview
-- Export to JSON
+1. Frame the scene in Game View. Place the playhead and choose **Key Game View**.
+2. Choose **Release preview** to move the camera again. Advance the playhead
+   and add a second key. Scrub to check the move. Mark a cut to hold the
+   previous shot until this key.
+3. Enter a cue name and a project-relative WAV path such as
+   `Assets/Audio/Showcase/jump.wav`. Choose **Add at playhead** and audition.
+4. **Save new** writes a named `.sparkseq` at the project root. Choose a new
+   name for each take. Keep the source audio in the project.
+
+On Windows, choose **Capture** in Game View. A screenshot saves a PNG. A live
+recording captures the Game View camera without editor overlays or audio.
+**Export sequence** samples the saved or in-memory camera keys at fixed
+intervals. MP4 uses H.264 at 1280 by 720 with stereo AAC for WAV cues. Use
+PCM16 mono or stereo cues. GIF is silent at 640 by 360. The time limits are
+15 seconds for GIF and two minutes for MP4. Click a saved result to copy
+its path. Closing the view interrupts a sequence export.
+
+To render a named take on Windows, run
+`SparkEditor.exe --project "C:\My Project\PlatformerKit.sparkproject" --render-mp4 Windpost`.
+Use `--render-gif` for GIF. Output goes to the project's `Captures` folder.
 
 ### Event Response Panel
 
@@ -255,16 +362,60 @@ Open from **Window → Project Settings**. Tabbed categories for all engine sett
 - Physics, AI, Player, Gameplay, Camera
 - Network, Scripting, Animation, Editor, Logging
 
-Changes apply at runtime and can be saved to `settings.ini`.
+Open **Graphics** and select an adapter to see a suggested starting tier
+based on dedicated video memory. Compare the illustrated presets and the
+Current and Preview columns. The illustrations do not render your scene.
+Apply the tier, then choose **Save** to update your per-user `settings.ini`.
+This affects subsequent game launches across projects. **Reload** discards
+pending edits across categories after confirmation.
+
+### Check framing and frame times
+
+In **Game View**, choose a phone, tablet, handheld or ultrawide aspect
+ratio. Turn on **Safe area** to check the approximate margins. Test actual
+performance and cutouts on the target device.
+
+Press **F5**, open **Performance Profiler**, start profiling, and select
+**F5 game**. Compare typical frame times with the slowest samples and the
+frame budget. A high 95th percentile means at least one frame in twenty
+takes roughly that long or longer. These intervals include display waits
+and frame limiting. Use a GPU profiler to isolate rendering costs.
 
 ### Build & Cook
 
-Open **Window → Build & Cook** for the current local build/staging interface. Its output is not a certified release package:
+Save your scene and any pending asset edits. Open **Build & Cook**. The
+standalone actions use the installed player and the same module selection
+as F5. No compiler is required for bundled starters.
 
-- Select build profile (Debug / Development / Release / Shipping)
-- Choose target platform
-- Inspect reserved texture/audio/mesh transform controls; those transforms are not implemented and content is copied unchanged
-- Run the available local build/staging step with progress monitoring
+- **Export game** creates a fresh game folder under `Build/Exports`.
+- **Export ZIP** adds a sibling archive. Extract the entire folder before playing.
+- **Installer** builds a Windows per-user setup program with an installed
+  NSIS toolchain. Choose a fresh destination.
+- **Launch game** starts the exported player. **Copy path** copies its location.
+
+If the scene uses scripts, review the attached code first. **Include and run
+attached scripts** authorizes copying its source and executing it during
+verification and in the exported game. Keep this unchecked for other projects.
+The export checks a bounded headless launch before publishing. Run the result
+on your target hardware to check graphics, sound and input. The separate local
+build controls do not perform the reserved texture, audio or mesh conversions.
+
+Run `SparkGame.exe` on Windows. On Linux, extract with a tool that preserves
+executable permissions, keep `bin` and `lib` together and run `./bin/SparkGame`.
+If the player reports missing runtime files, reinstall the full runtime
+and export again. Keep the license and third-party notices with the game.
+
+### Keep saves across updates
+
+After the first successful game export, keep `.spark-game-id` in your
+project root. Include it in source control and when moving the project.
+The player uses this identity to keep each game's save slots separate.
+On Windows, look in `%LOCALAPPDATA%\SparkEngine\Games\<id>\Saves`.
+The export check uses a temporary saves folder.
+
+If you copy a project to make a **different game**, remove the identity
+file from the new copy before its first export. Keep the original file
+when shipping an update so players can continue from their existing saves.
 
 ### Game Module Selector
 
@@ -318,11 +469,28 @@ Open from **Window → Coroutine Debug**. Monitor active coroutines:
 
 ## State Preview and Launch Game
 
-The editor's **State Preview Toolbar** controls a local preview state machine.
-It does not tick game physics, AI, scripts, audio, or a game module. The main
-toolbar button and F5/F6 open **Play Control**; select a module there and use
-**Launch Game** to start gameplay in a separate SparkEngine process. Verify
-that process independently.
+Choose **First playable scene** on the Start page or Help menu for a guided first
+run. In Platformer Kit, choose **Select Coin 1**, then **Move X by +0.5 m** or
+adjust X in Inspector. The movement is a normal undoable edit. You can end the
+guide at any time without saving.
+
+Open a starter project, move an object in the scene and press **F5** or click
+**Play**. The editor launches SparkEngine with the current scene, including
+unsaved edits. A compatible local module takes priority over the bundled
+starter. If several builds match, select one in **Game Module Selector**.
+**Shift+F5** stops only your F5 session. **F6** opens **Play Control** for
+manual games, servers and clients.
+
+Try moving a collectible in the Inspector while the game runs. Supported
+templates apply authored changes without resetting unrelated player movement.
+The editor publishes an atomic copy under `.spark/Play` in the project.
+Saving remains a separate decision. Stopping discards the play copy and
+does not copy simulation changes back into the scene. Restart play after
+changing required gameplay bindings or removing the active camera. Custom
+modules must load a template scene session to receive live edits.
+
+The **State Preview Toolbar** runs local counters only. It does not tick
+game physics, AI, scripts, audio or a game module.
 
 | Button | Action |
 |--------|--------|

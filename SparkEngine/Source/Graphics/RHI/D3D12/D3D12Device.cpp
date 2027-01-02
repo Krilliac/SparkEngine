@@ -18,6 +18,7 @@
 #ifdef _WIN32
 
 #include "D3D12Device.h"
+#include "../D3D11/D3DValidation.h"
 #include "../RHIFactory.h"
 #include "../RHIFormatUtils.h"
 #include "../../../Utils/LogMacros.h"
@@ -27,6 +28,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 #include <iterator>
 #include <sstream>
 #include <vector>
@@ -116,8 +118,10 @@ namespace Spark
             D3D12DeferredReleaseQueue::D3D12DeferredReleaseQueue(const D3D12Fence& fence,
                                                                  DescriptorHeapAllocator& cbvSrvUavHeap,
                                                                  DescriptorHeapAllocator& rtvHeap,
-                                                                 DescriptorHeapAllocator& dsvHeap)
-                : m_fence(fence), m_cbvSrvUavHeap(cbvSrvUavHeap), m_rtvHeap(rtvHeap), m_dsvHeap(dsvHeap)
+                                                                 DescriptorHeapAllocator& dsvHeap,
+                                                                 DescriptorHeapAllocator* samplerHeap)
+                : m_fence(fence), m_cbvSrvUavHeap(cbvSrvUavHeap), m_rtvHeap(rtvHeap), m_dsvHeap(dsvHeap),
+                  m_samplerHeap(samplerHeap)
             {
             }
 
@@ -129,6 +133,9 @@ namespace Spark
                     return m_rtvHeap;
                 case Heap::Dsv:
                     return m_dsvHeap;
+                case Heap::Sampler:
+                    assert(m_samplerHeap);
+                    return *m_samplerHeap;
                 case Heap::CbvSrvUav:
                     break;
                 }
@@ -231,6 +238,11 @@ namespace Spark
                 }
             }
 
+            static UINT TextureSlices(const RHITextureDesc& desc)
+            {
+                return desc.type == RHITextureType::TextureCube ? std::max(6u, desc.arraySize) : desc.arraySize;
+            }
+
             D3D12Texture::D3D12Texture(const RHITextureDesc& desc, ComPtr<ID3D12Resource> resource,
                                        const DescriptorAllocation& srvDescriptor,
                                        const DescriptorAllocation& rtvDescriptor,
@@ -239,6 +251,7 @@ namespace Spark
                 : m_desc(desc), m_resource(std::move(resource)), m_srvDescriptor(srvDescriptor),
                   m_rtvDescriptor(rtvDescriptor), m_dsvDescriptor(dsvDescriptor), m_uavDescriptor(uavDescriptor)
             {
+                m_desc.arraySize = TextureSlices(desc);
             }
 
             D3D12Texture::~D3D12Texture()
@@ -271,6 +284,16 @@ namespace Spark
             D3D12Sampler::D3D12Sampler(const RHISamplerDesc& desc, const DescriptorAllocation& descriptor)
                 : m_desc(desc), m_descriptor(descriptor)
             {
+            }
+
+            D3D12Sampler::~D3D12Sampler()
+            {
+                if (auto queue = m_releaseQueue.lock())
+                {
+                    const D3D12DeferredReleaseQueue::Descriptor descriptor{D3D12DeferredReleaseQueue::Heap::Sampler,
+                                                                           m_descriptor};
+                    queue->Enqueue({}, std::span(&descriptor, 1));
+                }
             }
 
             D3D12PipelineState::D3D12PipelineState(const RHIPipelineStateDesc& desc, ComPtr<ID3D12PipelineState> pso,
@@ -314,13 +337,17 @@ namespace Spark
 
                 m_immediateCommandList = std::make_unique<D3D12CommandList>(
                     m_device.Get(), D3D12_COMMAND_LIST_TYPE_DIRECT, m_descriptorTables);
+                m_uploadCommandList =
+                    std::make_unique<D3D12CommandList>(m_device.Get(), D3D12_COMMAND_LIST_TYPE_DIRECT, nullptr);
+                if (!m_immediateCommandList->GetCommandList() || !m_uploadCommandList->GetCommandList())
+                    return false;
 
                 DetectCapabilities();
                 DetectDXRSupport();
                 FinalizeDeviceCapabilities(m_capabilities);
 
-                m_releaseQueue =
-                    std::make_shared<D3D12DeferredReleaseQueue>(m_frameFence, m_cbvSrvUavHeap, m_rtvHeap, m_dsvHeap);
+                m_releaseQueue = std::make_shared<D3D12DeferredReleaseQueue>(m_frameFence, m_cbvSrvUavHeap, m_rtvHeap,
+                                                                             m_dsvHeap, &m_samplerHeap);
 
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics, "D3D12: Device initialized: %s",
                                m_capabilities.deviceName.c_str());
@@ -367,6 +394,7 @@ namespace Spark
                     m_releaseQueue->ReleaseAll();
                 m_releaseQueue.reset();
                 m_immediateCommandList.reset();
+                m_uploadCommandList.reset();
                 // Deferred lists that outlive the device keep the table heaps alive through their own reference.
                 m_descriptorTables.reset();
                 m_defaultRootSignature.Reset();
@@ -405,26 +433,189 @@ namespace Spark
                     return false;
                 }
 
-                // Enumerate adapters — pick the one with the most VRAM
-                ComPtr<IDXGIAdapter1> bestAdapter;
-                SIZE_T bestVRAM = 0;
-                for (UINT i = 0;; i++)
+                wchar_t driverEnv[16] = {};
+                const DWORD driverLen = GetEnvironmentVariableW(L"SPARK_D3D11_DRIVER", driverEnv, _countof(driverEnv));
+                wchar_t adapterEnv[32] = {};
+                const DWORD adapterLen =
+                    GetEnvironmentVariableW(L"SPARK_RHI_ADAPTER", adapterEnv, _countof(adapterEnv));
+
+                if (driverLen != 0 && !(driverLen == 4 && _wcsicmp(driverEnv, L"warp") == 0))
                 {
-                    ComPtr<IDXGIAdapter1> adapter;
-                    if (m_dxgiFactory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND)
-                        break;
-                    DXGI_ADAPTER_DESC1 adapterDesc;
-                    adapter->GetDesc1(&adapterDesc);
-                    if (adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
-                        continue;
-                    // Check D3D12 support
-                    if (SUCCEEDED(
-                            D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), nullptr)))
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                    "D3D12: Unsupported SPARK_D3D11_DRIVER value; expected 'warp' or unset");
+                    return false;
+                }
+
+                const bool forceWarp = (driverLen == 4 && _wcsicmp(driverEnv, L"warp") == 0) ||
+                                       (adapterLen == 4 && _wcsicmp(adapterEnv, L"warp") == 0);
+                const bool preferIgpu = !forceWarp && adapterLen == 4 && _wcsicmp(adapterEnv, L"igpu") == 0;
+                UINT explicitVendor = 0;
+                UINT explicitDevice = 0;
+                bool hasExplicitIds = false;
+                if (!forceWarp && !preferIgpu && adapterLen != 0)
+                {
+                    auto parseHex16 = [](const wchar_t* begin, const wchar_t* end, UINT& out) -> bool
                     {
-                        if (adapterDesc.DedicatedVideoMemory > bestVRAM)
+                        if (begin >= end || (end - begin) > 4)
                         {
-                            bestVRAM = adapterDesc.DedicatedVideoMemory;
-                            bestAdapter = adapter;
+                            return false;
+                        }
+                        UINT val = 0;
+                        for (const wchar_t* p = begin; p < end; ++p)
+                        {
+                            UINT nibble = 0;
+                            if (*p >= L'0' && *p <= L'9')
+                            {
+                                nibble = static_cast<UINT>(*p - L'0');
+                            }
+                            else if (*p >= L'a' && *p <= L'f')
+                            {
+                                nibble = static_cast<UINT>(*p - L'a') + 10u;
+                            }
+                            else if (*p >= L'A' && *p <= L'F')
+                            {
+                                nibble = static_cast<UINT>(*p - L'A') + 10u;
+                            }
+                            else
+                            {
+                                return false;
+                            }
+                            val = (val << 4) | nibble;
+                        }
+                        out = val;
+                        return true;
+                    };
+
+                    const wchar_t* colon = (adapterLen < _countof(adapterEnv)) ? wcschr(adapterEnv, L':') : nullptr;
+                    if (colon && parseHex16(adapterEnv, colon, explicitVendor) &&
+                        parseHex16(colon + 1, adapterEnv + adapterLen, explicitDevice))
+                    {
+                        hasExplicitIds = true;
+                    }
+                    else
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                        "D3D12: Unsupported SPARK_RHI_ADAPTER value; expected 'warp', 'igpu', or "
+                                        "'<vendor>:<device>'");
+                        return false;
+                    }
+                }
+
+                ComPtr<IDXGIAdapter1> bestAdapter;
+                if (forceWarp)
+                {
+                    ComPtr<IDXGIAdapter> warpAdapter;
+                    hr = m_dxgiFactory->EnumWarpAdapter(IID_PPV_ARGS(&warpAdapter));
+                    if (FAILED(hr) || FAILED(warpAdapter.As(&bestAdapter)))
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "D3D12: Explicit WARP adapter not available");
+                        return false;
+                    }
+                    m_isSoftwareDevice = true;
+                }
+                else if (preferIgpu || hasExplicitIds)
+                {
+                    struct AdapterCandidate
+                    {
+                        ComPtr<IDXGIAdapter1> adapter;
+                        SIZE_T dedicatedVram = 0;
+                    };
+                    std::vector<AdapterCandidate> candidates;
+                    constexpr SIZE_T kMaxIgpuDedicatedCarveout =
+                        static_cast<SIZE_T>(4ULL * 1024ULL * 1024ULL * 1024ULL);
+                    for (UINT i = 0;; ++i)
+                    {
+                        ComPtr<IDXGIAdapter1> adapter;
+                        if (FAILED(m_dxgiFactory->EnumAdapters1(i, &adapter)))
+                        {
+                            break;
+                        }
+                        DXGI_ADAPTER_DESC1 adapterDesc{};
+                        if (FAILED(adapter->GetDesc1(&adapterDesc)))
+                        {
+                            continue;
+                        }
+                        if ((adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
+                            (adapterDesc.VendorId == 0x1414 && adapterDesc.DeviceId == 0x8C))
+                        {
+                            continue;
+                        }
+                        if (hasExplicitIds &&
+                            (adapterDesc.VendorId != explicitVendor || adapterDesc.DeviceId != explicitDevice))
+                        {
+                            continue;
+                        }
+                        if (preferIgpu && (adapterDesc.DedicatedVideoMemory > kMaxIgpuDedicatedCarveout ||
+                                           (adapterDesc.SharedSystemMemory > 0 &&
+                                            adapterDesc.DedicatedVideoMemory >= adapterDesc.SharedSystemMemory)))
+                        {
+                            continue;
+                        }
+                        candidates.push_back({adapter, adapterDesc.DedicatedVideoMemory});
+                    }
+                    if (preferIgpu)
+                    {
+                        std::stable_sort(candidates.begin(), candidates.end(),
+                                         [](const AdapterCandidate& a, const AdapterCandidate& b)
+                                         { return a.dedicatedVram < b.dedicatedVram; });
+                    }
+                    for (const auto& entry : candidates)
+                    {
+                        ComPtr<ID3D12Device> probeDevice;
+                        if (FAILED(D3D12CreateDevice(entry.adapter.Get(), D3D_FEATURE_LEVEL_12_0,
+                                                     IID_PPV_ARGS(&probeDevice))))
+                        {
+                            continue;
+                        }
+                        if (preferIgpu)
+                        {
+                            D3D12_FEATURE_DATA_ARCHITECTURE arch{};
+                            arch.NodeIndex = 0;
+                            if (FAILED(probeDevice->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &arch,
+                                                                        sizeof(arch))) ||
+                                !arch.UMA)
+                            {
+                                continue;
+                            }
+                        }
+                        bestAdapter = entry.adapter;
+                        break;
+                    }
+
+                    if (!bestAdapter)
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                        "D3D12: Requested SPARK_RHI_ADAPTER hardware adapter was not found");
+                        return false;
+                    }
+                }
+                else
+                {
+                    // Enumerate hardware adapters — pick the one with most VRAM
+                    SIZE_T bestVRAM = 0;
+                    for (UINT i = 0;; i++)
+                    {
+                        ComPtr<IDXGIAdapter1> adapter;
+                        if (FAILED(m_dxgiFactory->EnumAdapters1(i, &adapter)))
+                        {
+                            break;
+                        }
+                        DXGI_ADAPTER_DESC1 adapterDesc{};
+                        if (FAILED(adapter->GetDesc1(&adapterDesc)) ||
+                            (adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
+                            (adapterDesc.VendorId == 0x1414 && adapterDesc.DeviceId == 0x8C))
+                        {
+                            continue;
+                        }
+                        // Check D3D12 support
+                        if (SUCCEEDED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device),
+                                                        nullptr)))
+                        {
+                            if (adapterDesc.DedicatedVideoMemory > bestVRAM || !bestAdapter)
+                            {
+                                bestVRAM = adapterDesc.DedicatedVideoMemory;
+                                bestAdapter = adapter;
+                            }
                         }
                     }
                 }
@@ -732,8 +923,18 @@ namespace Spark
 
             std::unique_ptr<IRHISwapChain> D3D12Device::CreateSwapChain(const RHISwapChainDesc& desc)
             {
-                return std::make_unique<D3D12SwapChain>(m_device.Get(), m_directQueue.Get(), m_dxgiFactory.Get(),
-                                                        &m_rtvHeap, desc);
+                if (!m_device || !m_directQueue || !m_dxgiFactory ||
+                    !IsValidTextureExtent(desc.width, desc.height, m_capabilities.maxTextureSize))
+                {
+                    return nullptr;
+                }
+                auto chain = std::make_unique<D3D12SwapChain>(m_device.Get(), m_directQueue.Get(), m_dxgiFactory.Get(),
+                                                              &m_rtvHeap, desc);
+                if (!chain->GetBackBuffer())
+                {
+                    return nullptr;
+                }
+                return chain;
             }
 
             // ============================================================================
@@ -742,16 +943,37 @@ namespace Spark
 
             std::unique_ptr<IRHIBuffer> D3D12Device::CreateBuffer(const RHIBufferDesc& desc)
             {
-                D3D12_HEAP_PROPERTIES heapProps = {};
-                D3D12_RESOURCE_STATES initialState;
+                if (!m_device || !desc.size || desc.size > SIZE_MAX)
+                {
+                    return nullptr;
+                }
+                // READBACK heaps are copy destinations for their entire lifetime. They cannot
+                // be bound for drawing or follow the static upload path to GENERIC_READ.
+                const bool isReadBack = desc.access == RHIBufferAccess::ReadBack;
+                if (isReadBack && (desc.usage != RHIBufferUsage::CopyDst || desc.initialData))
+                {
+                    return nullptr;
+                }
+                const uint64_t width =
+                    (desc.usage & RHIBufferUsage::Constant)
+                        ? D3D::ConstantBufferWidth(desc.size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT)
+                        : desc.size;
+                if (!width)
+                {
+                    return nullptr;
+                }
 
-                bool isDynamic = (desc.access == RHIBufferAccess::Dynamic || desc.access == RHIBufferAccess::Staging);
+                D3D12_HEAP_PROPERTIES heapProps = {};
+                const bool isDynamic =
+                    desc.access == RHIBufferAccess::Dynamic || desc.access == RHIBufferAccess::Staging;
                 heapProps.Type = isDynamic ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_DEFAULT;
-                initialState = isDynamic ? D3D12_RESOURCE_STATE_GENERIC_READ : GetInitialResourceState(desc.access);
+                if (isReadBack)
+                    heapProps.Type = D3D12_HEAP_TYPE_READBACK;
+                const auto initialState = GetInitialResourceState(desc.access);
 
                 D3D12_RESOURCE_DESC bufferDesc = {};
                 bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-                bufferDesc.Width = desc.size;
+                bufferDesc.Width = width;
                 bufferDesc.Height = 1;
                 bufferDesc.DepthOrArraySize = 1;
                 bufferDesc.MipLevels = 1;
@@ -761,8 +983,24 @@ namespace Spark
                 ComPtr<ID3D12Resource> resource;
                 HRESULT hr = m_device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufferDesc,
                                                                initialState, nullptr, IID_PPV_ARGS(&resource));
-                if (FAILED(hr))
+                if (FAILED(hr) || !resource)
+                {
                     return nullptr;
+                }
+
+                // The source spans the logical size only. Zero the padding in both upload paths.
+                const auto initializeBytes = [&desc, width](void* mapped)
+                {
+                    if (desc.initialData)
+                    {
+                        std::memcpy(mapped, desc.initialData, static_cast<size_t>(desc.size));
+                    }
+                    if (width > desc.size)
+                    {
+                        std::memset(static_cast<uint8_t*>(mapped) + desc.size, 0,
+                                    static_cast<size_t>(width - desc.size));
+                    }
+                };
 
                 ComPtr<ID3D12Resource> uploadResource;
                 if (!isDynamic && desc.initialData)
@@ -781,21 +1019,41 @@ namespace Spark
                                         desc.debugName.c_str());
                         return nullptr;
                     }
-                    memcpy(mapped, desc.initialData, desc.size);
+                    initializeBytes(mapped);
                     uploadResource->Unmap(0, nullptr);
 
                     // The data only reaches the DEFAULT-heap buffer through a GPU copy. The buffer
                     // is in COMMON, which a copy promotes to COPY_DEST and which it decays back
-                    // to once the queue drains. Waits like UpdateTexture: creation-time only.
-                    m_immediateCommandList->Begin();
-                    m_immediateCommandList->GetCommandList()->CopyBufferRegion(resource.Get(), 0, uploadResource.Get(),
-                                                                               0, desc.size);
-                    m_immediateCommandList->End();
-                    ID3D12CommandList* lists[] = {m_immediateCommandList->GetCommandList()};
-                    m_directQueue->ExecuteCommandLists(1, lists);
-                    const uint64_t copyFence = m_frameFence.Signal(m_directQueue.Get());
-                    m_frameFence.WaitForValue(copyFence);
-                    m_immediateCommandList->RetireDescriptorPages(copyFence);
+                    // to once the submission finishes. An open frame retains its staging memory.
+                    const bool inFrame = m_immediateCommandList->IsRecording();
+                    auto* uploadList = inFrame ? m_immediateCommandList.get() : m_uploadCommandList.get();
+                    if (!inFrame)
+                        uploadList->Begin();
+                    if (!uploadList->IsRecording())
+                        return nullptr;
+                    uploadList->FlushBarriers();
+                    uploadList->GetCommandList()->CopyBufferRegion(resource.Get(), 0, uploadResource.Get(), 0, width);
+                    if (inFrame)
+                    {
+                        // The buffer is consumed before this submission can decay its copy state.
+                        D3D12_RESOURCE_BARRIER barrier = {};
+                        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                        barrier.Transition.pResource = resource.Get();
+                        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+                        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_GENERIC_READ;
+                        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                        uploadList->GetCommandList()->ResourceBarrier(1, &barrier);
+                        uploadList->RetainUpload(uploadResource);
+                    }
+                    else
+                    {
+                        uploadList->End();
+                        std::lock_guard<std::mutex> lock(m_submitMutex);
+                        ID3D12CommandList* lists[] = {uploadList->GetCommandList()};
+                        m_directQueue->ExecuteCommandLists(1, lists);
+                        const uint64_t copyFence = m_frameFence.Signal(m_directQueue.Get());
+                        m_frameFence.WaitForValue(copyFence);
+                    }
                 }
 
                 auto buffer = std::make_unique<D3D12Buffer>(desc, std::move(resource), std::move(uploadResource));
@@ -806,12 +1064,12 @@ namespace Spark
                 {
                     void* mapped = nullptr;
                     hr = buffer->GetD3D12Resource()->Map(0, nullptr, &mapped);
-                    if (SUCCEEDED(hr) && mapped)
+                    if (FAILED(hr) || !mapped)
                     {
-                        buffer->SetMappedPointer(mapped);
-                        if (desc.initialData)
-                            memcpy(mapped, desc.initialData, desc.size);
+                        return nullptr;
                     }
+                    buffer->SetMappedPointer(mapped);
+                    initializeBytes(mapped);
                 }
 
                 if (!desc.debugName.empty())
@@ -823,24 +1081,288 @@ namespace Spark
                 return buffer;
             }
 
+            static DXGI_FORMAT ToTypedFormat(PixelFormat format);
+
+            static bool IsTextureArray(const RHITextureDesc& desc)
+            {
+                return desc.type == RHITextureType::Texture2DArray || desc.type == RHITextureType::TextureCube ||
+                       desc.type == RHITextureType::TextureCubeArray || desc.arraySize > 1;
+            }
+
+            static bool IsSampledDepth(const RHITextureDesc& desc)
+            {
+                return (desc.usage & RHITextureUsage::DepthStencil) && (desc.usage & RHITextureUsage::ShaderResource);
+            }
+
+            struct DepthFormats
+            {
+                DXGI_FORMAT resource;
+                DXGI_FORMAT srv;
+            };
+
+            static DepthFormats GetDepthFormats(const RHITextureDesc& desc)
+            {
+                if (IsSampledDepth(desc))
+                {
+                    switch (desc.format)
+                    {
+                    case PixelFormat::D32_FLOAT:
+                        return {DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT};
+                    case PixelFormat::D24_UNORM_S8_UINT:
+                        return {DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R24_UNORM_X8_TYPELESS};
+                    case PixelFormat::D16_UNORM:
+                        return {DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_R16_UNORM};
+                    case PixelFormat::D32_FLOAT_S8_UINT:
+                        return {DXGI_FORMAT_R32G8X24_TYPELESS, DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS};
+                    default:
+                        break;
+                    }
+                }
+                const auto typed = ToTypedFormat(desc.format);
+                return {typed, typed};
+            }
+
+            DXGI_FORMAT BuildD3D12ResourceFormat(const RHITextureDesc& desc)
+            {
+                return GetDepthFormats(desc).resource;
+            }
+
+            D3D12_SHADER_RESOURCE_VIEW_DESC BuildD3D12SrvDesc(const RHITextureDesc& desc)
+            {
+                D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+                view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                view.Format = GetDepthFormats(desc).srv;
+                const UINT mips = desc.mipLevels ? desc.mipLevels : UINT_MAX;
+                if (desc.sampleCount > 1)
+                {
+                    if (IsTextureArray(desc))
+                    {
+                        view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY;
+                        view.Texture2DMSArray.ArraySize = TextureSlices(desc);
+                    }
+                    else
+                    {
+                        view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMS;
+                    }
+                }
+                else if (desc.type == RHITextureType::Texture3D)
+                {
+                    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+                    view.Texture3D.MipLevels = mips;
+                }
+                else if (desc.type == RHITextureType::TextureCube)
+                {
+                    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+                    view.TextureCube.MipLevels = mips;
+                }
+                else if (desc.type == RHITextureType::TextureCubeArray)
+                {
+                    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
+                    view.TextureCubeArray.MipLevels = mips;
+                    view.TextureCubeArray.NumCubes = desc.arraySize / 6;
+                }
+                else if (IsTextureArray(desc))
+                {
+                    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+                    view.Texture2DArray.MipLevels = mips;
+                    view.Texture2DArray.ArraySize = desc.arraySize;
+                }
+                else
+                {
+                    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                    view.Texture2D.MipLevels = mips;
+                }
+                return view;
+            }
+
+            D3D12_RENDER_TARGET_VIEW_DESC BuildD3D12RtvDesc(const RHITextureDesc& desc)
+            {
+                D3D12_RENDER_TARGET_VIEW_DESC view{};
+                view.Format = ToTypedFormat(desc.format);
+                if (desc.type == RHITextureType::Texture3D)
+                {
+                    view.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE3D;
+                    view.Texture3D.WSize = desc.depth;
+                }
+                else if (IsTextureArray(desc))
+                {
+                    if (desc.sampleCount > 1)
+                    {
+                        view.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY;
+                        view.Texture2DMSArray.ArraySize = TextureSlices(desc);
+                    }
+                    else
+                    {
+                        view.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
+                        view.Texture2DArray.ArraySize = TextureSlices(desc);
+                    }
+                }
+                else
+                {
+                    view.ViewDimension =
+                        desc.sampleCount > 1 ? D3D12_RTV_DIMENSION_TEXTURE2DMS : D3D12_RTV_DIMENSION_TEXTURE2D;
+                }
+                return view;
+            }
+
+            D3D12_DEPTH_STENCIL_VIEW_DESC BuildD3D12DsvDesc(const RHITextureDesc& desc)
+            {
+                D3D12_DEPTH_STENCIL_VIEW_DESC view{};
+                view.Format = ToTypedFormat(desc.format);
+                if (IsTextureArray(desc))
+                {
+                    if (desc.sampleCount > 1)
+                    {
+                        view.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY;
+                        view.Texture2DMSArray.ArraySize = TextureSlices(desc);
+                    }
+                    else
+                    {
+                        view.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
+                        view.Texture2DArray.ArraySize = TextureSlices(desc);
+                    }
+                }
+                else
+                {
+                    view.ViewDimension =
+                        desc.sampleCount > 1 ? D3D12_DSV_DIMENSION_TEXTURE2DMS : D3D12_DSV_DIMENSION_TEXTURE2D;
+                }
+                return view;
+            }
+
+            D3D12_UNORDERED_ACCESS_VIEW_DESC BuildD3D12UavDesc(const RHITextureDesc& desc)
+            {
+                D3D12_UNORDERED_ACCESS_VIEW_DESC view{};
+                if (desc.sampleCount > 1)
+                {
+                    return view;
+                }
+                view.Format = ToTypedFormat(desc.format);
+                if (desc.type == RHITextureType::Texture3D)
+                {
+                    view.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE3D;
+                    view.Texture3D.WSize = desc.depth;
+                }
+                else if (IsTextureArray(desc))
+                {
+                    view.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+                    view.Texture2DArray.ArraySize = TextureSlices(desc);
+                }
+                else
+                {
+                    view.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+                }
+                return view;
+            }
+
+            static bool ValidTextureShape(const RHITextureDesc& desc)
+            {
+                if (desc.sampleCount == 0 || desc.arraySize > UINT16_MAX || desc.mipLevels > UINT16_MAX ||
+                    (desc.sampleCount > 1 && desc.mipLevels != 1))
+                {
+                    return false;
+                }
+                if (desc.type == RHITextureType::Texture3D)
+                {
+                    return desc.depth > 0 && desc.depth <= UINT16_MAX && desc.sampleCount == 1 &&
+                           !(desc.usage & RHITextureUsage::DepthStencil);
+                }
+                if (desc.type == RHITextureType::TextureCubeArray && desc.arraySize % 6 != 0)
+                {
+                    return false;
+                }
+                return TextureSlices(desc) > 0;
+            }
+
+            static D3D12_RESOURCE_FLAGS TextureResourceFlags(const RHITextureDesc& desc)
+            {
+                auto flags = D3D12_RESOURCE_FLAG_NONE;
+                if (desc.usage & RHITextureUsage::RenderTarget)
+                {
+                    flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+                }
+                if (desc.usage & RHITextureUsage::DepthStencil)
+                {
+                    flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+                }
+                if (desc.sampleCount == 1 && (desc.usage & RHITextureUsage::UnorderedAccess))
+                {
+                    flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+                }
+                return flags;
+            }
+
+            static std::unique_ptr<D3D12Texture> CreateTextureViews(
+                D3D12Device& device, ComPtr<ID3D12Resource> resource, const RHITextureDesc& desc,
+                const std::shared_ptr<D3D12DeferredReleaseQueue>& releaseQueue)
+            {
+                auto texture = std::make_unique<D3D12Texture>(desc, std::move(resource));
+                texture->SetReleaseQueue(releaseQueue);
+                auto* native = texture->GetD3D12Resource();
+                auto* d3d = device.GetD3D12Device();
+                if (desc.usage & RHITextureUsage::ShaderResource)
+                {
+                    const auto slot = device.GetCBVSRVUAVHeap().Allocate(1);
+                    if (!slot.IsValid())
+                    {
+                        return nullptr;
+                    }
+                    const auto view = BuildD3D12SrvDesc(desc);
+                    d3d->CreateShaderResourceView(native, &view, slot.cpuHandle);
+                    texture->SetSRVDescriptor(slot);
+                }
+                if (desc.usage & RHITextureUsage::RenderTarget)
+                {
+                    const auto slot = device.GetRTVHeap().Allocate(1);
+                    if (!slot.IsValid())
+                    {
+                        return nullptr;
+                    }
+                    const auto view = BuildD3D12RtvDesc(desc);
+                    d3d->CreateRenderTargetView(native, &view, slot.cpuHandle);
+                    texture->SetRTVDescriptor(slot);
+                }
+                if (desc.usage & RHITextureUsage::DepthStencil)
+                {
+                    const auto slot = device.GetDSVHeap().Allocate(1);
+                    if (!slot.IsValid())
+                    {
+                        return nullptr;
+                    }
+                    const auto view = BuildD3D12DsvDesc(desc);
+                    d3d->CreateDepthStencilView(native, &view, slot.cpuHandle);
+                    texture->SetDSVDescriptor(slot);
+                }
+                if (desc.sampleCount == 1 && (desc.usage & RHITextureUsage::UnorderedAccess))
+                {
+                    const auto slot = device.GetCBVSRVUAVHeap().Allocate(1);
+                    if (!slot.IsValid())
+                    {
+                        return nullptr;
+                    }
+                    const auto view = BuildD3D12UavDesc(desc);
+                    d3d->CreateUnorderedAccessView(native, nullptr, &view, slot.cpuHandle);
+                    texture->SetUAVDescriptor(slot);
+                }
+                return texture;
+            }
+
             std::unique_ptr<IRHITexture> D3D12Device::CreateTexture(const RHITextureDesc& desc)
             {
+                if (!ValidTextureShape(desc))
+                {
+                    return nullptr;
+                }
+                const bool is3D = desc.type == RHITextureType::Texture3D;
                 D3D12_RESOURCE_DESC texDesc = {};
-                texDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+                texDesc.Dimension = is3D ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D;
                 texDesc.Width = desc.width;
                 texDesc.Height = desc.height;
-                texDesc.DepthOrArraySize =
-                    static_cast<UINT16>(desc.type == RHITextureType::Texture3D ? desc.depth : desc.arraySize);
+                texDesc.DepthOrArraySize = static_cast<UINT16>(is3D ? desc.depth : TextureSlices(desc));
                 texDesc.MipLevels = static_cast<UINT16>(desc.mipLevels);
-                texDesc.Format = ConvertFormat(desc.format);
+                texDesc.Format = BuildD3D12ResourceFormat(desc);
                 texDesc.SampleDesc.Count = desc.sampleCount;
-
-                if (desc.usage & RHITextureUsage::RenderTarget)
-                    texDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-                if (desc.usage & RHITextureUsage::DepthStencil)
-                    texDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
-                if (desc.usage & RHITextureUsage::UnorderedAccess)
-                    texDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+                texDesc.Flags = TextureResourceFlags(desc);
 
                 D3D12_HEAP_PROPERTIES heapProps = {};
                 heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -855,7 +1377,7 @@ namespace Spark
                 }
                 else if (desc.usage & RHITextureUsage::DepthStencil)
                 {
-                    cv.Format = texDesc.Format;
+                    cv.Format = ToTypedFormat(desc.format);
                     cv.DepthStencil.Depth = desc.clearDepth;
                     cv.DepthStencil.Stencil = desc.clearStencil;
                     clearValue = &cv;
@@ -866,95 +1388,50 @@ namespace Spark
                     m_device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &texDesc,
                                                       D3D12_RESOURCE_STATE_COMMON, clearValue, IID_PPV_ARGS(&resource));
                 if (FAILED(hr))
+                {
                     return nullptr;
-
-                DescriptorAllocation srvAlloc = {}, rtvAlloc = {}, dsvAlloc = {}, uavAlloc = {};
-
-                if (desc.usage & RHITextureUsage::ShaderResource)
-                {
-                    srvAlloc = m_cbvSrvUavHeap.Allocate(1);
-                    if (srvAlloc.IsValid())
-                    {
-                        D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-                        srvDesc.Format = texDesc.Format;
-                        srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-                        srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                        srvDesc.Texture2D.MipLevels = desc.mipLevels;
-                        m_device->CreateShaderResourceView(resource.Get(), &srvDesc, srvAlloc.cpuHandle);
-                    }
                 }
 
-                if (desc.usage & RHITextureUsage::RenderTarget)
-                {
-                    rtvAlloc = m_rtvHeap.Allocate(1);
-                    if (rtvAlloc.IsValid())
-                    {
-                        D3D12_RENDER_TARGET_VIEW_DESC rtvDesc = {};
-                        rtvDesc.Format = texDesc.Format;
-                        rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
-                        m_device->CreateRenderTargetView(resource.Get(), &rtvDesc, rtvAlloc.cpuHandle);
-                    }
-                }
-
-                if (desc.usage & RHITextureUsage::DepthStencil)
-                {
-                    dsvAlloc = m_dsvHeap.Allocate(1);
-                    if (dsvAlloc.IsValid())
-                    {
-                        D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
-                        dsvDesc.Format = texDesc.Format;
-                        dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-                        m_device->CreateDepthStencilView(resource.Get(), &dsvDesc, dsvAlloc.cpuHandle);
-                    }
-                }
-
-                if (desc.usage & RHITextureUsage::UnorderedAccess)
-                {
-                    uavAlloc = m_cbvSrvUavHeap.Allocate(1);
-                    if (uavAlloc.IsValid())
-                    {
-                        D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
-                        uavDesc.Format = texDesc.Format;
-                        uavDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-                        m_device->CreateUnorderedAccessView(resource.Get(), nullptr, &uavDesc, uavAlloc.cpuHandle);
-                    }
-                }
-
-                auto texture =
-                    std::make_unique<D3D12Texture>(desc, std::move(resource), srvAlloc, rtvAlloc, dsvAlloc, uavAlloc);
-                texture->SetReleaseQueue(m_releaseQueue);
-                return texture;
+                return CreateTextureViews(*this, std::move(resource), desc, m_releaseQueue);
             }
 
             std::unique_ptr<IRHITexture> D3D12Device::WrapNativeTexture(void* nativeHandle, const RHITextureDesc& desc)
             {
-                if (!nativeHandle)
+                if (!nativeHandle || !ValidTextureShape(desc))
+                {
                     return nullptr;
+                }
 
                 auto* nativeResource = static_cast<ID3D12Resource*>(nativeHandle);
                 ComPtr<ID3D12Resource> resource;
                 if (FAILED(nativeResource->QueryInterface(IID_PPV_ARGS(&resource))))
-                    return nullptr;
-
-                DescriptorAllocation srvAlloc, rtvAlloc, dsvAlloc, uavAlloc;
-                if (desc.usage & RHITextureUsage::ShaderResource)
                 {
-                    srvAlloc = m_cbvSrvUavHeap.Allocate(1);
-                    if (srvAlloc.IsValid())
-                    {
-                        D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-                        srvDesc.Format = ConvertFormat(desc.format);
-                        srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-                        srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                        srvDesc.Texture2D.MipLevels = desc.mipLevels;
-                        m_device->CreateShaderResourceView(resource.Get(), &srvDesc, srvAlloc.cpuHandle);
-                    }
+                    return nullptr;
                 }
 
-                auto texture =
-                    std::make_unique<D3D12Texture>(desc, std::move(resource), srvAlloc, rtvAlloc, dsvAlloc, uavAlloc);
-                texture->SetReleaseQueue(m_releaseQueue);
-                return texture;
+                // A wrapped resource cannot be promoted to typeless, change extent, or gain missing bind flags.
+                const auto native = resource->GetDesc();
+                const auto requiredFlags = TextureResourceFlags(desc);
+                const auto expectedResourceFormat = BuildD3D12ResourceFormat(desc);
+                const auto expectedTypedFormat = ToTypedFormat(desc.format);
+                const bool is3D = desc.type == RHITextureType::Texture3D;
+                const bool formatCompatible = expectedTypedFormat != DXGI_FORMAT_UNKNOWN &&
+                                              (IsSampledDepth(desc) ? (native.Format == expectedResourceFormat)
+                                                                    : (native.Format == expectedResourceFormat ||
+                                                                       native.Format == expectedTypedFormat));
+                if (native.Dimension !=
+                        (is3D ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D) ||
+                    native.Width != desc.width || native.Height != desc.height ||
+                    native.DepthOrArraySize < (is3D ? desc.depth : TextureSlices(desc)) ||
+                    native.SampleDesc.Count != desc.sampleCount || native.MipLevels < desc.mipLevels ||
+                    !formatCompatible ||
+                    ((desc.usage & RHITextureUsage::ShaderResource) &&
+                     (native.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)) ||
+                    (native.Flags & requiredFlags) != requiredFlags)
+                {
+                    return nullptr;
+                }
+                return CreateTextureViews(*this, std::move(resource), desc, m_releaseQueue);
             }
 
             std::unique_ptr<IRHIShader> D3D12Device::CreateShader(const RHIShaderDesc& desc)
@@ -1043,7 +1520,9 @@ namespace Spark
                 samplerDesc.MaxLOD = desc.maxLod;
 
                 m_device->CreateSampler(&samplerDesc, alloc.cpuHandle);
-                return std::make_unique<D3D12Sampler>(desc, alloc);
+                auto sampler = std::make_unique<D3D12Sampler>(desc, alloc);
+                sampler->SetReleaseQueue(m_releaseQueue);
+                return sampler;
             }
 
             std::unique_ptr<IRHIPipelineState> D3D12Device::CreatePipelineState(const RHIPipelineStateDesc& desc,
@@ -1051,8 +1530,11 @@ namespace Spark
                                                                                 IRHIShader* pixelShader)
             {
                 ComPtr<ID3D12RootSignature> rootSig = m_defaultRootSignature;
-                if (!rootSig)
+                if (!rootSig || !IsValidPipelineInput(desc, D3D12_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT,
+                                                      D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT, true))
+                {
                     return nullptr;
+                }
 
                 auto* vs = static_cast<D3D12Shader*>(vertexShader);
                 auto* ps = static_cast<D3D12Shader*>(pixelShader);
@@ -1148,8 +1630,8 @@ namespace Spark
 
                 psoDesc.SampleMask = UINT_MAX;
                 psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-                psoDesc.NumRenderTargets = desc.numRenderTargets;
-                for (uint32_t i = 0; i < desc.numRenderTargets; i++)
+                psoDesc.NumRenderTargets = ClampRenderTargetCount(desc.numRenderTargets);
+                for (uint32_t i = 0; i < psoDesc.NumRenderTargets; i++)
                     psoDesc.RTVFormats[i] = ConvertFormat(desc.renderTargetFormats[i]);
                 psoDesc.DSVFormat = ConvertFormat(desc.depthStencilFormat);
                 psoDesc.SampleDesc.Count = desc.sampleCount;
@@ -1162,7 +1644,9 @@ namespace Spark
                     return nullptr;
                 }
 
-                return std::make_unique<D3D12PipelineState>(desc, std::move(pso), std::move(rootSig));
+                auto normalizedDesc = desc;
+                normalizedDesc.numRenderTargets = psoDesc.NumRenderTargets;
+                return std::make_unique<D3D12PipelineState>(normalizedDesc, std::move(pso), std::move(rootSig));
             }
 
             // ============================================================================
@@ -1222,14 +1706,25 @@ namespace Spark
             void* D3D12Device::MapBuffer(IRHIBuffer* buffer)
             {
                 auto* b = static_cast<D3D12Buffer*>(buffer);
-                if (!b)
+                if (!b || !b->IsValid() || !b->GetSize() ||
+                    (b->GetDesc().access != RHIBufferAccess::Dynamic &&
+                     b->GetDesc().access != RHIBufferAccess::Staging &&
+                     b->GetDesc().access != RHIBufferAccess::ReadBack))
+                {
                     return nullptr;
+                }
                 if (b->GetMappedPointer())
+                {
                     return b->GetMappedPointer();
+                }
                 void* mapped = nullptr;
+                // Map does not wait for GPU writes. The caller must fence a readback copy
+                // before mapping it. A null read range permits reading the entire buffer.
                 HRESULT hr = b->GetD3D12Resource()->Map(0, nullptr, &mapped);
-                if (FAILED(hr))
+                if (FAILED(hr) || !mapped)
+                {
                     return nullptr;
+                }
                 b->SetMappedPointer(mapped);
                 return mapped;
             }
@@ -1239,7 +1734,9 @@ namespace Spark
                 auto* b = static_cast<D3D12Buffer*>(buffer);
                 if (b && b->GetMappedPointer())
                 {
-                    b->GetD3D12Resource()->Unmap(0, nullptr);
+                    const D3D12_RANGE noWrites{};
+                    const bool readOnly = b->GetDesc().access == RHIBufferAccess::ReadBack;
+                    b->GetD3D12Resource()->Unmap(0, readOnly ? &noWrites : nullptr);
                     b->SetMappedPointer(nullptr);
                 }
             }
@@ -1247,9 +1744,11 @@ namespace Spark
             void D3D12Device::UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset)
             {
                 auto* b = static_cast<D3D12Buffer*>(buffer);
-                if (!b || !data)
+                if (!b || !data || !size || b->GetDesc().access == RHIBufferAccess::ReadBack)
+                {
                     return;
-                // The mapping is exactly GetSize() bytes; a range outside it would write past it.
+                }
+                // Alignment padding is not part of the caller's writable range.
                 if (!IsBufferRangeValid(b->GetSize(), offset, size))
                 {
                     SPARK_LOG_EVERY_SECONDS(Spark::LogLevel::Error, Spark::LogCategory::Graphics, 5,
@@ -1264,23 +1763,46 @@ namespace Spark
                 if (mapped)
                 {
                     memcpy(static_cast<uint8_t*>(mapped) + offset, data, size);
-                    if (b->GetDesc().access == RHIBufferAccess::Static)
-                        UnmapBuffer(buffer);
                 }
             }
 
             void D3D12Device::UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel,
-                                            uint32_t /*arraySlice*/)
+                                            uint32_t arraySlice)
             {
                 auto* t = static_cast<D3D12Texture*>(texture);
                 if (!t || !data)
                     return;
 
-                uint32_t mipWidth = std::max(1u, t->GetWidth() >> mipLevel);
-                uint32_t mipHeight = std::max(1u, t->GetHeight() >> mipLevel);
-                uint32_t pixelSize = GetFormatSize(t->GetFormat());
-                uint32_t rowPitch = (mipWidth * pixelSize + 255) & ~255u; // D3D12 alignment
-                uint64_t uploadSize = static_cast<uint64_t>(rowPitch) * mipHeight;
+                const auto layout = GetTextureUploadLayout(t->GetDesc(), mipLevel);
+                if (layout.rows == 0 || layout.rowBytes > UINT32_MAX || !t->GetD3D12Resource())
+                    return;
+
+                // The device supplies the aligned pitch and block-aligned footprint for small BC mips.
+                const auto resourceDesc = t->GetD3D12Resource()->GetDesc();
+                if (mipLevel >= resourceDesc.MipLevels)
+                    return;
+                const bool is3D = resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+                const uint32_t sliceCount = is3D ? std::max(1u, uint32_t(resourceDesc.DepthOrArraySize) >> mipLevel)
+                                                 : resourceDesc.DepthOrArraySize;
+                const bool fullVolume = is3D && arraySlice == ALL_DEPTH_SLICES;
+                if (fullVolume)
+                    arraySlice = 0;
+                if (arraySlice >= sliceCount)
+                    return;
+                const uint32_t subresource = is3D ? mipLevel : mipLevel + arraySlice * resourceDesc.MipLevels;
+                D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+                UINT rows = 0;
+                UINT64 rowBytes = 0;
+                UINT64 uploadSize = 0;
+                m_device->GetCopyableFootprints(&resourceDesc, subresource, 1, 0, &footprint, &rows, &rowBytes,
+                                                &uploadSize);
+                // A Z slice shares its mip subresource. The source planes are tightly packed.
+                if (is3D && !fullVolume)
+                    footprint.Footprint.Depth = 1;
+                const uint64_t rowPitch = footprint.Footprint.RowPitch;
+                if (uploadSize == UINT64_MAX || uploadSize > SIZE_MAX || rows != layout.rows ||
+                    rowBytes != layout.rowBytes || rowPitch < rowBytes)
+                    return;
 
                 // Create upload buffer
                 D3D12_HEAP_PROPERTIES uploadHeap = {};
@@ -1288,7 +1810,7 @@ namespace Spark
 
                 D3D12_RESOURCE_DESC bufDesc = {};
                 bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-                bufDesc.Width = uploadSize;
+                bufDesc.Width = is3D && !fullVolume ? rowPitch * rows : uploadSize;
                 bufDesc.Height = 1;
                 bufDesc.DepthOrArraySize = 1;
                 bufDesc.MipLevels = 1;
@@ -1308,50 +1830,80 @@ namespace Spark
                 // Copy source data into upload buffer row-by-row (respecting alignment)
                 uint8_t* mapped = nullptr;
                 hr = uploadBuffer->Map(0, nullptr, reinterpret_cast<void**>(&mapped));
-                if (FAILED(hr))
-                    return;
-                uint32_t srcRowPitch = mipWidth * pixelSize;
-                for (uint32_t row = 0; row < mipHeight; row++)
+                if (FAILED(hr) || !mapped)
                 {
-                    memcpy(mapped + row * rowPitch, static_cast<const uint8_t*>(data) + row * srcRowPitch, srcRowPitch);
+                    return;
+                }
+                for (uint64_t row = 0; row < uint64_t{layout.rows} * footprint.Footprint.Depth; ++row)
+                {
+                    memcpy(mapped + row * rowPitch, static_cast<const uint8_t*>(data) + row * layout.rowBytes,
+                           static_cast<size_t>(layout.rowBytes));
                 }
                 uploadBuffer->Unmap(0, nullptr);
 
                 // Record copy command
-                m_immediateCommandList->Begin();
+                const bool inFrame = m_immediateCommandList->IsRecording();
+                auto* uploadList = inFrame ? m_immediateCommandList.get() : m_uploadCommandList.get();
+                if (!inFrame)
+                    uploadList->Begin();
+                if (!uploadList->IsRecording())
+                    return;
 
-                // Transition to copy dest
-                m_immediateCommandList->TransitionBarrier(t, t->GetCurrentState(), D3D12_RESOURCE_STATE_COPY_DEST);
-                m_immediateCommandList->FlushBarriers();
+                // Flush any pre-existing barriers on the active list so a subresource transition
+                // cannot batch into the same ResourceBarrier call as an earlier ALL_SUBRESOURCES barrier.
+                uploadList->FlushBarriers();
+
+                // Updating one mip/slice of an already readable texture need not stall all
+                // the others. Restore the exact read mask after the copy, including non-pixel reads.
+                const auto previous = t->GetCurrentState();
+                const bool singleSubresource = (previous & (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+                                                            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)) != 0;
+                if (singleSubresource)
+                {
+                    uploadList->QueueTransition(t->GetD3D12Resource(), subresource, previous,
+                                                D3D12_RESOURCE_STATE_COPY_DEST);
+                }
+                else
+                {
+                    uploadList->RequireState(t, D3D12_RESOURCE_STATE_COPY_DEST);
+                }
+                uploadList->FlushBarriers();
 
                 D3D12_TEXTURE_COPY_LOCATION srcLoc = {};
                 srcLoc.pResource = uploadBuffer.Get();
                 srcLoc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-                srcLoc.PlacedFootprint.Offset = 0;
-                srcLoc.PlacedFootprint.Footprint.Format = ConvertFormat(t->GetFormat());
-                srcLoc.PlacedFootprint.Footprint.Width = mipWidth;
-                srcLoc.PlacedFootprint.Footprint.Height = mipHeight;
-                srcLoc.PlacedFootprint.Footprint.Depth = 1;
-                srcLoc.PlacedFootprint.Footprint.RowPitch = rowPitch;
+                srcLoc.PlacedFootprint = footprint;
 
                 D3D12_TEXTURE_COPY_LOCATION dstLoc = {};
                 dstLoc.pResource = t->GetD3D12Resource();
                 dstLoc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-                dstLoc.SubresourceIndex = mipLevel;
+                dstLoc.SubresourceIndex = subresource;
 
-                m_immediateCommandList->GetCommandList()->CopyTextureRegion(&dstLoc, 0, 0, 0, &srcLoc, nullptr);
+                uploadList->GetCommandList()->CopyTextureRegion(&dstLoc, 0, 0, is3D ? arraySlice : 0, &srcLoc, nullptr);
 
-                // Transition back to shader resource
-                m_immediateCommandList->TransitionBarrier(t, D3D12_RESOURCE_STATE_COPY_DEST,
-                                                          D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                m_immediateCommandList->End();
+                if (singleSubresource)
+                {
+                    uploadList->QueueTransition(t->GetD3D12Resource(), subresource, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                previous);
+                }
+                else
+                {
+                    uploadList->RequireState(t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                }
+                uploadList->FlushBarriers();
+                if (inFrame)
+                {
+                    uploadList->RetainUpload(std::move(uploadBuffer));
+                    return;
+                }
+                uploadList->End();
 
                 // Execute with fence — only waits for this upload, not all GPU work
-                ID3D12CommandList* lists[] = {m_immediateCommandList->GetCommandList()};
+                std::lock_guard<std::mutex> lock(m_submitMutex);
+                ID3D12CommandList* lists[] = {uploadList->GetCommandList()};
                 m_directQueue->ExecuteCommandLists(1, lists);
                 uint64_t uploadFenceVal = m_frameFence.Signal(m_directQueue.Get());
                 m_frameFence.WaitForValue(uploadFenceVal);
-                m_immediateCommandList->RetireDescriptorPages(uploadFenceVal);
 
                 // Queue upload buffer for deferred release at this fence value
                 if (m_releaseQueue)
@@ -1381,9 +1933,10 @@ namespace Spark
                 std::lock_guard<std::mutex> lock(m_submitMutex);
                 ID3D12CommandList* lists[] = {cmdList->GetCommandList()};
                 m_directQueue->ExecuteCommandLists(1, lists);
-                // The next Signal() on this queue follows the submission, so its value marks
-                // when the list's descriptor tables are free again.
-                cmdList->RetireDescriptorPages(m_frameFence.GetCurrentValue() + 1);
+                const uint64_t submissionFence = m_frameFence.Signal(m_directQueue.Get());
+                cmdList->RetireDescriptorPages(submissionFence);
+                if (m_releaseQueue)
+                    cmdList->RetireUploads(*m_releaseQueue, submissionFence);
                 m_statistics.drawCalls++;
             }
 
@@ -1395,7 +1948,7 @@ namespace Spark
             {
                 auto& frame = m_frameResources[m_currentFrameIndex];
                 m_frameFence.WaitForValue(frame.fenceValue);
-                frame.commandAllocator->Reset();
+                m_immediateCommandList->SetFrameAllocator(frame.commandAllocator.Get());
                 ProcessDeferredReleases();
                 m_statistics = {};
                 // Phase Z Theme 3B: pump the transient allocator each frame.
@@ -1411,12 +1964,14 @@ namespace Spark
 
             void D3D12Device::WaitForIdle()
             {
+                std::lock_guard<std::mutex> lock(m_submitMutex);
                 uint64_t val = m_frameFence.Signal(m_directQueue.Get());
                 m_frameFence.WaitForValue(val);
             }
 
             void D3D12Device::MoveToNextFrame()
             {
+                std::lock_guard<std::mutex> lock(m_submitMutex);
                 auto& frame = m_frameResources[m_currentFrameIndex];
                 frame.fenceValue = m_frameFence.Signal(m_directQueue.Get());
                 m_currentFrameIndex = (m_currentFrameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
@@ -1522,6 +2077,11 @@ namespace Spark
             // ============================================================================
 
             DXGI_FORMAT D3D12Device::ConvertFormat(PixelFormat format) const
+            {
+                return ToTypedFormat(format);
+            }
+
+            static DXGI_FORMAT ToTypedFormat(PixelFormat format)
             {
                 switch (format)
                 {

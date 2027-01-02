@@ -56,6 +56,11 @@ namespace Spark::UI
                        m_panels.end());
     }
 
+    void UICanvas::RemovePanel(const UIPanel* panel)
+    {
+        std::erase_if(m_panels, [panel](const auto& candidate) { return candidate.get() == panel; });
+    }
+
     void UICanvas::Update(float deltaTime)
     {
         for (auto& panel : m_panels)

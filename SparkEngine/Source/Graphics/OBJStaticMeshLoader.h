@@ -34,7 +34,8 @@ namespace Spark::Graphics::Detail
     {
         uint32_t indexStart = 0;
         uint32_t indexCount = 0;
-        int materialId = -1; ///< Index into the OBJ's MTL materials, or -1 for none.
+        int materialId = -1;                                 ///< Index into the OBJ's MTL materials, or -1 for none.
+        std::array<float, 3> diffuseColor{1.0f, 1.0f, 1.0f}; ///< Finite MTL Kd, white for unassigned faces.
     };
 
     struct OBJStaticMeshData
@@ -71,9 +72,11 @@ namespace Spark::Graphics::Detail
      * @param path Source .obj path.
      * @param meshData Replaced with validated geometry on success; cleared on failure.
      * @param error Receives a diagnostic on failure.
+     * @param splitMaterialSeams Include material identity in the corner key for per-vertex color consumers.
      * @return true when a non-empty static triangle mesh was loaded.
      */
-    bool LoadOBJStaticMesh(const std::filesystem::path& path, OBJStaticMeshData& meshData, std::string& error);
+    bool LoadOBJStaticMesh(const std::filesystem::path& path, OBJStaticMeshData& meshData, std::string& error,
+                           bool splitMaterialSeams = false);
 
     /**
      * @brief Fail-closed index check for code that walks tinyobjloader output itself.

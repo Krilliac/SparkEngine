@@ -26,7 +26,23 @@
 #include <functional>
 #include <mutex>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
+
+class AudioEngine;
+
+namespace Spark::Detail
+{
+    void PurgeBorrowedAudioHandlesForEngine(const ::AudioEngine* engine) noexcept;
+    std::size_t GetBorrowedAudioHandleCount() noexcept;
+    std::size_t GetBorrowedAudioHandleCountForEngine(const ::AudioEngine* engine) noexcept;
+    std::size_t GetRegisteredBorrowedAudioEngineCount() noexcept;
+    void SetNextBorrowedAudioHandleTokenForTesting(uintptr_t nextToken) noexcept;
+    void InitializeHeadlessAudioPoolForTesting(::AudioEngine& engine, std::size_t maxSources,
+                                               std::string_view proceduralSoundName = "test_beep");
+    std::size_t RetireNonLoopingSourcesForTesting(::AudioEngine& engine);
+} // namespace Spark::Detail
 
 using DirectX::XMFLOAT3;
 using DirectX::XMMATRIX;
@@ -58,35 +74,30 @@ enum class AudioCategory : uint8_t
  */
 struct AudioSource
 {
-    IXAudio2SourceVoice* Voice; ///< XAudio2 source voice for audio playback
-    XMFLOAT3 Position;          ///< 3D world position for spatial audio
-    XMFLOAT3 Velocity;          ///< 3D velocity for Doppler effects
-    float RequestedVolume;      ///< Caller's unscaled volume request (0.0 to 1.0)
-    float Volume;               ///< Post-category gain actually sent to the voice
-    float Pitch;                ///< Pitch multiplier (1.0 = normal pitch)
-    float MinDistance;          ///< Distance at which 3D attenuation begins (meters)
-    float MaxDistance;          ///< Distance at which a 3D source is fully attenuated (meters)
-    bool Is3D;                  ///< Whether this source uses 3D positioning
-    bool IsLooping;             ///< Whether the sound should loop continuously
-    bool IsPlaying;             ///< Whether the source is currently playing
-    bool HasVoiceFormat;        ///< Whether VoiceFormat describes the live source voice
-    AudioCategory Category;     ///< Volume category this playback is billed to
-    SoundEffect* Sound;         ///< Pointer to the associated sound effect
-    uint32_t SourceID;          ///< Unique identifier for console tracking
-    uint32_t Generation;        ///< Incremented on every acquire; stale handles compare unequal
-    WAVEFORMATEX VoiceFormat;   ///< Format the live source voice was created with
+    IXAudio2SourceVoice* Voice = nullptr;        ///< XAudio2 source voice for audio playback
+    XMFLOAT3 Position;                           ///< 3D world position for spatial audio
+    XMFLOAT3 Velocity;                           ///< 3D velocity for Doppler effects
+    float RequestedVolume = 1.0f;                ///< Caller's unscaled volume request (0.0 to 1.0)
+    float Volume = 1.0f;                         ///< Post-category gain actually sent to the voice
+    float Pitch = 1.0f;                          ///< Pitch multiplier (1.0 = normal pitch)
+    float MinDistance = 1.0f;                    ///< Distance at which 3D attenuation begins (meters)
+    float MaxDistance = 50.0f;                   ///< Distance at which a 3D source is fully attenuated (meters)
+    bool Is3D = false;                           ///< Whether this source uses 3D positioning
+    bool IsLooping = false;                      ///< Whether the sound should loop continuously
+    bool IsPlaying = false;                      ///< Whether the source is currently playing
+    bool HasVoiceFormat = false;                 ///< Whether VoiceFormat describes the live source voice
+    AudioCategory Category = AudioCategory::SFX; ///< Volume category this playback is billed to
+    SoundEffect* Sound = nullptr;                ///< Pointer to the associated sound effect
+    uint32_t SourceID = 0;                       ///< Unique identifier for console tracking
+    uint32_t Generation = 0;                     ///< Incremented on every acquire; stale handles compare unequal
+    WAVEFORMATEX VoiceFormat;                    ///< Format the live source voice was created with
 
     /**
      * @brief Default constructor with safe initial values
      * 
      * Initializes all members to safe defaults suitable for audio playback.
      */
-    AudioSource()
-        : Voice(nullptr), Position(0, 0, 0), Velocity(0, 0, 0), RequestedVolume(1.0f), Volume(1.0f), Pitch(1.0f),
-          MinDistance(1.0f), MaxDistance(50.0f), Is3D(false), IsLooping(false), IsPlaying(false), HasVoiceFormat(false),
-          Category(AudioCategory::SFX), Sound(nullptr), SourceID(0), Generation(0), VoiceFormat{}
-    {
-    }
+    AudioSource() : Position(0, 0, 0), Velocity(0, 0, 0), VoiceFormat{} {}
 };
 
 /**
@@ -657,7 +668,16 @@ class AudioEngine
      */
     std::string Console_GetSourceInfo(uint32_t sourceID) const;
 
+    /// Validate pool ownership BEFORE dereferencing @p source, then match playing state and generation.
+    const AudioSource* FindLiveSource(const AudioSource* source, uint32_t generation) const;
+    bool StopSourceIfLive(AudioSource* source, uint32_t generation);
+    bool SetSourceVolumeIfLive(AudioSource* source, uint32_t generation, float requestedVolume);
+
   private:
+    friend void Spark::Detail::InitializeHeadlessAudioPoolForTesting(::AudioEngine& engine, std::size_t maxSources,
+                                                                     std::string_view proceduralSoundName);
+    friend std::size_t Spark::Detail::RetireNonLoopingSourcesForTesting(::AudioEngine& engine);
+
     /**
      * @brief Create an XAudio2 source voice for audio playback
      * 
@@ -695,6 +715,9 @@ class AudioEngine
      * @param source Pointer to the AudioSource to return to the pool
      */
     void ReturnSource(AudioSource* source);
+
+    /// Destroy voices before releasing their PCM storage. A null sound retires the entire pool.
+    void RetireVoices(const SoundEffect* sound);
 
     /**
      * @brief Apply 3D audio calculations to a specific source
@@ -793,16 +816,16 @@ class AudioEngine
         uint32_t inputSampleRate = 0;         ///< Sample rate the voice was created with
     };
 
-    IXAudio2* m_xAudio2;                           ///< Main XAudio2 engine interface
-    IXAudio2MasteringVoice* m_masterVoice;         ///< XAudio2 mastering voice for final output
-    std::vector<SubmixVoiceRecord> m_submixVoices; ///< Created submix voices for cleanup/recovery
-    Spark::Audio::AudioMixer* m_mixer;             ///< Non-owning mix bus provider (may be null)
-    bool m_deviceLost;                             ///< Output device reported invalidated
-    float m_deviceRecoveryTimer;                   ///< Seconds since the last recovery attempt
-    float m_masterVolume;                          ///< Current master volume level
-    float m_sfxVolume;                             ///< Current sound effects volume level
-    float m_musicVolume;                           ///< Current music volume level
-    size_t m_maxSources;                           ///< Maximum number of simultaneous sources
+    IXAudio2* m_xAudio2 = nullptr;                   ///< Main XAudio2 engine interface
+    IXAudio2MasteringVoice* m_masterVoice = nullptr; ///< XAudio2 mastering voice for final output
+    std::vector<SubmixVoiceRecord> m_submixVoices;   ///< Created submix voices for cleanup/recovery
+    Spark::Audio::AudioMixer* m_mixer = nullptr;     ///< Non-owning mix bus provider (may be null)
+    bool m_deviceLost = false;                       ///< Output device reported invalidated
+    float m_deviceRecoveryTimer = 0.0f;              ///< Seconds since the last recovery attempt
+    float m_masterVolume = 1.0f;                     ///< Current master volume level
+    float m_sfxVolume = 1.0f;                        ///< Current sound effects volume level
+    float m_musicVolume = 1.0f;                      ///< Current music volume level
+    size_t m_maxSources = 32;                        ///< Maximum number of simultaneous sources
 
     std::vector<std::unique_ptr<AudioSource>> m_audioSources;                     ///< Pool of all audio sources
     std::vector<AudioSource*> m_availableSources;                                 ///< Pool of available sources
@@ -811,16 +834,17 @@ class AudioEngine
     // Console integration state
     AudioSettings m_settings;          ///< Current audio settings
     mutable std::mutex m_metricsMutex; ///< Thread safety for metrics access
-    std::mutex m_sourceMutex;
+    mutable std::mutex m_sourceMutex;
     std::function<void()> m_stateCallback; ///< Callback for state changes
-    uint32_t m_nextSourceID;               ///< Next unique source ID
+    uint32_t m_nextSourceID = 1;           ///< Next unique source ID
 
     // 3D Audio state
-    XMFLOAT3 m_listenerPosition; ///< Current listener position
-    XMFLOAT3 m_listenerVelocity; ///< Current listener velocity
-    XMFLOAT3 m_listenerForward;  ///< Current listener forward direction
-    XMFLOAT3 m_listenerUp;       ///< Current listener up direction
-    float m_dopplerScale;        ///< Doppler effect scale factor
-    float m_distanceScale;       ///< Distance attenuation scale
-    bool m_3DEnabled;            ///< Whether 3D audio is enabled
+    XMFLOAT3 m_listenerPosition;     ///< Current listener position
+    XMFLOAT3 m_listenerVelocity;     ///< Current listener velocity
+    XMFLOAT3 m_listenerForward;      ///< Current listener forward direction
+    XMFLOAT3 m_listenerUp;           ///< Current listener up direction
+    float m_dopplerScale = 1.0f;     ///< Doppler effect scale factor
+    float m_distanceScale = 1.0f;    ///< Distance attenuation scale
+    bool m_3DEnabled = true;         ///< Whether 3D audio is enabled
+    bool m_headlessPoolOnly = false; ///< True when exercising source-pool lifecycle without an XAudio2 endpoint
 };

@@ -69,6 +69,11 @@ namespace SparkEditor::RecoveryDetail
             error = "recovery project identity is empty";
             return false;
         }
+        if (snapshot.projectIdentity.find('\0') != std::string::npos)
+        {
+            error = "recovery project identity contains an embedded NUL";
+            return false;
+        }
         if (snapshot.projectIdentity.size() > kMaxProjectIdentityBytes)
         {
             error = "recovery project identity exceeds the size limit";
@@ -77,6 +82,11 @@ namespace SparkEditor::RecoveryDetail
         if (snapshot.sceneDisplayName.empty())
         {
             error = "recovery scene display name is empty";
+            return false;
+        }
+        if (snapshot.sceneDisplayName.find('\0') != std::string::npos)
+        {
+            error = "recovery scene display name contains an embedded NUL";
             return false;
         }
         if (snapshot.sceneDisplayName.size() > kMaxSceneDisplayNameBytes)
@@ -124,9 +134,9 @@ namespace SparkEditor::RecoveryDetail
         }
         for (const std::string& operation : snapshot.recentOperations)
         {
-            if (operation.size() > kMaxOperationBytes)
+            if (operation.size() > kMaxOperationBytes || operation.find('\0') != std::string::npos)
             {
-                error = "recovery operation exceeds the size limit";
+                error = "recovery operation exceeds the size limit or contains an embedded NUL";
                 return false;
             }
         }

@@ -11,6 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Showcase and starter projects
+
+- [Watch Genesis and Cinderfall](docs/TechnicalShowcase.md) with sound or [build the 11 standalone demo projects](Examples/README.md). These Windows rendering demonstrations have separate graphics requirements.
+- Choose from ten starter projects, including a cinematic flight with synchronized effects. Use the editor's Cinematic Sequencer to work with supported environment presets.
+- Genesis now runs its full route in 60 seconds, predicts upcoming terrain tiles and paces live frames immediately before presentation. Manual travel is also 20% slower.
+
+### Module compatibility
+
+- Rebuild game modules against SparkSDK ABI v17. The starter projects use public scene bindings. Keep the host, runtime and modules from the same build.
+
+### Gameplay and editor
+
+- Play the open project with F5, including unsaved scene edits. Shift+F5 stops that game. F6 opens advanced Play Control.
+- Reusing a cleared or expired timer name preserves the replacement. Resetting a timer before deferred removal restarts it and preserves its fire count.
+- SparkEditor now offers **FPS Spawn Point** under GameObject → Environment. It creates a unique name and uses the exact position required by SparkGameFPS.
+
 ### Migration
 - **Editor layouts shift once by about 26 px.** The editor status bar is now an ImGui viewport side bar drawn before the dockspace, so the dockspace's work area ends above it instead of running underneath it. The first time a saved layout (`imgui.ini` or a named layout under `Layouts/`) loads in this editor, the bottom dock node (Console and Asset Browser by default) is about 26 px shorter at 100 % UI scale (more at higher scales), and nothing is hidden behind the status bar any more. The layout file is not rewritten or migrated; save the layout again (Window > Save Layout, or the toolbar layout menu) to keep the new geometry. Turning the status bar off (View > Status Bar) gives the space back.
 - **Saved layouts are refitted to the UI scale.** When a saved layout loads, the toolbar strip is resized to the toolbar's height at the current UI scale and its tab bar is hidden. Hierarchy, Inspector and Console docks narrower than their scaled minimum width are widened; docks you made wider are left as they are. Older `imgui.ini` files that clipped or hid the toolbar at 150 % and 200 % now show it in full.

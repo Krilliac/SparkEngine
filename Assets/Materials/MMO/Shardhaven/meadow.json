@@ -1,0 +1,10 @@
+{
+  "name": "meadow",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/MMO/Shardhaven/meadow.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.86
+}

@@ -7,12 +7,12 @@
  */
 
 #include "RacingVehicleSystem.h"
-#include "Physics/PhysicsBody.h"
-#include "Physics/PhysicsSystem.h"
-#include "Physics/VehiclePhysics.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativePhysics.h>
 #include <Spark/ModuleLog.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <unordered_set>
@@ -34,7 +34,7 @@ namespace Racing
     {
         m_context = context;
         PhysicsSystem* physics = context ? context->GetPhysics() : nullptr;
-        if (!physics || !physics->GetJoltSystem())
+        if (!physics || !Spark::NativePhysics(*physics).HasJoltBackend())
         {
             Spark::ModuleLog::Error(
                 m_context, "Racing vehicle system needs the engine's live Jolt PhysicsSystem; none is available");
@@ -61,15 +61,15 @@ namespace Racing
 
         for (auto& vehicle : m_vehicles)
         {
-            if (!vehicle.isActive)
+            if (vehicle.isActive)
             {
-                continue;
+                if (vehicle.boostTimer > 0.0f)
+                {
+                    vehicle.boostTimer = std::max(0.0f, vehicle.boostTimer - deltaTime);
+                }
+                vehicle.nitro = std::clamp(vehicle.nitro, 0.0f, 1.0f);
             }
-            if (vehicle.boostTimer > 0.0f)
-            {
-                vehicle.boostTimer = std::max(0.0f, vehicle.boostTimer - deltaTime);
-            }
-            vehicle.nitro = std::clamp(vehicle.nitro, 0.0f, 1.0f);
+            SyncVehicleVisual(vehicle);
         }
     }
 
@@ -91,11 +91,8 @@ namespace Racing
 
         // The Racing process's single physics step (module-driven stepping contract): one tick of the
         // engine fixed timestep, so the world advances in lockstep with the module's fixed update.
-        if (m_physics->GetTimeStep() != fixedDeltaTime)
-        {
-            m_physics->SetTimeStep(fixedDeltaTime);
-        }
-        m_stepCount += m_physics->StepFixed(1, 1.0f);
+        Spark::NativePhysics(*m_physics).StepFixed(fixedDeltaTime);
+        ++m_stepCount;
 
         for (auto& vehicle : m_vehicles)
         {
@@ -104,24 +101,32 @@ namespace Racing
             {
                 ReadBackChassis(vehicle, it->second, fixedDeltaTime);
             }
+            SyncVehicleVisual(vehicle);
         }
     }
 
-    void RacingVehicleSystem::Shutdown()
+    void RacingVehicleSystem::ClearVehicles()
     {
-        // Constraints go before their bodies, and both before the engine tears the world down.
+        DestroyAllVehicleVisuals();
         for (auto& [id, chassis] : m_chassis)
         {
             chassis.vehicle.reset();
             if (m_physics && chassis.body)
             {
-                m_physics->RemoveBody(chassis.body);
+                Spark::NativePhysics(*m_physics).RemoveBody(chassis.body);
             }
         }
         m_chassis.clear();
         m_vehicles.clear();
         m_nextId = 1;
+    }
+
+    void RacingVehicleSystem::Shutdown()
+    {
+        // Constraints go before their bodies, and both before the engine tears the world down.
+        ClearVehicles();
         m_physics = nullptr;
+        m_context = nullptr;
         m_initialized = false;
     }
 
@@ -145,6 +150,7 @@ namespace Racing
             return 0;
         }
         m_vehicles.push_back(vehicle);
+        CreateVehicleVisual(m_vehicles.back(), m_vehicles.size() - 1);
         Spark::ModuleLog::Debug(m_context, "Racing vehicle created: {} (id={}, player={})", name.c_str(), vehicle.id,
                                 isPlayer ? "yes" : "no");
         return vehicle.id;
@@ -152,6 +158,7 @@ namespace Racing
 
     void RacingVehicleSystem::RemoveVehicle(uint32_t id)
     {
+        DestroyVehicleVisual(id);
         DestroyChassis(id);
         auto it =
             std::find_if(m_vehicles.begin(), m_vehicles.end(), [id](const VehicleInstance& v) { return v.id == id; });
@@ -311,6 +318,7 @@ namespace Racing
             return false;
         }
 
+        DestroyAllVehicleVisuals();
         while (!m_chassis.empty())
         {
             DestroyChassis(m_chassis.begin()->first);
@@ -318,26 +326,28 @@ namespace Racing
 
         m_vehicles = vehicles;
         uint32_t nextId = 1;
+        size_t gridIndex = 0;
         for (VehicleInstance& vehicle : m_vehicles)
         {
             nextId = std::max(nextId, vehicle.id + 1);
             vehicle.throttleInput = 0.0f;
             vehicle.brakeInput = 0.0f;
             vehicle.strandedTime = 0.0f;
-            if (!vehicle.isActive)
+            if (vehicle.isActive)
             {
-                continue;
-            }
-            const VehiclePose pose{vehicle.positionX, vehicle.positionY, vehicle.positionZ, vehicle.heading};
-            if (!BuildChassis(vehicle, pose, vehicle.speed))
-            {
-                while (!m_chassis.empty())
+                const VehiclePose pose{vehicle.positionX, vehicle.positionY, vehicle.positionZ, vehicle.heading};
+                if (!BuildChassis(vehicle, pose, vehicle.speed))
                 {
-                    DestroyChassis(m_chassis.begin()->first);
+                    DestroyAllVehicleVisuals();
+                    while (!m_chassis.empty())
+                    {
+                        DestroyChassis(m_chassis.begin()->first);
+                    }
+                    m_vehicles.clear();
+                    return false;
                 }
-                m_vehicles.clear();
-                return false;
             }
+            CreateVehicleVisual(vehicle, gridIndex++);
         }
         m_nextId = nextId;
         return true;
@@ -458,6 +468,140 @@ namespace Racing
         case DriftState::Count:
             break;
         }
+    }
+
+    void RacingVehicleSystem::CreateVehicleVisual(const VehicleInstance& vehicle, size_t gridIndex)
+    {
+        auto* world = m_context ? m_context->GetWorld() : nullptr;
+        if (m_visualWorld && m_visualWorld != world)
+        {
+            m_visualWorld = nullptr;
+            m_vehicleVisuals.clear();
+        }
+        DestroyVehicleVisual(vehicle.id);
+        if (!world || m_context->IsHeadless())
+        {
+            return;
+        }
+        m_visualWorld = world;
+
+        constexpr std::array<DirectX::XMFLOAT4, 6> kLiveries = {{
+            {0.16f, 0.54f, 0.96f, 1.0f}, // Sapphire (player)
+            {0.90f, 0.22f, 0.20f, 1.0f}, // Crimson
+            {0.95f, 0.72f, 0.16f, 1.0f}, // Gold
+            {0.18f, 0.78f, 0.42f, 1.0f}, // Emerald
+            {0.68f, 0.32f, 0.92f, 1.0f}, // Violet
+            {0.14f, 0.80f, 0.86f, 1.0f}, // Cyan
+        }};
+        const DirectX::XMFLOAT4 livery = kLiveries[vehicle.isPlayer ? 0u : 1u + gridIndex % (kLiveries.size() - 1)];
+        const DirectX::XMFLOAT4 canopyTint{livery.x * 0.35f + 0.12f, livery.y * 0.35f + 0.14f, livery.z * 0.35f + 0.18f,
+                                           1.0f};
+        // The module owns these presentation entities on the main thread. Allocation occurs only at roster creation.
+        // The two OBJ meshes are normalized to the existing body and canopy pivots. Keep the
+        // material override empty so the renderer can multiply each MTL range by the team tint.
+        auto createPart = [&](const std::string& name, const std::array<float, 3>& scale, const DirectX::XMFLOAT4& tint,
+                              const char* meshPath)
+        {
+            const uint32_t id = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
+            constexpr float zero[3]{};
+            Spark::NativeDiagnostics::WorldSetTransform(*world, id, zero, zero, scale.data());
+            Spark::NativeDiagnostics::WorldSetMesh(*world, id, meshPath, 0.0f, vehicle.isActive);
+            Spark::NativeDiagnostics::WorldSetMeshTint(*world, id, tint.x, tint.y, tint.z, tint.w);
+            return id;
+        };
+
+        m_vehicleVisuals[vehicle.id] = {createPart("Racing_VehicleBody_" + vehicle.name, {1.85f, 0.52f, 4.20f}, livery,
+                                                   "Assets/Models/Racing/Vesper/vesper_body.obj"),
+                                        createPart("Racing_VehicleCabin_" + vehicle.name, {1.38f, 0.40f, 1.95f},
+                                                   canopyTint, "Assets/Models/Racing/Vesper/vesper_cabin.obj")};
+        SyncVehicleVisual(vehicle);
+    }
+
+    void RacingVehicleSystem::SyncVehicleVisual(const VehicleInstance& vehicle)
+    {
+        auto* world = m_context ? m_context->GetWorld() : nullptr;
+        if (!world)
+        {
+            return;
+        }
+        if (m_visualWorld != world)
+        {
+            m_visualWorld = nullptr;
+            m_vehicleVisuals.clear();
+            return;
+        }
+        const auto it = m_vehicleVisuals.find(vehicle.id);
+        if (it == m_vehicleVisuals.end())
+        {
+            return;
+        }
+
+        const float yawDeg = vehicle.heading * 57.2957795f;
+        const float backX = -0.25f * std::sin(vehicle.heading);
+        const float backZ = -0.25f * std::cos(vehicle.heading);
+
+        auto syncPart = [&](uint32_t id, const std::array<float, 3>& position)
+        {
+            float oldPosition[3], rotation[3], scale[3];
+            if (!Spark::NativeDiagnostics::WorldGetTransform(*world, id, oldPosition, rotation, scale))
+            {
+                return;
+            }
+            const float orientation[3]{0.0f, yawDeg, 0.0f};
+            Spark::NativeDiagnostics::WorldSetTransform(*world, id, position.data(), orientation, scale);
+            if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, id) != vehicle.isActive)
+            {
+                Spark::NativeDiagnostics::WorldSetMeshVisible(*world, id, vehicle.isActive);
+            }
+        };
+        syncPart(it->second.bodyEntity, {vehicle.positionX, vehicle.positionY + 0.42f, vehicle.positionZ});
+        syncPart(it->second.cabinEntity,
+                 {vehicle.positionX + backX, vehicle.positionY + 0.84f, vehicle.positionZ + backZ});
+    }
+
+    void RacingVehicleSystem::DestroyVehicleVisual(uint32_t vehicleId)
+    {
+        const auto it = m_vehicleVisuals.find(vehicleId);
+        if (it == m_vehicleVisuals.end())
+        {
+            return;
+        }
+        auto* world = m_context ? m_context->GetWorld() : nullptr;
+        if (world && world == m_visualWorld)
+        {
+            for (const uint32_t rawId : {it->second.bodyEntity, it->second.cabinEntity})
+            {
+                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, rawId))
+                {
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, rawId);
+                }
+            }
+        }
+        m_vehicleVisuals.erase(it);
+        if (m_vehicleVisuals.empty())
+        {
+            m_visualWorld = nullptr;
+        }
+    }
+
+    void RacingVehicleSystem::DestroyAllVehicleVisuals()
+    {
+        auto* world = m_context ? m_context->GetWorld() : nullptr;
+        if (world && world == m_visualWorld)
+        {
+            for (const auto& [id, vis] : m_vehicleVisuals)
+            {
+                for (const uint32_t rawId : {vis.bodyEntity, vis.cabinEntity})
+                {
+                    if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, rawId))
+                    {
+                        Spark::NativeDiagnostics::WorldDestroyEntity(*world, rawId);
+                    }
+                }
+            }
+        }
+        m_visualWorld = nullptr;
+        m_vehicleVisuals.clear();
     }
 
     void RacingVehicleSystem::RenderDebugUI()

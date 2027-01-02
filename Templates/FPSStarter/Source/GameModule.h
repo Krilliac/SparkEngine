@@ -1,25 +1,50 @@
 #pragma once
 
+#include "BreakwaterCarbine.h"
+#include "BreakwaterHud.h"
+#include "BreakwaterPatrol.h"
+#include "BreakwaterRange.h"
+#include <Spark/NativeGraphics.h>
+#include <Spark/ModuleLog.h>
 #include <Spark/SparkSDK.h>
+#include <Spark/TemplateSceneBindings.h>
 
-#include "Core/Reflection.h"
-#include "Engine/ECS/Components.h"
-#include "Game/TemplateRuntime.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/WorldBasicRenderer.h"
-#include "Input/InputManager.h"
-#include "SceneManager/ReflectedSceneSerializer.h"
-#include "Utils/LogMacros.h"
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+#include <Spark/TemplateHud.h>
+#include <Spark/UiTheme.h>
+#include <imgui.h>
+#endif
+
+#if (defined(_WIN32) || defined(_WIN64)) && __has_include(<DirectXMath.h>)
+#include <DirectXMath.h>
+#elif (defined(_WIN32) || defined(_WIN64)) && __has_include(<directxmath.h>)
+#include <directxmath.h>
+#elif __has_include(<Spark/Detail/PlatformDirectXMathStubs.h>)
+#include <Spark/Detail/PlatformDirectXMathStubs.h>
+#else
+namespace DirectX
+{
+    struct XMFLOAT3
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+    };
+} // namespace DirectX
+#endif
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <limits>
-#include <memory>
+#include <numbers>
+#include <optional>
 #include <string>
-#include <unordered_map>
-#include <vector>
+#include <string_view>
 
 struct FPSStarterWeaponState
 {
@@ -54,6 +79,216 @@ struct FPSStarterCaptureTransition
 class FPSStarterModule final : public Spark::IModule
 {
   public:
+    /// F2 tours three optional sets. Meshes live in this project, media in the shared Assets pack.
+    struct ShowcaseProp
+    {
+        std::string_view name, mesh;
+        Spark::TemplateTransform pose;
+        Spark::TemplateColorRgba tint;
+    };
+    struct ShowcaseZone
+    {
+        std::string_view name;
+        Spark::TemplateTransform camera;
+        std::array<ShowcaseProp, 2> props;
+    };
+    struct Showcase
+    {
+        std::string_view material, badge, cue;
+        std::string_view sky;
+        Spark::WeatherPreset weather;
+        float hour;
+        Spark::Vec3 keyColor;
+        float keyIntensity;
+        std::array<ShowcaseZone, 3> zones;
+    };
+
+    [[nodiscard]] static const Showcase& GetShowcase()
+    {
+        static constexpr Showcase stage{"Assets/Materials/tactical_carbon_plate.json",
+                                        "Assets/Textures/Badges/fps_starter_badge.png",
+                                        "Assets/Audio/Showcase/fps_starter.wav",
+                                        "Dust haze",
+                                        Spark::WeatherPreset::Fog,
+                                        16.0f,
+                                        {1.0f, 0.957f, 0.843f},
+                                        1.0f,
+                                        {{{"Armory",
+                                           {-8.1044f, 2.2596f, -5.2658f, 14.0f, -23.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Armory Equipment Rack",
+                                              "Assets/Models/cover_barrier.obj",
+                                              {-10.0f, 0.0f, -0.8f, 0.0f, 0.0f, 0.0f, 2.5f, 1.3f, 1.5f},
+                                              {0.55f, 0.6f, 0.66f, 1.0f}},
+                                             {"Armory Rifle Display",
+                                              "Assets/Models/training_rifle.obj",
+                                              {-10.0f, 0.892719f, -0.8f, 0.0f, 0.0f, 0.0f, 1.35f, 1.35f, 1.35f},
+                                              {0.95f, 0.64f, 0.24f, 1.0f}}}}},
+                                          {"Maintenance Bay",
+                                           {11.8956f, 2.3346f, 3.7342f, 14.0f, -23.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Maintenance Tool Bench",
+                                              "Assets/Models/cover_barrier.obj",
+                                              {10.0f, 0.0f, 8.2f, 0.0f, 0.0f, 0.0f, 2.3f, 1.2f, 1.4f},
+                                              {0.18f, 0.27f, 0.4f, 1.0f}},
+                                             {"Maintenance Diagnostic Beacon",
+                                              "__spark_primitive_Cylinder.obj",
+                                              {10.0f, 1.14905f, 8.2f, 0.0f, 0.0f, 0.0f, 0.4f, 0.65f, 0.4f},
+                                              {0.22f, 0.72f, 0.9f, 1.0f}}}}},
+                                          {"Telemetry Station",
+                                           {-8.5044f, 3.8346f, 10.6342f, 14.0f, -23.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Telemetry Sensor Mast",
+                                              "__spark_primitive_Cylinder.obj",
+                                              {-10.4f, 1.3f, 15.1f, 0.0f, 0.0f, 0.0f, 0.28f, 2.6f, 0.28f},
+                                              {0.55f, 0.6f, 0.66f, 1.0f}},
+                                             {"Telemetry Sensor Head",
+                                              "__spark_primitive_Sphere.obj",
+                                              {-10.4f, 2.85f, 15.1f, 0.0f, 0.0f, 0.0f, 0.65f, 0.65f, 0.65f},
+                                              {0.31f, 0.8f, 0.63f, 1.0f}}}}}}}};
+        return stage;
+    }
+
+    [[nodiscard]] static bool IsValidPose(const Spark::TemplateTransform& pose)
+    {
+        return std::isfinite(pose.posX) && std::isfinite(pose.posY) && std::isfinite(pose.posZ) &&
+               std::isfinite(pose.rotX) && std::isfinite(pose.rotY) && std::isfinite(pose.rotZ) &&
+               std::isfinite(pose.scaleX) && std::isfinite(pose.scaleY) && std::isfinite(pose.scaleZ) &&
+               pose.scaleX > 0.0f && pose.scaleY > 0.0f && pose.scaleZ > 0.0f;
+    }
+
+    [[nodiscard]] static bool IsValidShowcaseLighting(const Showcase& stage)
+    {
+        // These are normalized key colors with up to two stops of gain.
+        const auto& key = stage.keyColor;
+        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy && stage.hour >= 0.0f &&
+               stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f && key.x >= 0.0f &&
+               key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
+               (key.x > 0.0f || key.y > 0.0f || key.z > 0.0f);
+    }
+
+    [[nodiscard]] static bool IsValidShowcaseZone(const ShowcaseZone& zone)
+    {
+        const auto& camera = zone.camera;
+        if (zone.name.empty() || !IsValidPose(camera) || std::abs(camera.rotX) > 90.0f ||
+            std::abs(camera.rotY) > 360.0f || std::abs(camera.rotZ) > 180.0f)
+        {
+            return false;
+        }
+        for (const auto& prop : zone.props)
+        {
+            const auto& tint = prop.tint;
+            if (prop.name.empty() || prop.mesh.empty() || !IsValidPose(prop.pose) ||
+                !(tint.r >= 0 && tint.r <= 1 && tint.g >= 0 && tint.g <= 1 && tint.b >= 0 && tint.b <= 1 &&
+                  tint.a > 0 && tint.a <= 1))
+            {
+                return false;
+            }
+        }
+
+        // With fixed orientation and a straight dolly, checking both ends of the 60-degree
+        // viewing cone covers the entire move. Positive pitch looks down.
+        const double pitch = camera.rotX * std::numbers::pi / 180.0;
+        const double yaw = camera.rotY * std::numbers::pi / 180.0;
+        const double forwardX = std::sin(yaw) * std::cos(pitch);
+        const double forwardY = -std::sin(pitch);
+        const double forwardZ = std::cos(yaw) * std::cos(pitch);
+        for (const auto& eye : {camera, SampleShowcaseCamera(zone, kShowcaseMoveSeconds)})
+        {
+            for (const auto& prop : zone.props)
+            {
+                const double x = static_cast<double>(prop.pose.posX) - eye.posX;
+                const double y = static_cast<double>(prop.pose.posY) - eye.posY;
+                const double z = static_cast<double>(prop.pose.posZ) - eye.posZ;
+                const double depth = x * forwardX + y * forwardY + z * forwardZ;
+                if (depth <= 0.1 || depth * depth < 0.75 * (x * x + y * y + z * z))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// Index zero resumes gameplay. Commit a cut only after both new props are ready.
+    bool SelectShowcaseView(std::size_t index)
+    {
+        const auto& stage = GetShowcase();
+        if (index == m_showcaseView)
+        {
+            return true;
+        }
+        if (index > stage.zones.size() ||
+            (index != 0 && (!IsValidShowcaseLighting(stage) || !IsValidShowcaseZone(stage.zones[index - 1]))))
+        {
+            return false;
+        }
+
+        auto next = kNoShowcaseProps;
+        if (m_scene && index != 0)
+        {
+            if (!m_scene->IsSessionActive(m_session))
+            {
+                return false;
+            }
+            const auto& props = stage.zones[index - 1].props;
+            for (std::size_t i = 0; i < props.size(); ++i)
+            {
+                const auto& prop = props[i];
+                next[i] = m_scene->CreateMeshProp(m_session, prop.name, prop.mesh, prop.pose);
+                // Apply the key locally. Global weather and time belong to the host.
+                const auto& color = stage.keyColor;
+                const Spark::TemplateColorRgba tint{std::min(1.0f, prop.tint.r * color.x * stage.keyIntensity),
+                                                    std::min(1.0f, prop.tint.g * color.y * stage.keyIntensity),
+                                                    std::min(1.0f, prop.tint.b * color.z * stage.keyIntensity),
+                                                    prop.tint.a};
+                if (next[i] == Spark::InvalidTemplateEntity || !m_scene->SetEntityColorTint(m_session, next[i], tint))
+                {
+                    RemoveShowcaseProps(next);
+                    return false;
+                }
+            }
+        }
+        RemoveShowcaseProps(m_showcaseProps);
+        m_showcaseProps = next;
+        const bool entering = m_showcaseView == 0 && index != 0;
+        m_showcaseView = index;
+        m_viewSeconds = 0.0f;
+        if (m_scene && m_scene->IsSessionActive(m_session) && m_context->GetGraphics())
+        {
+            m_hud.SetTouring(*m_scene, m_session, index != 0);
+            PlaceHud();
+        }
+        if (entering && m_scene && m_cueLoaded)
+        {
+            m_scene->PlaySoundEffect(stage.cue, 0.45f, 1.0f);
+        }
+        return true;
+    }
+
+    void CycleShowcaseView()
+    {
+        // A broken optional set must never trap the player in the tour.
+        if (!SelectShowcaseView((m_showcaseView + 1) % (GetShowcase().zones.size() + 1)))
+        {
+            SelectShowcaseView(0);
+        }
+    }
+
+    [[nodiscard]] const ShowcaseZone* GetShowcaseView() const
+    {
+        return m_showcaseView ? &GetShowcase().zones[m_showcaseView - 1] : nullptr;
+    }
+    [[nodiscard]] float GetShowcaseSeconds() const { return m_viewSeconds; }
+
+    /// Ease toward the featured prop over two seconds. Always sample the authored pose, never the last draw.
+    [[nodiscard]] std::optional<Spark::TemplateTransform> GetShowcaseCamera() const
+    {
+        const auto* view = GetShowcaseView();
+        if (!view)
+        {
+            return std::nullopt;
+        }
+        return SampleShowcaseCamera(*view, m_viewSeconds);
+    }
+
     Spark::ModuleInfo GetModuleInfo() const override
     {
         Spark::ModuleInfo info{};
@@ -68,66 +303,144 @@ class FPSStarterModule final : public Spark::IModule
     // A null context is the deterministic simulation/test mode.
     bool OnLoad(Spark::IEngineContext* context) override
     {
+        OnUnload();
         m_context = context;
+        Spark::ModuleLog::Bind(context);
         m_reloadHeld = false;
         m_resetHeld = false;
         m_captureToggleHeld = false;
+        m_jumpHeld = false;
         m_leftMouseHeld = false;
+        m_controlsLegendHeld = false;
+        m_controlsLegendVisible = true;
         m_mouseWasCaptured = false;
         m_suppressFireUntilMouseReleased = false;
+        m_hasSpawnState = false;
+        m_cameraSpawnYawDegrees = 0.0f;
+        m_cameraSpawnPitchDegrees = 0.0f;
+        ResetEntityHandles();
         ResetRound();
         if (!context)
+        {
             return true;
+        }
 
-        m_graphics = context->GetGraphics();
-        m_input = context->GetInput();
-        m_world = context->GetWorld();
-        if (!m_world)
+        m_scene = context->GetTemplateSceneService();
+        if (!m_scene || !LoadScene())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "FPSStarter requires an ECS world from IEngineContext");
-            ClearRuntimeReferences();
+            Spark::ModuleLog::Error(context, "FPSStarter requires Main Camera, Player, and Damageable Target");
+            OnUnload();
             return false;
         }
 
-        if (!LoadRuntimeScene())
+        const bool breakwater = m_range.Bind(*m_scene, m_session, &m_bindings);
+        const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
+        const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
+        if (context->GetAudio() && !root.empty())
         {
-            CleanupOwnedEntities();
-            ClearRuntimeReferences();
-            return false;
+            const std::string prefix = "FPSStarter." + std::to_string(m_session) + ".";
+            m_shotCue.Load(*m_scene, prefix + "shot", root / "Assets/Audio/Showcase/shot.wav");
+            m_reloadCue.Load(*m_scene, prefix + "reload", root / "Assets/Audio/Showcase/reload.wav");
         }
-
-        CaptureSpawnState();
-        const Transform* cameraTransform = GetTransform(m_cameraEntity);
-        m_pitchDegrees = cameraTransform ? ClampPitch(cameraTransform->rotation.x) : 0.0f;
-        m_yawDegrees = cameraTransform ? cameraTransform->rotation.y : 0.0f;
-        if (m_graphics)
+        m_hasSpawnState = true;
+        m_yawDegrees = m_cameraSpawnYawDegrees;
+        m_pitchDegrees = m_cameraSpawnPitchDegrees;
+        if (auto* graphics = context->GetGraphics())
         {
-            m_meshCache = std::make_unique<Spark::WorldMeshCache>();
-            CreateHud();
+            // The window can exist before the module receives its first resize event.
+            const Spark::NativeGraphics window(*graphics);
+            m_hud.Resize(static_cast<float>(window.GetWindowWidth()), static_cast<float>(window.GetWindowHeight()));
+            std::error_code ec;
+            const bool atlas =
+                !root.empty() && std::filesystem::is_regular_file(root / Breakwater::RangeHud::kAtlas, ec);
+            m_hud.Create(*m_scene, m_session, atlas);
+            if (breakwater && !context->IsHeadless())
+            {
+                m_carbine.Create(*m_scene, m_session, root);
+                m_patrol.Create(*m_scene, m_session);
+            }
         }
-        if (m_input && m_graphics)
-            m_input->CaptureMouse(true);
-        if (m_input)
+        if (context->GetInput())
         {
-            m_mouseWasCaptured = m_input->IsMouseCaptured();
-            m_leftMouseHeld = m_input->IsMouseButtonDown(0);
+            if (context->GetGraphics())
+            {
+                m_scene->SetMouseCaptured(true);
+            }
+            m_mouseWasCaptured = m_scene->IsMouseCaptured();
+            m_leftMouseHeld = m_scene->IsMouseButtonDown(0);
             m_suppressFireUntilMouseReleased = m_leftMouseHeld;
         }
-        m_runtimeActive = true;
         SyncRuntimeVisualState();
+        if (m_scene && context->GetGraphics())
+        {
+            const auto& stage = GetShowcase();
+            std::error_code ec;
+            if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
+            {
+                m_badge =
+                    m_scene->CreateHudSprite(m_session, "Showcase Badge", stage.badge, {0, 0, 1, 1}, {1, 1, 1, 1});
+                if (m_badge != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->SetSpriteMetrics(m_session, m_badge, 128, 128, 128.0f, 101);
+                    m_scene->SetEntityVisible(m_session, m_badge, false);
+                }
+            }
+            if (!root.empty() && context->GetAudio() && std::filesystem::is_regular_file(root / stage.cue, ec))
+            {
+                const auto file = (root / stage.cue).generic_u8string();
+                m_cueLoaded =
+                    m_scene->LoadSoundCue(stage.cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+            }
+        }
         return true;
     }
 
     // [game thread] Releases only state owned by this module.
     void OnUnload() override
     {
-        if (m_input && m_input->IsMouseCaptured())
-            m_input->CaptureMouse(false);
+        if (m_scene)
+        {
+            m_shotCue.Unload(*m_scene);
+            m_reloadCue.Unload(*m_scene);
+        }
+        if (m_scene && m_cueLoaded)
+        {
+            m_scene->UnloadSoundCue(GetShowcase().cue);
+        }
+        m_cueLoaded = false;
+        m_showcaseProps = kNoShowcaseProps;
+        m_showcaseView = 0;
+        m_viewSeconds = 0.0f;
+        m_badge = Spark::InvalidTemplateEntity;
+        OnPause();
+        if (m_scene && m_session != Spark::InvalidTemplateSceneSession)
+        {
+            m_scene->CloseSession(m_session);
+        }
+        m_session = Spark::InvalidTemplateSceneSession;
+        m_bindings = {};
+        m_scene = nullptr;
+        ResetEntityHandles();
+        m_hasSpawnState = false;
+        m_cameraSpawnYawDegrees = 0.0f;
+        m_cameraSpawnPitchDegrees = 0.0f;
+        m_controlsLegendHeld = false;
+        Spark::ModuleLog::Bind(nullptr);
+        m_context = nullptr;
+        m_range = {};
+        m_playerSpawn = {};
+        m_targetSpawn = {};
+        m_yawDegrees = 0.0f;
+        m_pitchDegrees = 0.0f;
+        m_reloadHeld = false;
+        m_resetHeld = false;
+        m_captureToggleHeld = false;
+        m_jumpHeld = false;
+        m_leftMouseHeld = false;
         m_mouseWasCaptured = false;
-        m_suppressFireUntilMouseReleased = true;
-        m_meshCache.reset();
-        CleanupOwnedEntities();
-        ClearRuntimeReferences();
+        m_suppressFireUntilMouseReleased = false;
+        ResetRound();
+        m_controlsLegendVisible = true;
     }
 
     // The transactional loader initializes a replacement image before unloading
@@ -137,89 +450,157 @@ class FPSStarterModule final : public Spark::IModule
     // [game thread]
     void OnUpdate(float deltaTime) override
     {
-        if (deltaTime <= 0.0f)
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return;
+        }
 
+        // Deadlines use a bounded wall clock; movement and physics use at most 250 ms.
+        const float clockDeltaTime = std::min(deltaTime, 10.0f);
+        deltaTime = std::min(deltaTime, 0.25f);
+        if (m_bindings.Poll())
+        {
+            ApplySceneEdits();
+        }
+        constexpr int tourKey = 0x71; // F2
+        if (m_scene && m_scene->WasKeyPressed(tourKey))
+        {
+            CycleShowcaseView();
+        }
+        if (GetShowcaseView())
+        {
+            m_viewSeconds += deltaTime;
+            return;
+        }
+
+        m_patrol.Advance(deltaTime);
         m_fireCooldown = std::max(0.0f, m_fireCooldown - deltaTime);
+        m_hitMarkerRemaining = std::max(0.0f, m_hitMarkerRemaining - deltaTime);
+        m_damageFlashRemaining = std::max(0.0f, m_damageFlashRemaining - deltaTime);
+        m_currentSpread = std::max(0.0f, m_currentSpread - kSpreadRecoveryPerSecond * deltaTime);
+
         if (m_reloadRemaining > 0.0f)
         {
-            m_reloadRemaining = std::max(0.0f, m_reloadRemaining - deltaTime);
+            m_reloadRemaining = std::max(0.0f, m_reloadRemaining - clockDeltaTime);
             if (m_reloadRemaining == 0.0f)
+            {
                 FinishReload();
+            }
         }
 
         if (!m_player.alive)
         {
-            m_respawnRemaining = std::max(0.0f, m_respawnRemaining - deltaTime);
+            m_respawnRemaining = std::max(0.0f, m_respawnRemaining - clockDeltaTime);
             if (m_respawnRemaining == 0.0f)
+            {
                 Respawn();
+            }
+        }
+        else
+        {
+            UpdateJumpPhysics(deltaTime);
         }
 
-        if (m_runtimeActive && m_input)
-            UpdateRuntimeInput(deltaTime);
+        UpdateRuntimeInput(deltaTime);
+        SyncRuntimeVisualState();
     }
 
     // [render thread; currently the runtime's main/game thread]
     void OnRender() override
     {
-        if (!m_graphics)
-            return;
-
-        m_graphics->BeginFrame();
-        if (m_runtimeActive && m_world && m_meshCache)
+        if (m_scene && m_scene->IsSessionActive(m_session))
         {
-            const Transform* cameraTransform = GetTransform(m_cameraEntity);
-            const Camera* camera = GetComponent<Camera>(m_cameraEntity);
-            if (cameraTransform && camera)
+            // Borrow the existing lens for the draw only. Never replace the gameplay camera.
+            Spark::TemplateTransform saved{};
+            const auto shot = GetShowcaseCamera();
+            const bool touring = shot && m_scene->GetTransform(m_session, m_cameraEntity, saved) &&
+                                 IsValidPose(saved) && m_scene->SetTransform(m_session, m_cameraEntity, *shot);
+            if (m_badge != Spark::InvalidTemplateEntity)
             {
-                const DirectX::XMFLOAT3 forward = CameraForward(m_yawDegrees, m_pitchDegrees);
-                const DirectX::XMVECTOR eye = DirectX::XMVectorSet(
-                    cameraTransform->position.x, cameraTransform->position.y, cameraTransform->position.z, 1.0f);
-                const DirectX::XMVECTOR at = DirectX::XMVectorSet(cameraTransform->position.x + forward.x,
-                                                                  cameraTransform->position.y + forward.y,
-                                                                  cameraTransform->position.z + forward.z, 1.0f);
-                const DirectX::XMMATRIX view =
-                    DirectX::XMMatrixLookAtLH(eye, at, DirectX::XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
-                const DirectX::XMMATRIX projection =
-                    DirectX::XMMatrixPerspectiveFovLH(DirectX::XMConvertToRadians(camera->fov), CurrentAspectRatio(),
-                                                      camera->nearPlane, camera->farPlane);
-                Spark::RenderWorldBasic(*m_world, *m_graphics, *m_meshCache, view, projection, ProjectRootUtf8());
+                m_scene->SetEntityVisible(m_session, m_badge, touring);
+                if (touring)
+                {
+                    m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_badge, 0.13f, 0.08f, 0.32f, 0.055f, 0.055f);
+                }
+            }
+            m_scene->RenderSession(m_session, m_cameraEntity);
+            if (touring)
+            {
+                m_scene->SetTransform(m_session, m_cameraEntity, saved);
             }
         }
-        m_graphics->EndFrame();
     }
 
     // [game thread]
     void OnResize(int width, int height) override
     {
-        if (width > 0 && height > 0)
+        if (width <= 0 || height <= 0)
         {
-            m_viewportWidth = width;
-            m_viewportHeight = height;
+            return;
+        }
+
+        if (m_scene)
+        {
+            m_scene->ResizeViewport(m_session, width, height);
+            m_hud.Resize(static_cast<float>(width), static_cast<float>(height));
+            if (m_scene->IsSessionActive(m_session) && m_context->GetGraphics())
+            {
+                PlaceHud();
+            }
         }
     }
 
     void OnPause() override
     {
-        if (m_input && m_input->IsMouseCaptured())
-            m_input->CaptureMouse(false);
+        if (m_scene && m_scene->IsSessionActive(m_session) && m_context->GetInput() && m_scene->IsMouseCaptured())
+        {
+            m_scene->SetMouseCaptured(false);
+        }
         m_mouseWasCaptured = false;
         m_suppressFireUntilMouseReleased = true;
     }
 
-    // Returns whether a shot was emitted. A miss still consumes ammunition and
-    // starts the fire cooldown; hitTarget controls damage only.
+    void OnImGui() override
+    {
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+        if (!m_scene || !m_scene->IsSessionActive(m_session) || ImGui::GetCurrentContext() == nullptr)
+        {
+            return;
+        }
+        RenderTacticalOverlay();
+#endif
+    }
+
+    [[nodiscard]] bool CanFire() const
+    {
+        return m_player.alive && !m_target.destroyed && m_fireCooldown <= 0.0f && m_reloadRemaining <= 0.0f &&
+               m_weapon.magazine > 0;
+    }
+
+    [[nodiscard]] bool CanReload() const
+    {
+        return m_player.alive && m_reloadRemaining <= 0.0f && m_weapon.magazine < kMagazineCapacity &&
+               m_weapon.reserve > 0;
+    }
+
+    // A miss also consumes ammunition and starts the fire cooldown.
     bool TryFire(bool hitTarget = true)
     {
-        if (!m_player.alive || m_target.destroyed || m_fireCooldown > 0.0f || m_reloadRemaining > 0.0f ||
-            m_weapon.magazine == 0)
+        if (!CanFire())
+        {
             return false;
+        }
 
         --m_weapon.magazine;
         m_fireCooldown = m_weapon.fireInterval;
+        m_shotCue.Play(m_scene, m_session, .72f);
+        m_currentSpread = std::min(kMaxSpread, m_currentSpread + kSpreadPerShot);
         if (!hitTarget)
+        {
             return true;
+        }
 
+        m_hitMarkerRemaining = kHitMarkerDuration;
         m_target.health = std::max(0.0f, m_target.health - m_weapon.damage);
         if (m_target.health == 0.0f)
         {
@@ -232,23 +613,51 @@ class FPSStarterModule final : public Spark::IModule
 
     bool BeginReload()
     {
-        if (!m_player.alive || m_reloadRemaining > 0.0f || m_weapon.magazine >= kMagazineCapacity ||
-            m_weapon.reserve == 0)
+        if (!CanReload())
+        {
             return false;
+        }
         m_reloadRemaining = m_weapon.reloadDuration;
+        m_reloadCue.Play(m_scene, m_session, .58f);
         return true;
+    }
+
+    // Executes a jump immediately when grounded or inside the coyote-time grace
+    // window; otherwise buffers the jump request so landing triggers it cleanly.
+    bool TryJump()
+    {
+        if (!m_player.alive)
+        {
+            return false;
+        }
+        if (m_grounded || m_coyoteRemaining > 0.0f)
+        {
+            m_grounded = false;
+            m_coyoteRemaining = 0.0f;
+            m_jumpBufferRemaining = 0.0f;
+            m_verticalVelocity = kJumpSpeed;
+            return true;
+        }
+        m_jumpBufferRemaining = kJumpBufferSeconds;
+        return false;
     }
 
     void DamagePlayer(float amount)
     {
-        if (!m_player.alive || amount <= 0.0f)
+        if (!m_player.alive || !std::isfinite(amount) || amount <= 0.0f)
+        {
             return;
+        }
         m_player.health = std::max(0.0f, m_player.health - amount);
+        m_damageFlashRemaining = kDamageFlashDuration;
         if (m_player.health == 0.0f)
         {
             m_player.alive = false;
             ++m_player.deaths;
             m_respawnRemaining = kRespawnDelay;
+            m_planarVelocity = {};
+            m_verticalVelocity = 0.0f;
+            m_jumpBufferRemaining = 0.0f;
         }
     }
 
@@ -260,7 +669,18 @@ class FPSStarterModule final : public Spark::IModule
         m_fireCooldown = 0.0f;
         m_reloadRemaining = 0.0f;
         m_respawnRemaining = 0.0f;
+        m_hitMarkerRemaining = 0.0f;
+        m_damageFlashRemaining = 0.0f;
+        m_currentSpread = 0.0f;
+        m_planarVelocity = {};
+        m_floorHeight = 0.0f;
+        m_verticalOffset = 0.0f;
+        m_verticalVelocity = 0.0f;
+        m_coyoteRemaining = kCoyoteTimeSeconds;
+        m_jumpBufferRemaining = 0.0f;
+        m_grounded = true;
         m_roundWon = false;
+        m_patrol.Rewind();
         RestoreSpawnState();
         SyncRuntimeVisualState();
     }
@@ -270,12 +690,42 @@ class FPSStarterModule final : public Spark::IModule
     [[nodiscard]] const FPSStarterWeaponState& GetWeaponState() const { return m_weapon; }
     [[nodiscard]] float GetReloadRemaining() const { return m_reloadRemaining; }
     [[nodiscard]] float GetRespawnRemaining() const { return m_respawnRemaining; }
+    [[nodiscard]] float GetHitMarkerRemaining() const { return m_hitMarkerRemaining; }
+    [[nodiscard]] float GetDamageFlashRemaining() const { return m_damageFlashRemaining; }
+    [[nodiscard]] float GetCurrentSpread() const { return m_currentSpread; }
+    [[nodiscard]] float GetVerticalOffset() const { return m_verticalOffset; }
+    [[nodiscard]] bool IsGrounded() const { return m_grounded; }
     [[nodiscard]] bool HasWonRound() const { return m_roundWon; }
     [[nodiscard]] bool IsTargetUnderCrosshair() const { return IsTargetInCrosshair(); }
+    [[nodiscard]] float GetCameraYawDegrees() const { return m_yawDegrees; }
+    [[nodiscard]] float GetCameraPitchDegrees() const { return m_pitchDegrees; }
+    [[nodiscard]] bool IsControlsLegendVisible() const { return m_controlsLegendVisible; }
+    void SetControlsLegendVisible(bool visible) { m_controlsLegendVisible = visible; }
+    void ToggleControlsLegend() { m_controlsLegendVisible = !m_controlsLegendVisible; }
+
+    [[nodiscard]] std::string FormatHudSummary() const
+    {
+        if (const auto* view = GetShowcaseView())
+        {
+            return std::string(view->name) + " | " + std::string(GetShowcase().sky) + " | F2";
+        }
+        char buf[192];
+        std::snprintf(buf, sizeof(buf), "FPSStarter | HP: %.0f | Ammo: %u/%u | Target: %.0f%% | Kills: %u | %s",
+                      m_player.health, m_weapon.magazine, m_weapon.reserve, m_target.health, m_player.kills,
+                      m_roundWon ? "Round Won" : (m_reloadRemaining > 0.0f ? "Reloading" : "Active"));
+        return buf;
+    }
 
     // Deterministic helpers are public so the template's control contract can
     // be tested without constructing a platform window or synthesizing OS input.
-    [[nodiscard]] static float ClampPitch(float pitchDegrees) { return std::clamp(pitchDegrees, -89.0f, 89.0f); }
+    [[nodiscard]] static float ClampPitch(float pitchDegrees)
+    {
+        if (!std::isfinite(pitchDegrees))
+        {
+            return 0.0f;
+        }
+        return std::clamp(pitchDegrees, -89.0f, 89.0f);
+    }
 
     [[nodiscard]] static FPSStarterCaptureTransition ComputeCaptureTransition(bool mouseCaptured, bool mouseWasCaptured,
                                                                               bool leftMouseDown, bool leftMouseWasDown,
@@ -284,7 +734,9 @@ class FPSStarterModule final : public Spark::IModule
     {
         bool desiredCapture = mouseCaptured;
         if (mouseCaptured && !mouseWasCaptured && leftMouseDown)
+        {
             suppressFire = true;
+        }
 
         const bool escapePressed = escapeDown && !escapeWasDown;
         const bool leftMousePressed = leftMouseDown && !leftMouseWasDown;
@@ -300,15 +752,20 @@ class FPSStarterModule final : public Spark::IModule
         }
 
         if (!leftMouseDown)
+        {
             suppressFire = false;
+        }
         return {desiredCapture != mouseCaptured, desiredCapture, suppressFire};
     }
 
     [[nodiscard]] static DirectX::XMFLOAT3 ComputePlanarMovement(float forwardAxis, float rightAxis, float yawDegrees,
                                                                  float speed, float deltaTime)
     {
-        if (deltaTime <= 0.0f || speed <= 0.0f)
+        if (!std::isfinite(forwardAxis) || !std::isfinite(rightAxis) || !std::isfinite(yawDegrees) ||
+            !std::isfinite(speed) || !std::isfinite(deltaTime) || deltaTime <= 0.0f || speed <= 0.0f)
+        {
             return {};
+        }
 
         const float magnitude = std::sqrt(forwardAxis * forwardAxis + rightAxis * rightAxis);
         if (magnitude > 1.0f)
@@ -323,6 +780,57 @@ class FPSStarterModule final : public Spark::IModule
         const float distance = speed * deltaTime;
         return {(sinYaw * forwardAxis + cosYaw * rightAxis) * distance, 0.0f,
                 (cosYaw * forwardAxis - sinYaw * rightAxis) * distance};
+    }
+
+    // Quake/Titanfall-inspired frame-rate-independent planar acceleration & ground friction.
+    [[nodiscard]] static DirectX::XMFLOAT3 ComputeAcceleratedPlanarVelocity(const DirectX::XMFLOAT3& currentVelocity,
+                                                                            float forwardAxis, float rightAxis,
+                                                                            float yawDegrees, float maxSpeed,
+                                                                            float accelRate, float frictionRate,
+                                                                            bool grounded, float deltaTime)
+    {
+        if (!std::isfinite(forwardAxis) || !std::isfinite(rightAxis) || !std::isfinite(yawDegrees) ||
+            !std::isfinite(maxSpeed) || !std::isfinite(deltaTime) || deltaTime <= 0.0f || maxSpeed <= 0.0f)
+        {
+            return currentVelocity;
+        }
+
+        DirectX::XMFLOAT3 vel = {currentVelocity.x, 0.0f, currentVelocity.z};
+        const float speed = std::sqrt(vel.x * vel.x + vel.z * vel.z);
+        if (grounded && speed > 1.0e-4f && frictionRate > 0.0f)
+        {
+            const float drop = speed * frictionRate * deltaTime;
+            const float newSpeed = std::max(0.0f, speed - drop);
+            vel.x *= (newSpeed / speed);
+            vel.z *= (newSpeed / speed);
+        }
+
+        float wishMag = std::sqrt(forwardAxis * forwardAxis + rightAxis * rightAxis);
+        if (wishMag <= 1.0e-4f)
+        {
+            return vel;
+        }
+        if (wishMag > 1.0f)
+        {
+            forwardAxis /= wishMag;
+            rightAxis /= wishMag;
+            wishMag = 1.0f;
+        }
+
+        const float yaw = DegreesToRadians(yawDegrees);
+        const float wishDirX = std::sin(yaw) * forwardAxis + std::cos(yaw) * rightAxis;
+        const float wishDirZ = std::cos(yaw) * forwardAxis - std::sin(yaw) * rightAxis;
+        const float wishSpeed = maxSpeed * wishMag;
+
+        const float currentProj = vel.x * wishDirX + vel.z * wishDirZ;
+        const float addSpeed = wishSpeed - currentProj;
+        if (addSpeed > 0.0f)
+        {
+            const float accelSpeed = std::min(addSpeed, std::max(0.0f, accelRate) * wishSpeed * deltaTime);
+            vel.x += accelSpeed * wishDirX;
+            vel.z += accelSpeed * wishDirZ;
+        }
+        return vel;
     }
 
     [[nodiscard]] static bool RayIntersectsAabb(const DirectX::XMFLOAT3& origin, const DirectX::XMFLOAT3& direction,
@@ -340,31 +848,181 @@ class FPSStarterModule final : public Spark::IModule
             if (std::abs(directions[axis]) < 1.0e-6f)
             {
                 if (origins[axis] < minimums[axis] || origins[axis] > maximums[axis])
+                {
                     return false;
+                }
                 continue;
             }
             float nearT = (minimums[axis] - origins[axis]) / directions[axis];
             float farT = (maximums[axis] - origins[axis]) / directions[axis];
             if (nearT > farT)
+            {
                 std::swap(nearT, farT);
+            }
             tMin = std::max(tMin, nearT);
             tMax = std::min(tMax, farT);
             if (tMin > tMax)
+            {
                 return false;
+            }
         }
         return tMax >= 0.0f;
     }
 
   private:
-    static constexpr uint32_t kInvalidEntity = std::numeric_limits<uint32_t>::max();
-    static constexpr uint32_t kMagazineCapacity = 8;
+    // Audio names live in a host-wide table. Only retain a key after this session loads its own file.
+    struct WeaponCue
+    {
+        std::string key;
+
+        void Load(Spark::ITemplateSceneService& scene, const std::string& name, const std::filesystem::path& path)
+        {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(path, ec))
+            {
+                return;
+            }
+            const auto file = path.generic_u8string();
+            if (scene.LoadSoundCue(name, {reinterpret_cast<const char*>(file.data()), file.size()}))
+            {
+                key = name;
+            }
+        }
+
+        void Play(Spark::ITemplateSceneService* scene, Spark::TemplateSceneSessionId session, float volume) const
+        {
+            if (!key.empty() && scene && scene->IsSessionActive(session))
+            {
+                scene->PlaySoundEffect(key, volume, 1.f);
+            }
+        }
+
+        void Unload(Spark::ITemplateSceneService& scene)
+        {
+            if (!key.empty())
+            {
+                scene.UnloadSoundCue(key);
+                key.clear();
+            }
+        }
+    };
+
+    using ShowcasePropIds = std::array<Spark::TemplateEntityId, 2>;
+    static constexpr ShowcasePropIds kNoShowcaseProps{Spark::InvalidTemplateEntity, Spark::InvalidTemplateEntity};
+
+    static constexpr float kShowcaseMoveSeconds = 2.0f;
+
+    static Spark::TemplateTransform SampleShowcaseCamera(const ShowcaseZone& view, float seconds)
+    {
+        auto shot = view.camera;
+        const auto& subject = view.props.back().pose;
+        const float t = std::min(1.0f, seconds / kShowcaseMoveSeconds);
+        const float weight = 0.08f * t * t * (3.0f - 2.0f * t);
+        shot.posX = std::lerp(shot.posX, subject.posX, weight);
+        shot.posY = std::lerp(shot.posY, subject.posY, weight);
+        shot.posZ = std::lerp(shot.posZ, subject.posZ, weight);
+        return shot;
+    }
+
+    void RemoveShowcaseProps(const ShowcasePropIds& ids) const
+    {
+        if (m_scene)
+        {
+            for (const auto id : ids)
+            {
+                if (id != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->DestroyOwnedEntity(m_session, id);
+                }
+            }
+        }
+    }
+
+    bool LoadScene()
+    {
+        for (const char* candidate : {"Startup.sparkscene", "Scenes/Arena.sparkscene"})
+        {
+            m_session = m_scene->OpenSession("FPSStarter");
+            if (m_session == Spark::InvalidTemplateSceneSession)
+            {
+                return false;
+            }
+            m_bindings.Begin(*m_scene, m_session);
+            if (m_scene->LoadSceneFromCandidates(m_session, &candidate, 1) && BindScene())
+            {
+                return true;
+            }
+            m_scene->CloseSession(m_session);
+            m_session = Spark::InvalidTemplateSceneSession;
+        }
+        return false;
+    }
+
+    bool BindScene()
+    {
+        m_cameraEntity = m_scene->FindEntity(m_session, "Main Camera");
+        m_playerEntity = m_scene->FindEntity(m_session, "Player");
+        m_targetEntity = m_scene->FindEntity(m_session, "Damageable Target");
+        return ReadGameplayLayout();
+    }
+
+    void ApplySceneEdits()
+    {
+        if (!ReadGameplayLayout())
+        {
+            return;
+        }
+        m_range.Bind(*m_scene, m_session, &m_bindings);
+        if (m_bindings.Turned(m_cameraEntity))
+        {
+            m_yawDegrees = m_cameraSpawnYawDegrees;
+            m_pitchDegrees = m_cameraSpawnPitchDegrees;
+        }
+        if (m_bindings.Moved(m_playerEntity))
+        {
+            m_planarVelocity = {};
+            m_floorHeight = m_range.Floor({m_playerSpawn.posX, m_playerSpawn.posZ});
+            m_verticalOffset = m_floorHeight;
+            m_verticalVelocity = 0.0f;
+            m_grounded = true;
+        }
+    }
+
+    bool ReadGameplayLayout()
+    {
+        Spark::TemplateTransform camera{};
+        if (!m_bindings.Read(m_cameraEntity, camera) || !IsValidPose(camera) ||
+            !m_scene->HasCamera(m_session, m_cameraEntity) ||
+            !m_bindings.Read(m_playerEntity, m_playerSpawn) ||
+            !m_scene->HasCharacterController(m_session, m_playerEntity) ||
+            !m_bindings.Read(m_targetEntity, m_targetSpawn) ||
+            !m_scene->HasMeshRenderer(m_session, m_targetEntity))
+        {
+            return false;
+        }
+        m_cameraSpawnYawDegrees = camera.rotY;
+        m_cameraSpawnPitchDegrees = ClampPitch(-camera.rotX);
+        return true;
+    }
+
+    static constexpr Spark::TemplateEntityId kInvalidEntity = Spark::InvalidTemplateEntity;
+    static constexpr uint32_t kMagazineCapacity = Breakwater::RangeHud::kCapacity;
     static constexpr float kRespawnDelay = 2.0f;
     static constexpr float kEyeHeight = 0.7f;
     static constexpr float kMouseSensitivity = 0.12f;
     static constexpr float kPi = 3.14159265358979323846f;
-    static constexpr int kRuntimeSheetSize = 1254;
-    static constexpr float kRuntimeSheetCellSize = 418.0f;
-    static constexpr float kRuntimeSheetCellUv = 1.0f / 3.0f;
+    static constexpr float kGroundAccel = 14.0f;
+    static constexpr float kAirAccel = 4.5f;
+    static constexpr float kGroundFriction = 10.0f;
+    static constexpr float kJumpSpeed = 5.2f;
+    static constexpr float kGravity = 16.0f;
+    static constexpr float kCoyoteTimeSeconds = 0.12f;
+    static constexpr float kJumpBufferSeconds = 0.12f;
+    static constexpr float kHitMarkerDuration = 0.22f;
+    static constexpr float kDamageFlashDuration = 0.30f;
+    static constexpr float kSpreadPerShot = 0.22f;
+    static constexpr float kMaxSpread = 1.0f;
+    static constexpr float kSpreadRecoveryPerSecond = 3.2f;
 
     [[nodiscard]] static float DegreesToRadians(float degrees) { return degrees * (kPi / 180.0f); }
 
@@ -376,441 +1034,252 @@ class FPSStarterModule final : public Spark::IModule
         return {std::sin(yaw) * cosPitch, std::sin(pitch), std::cos(yaw) * cosPitch};
     }
 
-    [[nodiscard]] static DirectX::XMFLOAT3 CameraRight(float yawDegrees)
+    void UpdateJumpPhysics(float deltaTime)
     {
-        const float yaw = DegreesToRadians(yawDegrees);
-        return {std::cos(yaw), 0.0f, -std::sin(yaw)};
-    }
-
-    [[nodiscard]] static DirectX::XMFLOAT3 Cross(const DirectX::XMFLOAT3& a, const DirectX::XMFLOAT3& b)
-    {
-        return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-    }
-
-    [[nodiscard]] static DirectX::XMFLOAT3 AddScaled(const DirectX::XMFLOAT3& origin,
-                                                     const DirectX::XMFLOAT3& direction, float scale)
-    {
-        return {origin.x + direction.x * scale, origin.y + direction.y * scale, origin.z + direction.z * scale};
-    }
-
-    [[nodiscard]] static EntityID ToEntity(uint32_t entity) { return static_cast<EntityID>(entity); }
-    [[nodiscard]] static uint32_t ToRawEntity(EntityID entity) { return static_cast<uint32_t>(entity); }
-
-    template <typename T> T* GetComponent(uint32_t entity)
-    {
-        if (!m_world || entity == kInvalidEntity || !m_world->GetRegistry().valid(ToEntity(entity)))
-            return nullptr;
-        return m_world->GetComponent<T>(ToEntity(entity));
-    }
-
-    [[nodiscard]] Transform* GetTransform(uint32_t entity) { return GetComponent<Transform>(entity); }
-    [[nodiscard]] const Transform* GetTransform(uint32_t entity) const
-    {
-        if (!m_world || entity == kInvalidEntity || !m_world->GetRegistry().valid(ToEntity(entity)))
-            return nullptr;
-        return m_world->GetComponent<Transform>(ToEntity(entity));
-    }
-
-    [[nodiscard]] static bool IsReflectedSceneFieldType(Spark::FieldType type)
-    {
-        switch (type)
+        if (m_grounded)
         {
-        case Spark::FieldType::Bool:
-        case Spark::FieldType::Int:
-        case Spark::FieldType::Float:
-        case Spark::FieldType::Double:
-        case Spark::FieldType::String:
-        case Spark::FieldType::Vector2:
-        case Spark::FieldType::Vector3:
-        case Spark::FieldType::Vector4:
-        case Spark::FieldType::Enum:
-            return true;
-        default:
-            return false;
+            m_coyoteRemaining = kCoyoteTimeSeconds;
         }
-    }
-
-    /**
-     * Append a successfully deserialized staging world to the engine-owned
-     * world with fresh entity identifiers. ReflectedSceneSerializer preserves
-     * serialized IDs and therefore rejects collisions in a non-empty World;
-     * staging first keeps host entities untouched and lets this module remap
-     * every scene entity and hierarchy edge explicitly.
-     */
-    bool AppendStagedWorld(World& stagedWorld)
-    {
-        auto& sourceRegistry = stagedWorld.GetRegistry();
-        auto& sourceStorage = sourceRegistry.storage<entt::entity>();
-        std::vector<EntityID> sourceEntities;
-        sourceEntities.reserve(sourceStorage.size());
-        for (auto&& [entity] : sourceStorage.each())
-            sourceEntities.push_back(entity);
-
-        std::unordered_map<uint32_t, uint32_t> entityRemap;
-        entityRemap.reserve(sourceEntities.size());
-        for (EntityID sourceEntity : sourceEntities)
+        else
         {
-            const NameComponent* named = stagedWorld.GetComponent<NameComponent>(sourceEntity);
-            const EntityID destinationEntity = m_world->CreateEntity(named ? named->name : "");
-            const uint32_t destinationRaw = ToRawEntity(destinationEntity);
-            entityRemap.emplace(ToRawEntity(sourceEntity), destinationRaw);
-            m_ownedEntities.push_back(destinationRaw);
+            m_coyoteRemaining = std::max(0.0f, m_coyoteRemaining - deltaTime);
         }
 
-        auto& factory = Spark::ComponentFactory::Get();
-        const std::vector<std::string> componentTypes = factory.GetRegisteredNames();
-        std::vector<std::string> skippedFields;
-        for (EntityID sourceEntity : sourceEntities)
+        if (m_jumpBufferRemaining > 0.0f)
         {
-            const auto destinationIt = entityRemap.find(ToRawEntity(sourceEntity));
-            if (destinationIt == entityRemap.end())
-                return false;
-            const uint32_t sourceRaw = ToRawEntity(sourceEntity);
-            const uint32_t destinationRaw = destinationIt->second;
-
-            for (const std::string& type : componentTypes)
+            m_jumpBufferRemaining = std::max(0.0f, m_jumpBufferRemaining - deltaTime);
+            if (m_grounded)
             {
-                if (type == "NameComponent" || !factory.HasComponent(type, &stagedWorld, sourceRaw))
-                    continue;
-                if (!factory.AddComponent(type, m_world, destinationRaw))
-                    return false;
-
-                const void* sourceComponent = factory.GetComponentRaw(type, &stagedWorld, sourceRaw);
-                void* destinationComponent = factory.GetComponentRaw(type, m_world, destinationRaw);
-                const Spark::TypeInfo* typeInfo = Spark::TypeRegistry::Get().FindTypeByName(type);
-                if (!sourceComponent || !destinationComponent || !typeInfo)
-                    continue;
-
-                for (const Spark::FieldInfo& field : typeInfo->fields)
-                {
-                    if (!field.serialized)
-                        continue;
-                    if (!IsReflectedSceneFieldType(field.type))
-                    {
-                        // A silently partial copy is indistinguishable from a faithful one, so
-                        // say which field was dropped once per (component, field) per load.
-                        std::string skipped = type + "." + field.fieldName;
-                        if (std::ranges::find(skippedFields, skipped) == skippedFields.end())
-                        {
-                            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                           "FPSStarter did not copy reflected field %s (field type %d is outside the "
-                                           "scene-append whitelist); the appended copy differs from the scene",
-                                           skipped.c_str(), static_cast<int>(field.type));
-                            skippedFields.push_back(std::move(skipped));
-                        }
-                        continue;
-                    }
-                    if (!Spark::SetFieldFromString(destinationComponent, field,
-                                                   Spark::GetFieldAsString(sourceComponent, field)))
-                    {
-                        SPARK_LOG_ERROR(Spark::LogCategory::Game, "FPSStarter could not copy reflected field %s.%s",
-                                        type.c_str(), field.fieldName.c_str());
-                        return false;
-                    }
-                }
+                m_grounded = false;
+                m_coyoteRemaining = 0.0f;
+                m_jumpBufferRemaining = 0.0f;
+                m_verticalVelocity = kJumpSpeed;
             }
         }
 
-        for (EntityID sourceEntity : sourceEntities)
+        if (!m_grounded)
         {
-            const Transform* sourceTransform = stagedWorld.GetComponent<Transform>(sourceEntity);
-            if (!sourceTransform || sourceTransform->parent == entt::null ||
-                !sourceRegistry.valid(sourceTransform->parent))
+            m_verticalVelocity -= kGravity * deltaTime;
+            m_verticalOffset += m_verticalVelocity * deltaTime;
+            if (m_verticalOffset <= m_floorHeight && m_verticalVelocity <= 0.0f)
             {
-                continue;
-            }
-
-            const auto childIt = entityRemap.find(ToRawEntity(sourceEntity));
-            const auto parentIt = entityRemap.find(ToRawEntity(sourceTransform->parent));
-            if (childIt == entityRemap.end() || parentIt == entityRemap.end() ||
-                !m_world->SetParent(ToEntity(childIt->second), ToEntity(parentIt->second)))
-            {
-                return false;
+                m_verticalOffset = m_floorHeight;
+                m_verticalVelocity = 0.0f;
+                m_grounded = true;
+                m_coyoteRemaining = kCoyoteTimeSeconds;
             }
         }
-        return true;
-    }
-
-    bool LoadRuntimeScene()
-    {
-        const std::filesystem::path root = std::filesystem::current_path();
-        const std::filesystem::path candidates[] = {root / "Startup.sparkscene", root / "Scenes" / "Arena.sparkscene"};
-
-        for (const auto& candidate : candidates)
-        {
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(candidate, ec) || ec)
-                continue;
-
-            World stagedWorld;
-            if (!Spark::LoadWorld(stagedWorld, PathUtf8(candidate)))
-                continue;
-            if (!AppendStagedWorld(stagedWorld))
-            {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "FPSStarter could not append staged scene '%s'",
-                                PathUtf8(candidate).c_str());
-                CleanupOwnedEntities();
-                continue;
-            }
-            if (!ResolveRequiredEntities())
-            {
-                CleanupOwnedEntities();
-                continue;
-            }
-
-            m_projectRoot = root;
-            Spark::Templates::EmitLiveSmokeEvidence("FPSStarter", root, candidate, m_ownedEntities.size());
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "FPSStarter loaded scene '%s' with %zu owned entities",
-                           PathUtf8(candidate).c_str(), m_ownedEntities.size());
-            return true;
-        }
-
-        SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                        "FPSStarter could not load a valid arena contract from Startup.sparkscene or "
-                        "Scenes/Arena.sparkscene in '%s'",
-                        PathUtf8(root).c_str());
-        return false;
-    }
-
-    bool ResolveRequiredEntities()
-    {
-        m_cameraEntity = FindNamedEntity("Main Camera");
-        m_playerEntity = FindNamedEntity("Player");
-        m_targetEntity = FindNamedEntity("Damageable Target");
-        const bool valid = GetTransform(m_cameraEntity) && GetComponent<Camera>(m_cameraEntity) &&
-                           GetTransform(m_playerEntity) && GetComponent<CharacterControllerComponent>(m_playerEntity) &&
-                           GetTransform(m_targetEntity) && GetComponent<MeshRenderer>(m_targetEntity);
-        if (!valid)
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "FPSStarter scene requires Main Camera, Player, and Damageable Target entities");
-        return valid;
-    }
-
-    [[nodiscard]] uint32_t FindNamedEntity(const std::string& name)
-    {
-        if (!m_world)
-            return kInvalidEntity;
-        for (uint32_t rawEntity : m_ownedEntities)
-        {
-            const EntityID entity = ToEntity(rawEntity);
-            if (!m_world->GetRegistry().valid(entity))
-                continue;
-            const NameComponent* named = m_world->GetComponent<NameComponent>(entity);
-            if (named && named->name == name)
-                return rawEntity;
-        }
-        return kInvalidEntity;
-    }
-
-    uint32_t CreateHudSprite(const char* name, const DirectX::XMFLOAT4& sourceRect, const DirectX::XMFLOAT4& color,
-                             bool useSheet)
-    {
-        const EntityID entity = m_world->CreateEntity(name);
-        m_ownedEntities.push_back(ToRawEntity(entity));
-        m_world->AddComponent<Transform>(entity);
-        SpriteRenderer& sprite = m_world->AddComponent<SpriteRenderer>(entity);
-        sprite.texturePath = useSheet ? "Assets/fps_starter_runtime_sheet.png" : "";
-        sprite.sourceRect = sourceRect;
-        sprite.color = color;
-        sprite.textureWidth = useSheet ? kRuntimeSheetSize : 100;
-        sprite.textureHeight = useSheet ? kRuntimeSheetSize : 100;
-        sprite.pixelsPerUnit = useSheet ? kRuntimeSheetCellSize : 100.0f;
-        sprite.sortingLayer = 100;
-        return ToRawEntity(entity);
-    }
-
-    void CreateHud()
-    {
-        // These cells mirror Assets/runtime_sheet.json's locked version-1 3x3 grid.
-        m_hudCrosshair =
-            CreateHudSprite("FPS HUD Crosshair", {2.0f * kRuntimeSheetCellUv, 0.0f, 1.0f, kRuntimeSheetCellUv},
-                            {1.0f, 1.0f, 1.0f, 0.95f}, true);
-        m_hudWeapon = CreateHudSprite("FPS HUD Weapon", {0.0f, 0.0f, kRuntimeSheetCellUv, kRuntimeSheetCellUv},
-                                      {1.0f, 1.0f, 1.0f, 0.9f}, true);
-        m_hudReload = CreateHudSprite(
-            "FPS HUD Reload",
-            {kRuntimeSheetCellUv, kRuntimeSheetCellUv, 2.0f * kRuntimeSheetCellUv, 2.0f * kRuntimeSheetCellUv},
-            {1.0f, 1.0f, 1.0f, 0.95f}, true);
-        m_hudAmmoBackground =
-            CreateHudSprite("FPS HUD Ammo Background", {0.0f, 0.0f, 1.0f, 1.0f}, {0.02f, 0.04f, 0.07f, 0.82f}, false);
-        m_hudAmmoFill =
-            CreateHudSprite("FPS HUD Ammo Fill", {0.0f, 0.0f, 1.0f, 1.0f}, {0.1f, 0.8f, 1.0f, 0.95f}, false);
-        m_hudTargetBackground =
-            CreateHudSprite("FPS HUD Target Background", {0.0f, 0.0f, 1.0f, 1.0f}, {0.08f, 0.02f, 0.02f, 0.82f}, false);
-        m_hudTargetFill =
-            CreateHudSprite("FPS HUD Target Fill", {0.0f, 0.0f, 1.0f, 1.0f}, {1.0f, 0.25f, 0.08f, 0.95f}, false);
     }
 
     void UpdateRuntimeInput(float deltaTime)
     {
-        const bool leftMouseDown = m_input->IsMouseButtonDown(0);
-        bool mouseCaptured = m_input->IsMouseCaptured();
+        if (!m_scene || !m_context->GetInput() || !m_scene->IsSessionActive(m_session))
+        {
+            return;
+        }
 
-        const bool resetDown = m_input->IsKeyDown(VK_RETURN);
+        const bool leftMouseDown = m_scene->IsMouseButtonDown(0);
+        bool mouseCaptured = m_scene->IsMouseCaptured();
+
+        const bool resetDown = m_scene->IsKeyDown(Spark::TemplateKey::Return);
         if (resetDown && !m_resetHeld)
+        {
             ResetRound();
+        }
         m_resetHeld = resetDown;
 
-        const bool captureToggleDown = m_input->IsKeyDown(VK_ESCAPE);
+        const bool captureToggleDown = m_scene->IsKeyDown(Spark::TemplateKey::Escape);
         const FPSStarterCaptureTransition capture =
             ComputeCaptureTransition(mouseCaptured, m_mouseWasCaptured, leftMouseDown, m_leftMouseHeld,
                                      captureToggleDown, m_captureToggleHeld, m_suppressFireUntilMouseReleased);
         if (capture.captureChanged)
-            m_input->CaptureMouse(capture.captureMouse);
-        mouseCaptured = m_input->IsMouseCaptured();
+        {
+            m_scene->SetMouseCaptured(capture.captureMouse);
+        }
+        mouseCaptured = m_scene->IsMouseCaptured();
         m_suppressFireUntilMouseReleased = capture.suppressFire;
         m_captureToggleHeld = captureToggleDown;
 
-        const bool reloadDown = m_input->IsKeyDown('R');
+        const bool reloadDown = m_scene->IsKeyDown('R');
         if (reloadDown && !m_reloadHeld)
+        {
             BeginReload();
+        }
         m_reloadHeld = reloadDown;
+
+        const bool jumpDown = m_scene->IsKeyDown(Spark::TemplateKey::Space);
+        if (jumpDown && !m_jumpHeld)
+        {
+            TryJump();
+        }
+        m_jumpHeld = jumpDown;
+
+        const bool legendDown = m_scene->IsKeyDown(Spark::TemplateKey::F1);
+        if (legendDown && !m_controlsLegendHeld)
+        {
+            ToggleControlsLegend();
+        }
+        m_controlsLegendHeld = legendDown;
 
         if (m_player.alive)
         {
             if (mouseCaptured)
             {
-                const MousePoint mouse = m_input->GetMouseDelta();
-                m_yawDegrees += static_cast<float>(mouse.x) * kMouseSensitivity;
-                m_pitchDegrees = ClampPitch(m_pitchDegrees - static_cast<float>(mouse.y) * kMouseSensitivity);
+                int dx = 0;
+                int dy = 0;
+                m_scene->GetMouseDelta(dx, dy);
+                m_yawDegrees += static_cast<float>(dx) * kMouseSensitivity;
+                m_pitchDegrees = ClampPitch(m_pitchDegrees - static_cast<float>(dy) * kMouseSensitivity);
             }
 
             float forwardAxis = 0.0f;
             float rightAxis = 0.0f;
-            if (m_input->IsKeyDown('W'))
-                forwardAxis += 1.0f;
-            if (m_input->IsKeyDown('S'))
-                forwardAxis -= 1.0f;
-            if (m_input->IsKeyDown('D'))
-                rightAxis += 1.0f;
-            if (m_input->IsKeyDown('A'))
-                rightAxis -= 1.0f;
-
-            if (Transform* player = GetTransform(m_playerEntity))
+            if (m_scene->IsKeyDown('W'))
             {
-                const CharacterControllerComponent* controller =
-                    GetComponent<CharacterControllerComponent>(m_playerEntity);
-                const float speed = controller ? controller->moveSpeed : 5.0f;
-                const DirectX::XMFLOAT3 movement =
-                    ComputePlanarMovement(forwardAxis, rightAxis, m_yawDegrees, speed, deltaTime);
-                player->position.x = std::clamp(player->position.x + movement.x, -24.0f, 24.0f);
-                player->position.z = std::clamp(player->position.z + movement.z, -24.0f, 24.0f);
-                player->rotation.y = m_yawDegrees;
+                forwardAxis += 1.0f;
+            }
+            if (m_scene->IsKeyDown('S'))
+            {
+                forwardAxis -= 1.0f;
+            }
+            if (m_scene->IsKeyDown('D'))
+            {
+                rightAxis += 1.0f;
+            }
+            if (m_scene->IsKeyDown('A'))
+            {
+                rightAxis -= 1.0f;
+            }
+
+            Spark::TemplateTransform player{};
+            if (m_scene->GetTransform(m_session, m_playerEntity, player))
+            {
+                float speed = 5.0f;
+                m_scene->GetCharacterMoveSpeed(m_session, m_playerEntity, speed);
+                const float accel = m_grounded ? kGroundAccel : kAirAccel;
+                m_planarVelocity =
+                    ComputeAcceleratedPlanarVelocity(m_planarVelocity, forwardAxis, rightAxis, m_yawDegrees, speed,
+                                                     accel, kGroundFriction, m_grounded, deltaTime);
+                Spark::TemplateTransform target{};
+                const bool live = !m_target.destroyed && m_scene->GetTransform(m_session, m_targetEntity, target);
+                Breakwater::Point velocity{m_planarVelocity.x, m_planarVelocity.z};
+                const auto next =
+                    m_range.Move({player.posX, player.posZ}, velocity, deltaTime, live ? &target : nullptr);
+                player.posX = next.x;
+                player.posZ = next.z;
+                m_planarVelocity.x = velocity.x;
+                m_planarVelocity.z = velocity.z;
+                // Step onto the 16 cm deck. Walking off it starts a real fall and preserves coyote time.
+                const float floor = m_range.Floor(next);
+                if (m_grounded && floor < m_floorHeight)
+                {
+                    m_grounded = false;
+                }
+                m_floorHeight = floor;
+                if (m_grounded || m_verticalOffset < floor)
+                {
+                    m_verticalOffset = floor;
+                    if (m_verticalVelocity <= 0.0f)
+                    {
+                        m_verticalVelocity = 0.0f;
+                        m_grounded = true;
+                    }
+                }
+                player.posY = m_playerSpawn.posY + m_verticalOffset;
+                player.rotY = m_yawDegrees;
+                m_bindings.Write(m_playerEntity, player);
             }
         }
 
-        UpdateCameraAndHud();
         if (mouseCaptured && leftMouseDown && !m_suppressFireUntilMouseReleased)
+        {
+            // Resolve the shot against this frame's pose, before updating the HUD.
+            UpdateCamera();
             TryFire(IsTargetInCrosshair());
-        SyncRuntimeVisualState();
+        }
         m_leftMouseHeld = leftMouseDown;
         m_mouseWasCaptured = mouseCaptured;
     }
 
-    void UpdateCameraAndHud()
+    void UpdateCamera()
     {
-        Transform* player = GetTransform(m_playerEntity);
-        Transform* camera = GetTransform(m_cameraEntity);
-        if (!player || !camera)
+        Spark::TemplateTransform player{};
+        Spark::TemplateTransform camera{};
+        if (!m_scene->GetTransform(m_session, m_playerEntity, player) ||
+            !m_scene->GetTransform(m_session, m_cameraEntity, camera))
+        {
             return;
-
-        camera->position = {player->position.x, player->position.y + kEyeHeight, player->position.z};
-        camera->rotation = {m_pitchDegrees, m_yawDegrees, 0.0f};
-
-        const DirectX::XMFLOAT3 forward = CameraForward(m_yawDegrees, m_pitchDegrees);
-        const DirectX::XMFLOAT3 right = CameraRight(m_yawDegrees);
-        const DirectX::XMFLOAT3 up = Cross(forward, right);
-        PlaceHud(m_hudCrosshair, camera->position, forward, right, up, 0.25f, 0.0f, 0.0f, 0.035f, 0.035f);
-        PlaceHud(m_hudWeapon, camera->position, forward, right, up, 0.42f, 0.12f, -0.105f, 0.20f, 0.20f);
-        PlaceHud(m_hudReload, camera->position, forward, right, up, 0.30f, 0.0f, -0.075f, 0.055f, 0.055f);
-        PlaceHud(m_hudAmmoBackground, camera->position, forward, right, up, 0.31f, 0.09f, -0.09f, 0.13f, 0.012f);
-        PlaceHud(m_hudTargetBackground, camera->position, forward, right, up, 0.31f, 0.0f, 0.10f, 0.18f, 0.012f);
-
-        const float ammoRatio = static_cast<float>(m_weapon.magazine) / static_cast<float>(kMagazineCapacity);
-        const float targetRatio = std::clamp(m_target.health / 100.0f, 0.0f, 1.0f);
-        PlaceHud(m_hudAmmoFill, camera->position, forward, right, up, 0.305f, 0.09f - 0.062f * (1.0f - ammoRatio),
-                 -0.09f, 0.124f * ammoRatio, 0.007f);
-        PlaceHud(m_hudTargetFill, camera->position, forward, right, up, 0.305f, -0.087f * (1.0f - targetRatio), 0.10f,
-                 0.174f * targetRatio, 0.007f);
+        }
+        camera.posX = player.posX;
+        camera.posY = player.posY + kEyeHeight;
+        camera.posZ = player.posZ;
+        // Positive camera X rotation pitches down. Gameplay pitch is positive up.
+        camera.rotX = -m_pitchDegrees;
+        camera.rotY = m_yawDegrees;
+        camera.rotZ = 0.0f;
+        m_bindings.Write(m_cameraEntity, camera);
     }
 
-    void PlaceHud(uint32_t entity, const DirectX::XMFLOAT3& cameraPosition, const DirectX::XMFLOAT3& forward,
-                  const DirectX::XMFLOAT3& right, const DirectX::XMFLOAT3& up, float depth, float horizontal,
-                  float vertical, float width, float height)
+    void PlaceHud()
     {
-        Transform* transform = GetTransform(entity);
-        if (!transform)
-            return;
-        DirectX::XMFLOAT3 position = AddScaled(cameraPosition, forward, depth);
-        position = AddScaled(position, right, horizontal);
-        position = AddScaled(position, up, vertical);
-        transform->position = position;
-        transform->rotation = {m_pitchDegrees, m_yawDegrees, 0.0f};
-        transform->scale = {std::max(width, 0.0001f), std::max(height, 0.0001f), 1.0f};
+        const bool touring = GetShowcaseView() != nullptr;
+        // The marker lasts 220 ms, longer than the 200 ms lockout. A new miss must not borrow
+        // the preceding hit's amber tail when the shooter fires at the first legal instant.
+        const bool confirmed = m_hitMarkerRemaining > m_fireCooldown;
+        const Breakwater::CarbineState state{m_hud.Aspect(),
+                                             static_cast<float>(m_weapon.magazine) / kMagazineCapacity,
+                                             m_fireCooldown / m_weapon.fireInterval,
+                                             m_reloadRemaining / m_weapon.reloadDuration,
+                                             confirmed,
+                                             m_player.alive && !touring};
+        const bool equipped = m_carbine.Update(*m_scene, m_session, m_cameraEntity, state);
+        if (!touring)
+        {
+            m_hud.Update(*m_scene, m_session, m_cameraEntity, m_weapon.magazine, m_weapon.reserve,
+                         m_target.destroyed ? 0.0f : m_target.health, m_reloadRemaining > 0.0f, equipped,
+                         m_player.alive);
+        }
     }
 
     [[nodiscard]] bool IsTargetInCrosshair() const
     {
-        const Transform* camera = GetTransform(m_cameraEntity);
-        const Transform* target = GetTransform(m_targetEntity);
-        if (!camera || !target || m_target.destroyed)
+        Spark::TemplateTransform camera{};
+        Spark::TemplateTransform target{};
+        if (!m_scene || m_target.destroyed || !m_scene->GetTransform(m_session, m_cameraEntity, camera) ||
+            !m_scene->GetTransform(m_session, m_targetEntity, target))
+        {
             return false;
-        const float halfWidth = std::max(0.05f, std::abs(target->scale.x) * 0.5f);
-        const float halfDepth = std::max(0.05f, std::abs(target->scale.z) * 0.5f);
-        const float height = std::max(0.05f, std::abs(target->scale.y));
-        // training_target.obj is authored with its pivot at the base, so its
-        // vertical hit bounds must grow upward from the grounded transform.
-        const DirectX::XMFLOAT3 boundsMin = {target->position.x - halfWidth, target->position.y,
-                                             target->position.z - halfDepth};
-        const DirectX::XMFLOAT3 boundsMax = {target->position.x + halfWidth, target->position.y + height,
-                                             target->position.z + halfDepth};
-        return RayIntersectsAabb(camera->position, CameraForward(m_yawDegrees, m_pitchDegrees), boundsMin, boundsMax);
+        }
+        const auto forward = CameraForward(m_yawDegrees, m_pitchDegrees);
+        return m_range.SeesTarget({camera.posX, camera.posY, camera.posZ}, {forward.x, forward.y, forward.z}, target);
     }
 
     void SyncRuntimeVisualState()
     {
-        if (!m_runtimeActive)
+        if (!m_scene || !m_scene->IsSessionActive(m_session))
+        {
             return;
-        if (MeshRenderer* targetRenderer = GetComponent<MeshRenderer>(m_targetEntity))
-            targetRenderer->visible = !m_target.destroyed;
-        if (SpriteRenderer* reload = GetComponent<SpriteRenderer>(m_hudReload))
-            reload->visible = m_reloadRemaining > 0.0f;
-        if (SpriteRenderer* ammo = GetComponent<SpriteRenderer>(m_hudAmmoFill))
-            ammo->visible = m_weapon.magazine > 0;
-        if (SpriteRenderer* target = GetComponent<SpriteRenderer>(m_hudTargetFill))
-            target->visible = !m_target.destroyed && m_target.health > 0.0f;
-        UpdateCameraAndHud();
-    }
-
-    void CaptureSpawnState()
-    {
-        const Transform* player = GetTransform(m_playerEntity);
-        const Transform* target = GetTransform(m_targetEntity);
-        if (!player || !target)
-            return;
-        m_playerSpawnPosition = player->position;
-        m_playerSpawnRotation = player->rotation;
-        m_targetSpawnPosition = target->position;
-        m_targetSpawnRotation = target->rotation;
-        m_hasSpawnState = true;
+        }
+        UpdateCamera();
+        m_scene->SetEntityVisible(m_session, m_targetEntity, !m_target.destroyed);
+        if (m_context->GetGraphics())
+        {
+            const float hit = m_hitMarkerRemaining > m_fireCooldown ? m_hitMarkerRemaining / kHitMarkerDuration : 0.f;
+            m_patrol.Pose(*m_scene, m_session, m_targetEntity, hit, m_roundWon);
+            PlaceHud();
+        }
     }
 
     void RestoreSpawnState()
     {
-        if (!m_runtimeActive || !m_hasSpawnState)
+        if (!m_scene || !m_scene->IsSessionActive(m_session) || !m_hasSpawnState)
+        {
             return;
-        if (Transform* player = GetTransform(m_playerEntity))
-        {
-            player->position = m_playerSpawnPosition;
-            player->rotation = m_playerSpawnRotation;
-            m_yawDegrees = player->rotation.y;
-            m_pitchDegrees = ClampPitch(player->rotation.x);
         }
-        if (Transform* target = GetTransform(m_targetEntity))
-        {
-            target->position = m_targetSpawnPosition;
-            target->rotation = m_targetSpawnRotation;
-        }
+        m_bindings.Write(m_playerEntity, m_playerSpawn);
+        m_bindings.Write(m_targetEntity, m_targetSpawn);
+        m_yawDegrees = m_cameraSpawnYawDegrees;
+        m_pitchDegrees = m_cameraSpawnPitchDegrees;
     }
 
     void FinishReload()
@@ -826,116 +1295,184 @@ class FPSStarterModule final : public Spark::IModule
         m_player.health = 100.0f;
         m_player.alive = true;
         m_weapon.magazine = kMagazineCapacity;
-        if (m_hasSpawnState)
-            if (Transform* player = GetTransform(m_playerEntity))
-                player->position = m_playerSpawnPosition;
-    }
-
-    void CleanupOwnedEntities()
-    {
-        if (m_world)
+        m_planarVelocity = {};
+        m_floorHeight = 0.0f;
+        m_verticalOffset = 0.0f;
+        m_verticalVelocity = 0.0f;
+        m_grounded = true;
+        m_coyoteRemaining = kCoyoteTimeSeconds;
+        Spark::TemplateTransform player{};
+        if (m_hasSpawnState && m_scene->GetTransform(m_session, m_playerEntity, player))
         {
-            for (auto it = m_ownedEntities.rbegin(); it != m_ownedEntities.rend(); ++it)
-            {
-                const EntityID entity = ToEntity(*it);
-                if (m_world->GetRegistry().valid(entity))
-                    m_world->DestroyEntity(entity);
-            }
+            player.posX = m_playerSpawn.posX;
+            player.posY = m_playerSpawn.posY;
+            player.posZ = m_playerSpawn.posZ;
+            m_bindings.Write(m_playerEntity, player);
         }
-        m_ownedEntities.clear();
-        ResetEntityHandles();
     }
 
     void ResetEntityHandles()
     {
         m_cameraEntity = m_playerEntity = m_targetEntity = kInvalidEntity;
-        m_hudCrosshair = m_hudWeapon = m_hudReload = kInvalidEntity;
-        m_hudAmmoBackground = m_hudAmmoFill = kInvalidEntity;
-        m_hudTargetBackground = m_hudTargetFill = kInvalidEntity;
+        m_hud = {};
+        m_carbine = {};
+        m_patrol = {};
     }
 
-    void ClearRuntimeReferences()
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+    void RenderTacticalOverlay()
     {
-        m_runtimeActive = false;
-        m_meshCache.reset();
-        ResetEntityHandles();
-        m_ownedEntities.clear();
-        m_projectRoot.clear();
-        m_hasSpawnState = false;
-        m_reloadHeld = false;
-        m_resetHeld = false;
-        m_captureToggleHeld = false;
-        m_leftMouseHeld = false;
-        m_mouseWasCaptured = false;
-        m_suppressFireUntilMouseReleased = false;
-        m_graphics = nullptr;
-        m_input = nullptr;
-        m_world = nullptr;
-        m_context = nullptr;
-    }
+        using Spark::Templates::Hud::ApplyAlpha;
+        using Spark::Ui::Sdk::HudFontBold;
 
-    [[nodiscard]] float CurrentAspectRatio() const
-    {
-        int width = m_viewportWidth;
-        int height = m_viewportHeight;
-        if (m_graphics)
+        auto palette = Spark::Templates::Hud::CurrentPalette();
+        if (Spark::Ui::Sdk::Runtime())
         {
-            if (m_graphics->GetWindowWidth() > 0)
-                width = static_cast<int>(m_graphics->GetWindowWidth());
-            if (m_graphics->GetWindowHeight() > 0)
-                height = static_cast<int>(m_graphics->GetWindowHeight());
+            const auto tint = [](ImU32 color)
+            {
+                const auto rgba = ImGui::ColorConvertU32ToFloat4(color);
+                return Spark::TemplateColorRgba{rgba.x, rgba.y, rgba.z, 1.0f};
+            };
+            m_hud.SetAccents(tint(palette.info), tint(palette.error), tint(palette.warn));
         }
-        return height > 0 ? static_cast<float>(width) / static_cast<float>(height) : 16.0f / 9.0f;
-    }
+        const auto px = [&palette](float logical) { return palette.Px(logical); };
 
-    [[nodiscard]] static std::string PathUtf8(const std::filesystem::path& path)
-    {
-        const std::u8string utf8 = path.generic_u8string();
-        return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
-    }
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+        {
+            return;
+        }
 
-    [[nodiscard]] std::string ProjectRootUtf8() const { return PathUtf8(m_projectRoot); }
+        palette.scale = std::min({palette.scale, vp->Size.x / 320.0f, vp->Size.y / 450.0f});
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        if (!dl)
+        {
+            return;
+        }
+
+        const ImVec2 center(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f);
+        const float gap = px(5.0f + m_currentSpread * 12.0f);
+        const float arm = px(9.0f);
+        const float thick = px(2.0f);
+        const ImU32 reticleCol = IsTargetInCrosshair() ? palette.accent : palette.text;
+
+        dl->AddLine(ImVec2(center.x - gap - arm, center.y), ImVec2(center.x - gap, center.y), reticleCol, thick);
+        dl->AddLine(ImVec2(center.x + gap, center.y), ImVec2(center.x + gap + arm, center.y), reticleCol, thick);
+        dl->AddLine(ImVec2(center.x, center.y - gap - arm), ImVec2(center.x, center.y - gap), reticleCol, thick);
+        dl->AddLine(ImVec2(center.x, center.y + gap), ImVec2(center.x, center.y + gap + arm), reticleCol, thick);
+
+        if (m_hitMarkerRemaining > 0.0f)
+        {
+            const float hitAlpha = std::clamp(m_hitMarkerRemaining / kHitMarkerDuration, 0.0f, 1.0f);
+            const ImU32 hitCol = ApplyAlpha(palette.accent, hitAlpha);
+            const float inner = px(5.0f);
+            const float outer = px(12.0f);
+            dl->AddLine(ImVec2(center.x - outer, center.y - outer), ImVec2(center.x - inner, center.y - inner), hitCol,
+                        thick);
+            dl->AddLine(ImVec2(center.x + inner, center.y - inner), ImVec2(center.x + outer, center.y - outer), hitCol,
+                        thick);
+            dl->AddLine(ImVec2(center.x - outer, center.y + outer), ImVec2(center.x - inner, center.y + inner), hitCol,
+                        thick);
+            dl->AddLine(ImVec2(center.x + inner, center.y + inner), ImVec2(center.x + outer, center.y + outer), hitCol,
+                        thick);
+        }
+
+        // Supplement the native gauges without covering the weapon or repeating a banner over the aim lane.
+        Breakwater::HudFrame frame;
+        frame.Resize(vp->Size.x, vp->Size.y);
+        const float unit = vp->Size.y / frame.height;
+        const ImVec2 minPos(vp->Pos.x + frame.AmmoLeft() * unit, vp->Pos.y + (frame.AmmoTop() - 34.0f) * unit);
+        const ImVec2 maxPos(minPos.x + frame.kCardWidth * unit, minPos.y + 28.0f * unit);
+        auto strip = palette;
+        strip.scale = unit;
+        const bool exhausted = m_weapon.reserve == 0 && m_weapon.magazine == 0;
+        const ImU32 accent = m_roundWon                 ? palette.success
+                             : exhausted                ? palette.error
+                             : m_reloadRemaining > 0.0f ? palette.warn
+                                                        : palette.info;
+        Spark::Templates::Hud::DrawCard(dl, strip, minPos, maxPos, accent);
+        char label[64];
+        if (m_roundWon || exhausted)
+        {
+            std::snprintf(label, sizeof(label), "[ENTER] RESET ROUND");
+        }
+        else
+            std::snprintf(label, sizeof(label), "%u / %u   %s", m_weapon.magazine, m_weapon.reserve,
+                          m_reloadRemaining > 0.0f ? "RELOADING" : "TRAINING RIFLE");
+        dl->AddText(HudFontBold(), 13.0f * unit, ImVec2(minPos.x + 12.0f * unit, minPos.y + 7.0f * unit), accent,
+                    label);
+
+        // In a narrow viewport put the controls under the top-left status card instead.
+        ImGuiViewport controls;
+        controls.Pos = vp->Pos;
+        controls.Size = vp->Size;
+        if (px(306.0f) > frame.AmmoLeft() * unit)
+        {
+            controls.Size.y = (frame.kMargin + frame.kCardHeight) * unit + px(m_controlsLegendVisible ? 200.0f : 66.0f);
+        }
+        Spark::Templates::Hud::DrawControlsLegend(dl, palette, &controls, "FPS CONTROLS [F1]",
+                                                  {{"WASD", "Move"},
+                                                   {"Space", "Jump"},
+                                                   {"LMB", "Fire / Capture"},
+                                                   {"R", "Reload"},
+                                                   {"Enter", "Reset Round"},
+                                                   {"F2", "Cycle Showcase"},
+                                                   {"ESC", "Release Mouse"}},
+                                                  m_controlsLegendVisible);
+    }
+#endif
 
     Spark::IEngineContext* m_context = nullptr; // non-owning
-    GraphicsEngine* m_graphics = nullptr;       // non-owning; owned by engine context
-    InputManager* m_input = nullptr;            // non-owning; owned by engine context
-    World* m_world = nullptr;                   // non-owning; owned by engine context
-    std::unique_ptr<Spark::WorldMeshCache> m_meshCache;
-    std::filesystem::path m_projectRoot;
-    std::vector<uint32_t> m_ownedEntities;
-    DirectX::XMFLOAT3 m_playerSpawnPosition{};
-    DirectX::XMFLOAT3 m_playerSpawnRotation{};
-    DirectX::XMFLOAT3 m_targetSpawnPosition{};
-    DirectX::XMFLOAT3 m_targetSpawnRotation{};
+    std::size_t m_showcaseView = 0;
+    float m_viewSeconds = 0.0f;
+    ShowcasePropIds m_showcaseProps = kNoShowcaseProps;
+    bool m_cueLoaded = false;
+    Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
+    Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneBindings m_bindings;
+    Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
+    Spark::TemplateTransform m_playerSpawn{};
+    Spark::TemplateTransform m_targetSpawn{};
 
     FPSStarterPlayerState m_player;
     FPSStarterTargetState m_target;
     FPSStarterWeaponState m_weapon;
+    DirectX::XMFLOAT3 m_planarVelocity{};
     float m_fireCooldown = 0.0f;
     float m_reloadRemaining = 0.0f;
     float m_respawnRemaining = 0.0f;
+    float m_hitMarkerRemaining = 0.0f;
+    float m_damageFlashRemaining = 0.0f;
+    float m_currentSpread = 0.0f;
+    Breakwater::Range m_range;
+    float m_floorHeight = 0.0f;
+    float m_verticalOffset = 0.0f;
+    float m_verticalVelocity = 0.0f;
+    float m_coyoteRemaining = kCoyoteTimeSeconds;
+    float m_jumpBufferRemaining = 0.0f;
     float m_yawDegrees = 0.0f;
     float m_pitchDegrees = 0.0f;
-    int m_viewportWidth = 1280;
-    int m_viewportHeight = 720;
+    float m_cameraSpawnYawDegrees = 0.0f;
+    float m_cameraSpawnPitchDegrees = 0.0f;
+    bool m_grounded = true;
     bool m_roundWon = false;
-    bool m_runtimeActive = false;
     bool m_reloadHeld = false;
     bool m_resetHeld = false;
     bool m_captureToggleHeld = false;
+    bool m_jumpHeld = false;
     bool m_leftMouseHeld = false;
+    bool m_controlsLegendHeld = false;
+    bool m_controlsLegendVisible = true;
     bool m_mouseWasCaptured = false;
     bool m_suppressFireUntilMouseReleased = false;
     bool m_hasSpawnState = false;
 
-    uint32_t m_cameraEntity = kInvalidEntity;
-    uint32_t m_playerEntity = kInvalidEntity;
-    uint32_t m_targetEntity = kInvalidEntity;
-    uint32_t m_hudCrosshair = kInvalidEntity;
-    uint32_t m_hudWeapon = kInvalidEntity;
-    uint32_t m_hudReload = kInvalidEntity;
-    uint32_t m_hudAmmoBackground = kInvalidEntity;
-    uint32_t m_hudAmmoFill = kInvalidEntity;
-    uint32_t m_hudTargetBackground = kInvalidEntity;
-    uint32_t m_hudTargetFill = kInvalidEntity;
+    Spark::TemplateEntityId m_cameraEntity = kInvalidEntity;
+    Spark::TemplateEntityId m_playerEntity = kInvalidEntity;
+    Spark::TemplateEntityId m_targetEntity = kInvalidEntity;
+    Breakwater::RangeHud m_hud;
+    Breakwater::Carbine m_carbine;
+    Breakwater::Patrol m_patrol;
+    WeaponCue m_shotCue;
+    WeaponCue m_reloadCue;
 };

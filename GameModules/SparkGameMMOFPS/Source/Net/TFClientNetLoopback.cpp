@@ -14,12 +14,15 @@
 #include "Data/TFDataTables.h"
 #include "Game/TFOutfitSystem.h" // Outfits lane: killfeed name tags
 #include "Game/TFPlayerSystem.h"
+#include "Game/TFVehicleSystem.h"
 #include "Game/TFWeaponSystem.h"
+#include "Net/TFClientMsgRouting.h"
 #include "Net/TFNetProtocol.h"
+#include "Net/TFRepProtocol.h"
 #include "Net/TFServerSim.h"
 #include "UI/TFHUD.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <cstdio>
 #include <cstring>
@@ -33,11 +36,17 @@ namespace Terrafront
         void PlayerLabel(PlayerId id, char out[16])
         {
             if (id == kInvalidPlayer)
+            {
                 std::snprintf(out, 16, "-");
+            }
             else if (id == kTFLocalHostPlayer)
+            {
                 std::snprintf(out, 16, "HOST");
+            }
             else
+            {
                 std::snprintf(out, 16, "P%u", id);
+            }
         }
 
     } // namespace
@@ -51,45 +60,31 @@ namespace Terrafront
         EnsureLocalHostIdentity();
         const PlayerId me = m_localPlayer;
 
+#ifdef ENABLE_NETWORKING
+        // Route every client-originated gameplay, onboarding, and SCRAM message
+        // through TFServerSim::RouteClientMessage using the single shared
+        // TFClientMsgRouting table so listen-host/standalone loopback never drifts
+        // behind the socket route table (S1-MED-01).
+        if (IsServerRoutedClientMsg(id))
+        {
+            if (m_ctx->serverSim)
+            {
+                m_ctx->serverSim->RouteClientMessage(me, id, payload, size);
+            }
+            return;
+        }
+        if (static_cast<uint16_t>(id) == kTFVehMsg_Purchase)
+        {
+            if (m_ctx->vehicles)
+            {
+                m_ctx->vehicles->ServerHandlePurchaseRaw(me, payload, size);
+            }
+            return;
+        }
+        return;
+#else
         switch (id)
         {
-#ifdef ENABLE_NETWORKING
-        // W5 T6 (T4-review #1 security fix): every client-originated gameplay
-        // AND onboarding message now routes straight into
-        // TFServerSim::RouteClientMessage — the SAME dispatcher the socket
-        // path uses (RegisterNetHandlers) — so the enter-world gate added
-        // there (RouteClientMessage) applies identically to the listen-host/
-        // standalone loopback player and to real network clients: the local
-        // host (kTFLocalHostPlayer) must complete login -> character
-        // select/create -> enter-world via TFLoginFlow exactly like a
-        // networked client before it can move, spawn, fire, or switch
-        // factions. RouteClientMessage only exists under ENABLE_NETWORKING
-        // (mirrors every other Handle* on TFServerSim); the #else branch
-        // below preserves the pre-W5 direct-call behavior for builds without
-        // networking (no socket attack surface to close there).
-        case TFMsg::ClientInput:
-        case TFMsg::SpawnRequest:
-        case TFMsg::FireEvent:
-        case TFMsg::FactionSelect:
-        case TFMsg::VehicleEnter:
-        case TFMsg::VehicleExit:
-        case TFMsg::AegisDeploy:
-        case TFMsg::SquadMsg:
-        case TFMsg::ChatMsg:
-        case TFMsg::LoginRequest:
-        case TFMsg::LoginProof:
-        case TFMsg::RegisterRequest:
-        case TFMsg::CharListRequest:
-        case TFMsg::CharCreateReq:
-        case TFMsg::CharDeleteReq:
-        case TFMsg::EnterWorldReq:
-        case TFMsg::RedeployRequest: // W7 ui-map-keys: listen-host/standalone redeploy
-            // final-review #3: vehicle/squad verbs now share the same
-            // enter-world gate as the other gameplay ids on this path too.
-            if (m_ctx->serverSim)
-                m_ctx->serverSim->RouteClientMessage(me, id, payload, size);
-            break;
-#else
         case TFMsg::ClientInput:
             if (size == sizeof(TF_ClientInput) && m_ctx->serverSim)
             {
@@ -129,8 +124,7 @@ namespace Terrafront
                 // could team-swap mid-life in a way real networked clients cannot.
                 if (m_ctx->serverSim && m_ctx->serverSim->IsPlayerAlive(me))
                 {
-                    SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                   "[TF] player %u tried to switch faction while alive - ignored", me);
+                    Spark::ModuleLog::Warn("[TF] player {} tried to switch faction while alive - ignored", me);
                     break;
                 }
                 if (m_ctx->serverSim)
@@ -140,11 +134,10 @@ namespace Terrafront
                 m_ctx->localFaction = f;
             }
             break;
-#endif
-
         default:
-            break; // LoadoutChange/Squad/Chat: TF-W2 server routing
+            break;
         }
+#endif
     }
 
     // ---------------------------------------------------------------------------
@@ -155,7 +148,9 @@ namespace Terrafront
                                         FactionId victimF, bool headshot)
     {
         if (!m_ctx->hud)
+        {
             return;
+        }
         char killerName[16], victimName[16];
         PlayerLabel(killer, killerName);
         PlayerLabel(victim, victimName);
@@ -170,7 +165,9 @@ namespace Terrafront
         if (m_ctx->data && m_ctx->data->IsLoaded())
         {
             if (const WeaponDef* wd = m_ctx->data->GetWeapon(weapon))
+            {
                 weaponName = wd->name.c_str();
+            }
         }
         // W6 combat HUD: extended overload — headshot marker + player ids for the
         // local-row highlight and the pure-client death panel.
@@ -182,7 +179,9 @@ namespace Terrafront
         // Only the in-process authority player needs the bus mirror; connected
         // clients get TFMsg::KillEvent from the server instead.
         if (!m_ctx || !m_ctx->IsAuthority() || !m_ctx->HasLocalPlayer())
+        {
             return;
+        }
 
         FactionId killerF = FactionId::None;
         FactionId victimF = FactionId::None;
@@ -194,21 +193,31 @@ namespace Terrafront
         PushKillfeedEntry(ev.killer, ev.victim, ev.weapon, killerF, victimF, ev.headshot);
 
         if (ev.killer == m_ctx->localPlayer && m_ctx->hud)
+        {
             m_ctx->hud->ShowHitmarker(true);
+        }
     }
 
     void TFClientNet::OnBusPlayerDamaged(const EvPlayerDamaged& ev)
     {
         if (!m_ctx || !m_ctx->IsAuthority() || !m_ctx->HasLocalPlayer() || !m_ctx->hud || !m_ctx->players)
+        {
             return;
+        }
 
         PawnInfo pawn{};
         if (!m_ctx->players->GetPawnByPlayer(m_ctx->localPlayer, pawn))
+        {
             return;
+        }
         if (ev.attacker == pawn.entity && ev.victim != pawn.entity)
+        {
             m_ctx->hud->ShowHitmarker(false);
+        }
         if (ev.victim == pawn.entity)
+        {
             m_ctx->hud->ShowDamageFrom(0);
+        }
     }
 
 } // namespace Terrafront

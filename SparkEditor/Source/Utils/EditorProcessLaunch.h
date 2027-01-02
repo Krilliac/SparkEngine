@@ -58,7 +58,7 @@ namespace SparkEditor
      * (TerminateEditorProcess) / eventually CloseEditorProcessHandles.
      */
     ProcessLaunchResult LaunchEditorProcess(const std::filesystem::path& exePath, const std::wstring& commandLine,
-                                            const std::filesystem::path& workingDir);
+                                            const std::filesystem::path& workingDir, bool inferManifest = true);
 
     /**
      * @brief Launch an editor-managed process tree.
@@ -67,7 +67,7 @@ namespace SparkEditor
      * process group before exec. Returned opaque handles are owned by the caller.
      */
     ProcessLaunchResult LaunchOwnedEditorProcess(const std::filesystem::path& exePath, const std::wstring& commandLine,
-                                                 const std::filesystem::path& workingDir);
+                                                 const std::filesystem::path& workingDir, bool inferManifest = true);
 
     /// @brief Non-blocking poll of a handle from LaunchEditorProcess. Returns true
     /// (and sets outExitCode) once the process has exited; false while still running

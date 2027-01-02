@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -507,6 +508,116 @@ TEST(PlatformerCompletion_HazardDeathMidRunRestartsAtCheckpointAndStillCompletes
     EXPECT_TRUE(run.restartedAtCheckpoint);
     ASSERT_TRUE(run.completed);
     EXPECT_LE(run.completionTime, 180.0f);
+}
+
+TEST(Wave16Platformer_LandingConsumesBufferedPressOnTheSweep)
+{
+    PlatformerRig rig;
+    // Outside the 5 cm ground probe, but the next fall crosses the top.
+    rig.PlaceAt(0.0f, 0.08f);
+    rig.player.ApplyImpulse(0.0f, -6.0f);
+    rig.player.SetJumpInput(true);
+    rig.Run(kFixedDt);
+    EXPECT_NEAR(rig.player.GetPlayerPosition().y, 0.0f, 1e-4f);
+    EXPECT_FALSE(rig.player.IsGrounded());
+    EXPECT_GT(rig.player.GetPlayerVelocity().y, 11.0f);
+    EXPECT_EQ(rig.player.GetJumpBufferTimer(), 0.0f);
+    rig.Run(1.0f);
+    EXPECT_TRUE(rig.player.IsGrounded()); // Holding does not queue a second jump.
+
+    rig.player.SetJumpInput(false);
+    rig.PlaceAt(0.0f, 3.0f);
+    rig.player.SetJumpInput(true);
+    rig.Run(0.55f);
+    EXPECT_TRUE(rig.player.IsGrounded()); // Early press expired before landing.
+    EXPECT_EQ(rig.player.GetJumpBufferTimer(), 0.0f);
+}
+
+TEST(Wave16Platformer_RespawnDiscardsQueuedActionsWithoutForgingAPress)
+{
+    PlatformerRig rig;
+    rig.PlaceAt(0.0f, 0.0f);
+    rig.player.UnlockAbility(PowerUpType::Dash);
+    rig.player.RequestDash();
+    rig.Run(kFixedDt);
+    ASSERT_TRUE(rig.player.GetDashTimer() > 0.0f);
+    rig.player.SetJumpInput(true);
+    rig.player.Respawn();
+    rig.player.SetJumpInput(true);
+    rig.Run(kFixedDt);
+    EXPECT_TRUE(rig.player.IsGrounded());
+    EXPECT_EQ(rig.player.GetDashTimer(), 0.0f);
+    EXPECT_EQ(rig.player.GetDashCooldownTimer(), 0.0f);
+    rig.player.SetJumpInput(false);
+    rig.player.SetJumpInput(true);
+    rig.Run(kFixedDt);
+    EXPECT_GT(rig.player.GetPlayerVelocity().y, 10.0f);
+
+    rig.player.SetJumpInput(false);
+    rig.PlaceAt(0.0f, 2.0f);
+    rig.player.SetJumpInput(true);
+    rig.Run(kFixedDt);
+    ASSERT_TRUE(rig.player.GetJumpBufferTimer() > 0.0f);
+    rig.PlaceAt(0.0f, 0.0f);
+    rig.Run(kFixedDt);
+    EXPECT_TRUE(rig.player.IsGrounded());
+    EXPECT_EQ(rig.player.GetJumpBufferTimer(), 0.0f);
+}
+
+TEST(Wave16Platformer_BlockedDashDoesNotFireWhenCooldownExpires)
+{
+    PlatformerRig rig;
+    rig.PlaceAt(-3.0f, 0.0f);
+    rig.player.UnlockAbility(PowerUpType::Dash);
+    rig.player.RequestDash();
+    rig.Run(kFixedDt);
+    ASSERT_TRUE(rig.player.GetDashTimer() > 0.0f);
+    rig.player.RequestDash();
+    rig.Run(0.8f);
+    EXPECT_NEAR(rig.player.GetDashCooldownTimer(), 0.0f, 1e-5f);
+    EXPECT_LT(std::abs(rig.player.GetPlayerPosition().x), 1.0f);
+    rig.player.RequestDash();
+    rig.Run(kFixedDt);
+    EXPECT_GT(rig.player.GetDashTimer(), 0.0f);
+}
+
+TEST(Wave16Platformer_ExternalLiftSurvivesJumpReleaseAndBadInput)
+{
+    PlatformerRig rig;
+    rig.PlaceAt(0.0f, 0.0f);
+    rig.player.SetJumpInput(true);
+    rig.Run(kFixedDt);
+    rig.player.ApplyImpulse(0.0f, 4.0f);
+    rig.player.SetJumpInput(false);
+    rig.player.SetMovementInput(std::numeric_limits<float>::quiet_NaN());
+    rig.player.ApplyImpulse(5.0f, std::numeric_limits<float>::infinity());
+    rig.Run(kFixedDt);
+    EXPECT_NEAR(rig.player.GetPlayerVelocity().x, 0.0f, 1e-5f);
+    EXPECT_NEAR(rig.player.GetPlayerVelocity().y, 15.0f, 1e-5f);
+}
+
+TEST(Wave16Platformer_OnlyLivingFeetAtTheArchFinish)
+{
+    PlatformerFlowRig rig;
+    ASSERT_TRUE(rig.flow.StartLevel(0));
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(rig.level.TryCompleteAtPosition(nan, 5, 0, 0));
+    EXPECT_FALSE(rig.level.TryCompleteAtPosition(100, nan, 0, 0));
+    EXPECT_FALSE(rig.level.TryCompleteAtPosition(100, 5, nan, 0));
+    EXPECT_FALSE(rig.level.TryCompleteAtPosition(100, 4, 0, 0));
+    EXPECT_FALSE(rig.level.TryCompleteAtPosition(100, 9, 0, 0));
+    EXPECT_FALSE(rig.level.TryCompleteAtPosition(100, 5, 3.1f, 0));
+    ASSERT_TRUE(rig.level.IsLevelActive());
+
+    rig.checkpoints.SetLevelSpawn(100.0f, 5.0f, 0.0f);
+    rig.player.Respawn();
+    rig.player.Update(2.0f);
+    ASSERT_TRUE(rig.player.TakeDamage(rig.player.GetLives()));
+    EXPECT_FALSE(rig.flow.StepFrame(kFixedDt).goalReached);
+    EXPECT_TRUE(rig.level.IsLevelActive());
+    rig.player.Respawn();
+    EXPECT_TRUE(rig.flow.StepFrame(kFixedDt).goalReached);
+    EXPECT_FALSE(rig.flow.StepFrame(kFixedDt).goalReached);
 }
 
 #endif // SPARK_TEST_HAS_IMGUI

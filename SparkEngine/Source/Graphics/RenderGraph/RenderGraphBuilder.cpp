@@ -93,19 +93,19 @@ namespace Spark::Graphics
         SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
 
         // Validate configuration
-        if (m_config.renderWidth == 0 || m_config.renderHeight == 0)
+        if (std::isfinite(m_config.renderScale) && m_config.renderScale > 4.0f)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "RenderGraphBuilder: invalid render dimensions (%ux%u)",
-                            m_config.renderWidth, m_config.renderHeight);
-            return;
+            m_config.renderScale = 4.0f;
         }
-
-        if (m_config.renderScale <= 0.0f || m_config.renderScale > 4.0f)
+        if (!m_config.GetScaledWidth() || !m_config.GetScaledHeight())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Graphics,
-                           "RenderGraphBuilder: render scale %.2f out of range, clamping to [0.1, 4.0]",
-                           m_config.renderScale);
-            m_config.renderScale = std::clamp(m_config.renderScale, 0.1f, 4.0f);
+            // A rejected build must invalidate any previous schedule, including an empty graph.
+            graph.m_compiled = false;
+            graph.m_executionOrder.clear();
+            graph.m_invalidPipeline = true;
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "RenderGraphBuilder: invalid resolution %ux%u at scale %.2f",
+                            m_config.renderWidth, m_config.renderHeight, m_config.renderScale);
+            return;
         }
 
         // Warn about missing callbacks (passes will be no-ops without them)
@@ -332,10 +332,10 @@ namespace Spark::Graphics
                 // Optional bloom intermediate.
                 if (m_config.bloomEnabled)
                 {
-                    // Bloom at quarter resolution.
+                    // Bloom at half resolution per axis (clamped >= 1x1).
                     auto bloomDesc = MakeColorDesc(RenderTargetFormat::R11G11B10_FLOAT);
-                    bloomDesc.width = m_config.GetScaledWidth() / 2;
-                    bloomDesc.height = m_config.GetScaledHeight() / 2;
+                    bloomDesc.width = std::max(1u, m_config.GetScaledWidth() / 2);
+                    bloomDesc.height = std::max(1u, m_config.GetScaledHeight() / 2);
                     data.bloom = builder.Create("Bloom", bloomDesc);
                     data.bloom = builder.Write(data.bloom);
                 }
@@ -365,15 +365,11 @@ namespace Spark::Graphics
                     }
                 }
 
-                // Alias bloom with shadow atlas if both lifetimes are disjoint.
-                if (m_config.bloomEnabled && m_config.shadowsEnabled)
-                {
-                    auto* shadowData = graph.GetBlackboard().TryGet<ShadowPassData>();
-                    if (shadowData && shadowData->shadowAtlas.IsValid() && data.bloom.IsValid())
-                    {
-                        builder.Alias(shadowData->shadowAtlas, data.bloom);
-                    }
-                }
+                // Note: RenderGraph::AnalyzeResourceAliasing() automatically aliases
+                // transient resources whose descriptors match and lifetimes are disjoint.
+                // Do not force an explicit builder.Alias(shadowAtlas, bloom): shadowAtlas
+                // (D32_FLOAT 2D array) and bloom (R11G11B10_FLOAT 2D) have incompatible
+                // texture descriptors, which RenderGraph::Compile() rejects with logic_error.
             },
             [executeFn, frameData](const RenderGraphResourceRegistry& registry)
             {

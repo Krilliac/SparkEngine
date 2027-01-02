@@ -15,12 +15,12 @@
 #include "Game/TFVisualUtils.h"
 #include "Net/TFRepProtocol.h"
 
-#include "Engine/ECS/Components.h"
+#include "Game/TFWorldAccess.h"
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -53,20 +53,25 @@ namespace Terrafront
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_VehCreate),
-                           [this](const NetworkMessage& m) { OnNetVehCreate(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_VehUpdate),
-                           [this](const NetworkMessage& m) { OnNetVehUpdate(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_VehDestroy),
-                           [this](const NetworkMessage& m) { OnNetVehDestroy(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_VehSeats),
-                           [this](const NetworkMessage& m) { OnNetVehSeats(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFVehMsg_TurretAim),
-                           [this](const NetworkMessage& m) { OnNetVehAim(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_VehCreate),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnNetVehCreate(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_VehUpdate),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnNetVehUpdate(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_VehDestroy),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnNetVehDestroy(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_VehSeats),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnNetVehSeats(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFVehMsg_TurretAim),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnNetVehAim(m.payload.data(), m.payload.size()); });
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] vehicle client handlers registered");
+        Spark::ModuleLog::Info("[TF] vehicle client handlers registered");
     }
 
     void TFVehicleSystem::ClientReleaseHandlers()
@@ -75,11 +80,11 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (uint16_t id :
              {kTFRepMsg_VehCreate, kTFRepMsg_VehUpdate, kTFRepMsg_VehDestroy, kTFRepMsg_VehSeats, kTFVehMsg_TurretAim})
         {
-            nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(id));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(id));
         }
         m_clientHandlers = false;
     }
@@ -235,22 +240,24 @@ namespace Terrafront
         if (!def)
             return;
 
-        EntityID e = world->CreateEntity("TF_VehMirror_" + def->name);
-        if (static_cast<uint32_t>(e) == 0)
-            e = world->CreateEntity("TF_VehMirror_" + def->name);
+        uint32_t e = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_VehMirror_" + def->name);
+        if (e == 0)
+            e = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_VehMirror_" + def->name);
 
-        Transform& t = world->AddComponent<Transform>(e);
+        TFTransformState t;
         t.position = {m.info.pos[0], m.info.pos[1], m.info.pos[2]};
         t.rotation.y = m.info.yaw * kRadToDeg;
+        t.Save(*world, e);
 
         if (!def->model.empty())
         {
-            MeshRenderer& mr = world->AddComponent<MeshRenderer>(e);
+            TFMeshState mr;
             mr.meshPath = "Assets/" + def->model;
             mr.materialPath = FactionStructureMaterial(*m_ctx, m.info.faction);
             mr.castShadows = true;
+            mr.Save(*world, e);
         }
-        m.local = static_cast<uint32_t>(e);
+        m.local = e;
 
         // W8: mirrors get the same turret/barrel/head rig as server visuals (before
         // this the turret child only existed on authority roles at all).
@@ -287,13 +294,14 @@ namespace Terrafront
 
             if (world && m.local != 0)
             {
-                const auto e = static_cast<EntityID>(m.local);
-                if (world->GetRegistry().valid(e))
+                const auto e = static_cast<uint32_t>(m.local);
+                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
                 {
-                    if (Transform* t = world->GetComponent<Transform>(e))
+                    if (TFTransformState t; t.Load(*world, e))
                     {
-                        t->position = {m.info.pos[0], m.info.pos[1], m.info.pos[2]};
-                        t->rotation = {m.targetPitch * kRadToDeg, m.info.yaw * kRadToDeg, m.targetRoll * kRadToDeg};
+                        t.position = {m.info.pos[0], m.info.pos[1], m.info.pos[2]};
+                        t.rotation = {m.targetPitch * kRadToDeg, m.info.yaw * kRadToDeg, m.targetRoll * kRadToDeg};
+                        t.Save(*world, e);
                     }
                 }
                 ApplyTurretPose(m.rig, m.info.yaw, m.aimYaw, m.aimPitch);
@@ -307,9 +315,9 @@ namespace Terrafront
         for (auto& [entity, m] : m_mirror)
         {
             DestroyTurretRig(m.rig); // rig children before the hull
-            const auto e = static_cast<EntityID>(m.local);
-            if (world && m.local != 0 && world->GetRegistry().valid(e))
-                world->DestroyEntity(e);
+            const auto e = static_cast<uint32_t>(m.local);
+            if (world && m.local != 0 && Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, e);
         }
         m_mirror.clear();
         m_mirrorSeats.clear();

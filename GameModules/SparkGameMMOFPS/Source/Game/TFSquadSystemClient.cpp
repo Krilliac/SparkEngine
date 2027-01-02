@@ -12,10 +12,10 @@
 #include "Net/TFClientNet.h"
 #include "Net/TFServerSim.h"
 #include "World/TFWorldSetup.h" // W11 squad-v2: TerrainHeightAt for map waypoints
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <cstddef>
@@ -96,15 +96,15 @@ namespace Terrafront
             return;
         }
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(static_cast<uint16_t>(TFMsg::SquadMsg));
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(sizeof(echo));
         std::memcpy(msg.payload.data(), &echo, sizeof(echo));
-        nm.SendToClient(target, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, target, msg);
 #endif
     }
 
@@ -126,15 +126,15 @@ namespace Terrafront
             return;
         }
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(kTFMsgSquadWaypoint);
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(sizeof(echo));
         std::memcpy(msg.payload.data(), &echo, sizeof(echo));
-        nm.SendToClient(target, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, target, msg);
 #endif
     }
 
@@ -164,8 +164,7 @@ namespace Terrafront
         case SquadOp::Invite:
             m_mirror.inviteSquad = msg.squadId;
             m_mirror.inviteFrom = msg.targetPlayer;
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad invite from player %u (squad %u)", msg.targetPlayer,
-                           msg.squadId);
+            Spark::ModuleLog::Info("[TF] squad invite from player {} (squad {})", msg.targetPlayer, msg.squadId);
             break;
 
         case SquadOp::Accept:
@@ -329,47 +328,48 @@ namespace Terrafront
 
     bool TFSquadSystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return m_ctx->role == NetRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     bool TFSquadSystem::ServerNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server;
     }
 
     void TFSquadSystem::EnsureClientHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
-        nm.RegisterHandler(static_cast<MessageType>(static_cast<uint16_t>(TFMsg::SquadMsg)),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_SquadMsg))
-                                   return;
-                               TF_SquadMsg msg;
-                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
-                               ClientHandleEcho(msg);
-                           });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            nm, static_cast<MessageType>(static_cast<uint16_t>(TFMsg::SquadMsg)),
+            [this](const NetworkMessage& m)
+            {
+                if (m.payload.size() != sizeof(TF_SquadMsg))
+                    return;
+                TF_SquadMsg msg;
+                std::memcpy(&msg, m.payload.data(), sizeof(msg));
+                ClientHandleEcho(msg);
+            });
 
         // W11 squad-v2: waypoint echoes (0x546C).
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgSquadWaypoint),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_SquadWaypoint))
-                                   return;
-                               TF_SquadWaypoint msg;
-                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
-                               ClientHandleWaypoint(msg);
-                           });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgSquadWaypoint),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_SquadWaypoint))
+                                                                   return;
+                                                               TF_SquadWaypoint msg;
+                                                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
+                                                               ClientHandleWaypoint(msg);
+                                                           });
 
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad mirror handlers registered");
+        Spark::ModuleLog::Info("[TF] squad mirror handlers registered");
     }
 
     void TFSquadSystem::ReleaseClientHandlers()
@@ -378,10 +378,10 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (uint16_t id : {static_cast<uint16_t>(TFMsg::SquadMsg), kTFMsgSquadWaypoint})
         {
-            nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(id));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(id));
         }
         m_clientHandlers = false;
     }
@@ -390,21 +390,22 @@ namespace Terrafront
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
         // 0x546C is outside the frozen TFMsg enum, so it can't ride
         // TFServerSim::RouteClientMessage — mirror its enter-world gate here
         // instead (TFSocialSystem::EnsureServerHandlers precedent).
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgSquadWaypoint),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (!m_ctx || !m_ctx->serverSim || !m_ctx->serverSim->IsEnteredWorld(m.senderID))
-                                   return;
-                               ServerHandleSquadWaypointRaw(m.senderID, m.payload.data(), m.payload.size());
-                           });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            nm, static_cast<MessageType>(kTFMsgSquadWaypoint),
+            [this](const NetworkMessage& m)
+            {
+                if (!m_ctx || !m_ctx->serverSim || !m_ctx->serverSim->IsEnteredWorld(m.senderID))
+                    return;
+                ServerHandleSquadWaypointRaw(m.senderID, m.payload.data(), m.payload.size());
+            });
 
         m_serverHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad waypoint server handler registered");
+        Spark::ModuleLog::Info("[TF] squad waypoint server handler registered");
     }
 
     void TFSquadSystem::ReleaseServerHandlers()
@@ -413,8 +414,9 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsgSquadWaypoint));
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm,
+                                                             static_cast<Spark::Net::MessageType>(kTFMsgSquadWaypoint));
         m_serverHandlers = false;
     }
 

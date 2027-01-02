@@ -66,11 +66,18 @@ namespace Spark
                 /// @brief Read/write UAV, or nullptr when the buffer was not created with Storage usage.
                 ID3D11UnorderedAccessView* GetD3D11UAV() const { return m_uav.Get(); }
 
+                /// @brief Monotonic unique ID (immune to ABA heap pointer recycling in state caches).
+                uint64_t GetResourceId() const { return m_resourceId; }
+
               private:
+                friend class D3D11Device;
                 RHIBufferDesc m_desc;
+                // DEFAULT constant buffers only. Partial CPU updates must submit a whole buffer.
+                std::vector<uint8_t> m_constantData;
                 ComPtr<ID3D11Buffer> m_buffer;
                 ComPtr<ID3D11ShaderResourceView> m_srv;
                 ComPtr<ID3D11UnorderedAccessView> m_uav;
+                uint64_t m_resourceId = 0;
             };
 
             class D3D11Texture : public IRHITexture
@@ -105,6 +112,7 @@ namespace Spark
                 void SetSRV(ComPtr<ID3D11ShaderResourceView> srv) { m_srv = srv; }
                 void SetRTV(ComPtr<ID3D11RenderTargetView> rtv) { m_rtv = rtv; }
                 void SetDSV(ComPtr<ID3D11DepthStencilView> dsv) { m_dsv = dsv; }
+                uint64_t GetResourceId() const { return m_resourceId; }
 
               private:
                 RHITextureDesc m_desc;
@@ -112,6 +120,7 @@ namespace Spark
                 ComPtr<ID3D11ShaderResourceView> m_srv;
                 ComPtr<ID3D11RenderTargetView> m_rtv;
                 ComPtr<ID3D11DepthStencilView> m_dsv;
+                uint64_t m_resourceId = 0;
             };
 
             class D3D11Shader : public IRHIShader
@@ -158,11 +167,13 @@ namespace Spark
                 void* GetNativeHandle() const override { return m_sampler.Get(); }
 
                 ID3D11SamplerState* GetD3D11Sampler() const { return m_sampler.Get(); }
+                uint64_t GetResourceId() const { return m_resourceId; }
 
               private:
                 RHISamplerDesc m_desc;
                 ComPtr<ID3D11SamplerState> m_sampler;
                 std::string m_debugName;
+                uint64_t m_resourceId = 0;
             };
 
             class D3D11PipelineState : public IRHIPipelineState
@@ -176,7 +187,10 @@ namespace Spark
 
                 const std::string& GetDebugName() const override { return m_desc.debugName; }
                 void SetDebugName(const std::string& name) override { m_desc.debugName = name; }
-                bool IsValid() const override { return m_inputLayout != nullptr; }
+                bool IsValid() const override
+                {
+                    return m_vertexShader && (m_desc.inputLayout.elements.empty() || m_inputLayout);
+                }
 
                 const RHIPipelineStateDesc& GetDesc() const override { return m_desc; }
                 void* GetNativeHandle() const override { return nullptr; }
@@ -185,8 +199,9 @@ namespace Spark
                 ID3D11RasterizerState* GetRasterizerState() const { return m_rasterizerState.Get(); }
                 ID3D11DepthStencilState* GetDepthStencilState() const { return m_depthStencilState.Get(); }
                 ID3D11BlendState* GetBlendState() const { return m_blendState.Get(); }
-                D3D11Shader* GetVertexShader() const { return m_vertexShader; }
-                D3D11Shader* GetPixelShader() const { return m_pixelShader; }
+                ID3D11VertexShader* GetVertexShader() const { return m_vertexShader.Get(); }
+                ID3D11PixelShader* GetPixelShader() const { return m_pixelShader.Get(); }
+                uint64_t GetResourceId() const { return m_resourceId; }
 
               private:
                 RHIPipelineStateDesc m_desc;
@@ -194,8 +209,9 @@ namespace Spark
                 ComPtr<ID3D11RasterizerState> m_rasterizerState;
                 ComPtr<ID3D11DepthStencilState> m_depthStencilState;
                 ComPtr<ID3D11BlendState> m_blendState;
-                D3D11Shader* m_vertexShader = nullptr; ///< Non-owning; shader lifetime managed by caller
-                D3D11Shader* m_pixelShader = nullptr;  ///< Non-owning; shader lifetime managed by caller
+                ComPtr<ID3D11VertexShader> m_vertexShader;
+                ComPtr<ID3D11PixelShader> m_pixelShader;
+                uint64_t m_resourceId = 0;
             };
 
             // ============================================================================
@@ -297,13 +313,56 @@ namespace Spark
                 /// @brief Drop the recorded command list after D3D11Device::ExecuteCommandList submitted it.
                 void ReleaseRecordedCommandList() { m_recordedCommands.Reset(); }
 
+                /// @brief Clear all cached pipeline/IA/stage bindings (called on Begin, Reset, BeginFrame).
+                void InvalidateStateCache();
+
+                /// @brief Number of redundant D3D11 state calls skipped since last Begin/Reset/BeginFrame.
+                uint32_t GetRedundantBindCount() const { return m_redundantBindCount; }
+
               private:
+                static constexpr uint32_t kShaderStageCount = 6;
+                static constexpr uint32_t kCachedVBSlots = 16;
+                static constexpr uint32_t kCachedCBSlots = 14;
+                static constexpr uint32_t kCachedSamplerSlots = 16;
+                static constexpr uint32_t kCachedSRVSlots = D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT;
+
+                void UnbindShaderInputs(ID3D11Resource* const* resources, UINT count);
+                void UnbindOutputs(ID3D11Resource* resource);
+                void UnbindComputeWrites(ID3D11Resource* const* resources, UINT count);
+
+                UINT m_computeSlots = D3D11_PS_CS_UAV_REGISTER_COUNT;
+                // Deferred contexts have no state getters. Their recorded bindings own the resources.
+                ID3D11Resource* m_deferredInputs[kShaderStageCount][kCachedSRVSlots] = {};
+                ComPtr<ID3D11RenderTargetView> m_deferredTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT];
+                ComPtr<ID3D11DepthStencilView> m_deferredDepth;
+
                 /// Owning reference for deferred contexts; empty for the immediate context.
                 ComPtr<ID3D11DeviceContext> m_ownedContext;
                 ID3D11DeviceContext* m_context = nullptr; ///< Immediate: parent device. Deferred: m_ownedContext
                 bool m_isImmediate;
                 ComPtr<ID3D11CommandList> m_recordedCommands;   ///< Result of FinishCommandList on a deferred list
-                IRHIPipelineState* m_currentPipeline = nullptr; ///< Last bound PSO for redundant bind elimination
+                IRHIPipelineState* m_currentPipeline = nullptr; ///< Last bound PSO pointer
+                uint64_t m_currentPipelineId = 0;               ///< Monotonic PSO ID (ABA-safe)
+
+                // Diligent/bgfx-style per-slot shadow state cache
+                RHIPrimitiveTopology m_currentTopology = RHIPrimitiveTopology::TriangleList;
+                bool m_topologyValid = false;
+
+                uint64_t m_boundVBIds[kCachedVBSlots] = {};
+                uint32_t m_boundVBStrides[kCachedVBSlots] = {};
+                uint32_t m_boundVBOffsets[kCachedVBSlots] = {};
+
+                uint64_t m_boundIBId = 0;
+                DXGI_FORMAT m_boundIBFormat = DXGI_FORMAT_UNKNOWN;
+                uint32_t m_boundIBOffset = 0;
+
+                uint64_t m_boundCBIds[kShaderStageCount][kCachedCBSlots] = {};
+                uint64_t m_boundSRVIds[kShaderStageCount][kCachedSRVSlots] = {};
+                bool m_srvSlotValid[kShaderStageCount][kCachedSRVSlots] = {};
+                uint64_t m_boundSamplerIds[kShaderStageCount][kCachedSamplerSlots] = {};
+                bool m_samplerSlotValid[kShaderStageCount][kCachedSamplerSlots] = {};
+
+                uint32_t m_redundantBindCount = 0;
             };
 
             // ============================================================================

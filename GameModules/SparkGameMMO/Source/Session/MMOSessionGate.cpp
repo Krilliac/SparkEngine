@@ -7,8 +7,8 @@
 #include "Account/MMOAccountSystem.h"
 #include "Character/MMOCharacterSystem.h"
 #include "Player/MMOPlayerSystem.h"
-#include "Engine/Networking/GatewayAuthenticator.h"
-#include "Utils/SecureMemory.h"
+#include <Spark/GatewayAuthenticator.h>
+#include <Spark/SecureMemory.h>
 
 #include <algorithm>
 #include <cmath>
@@ -53,21 +53,22 @@ namespace MMO
         m_authentication = std::make_unique<AuthenticationState>(accounts);
         m_inbox = std::make_unique<Inbox>();
         m_processing = std::make_unique<Inbox>();
-        auto& validator = network.GetPacketValidator();
-        validator.RegisterSchema(RequestType, {.minPayloadSize = 1,
-                                               .maxPayloadSize = MaxPacketBytes,
-                                               .requiresAuth = true,
-                                               .allowedFromClient = true,
-                                               .allowedFromServer = false});
-        validator.RegisterSchema(ReplyType, {.minPayloadSize = 1,
-                                             .maxPayloadSize = MaxPacketBytes,
-                                             .requiresAuth = true,
-                                             .allowedFromClient = false,
-                                             .allowedFromServer = true});
-        network.RegisterSensitiveHandler(RequestType, [this](const Spark::Net::NetworkMessage& message)
-                                         { Enqueue(message, false); });
-        network.RegisterHandler(ReplyType,
-                                [this](const Spark::Net::NetworkMessage& message) { Enqueue(message, true); });
+        Spark::Net::NativeNetwork::InstanceRegisterMessageSchema(network, RequestType,
+                                                                 {.minPayloadSize = 1,
+                                                                  .maxPayloadSize = MaxPacketBytes,
+                                                                  .requiresAuth = true,
+                                                                  .allowedFromClient = true,
+                                                                  .allowedFromServer = false});
+        Spark::Net::NativeNetwork::InstanceRegisterMessageSchema(network, ReplyType,
+                                                                 {.minPayloadSize = 1,
+                                                                  .maxPayloadSize = MaxPacketBytes,
+                                                                  .requiresAuth = true,
+                                                                  .allowedFromClient = false,
+                                                                  .allowedFromServer = true});
+        Spark::Net::NativeNetwork::InstanceRegisterSensitiveHandler(
+            network, RequestType, [this](const Spark::Net::NetworkMessage& message) { Enqueue(message, false); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            network, ReplyType, [this](const Spark::Net::NetworkMessage& message) { Enqueue(message, true); });
         return true;
     }
 
@@ -194,8 +195,8 @@ namespace MMO
     {
         if (m_network)
         {
-            m_network->UnregisterHandler(RequestType);
-            m_network->UnregisterHandler(ReplyType);
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(*m_network, RequestType);
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(*m_network, ReplyType);
             ClearInbox();
             for (auto& session : m_sessions)
             {
@@ -232,9 +233,10 @@ namespace MMO
         {
             return;
         }
-        if (m_network->GetRole() != Spark::Net::NetworkRole::Server)
+        if (Spark::Net::NativeNetwork::InstanceGetRole(*m_network) != Spark::Net::NativeNetworkRole::Server)
         {
-            if (m_network->GetConnectionState() != Spark::Net::ConnectionState::Connected)
+            if (Spark::Net::NativeNetwork::InstanceGetConnectionState(*m_network) !=
+                Spark::Net::ConnectionState::Connected)
             {
                 for (const auto& state : m_states)
                 {
@@ -261,10 +263,15 @@ namespace MMO
             return;
         }
         m_connectionCheck = 0.0f;
-        const auto clients = m_network->GetClients();
+        const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(*m_network);
+        const auto hasClient = [&clients](uint32_t clientId)
+        {
+            return std::any_of(clients.begin(), clients.end(),
+                               [clientId](const Spark::Net::NativeClientInfo& info) { return info.id == clientId; });
+        };
         for (auto& session : m_sessions)
         {
-            if (session.clientId != 0 && (!clients.contains(session.clientId) ||
+            if (session.clientId != 0 && (!hasClient(session.clientId) ||
                                           (session.accountId != 0 && !m_accounts->ValidateSession(session.token))))
             {
                 Revoke(session);
@@ -327,7 +334,9 @@ namespace MMO
 
     void MMOSessionGate::ReceiveRequest(uint32_t senderId, std::span<const uint8_t> payload)
     {
-        if (!m_network || m_network->GetRole() != Spark::Net::NetworkRole::Server || senderId == 0)
+        if (!m_network ||
+            Spark::Net::NativeNetwork::InstanceGetRole(*m_network) != Spark::Net::NativeNetworkRole::Server ||
+            senderId == 0)
         {
             return;
         }
@@ -364,20 +373,26 @@ namespace MMO
         message.type = ReplyType;
         message.channel = Spark::Net::ChannelType::Reliable;
         message.payload = SessionGateWire::Encode(packet);
-        m_network->SendToClient(clientId, message);
+        Spark::Net::NativeNetwork::InstanceSendToClient(*m_network, clientId, message);
     }
 
-    bool MMOSessionGate::Send(const Packet& packet)
+    bool MMOSessionGate::Send(const Packet& packet, uint32_t* outRequestId)
     {
-        if (!m_network || m_network->GetRole() != Spark::Net::NetworkRole::Client || packet.response ||
-            m_network->GetConnectionState() != Spark::Net::ConnectionState::Connected ||
+        if (outRequestId)
+        {
+            *outRequestId = 0;
+        }
+        if (!m_network ||
+            Spark::Net::NativeNetwork::InstanceGetRole(*m_network) != Spark::Net::NativeNetworkRole::Client ||
+            packet.response ||
+            Spark::Net::NativeNetwork::InstanceGetConnectionState(*m_network) !=
+                Spark::Net::ConnectionState::Connected ||
             m_nextRequest == std::numeric_limits<uint32_t>::max())
         {
             return false;
         }
         Packet request = packet;
         request.requestId = packet.requestId == 0 ? m_nextRequest + 1 : packet.requestId;
-        m_nextRequest = (std::max)(m_nextRequest, request.requestId);
         Spark::Net::NetworkMessage message;
         message.type = RequestType;
         message.channel = Spark::Net::ChannelType::Reliable;
@@ -388,7 +403,12 @@ namespace MMO
         {
             return false;
         }
-        m_network->SendMessage(message);
+        m_nextRequest = (std::max)(m_nextRequest, request.requestId);
+        if (outRequestId)
+        {
+            *outRequestId = request.requestId;
+        }
+        Spark::Net::NativeNetwork::InstanceSendMessage(*m_network, message);
         return true;
     }
 
@@ -407,7 +427,8 @@ namespace MMO
     void MMOSessionGate::ReceiveReply(std::span<const uint8_t> payload)
     {
         Packet packet;
-        if (!m_network || m_network->GetRole() != Spark::Net::NetworkRole::Client ||
+        if (!m_network ||
+            Spark::Net::NativeNetwork::InstanceGetRole(*m_network) != Spark::Net::NativeNetworkRole::Client ||
             !SessionGateWire::Decode(payload, packet) || !packet.response)
         {
             return;

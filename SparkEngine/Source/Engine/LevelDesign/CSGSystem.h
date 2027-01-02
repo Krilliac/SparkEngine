@@ -236,16 +236,20 @@ namespace Spark::LevelDesign
          */
         CSGSolid Subtract(const CSGSolid& solidA, const CSGSolid& solidB) const
         {
-            // Clip A's faces to the inside of B's planes (inverted)
+            const CSGSolid worldA = TransformSolid(solidA);
+            const CSGSolid worldB = TransformSolid(solidB);
+
+            // Clip A's faces to the outside of B's planes
             CSGSolid result;
-            result.faces = ClipFaces(solidA.faces, solidB.faces, true);
-            // Add B's faces clipped to A (inverted normals)
-            auto bClipped = ClipFaces(solidB.faces, solidA.faces, false);
+            result.faces = ClipFaces(worldA.faces, worldB.faces, true);
+            // Add B's faces clipped to the inside of A (inverted normals AND reversed winding)
+            auto bClipped = ClipFaces(worldB.faces, worldA.faces, false);
             for (auto& face : bClipped)
             {
                 face.normal = face.normal * -1.0f;
                 for (auto& vert : face.vertices)
                     vert.normal = vert.normal * -1.0f;
+                std::reverse(face.vertices.begin(), face.vertices.end());
             }
             result.faces.insert(result.faces.end(), bClipped.begin(), bClipped.end());
             return result;
@@ -259,11 +263,14 @@ namespace Spark::LevelDesign
          */
         CSGSolid Union(const CSGSolid& solidA, const CSGSolid& solidB) const
         {
+            const CSGSolid worldA = TransformSolid(solidA);
+            const CSGSolid worldB = TransformSolid(solidB);
+
             CSGSolid result;
             // Keep A's faces outside B
-            auto aOutside = ClipFaces(solidA.faces, solidB.faces, true);
+            auto aOutside = ClipFaces(worldA.faces, worldB.faces, true);
             // Keep B's faces outside A
-            auto bOutside = ClipFaces(solidB.faces, solidA.faces, true);
+            auto bOutside = ClipFaces(worldB.faces, worldA.faces, true);
             result.faces = std::move(aOutside);
             result.faces.insert(result.faces.end(), bOutside.begin(), bOutside.end());
             return result;
@@ -277,11 +284,14 @@ namespace Spark::LevelDesign
          */
         CSGSolid Intersect(const CSGSolid& solidA, const CSGSolid& solidB) const
         {
+            const CSGSolid worldA = TransformSolid(solidA);
+            const CSGSolid worldB = TransformSolid(solidB);
+
             CSGSolid result;
             // Keep A's faces inside B
-            auto aInside = ClipFaces(solidA.faces, solidB.faces, false);
+            auto aInside = ClipFaces(worldA.faces, worldB.faces, false);
             // Keep B's faces inside A
-            auto bInside = ClipFaces(solidB.faces, solidA.faces, false);
+            auto bInside = ClipFaces(worldB.faces, worldA.faces, false);
             result.faces = std::move(aInside);
             result.faces.insert(result.faces.end(), bInside.begin(), bInside.end());
             return result;
@@ -294,10 +304,11 @@ namespace Spark::LevelDesign
          */
         CSGMesh GenerateMesh(const CSGSolid& solid) const
         {
+            const CSGSolid worldSolid = TransformSolid(solid);
             CSGMesh mesh;
             uint32_t baseVertex = 0;
 
-            for (const auto& face : solid.faces)
+            for (const auto& face : worldSolid.faces)
             {
                 if (face.vertices.size() < 3)
                     continue;
@@ -329,12 +340,25 @@ namespace Spark::LevelDesign
             if (m_brushes.empty())
                 return {};
 
-            // Find the first additive brush as the base
-            const CSGSolid* base = nullptr;
+            // Sort brush IDs ascending so non-commutative CSG operations execute deterministically
+            std::vector<uint32_t> sortedIds;
+            sortedIds.reserve(m_brushes.size());
             for (const auto& [id, solid] : m_brushes)
             {
+                (void)solid;
+                sortedIds.push_back(id);
+            }
+            std::sort(sortedIds.begin(), sortedIds.end());
+
+            // Find the first additive brush as the base
+            uint32_t baseId = 0;
+            const CSGSolid* base = nullptr;
+            for (uint32_t id : sortedIds)
+            {
+                const auto& solid = m_brushes.at(id);
                 if (solid.operation == CSGOperation::Additive)
                 {
+                    baseId = id;
                     base = &solid;
                     break;
                 }
@@ -343,12 +367,13 @@ namespace Spark::LevelDesign
             if (!base)
                 return {};
 
-            CSGSolid result = *base;
+            CSGSolid result = TransformSolid(*base);
 
-            for (const auto& [id, solid] : m_brushes)
+            for (uint32_t id : sortedIds)
             {
-                if (&solid == base)
+                if (id == baseId)
                     continue;
+                const auto& solid = m_brushes.at(id);
 
                 switch (solid.operation)
                 {
@@ -410,6 +435,77 @@ namespace Spark::LevelDesign
 
         static constexpr float PI = 3.14159265358979323846f;
 
+        /** @brief Bake a solid's local transform (scale -> Euler rotation -> position) into world-space faces */
+        CSGSolid TransformSolid(const CSGSolid& solid) const
+        {
+            const auto& tf = solid.transform;
+            const bool isIdentity = (tf.position.x == 0.0f && tf.position.y == 0.0f && tf.position.z == 0.0f) &&
+                                    (tf.rotation.x == 0.0f && tf.rotation.y == 0.0f && tf.rotation.z == 0.0f) &&
+                                    (tf.scale.x == 1.0f && tf.scale.y == 1.0f && tf.scale.z == 1.0f);
+            if (isIdentity)
+            {
+                return solid;
+            }
+
+            constexpr float degToRad = PI / 180.0f;
+            const float rx = tf.rotation.x * degToRad;
+            const float ry = tf.rotation.y * degToRad;
+            const float rz = tf.rotation.z * degToRad;
+            const float cx = std::cos(rx), sx = std::sin(rx);
+            const float cy = std::cos(ry), sy = std::sin(ry);
+            const float cz = std::cos(rz), sz = std::sin(rz);
+
+            auto rotateVec = [&](const CSGVec3& v) -> CSGVec3
+            {
+                // Roll (Z) -> Pitch (X) -> Yaw (Y)
+                float x1 = v.x * cz - v.y * sz;
+                float y1 = v.x * sz + v.y * cz;
+                float z1 = v.z;
+
+                float x2 = x1;
+                float y2 = y1 * cx - z1 * sx;
+                float z2 = y1 * sx + z1 * cx;
+
+                float x3 = x2 * cy + z2 * sy;
+                float y3 = y2;
+                float z3 = -x2 * sy + z2 * cy;
+                return {x3, y3, z3};
+            };
+
+            const float invSx = (std::abs(tf.scale.x) > 1e-6f) ? (1.0f / tf.scale.x) : 1.0f;
+            const float invSy = (std::abs(tf.scale.y) > 1e-6f) ? (1.0f / tf.scale.y) : 1.0f;
+            const float invSz = (std::abs(tf.scale.z) > 1e-6f) ? (1.0f / tf.scale.z) : 1.0f;
+            const bool negativeHanded = (tf.scale.x * tf.scale.y * tf.scale.z) < 0.0f;
+
+            CSGSolid out;
+            out.sourceShape = solid.sourceShape;
+            out.operation = solid.operation;
+            out.faces.reserve(solid.faces.size());
+
+            for (const auto& srcFace : solid.faces)
+            {
+                CSGFace dstFace;
+                dstFace.normal =
+                    rotateVec({srcFace.normal.x * invSx, srcFace.normal.y * invSy, srcFace.normal.z * invSz})
+                        .Normalized();
+                dstFace.vertices.reserve(srcFace.vertices.size());
+                for (const auto& v : srcFace.vertices)
+                {
+                    CSGVertex dv = v;
+                    CSGVec3 scaled{v.position.x * tf.scale.x, v.position.y * tf.scale.y, v.position.z * tf.scale.z};
+                    dv.position = rotateVec(scaled) + tf.position;
+                    dv.normal = rotateVec({v.normal.x * invSx, v.normal.y * invSy, v.normal.z * invSz}).Normalized();
+                    dstFace.vertices.push_back(dv);
+                }
+                if (negativeHanded)
+                {
+                    std::reverse(dstFace.vertices.begin(), dstFace.vertices.end());
+                }
+                out.faces.push_back(std::move(dstFace));
+            }
+            return out;
+        }
+
         /** @brief Generate a box solid centered at origin */
         CSGSolid GenerateBox(const CSGVec3& size) const
         {
@@ -450,6 +546,11 @@ namespace Spark::LevelDesign
         /** @brief Generate a cylinder solid centered at origin */
         CSGSolid GenerateCylinder(float radius, float height, uint32_t segments) const
         {
+            if (!std::isfinite(radius) || radius <= 0.0f || !std::isfinite(height) || height <= 0.0f)
+            {
+                return {};
+            }
+            segments = std::max<uint32_t>(segments, 3u);
             CSGSolid solid;
             float hy = height * 0.5f;
             float step = 2.0f * PI / static_cast<float>(segments);
@@ -495,6 +596,12 @@ namespace Spark::LevelDesign
         /** @brief Generate a sphere solid centered at origin */
         CSGSolid GenerateSphere(float radius, uint32_t rings, uint32_t segments) const
         {
+            if (!std::isfinite(radius) || radius <= 0.0f)
+            {
+                return {};
+            }
+            rings = std::max<uint32_t>(rings, 2u);
+            segments = std::max<uint32_t>(segments, 3u);
             CSGSolid solid;
             float ringStep = PI / static_cast<float>(rings);
             float segStep = 2.0f * PI / static_cast<float>(segments);

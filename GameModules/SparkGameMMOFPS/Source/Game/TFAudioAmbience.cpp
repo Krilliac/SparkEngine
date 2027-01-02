@@ -13,11 +13,10 @@
 #include "World/TFRegionSystem.h" // W10 audio-wave-2: capture-alarm predicate (public accessors)
 #include "World/TFSanctuaryZone.h"
 #include "World/TFWeatherFx.h" // W12 weather-visuals: storm intensity for the wind bed + gust bias
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
-#include "Audio/AudioEngine.h"
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/SparkEngineCamera.h>
 #include "Spark/IEngineContext.h"
 
 #ifdef SPARK_HAS_IMGUI
@@ -104,7 +103,7 @@ namespace Terrafront
                                            { m_activity = std::min(1.0f, m_activity + 0.30f); });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFAudioAmbience initialized");
+        Spark::ModuleLog::Info("[TF] TFAudioAmbience initialized");
         return true;
     }
 
@@ -182,9 +181,9 @@ namespace Terrafront
         // forever with nobody holding it.
         if (m_windBed.path != windDef.path)
         {
-            if (m_windBed.src && m_windBed.src->IsPlaying && m_windBed.src->IsLooping &&
-                m_windBed.src->Sound == audio.GetSound(m_windBed.path))
-                audio.StopSound(m_windBed.src);
+            if (m_windBed.src &&
+                Spark::NativeDiagnostics::AudioIsSourcePlayingForSound(&audio, m_windBed.src, m_windBed.path, true))
+                Spark::NativeDiagnostics::AudioStopSound(&audio, m_windBed.src);
             m_windBed.src = nullptr;
             m_windBed.path = windDef.path;
         }
@@ -194,43 +193,15 @@ namespace Terrafront
         const float humTarget = inSanctuary ? kSanctuaryBedVol : 0.0f;
 
         const float step = dt / kCrossfadeSec; // full swing over kCrossfadeSec
-        const auto fade = [&](Bed& bed, float target)
-        {
-            bed.vol += std::clamp(target - bed.vol, -step, step);
-            bed.vol = std::clamp(bed.vol, 0.0f, 1.0f);
-
-            // Revalidate the held pool slot (see header): a stolen/stopped slot
-            // must never be written to — it may be someone else's sound now.
-            if (bed.src && (!bed.src->IsPlaying || !bed.src->IsLooping || bed.src->Sound != audio.GetSound(bed.path)))
-                bed.src = nullptr;
-
-            if (!bed.src)
-            {
-                if (bed.vol <= 0.001f)
-                    return; // fully faded out and not playing — leave the slot free
-                EnsureLoaded(audio, bed.path);
-                bed.src = audio.PlaySound(bed.path, bed.vol, 1.0f, /*loop*/ true);
-                if (!bed.src)
-                    return; // pool exhausted — retry next frame
-            }
-
-            // Mirror PlaySound's scaling (volume * sfx * master) every frame so
-            // console volume changes keep applying to the held loop.
-            const float finalVol = bed.vol * audio.GetSFXVolume() * audio.GetMasterVolume();
-            bed.src->Volume = finalVol;
-            if (bed.src->Voice)
-                bed.src->Voice->SetVolume(finalVol);
-        };
-
-        fade(m_windBed, windTarget);
-        fade(m_sanctuaryBed, humTarget);
+        FadeBed(audio, m_windBed, windTarget, step);
+        FadeBed(audio, m_sanctuaryBed, humTarget, step);
 
         // W12 weather-visuals: storm wind loop rides the SAME fade helper —
         // held-source revalidation and volume mirroring come for free. Silent
         // in the sanctuary (storms are a continent phenomenon).
         m_stormBed.path = kStormBedPath;
         const float storm = TFWeatherFx::Get().StormIntensity01();
-        fade(m_stormBed, inSanctuary ? 0.0f : kStormBedVol * storm);
+        FadeBed(audio, m_stormBed, inSanctuary ? 0.0f : kStormBedVol * storm, step);
     }
 
     void TFAudioAmbience::StopBeds()
@@ -238,9 +209,9 @@ namespace Terrafront
         ::AudioEngine* audio = Audio();
         const auto stop = [&](Bed& bed)
         {
-            if (audio && bed.src && bed.src->IsPlaying && bed.src->IsLooping &&
-                bed.src->Sound == audio->GetSound(bed.path))
-                audio->StopSound(bed.src);
+            if (audio && bed.src &&
+                Spark::NativeDiagnostics::AudioIsSourcePlayingForSound(audio, bed.src, bed.path, true))
+                Spark::NativeDiagnostics::AudioStopSound(audio, bed.src);
             bed.src = nullptr;
             bed.vol = 0.0f;
         };
@@ -304,28 +275,32 @@ namespace Terrafront
 
         // Same held-source discipline as the beds (see file header), with a
         // much faster fade so the alarm reads as an on/off state change.
-        Bed& bed = m_alarmBed;
-        const float step = dt / kAlarmFadeSec;
+        FadeBed(audio, m_alarmBed, target, dt / kAlarmFadeSec);
+    }
+
+    void TFAudioAmbience::FadeBed(::AudioEngine& audio, Bed& bed, float target, float step)
+    {
         bed.vol += std::clamp(target - bed.vol, -step, step);
         bed.vol = std::clamp(bed.vol, 0.0f, 1.0f);
 
-        if (bed.src && (!bed.src->IsPlaying || !bed.src->IsLooping || bed.src->Sound != audio.GetSound(bed.path)))
+        // Revalidate the held pool slot (see header): a stolen/stopped slot
+        // must never be written to — it may be someone else's sound now.
+        if (bed.src && !Spark::NativeDiagnostics::AudioIsSourcePlayingForSound(&audio, bed.src, bed.path, true))
             bed.src = nullptr;
 
         if (!bed.src)
         {
             if (bed.vol <= 0.001f)
-                return; // silent and not playing — keep the pool slot free
+                return; // fully faded out and not playing — leave the slot free
             EnsureLoaded(audio, bed.path);
-            bed.src = audio.PlaySound(bed.path, bed.vol, 1.0f, /*loop*/ true);
+            bed.src = Spark::NativeDiagnostics::AudioPlaySound(&audio, bed.path, bed.vol, 1.0f, /*loop*/ true);
             if (!bed.src)
                 return; // pool exhausted — retry next frame
         }
 
-        const float finalVol = bed.vol * audio.GetSFXVolume() * audio.GetMasterVolume();
-        bed.src->Volume = finalVol;
-        if (bed.src->Voice)
-            bed.src->Voice->SetVolume(finalVol);
+        // Push requested volume through AudioEngine::ApplySourceGain so SFX/master
+        // scaling, mixer bus mute/solo, and live RefreshSourceGains() stay exact.
+        Spark::NativeDiagnostics::AudioSetSourceVolume(&audio, bed.src, bed.vol);
     }
 
     // ---------------------------------------------------------------------------
@@ -348,7 +323,7 @@ namespace Terrafront
         {
             const float vol = Lerp(kCombatVolCalm, kCombatVolHot, m_activity);
             EnsureLoaded(audio, kCombatDistant);
-            audio.PlaySound(kCombatDistant, vol);
+            Spark::NativeDiagnostics::AudioPlaySound(&audio, kCombatDistant, vol);
             const double interval =
                 kCombatIntervalCalmSec + (kCombatIntervalHotSec - kCombatIntervalCalmSec) * m_activity;
             std::uniform_real_distribution<double> jitter(0.75, 1.25);
@@ -364,7 +339,8 @@ namespace Terrafront
             std::uniform_real_distribution<float> gustVol(0.12f, 0.22f);
             const char* gust = kWindGusts[pick(m_rng)];
             EnsureLoaded(audio, gust);
-            audio.PlaySound(gust, std::min(0.6f, gustVol(m_rng) * (1.0f + (kStormGustVolBoost - 1.0f) * storm)));
+            Spark::NativeDiagnostics::AudioPlaySound(
+                &audio, gust, std::min(0.6f, gustVol(m_rng) * (1.0f + (kStormGustVolBoost - 1.0f) * storm)));
             std::uniform_real_distribution<double> next(kGustIntervalMinSec, kGustIntervalMaxSec);
             m_nextGust = m_clock + next(m_rng) * (1.0 + (kStormGustIntervalScale - 1.0) * static_cast<double>(storm));
         }
@@ -405,8 +381,8 @@ namespace Terrafront
         if (!m_loaded.insert(assetPath).second)
             return;
         const std::string full = "Assets/" + assetPath; // module paths are Assets-relative
-        if (FAILED(audio.LoadSound(assetPath, std::wstring(full.begin(), full.end()))))
-            Spark::SimpleConsole::GetInstance().LogWarning("[TFAudio] ambience load FAIL " + assetPath);
+        if (!Spark::NativeDiagnostics::AudioLoadSound(&audio, assetPath, full))
+            Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx->engine, "[TFAudio] ambience load FAIL " + assetPath);
     }
 
     // ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@
  */
 
 #include "PhysicsSystem.h"
+#include "PhysicsSpatialQueriesInternal.h"
 #include "../Utils/ContainerUtils.h"
 #include "../Utils/LogMacros.h"
 
@@ -18,6 +19,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
@@ -39,7 +41,7 @@ using namespace DirectX;
 
 RaycastHit PhysicsSystem::Raycast(const XMFLOAT3& origin, const XMFLOAT3& direction, float maxDistance)
 {
-    RaycastHit hit;
+    RaycastHit hit{};
     hit.hasHit = false;
 
     {
@@ -50,43 +52,54 @@ RaycastHit PhysicsSystem::Raycast(const XMFLOAT3& origin, const XMFLOAT3& direct
     SPARK_LOG_TRACE(Spark::LogCategory::Physics, "Raycast from (%.2f, %.2f, %.2f) dir (%.2f, %.2f, %.2f) maxDist=%.2f",
                     origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, maxDistance);
 
-    if (!m_joltSystem)
+    if (!m_joltSystem || !IsFiniteFloat3(origin))
+    {
         return hit;
+    }
 
-    JPH::RVec3 rayOrigin(origin.x, origin.y, origin.z);
-    JPH::Vec3 rayDir(direction.x, direction.y, direction.z);
-    if (rayDir.LengthSq() > 0.0f)
-        rayDir = rayDir.Normalized();
+    JPH::Vec3 scaledDir = JPH::Vec3::sZero();
+    if (!TryBuildScaledRayDirection(direction, maxDistance, scaledDir))
+    {
+        return hit;
+    }
 
-    JPH::RRayCast ray(rayOrigin, rayDir * maxDistance);
-    JPH::RayCastResult result;
+    const JPH::RVec3 rayOrigin(origin.x, origin.y, origin.z);
+    const JPH::RRayCast ray(rayOrigin, scaledDir);
+    JPH::RayCastResult result{};
 
     const auto& narrowPhase = m_joltSystem->GetNarrowPhaseQuery();
     if (narrowPhase.CastRay(ray, result))
     {
-        hit.hasHit = true;
-
-        JPH::RVec3 hitPoint = ray.GetPointOnRay(result.mFraction);
-        hit.point = XMFLOAT3(static_cast<float>(hitPoint.GetX()), static_cast<float>(hitPoint.GetY()),
+        const JPH::RVec3 hitPoint = ray.GetPointOnRay(result.mFraction);
+        const XMFLOAT3 point(static_cast<float>(hitPoint.GetX()), static_cast<float>(hitPoint.GetY()),
                              static_cast<float>(hitPoint.GetZ()));
-        hit.distance = result.mFraction * maxDistance;
+        const float distance = result.mFraction * maxDistance;
+        if (!IsFiniteFloat3(point) || !std::isfinite(distance) || distance < 0.0f)
+        {
+            return RaycastHit{};
+        }
+
+        hit.hasHit = true;
+        hit.point = point;
+        hit.distance = distance;
 
         // Get the hit body
-        JPH::BodyID hitBodyID = result.mBodyID;
+        const JPH::BodyID hitBodyID = result.mBodyID;
         auto& bodyInterface = m_joltSystem->GetBodyInterface();
         if (bodyInterface.IsAdded(hitBodyID))
         {
-            // Get surface normal at hit point
-            JPH::Body* joltBody = m_joltSystem->GetBodyLockInterface().TryGetBody(hitBodyID);
-            if (joltBody && joltBody->GetShape())
+            // Get world-space surface normal at hit point under a read lock
             {
-                JPH::Vec3 normal =
-                    joltBody->GetShape()->GetSurfaceNormal(result.mSubShapeID2, ray.GetPointOnRay(result.mFraction));
-                hit.normal = XMFLOAT3(normal.GetX(), normal.GetY(), normal.GetZ());
+                JPH::BodyLockRead lock(m_joltSystem->GetBodyLockInterface(), hitBodyID);
+                if (lock.Succeeded())
+                {
+                    const JPH::Vec3 normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, hitPoint);
+                    hit.normal = SanitizeQueryNormal(normal);
+                }
             }
 
             // Find our PhysicsBody wrapper
-            uint64_t userData = bodyInterface.GetUserData(hitBodyID);
+            const uint64_t userData = bodyInterface.GetUserData(hitBodyID);
             if (userData != 0)
             {
                 hit.body = reinterpret_cast<PhysicsBody*>(userData);
@@ -108,15 +121,19 @@ std::vector<RaycastHit> PhysicsSystem::RaycastAll(const XMFLOAT3& origin, const 
         m_metrics.raycastCount++;
     }
 
-    if (!m_joltSystem)
+    if (!m_joltSystem || !IsFiniteFloat3(origin))
+    {
         return hits;
+    }
 
-    JPH::RVec3 rayOrigin(origin.x, origin.y, origin.z);
-    JPH::Vec3 rayDir(direction.x, direction.y, direction.z);
-    if (rayDir.LengthSq() > 0.0f)
-        rayDir = rayDir.Normalized();
+    JPH::Vec3 scaledDir = JPH::Vec3::sZero();
+    if (!TryBuildScaledRayDirection(direction, maxDistance, scaledDir))
+    {
+        return hits;
+    }
 
-    JPH::RRayCast ray(rayOrigin, rayDir * maxDistance);
+    const JPH::RVec3 rayOrigin(origin.x, origin.y, origin.z);
+    const JPH::RRayCast ray(rayOrigin, scaledDir);
 
     JPH::AllHitCollisionCollector<JPH::CastRayCollector> collector;
     const auto& narrowPhase = m_joltSystem->GetNarrowPhaseQuery();
@@ -129,19 +146,34 @@ std::vector<RaycastHit> PhysicsSystem::RaycastAll(const XMFLOAT3& origin, const 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     for (const auto& result : collector.mHits)
     {
-        RaycastHit hit;
-        hit.hasHit = true;
-
-        JPH::RVec3 hitPoint = ray.GetPointOnRay(result.mFraction);
-        hit.point = XMFLOAT3(static_cast<float>(hitPoint.GetX()), static_cast<float>(hitPoint.GetY()),
+        const JPH::RVec3 hitPoint = ray.GetPointOnRay(result.mFraction);
+        const XMFLOAT3 point(static_cast<float>(hitPoint.GetX()), static_cast<float>(hitPoint.GetY()),
                              static_cast<float>(hitPoint.GetZ()));
-        hit.distance = result.mFraction * maxDistance;
-        hit.normal = {0, 1, 0}; // Default normal
+        const float distance = result.mFraction * maxDistance;
+        if (!IsFiniteFloat3(point) || !std::isfinite(distance) || distance < 0.0f)
+        {
+            continue;
+        }
 
-        JPH::BodyID hitBodyID = result.mBodyID;
+        RaycastHit hit{};
+        hit.hasHit = true;
+        hit.point = point;
+        hit.distance = distance;
+        hit.normal = {0.0f, 1.0f, 0.0f};
+
+        const JPH::BodyID hitBodyID = result.mBodyID;
         if (bodyInterface.IsAdded(hitBodyID))
         {
-            uint64_t userData = bodyInterface.GetUserData(hitBodyID);
+            {
+                JPH::BodyLockRead lock(m_joltSystem->GetBodyLockInterface(), hitBodyID);
+                if (lock.Succeeded())
+                {
+                    const JPH::Vec3 normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, hitPoint);
+                    hit.normal = SanitizeQueryNormal(normal);
+                }
+            }
+
+            const uint64_t userData = bodyInterface.GetUserData(hitBodyID);
             if (userData != 0)
             {
                 hit.body = reinterpret_cast<PhysicsBody*>(userData);
@@ -163,12 +195,14 @@ bool PhysicsSystem::SphereOverlap(const XMFLOAT3& center, float radius, std::vec
     SPARK_LOG_TRACE(Spark::LogCategory::Physics, "SphereOverlap at (%.2f, %.2f, %.2f) radius=%.2f", center.x, center.y,
                     center.z, radius);
 
-    if (!m_joltSystem)
+    if (!m_joltSystem || !IsFiniteFloat3(center) || !IsSafeQueryExtent(radius))
+    {
         return false;
+    }
 
     // Use Jolt's CollideShape with a sphere
     JPH::SphereShape sphereShape(radius);
-    JPH::RVec3 pos(center.x, center.y, center.z);
+    const JPH::RVec3 pos(center.x, center.y, center.z);
 
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
     const auto& narrowPhase = m_joltSystem->GetNarrowPhaseQuery();
@@ -180,7 +214,7 @@ bool PhysicsSystem::SphereOverlap(const XMFLOAT3& center, float radius, std::vec
     {
         if (bodyInterface.IsAdded(result.mBodyID2))
         {
-            uint64_t userData = bodyInterface.GetUserData(result.mBodyID2);
+            const uint64_t userData = bodyInterface.GetUserData(result.mBodyID2);
             if (userData != 0)
             {
                 auto* body = reinterpret_cast<PhysicsBody*>(userData);
@@ -199,11 +233,15 @@ bool PhysicsSystem::BoxOverlap(const XMFLOAT3& center, const XMFLOAT3& halfExten
 {
     results.clear();
 
-    if (!m_joltSystem)
+    if (!m_joltSystem || !IsFiniteFloat3(center) || !IsFiniteFloat3(halfExtents) || halfExtents.x <= 0.0f ||
+        halfExtents.y <= 0.0f || halfExtents.z <= 0.0f)
+    {
         return false;
+    }
 
-    JPH::BoxShape boxShape(JPH::Vec3(halfExtents.x, halfExtents.y, halfExtents.z));
-    JPH::RVec3 pos(center.x, center.y, center.z);
+    const float convexRadius = ComputeSafeBoxConvexRadius(halfExtents);
+    JPH::BoxShape boxShape(JPH::Vec3(halfExtents.x, halfExtents.y, halfExtents.z), convexRadius);
+    const JPH::RVec3 pos(center.x, center.y, center.z);
 
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
     const auto& narrowPhase = m_joltSystem->GetNarrowPhaseQuery();
@@ -215,7 +253,7 @@ bool PhysicsSystem::BoxOverlap(const XMFLOAT3& center, const XMFLOAT3& halfExten
     {
         if (bodyInterface.IsAdded(result.mBodyID2))
         {
-            uint64_t userData = bodyInterface.GetUserData(result.mBodyID2);
+            const uint64_t userData = bodyInterface.GetUserData(result.mBodyID2);
             if (userData != 0)
             {
                 auto* body = reinterpret_cast<PhysicsBody*>(userData);

@@ -25,7 +25,7 @@ namespace Spark::Graphics::PostProcessShadersWin
         };
         float Luminance(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
-            float2 texelSize = 1.0 / float2(params1.x, params1.y);
+            float2 texelSize = 1.0 / max(params1.xy, 1.0);
             float3 rgbM = sceneTexture.Sample(linearSampler, uv).rgb;
             float3 rgbNW = sceneTexture.Sample(linearSampler, uv + float2(-1, -1) * texelSize).rgb;
             float3 rgbNE = sceneTexture.Sample(linearSampler, uv + float2(1, -1) * texelSize).rgb;
@@ -78,13 +78,13 @@ namespace Spark::Graphics::PostProcessShadersWin
         };
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             float depth = depthTexture.Sample(linearSampler, uv).r;
-            float linearDepth = params0.y / (depth * (params2.y - params1.z) + params1.z);
+            float linearDepth = params0.y / max(lerp(params1.z, params2.y, saturate(depth)), 1e-6);
             float coc = abs(linearDepth - params0.x) / max(linearDepth, 0.001);
             coc = saturate(coc) * params0.w;
             float3 color = float3(0, 0, 0);
             float totalWeight = 0;
-            int samples = (int)params2.z;
-            float2 texelSize = 1.0 / float2(params1.x, params1.y);
+            int samples = (int)clamp(params2.z, 1.0, 16.0);
+            float2 texelSize = 1.0 / max(params1.xy, 1.0);
             for (int i = 0; i < samples && i < 16; i++) {
                 float2 offset = poissonDisk[i] * coc * texelSize;
                 float3 s = sceneTexture.Sample(linearSampler, uv + offset).rgb;
@@ -107,7 +107,7 @@ namespace Spark::Graphics::PostProcessShadersWin
             float4 params3;
         };
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
-            float2 texelSize = 1.0 / float2(params1.x, params1.y);
+            float2 texelSize = 1.0 / max(params1.xy, 1.0);
             float3 center = sceneTexture.Sample(pointSampler, uv).rgb;
             float3 top = sceneTexture.Sample(pointSampler, uv + float2(0, -1) * texelSize).rgb;
             float3 bottom = sceneTexture.Sample(pointSampler, uv + float2(0, 1) * texelSize).rgb;
@@ -118,7 +118,7 @@ namespace Spark::Graphics::PostProcessShadersWin
             float sharpness = params0.x;
             if (params0.z > 0.5) {
                 float lum = dot(center, float3(0.299, 0.587, 0.114));
-                sharpness *= smoothstep(0.0, 0.3, lum) * smoothstep(1.0, 0.7, lum);
+                sharpness *= smoothstep(0.0, 0.3, lum) * (1.0 - smoothstep(0.7, 1.0, lum));
             }
             float3 sharpened = center + diff * sharpness;
             float edgeMag = length(diff);
@@ -144,7 +144,7 @@ namespace Spark::Graphics::PostProcessShadersWin
             float velMag = length(velocity * float2(params1.x, params1.y));
             if (velMag < params2.z)
                 return float4(scene, 1);
-            float2 texelSize = 1.0 / float2(params1.x, params1.y);
+            float2 texelSize = 1.0 / max(params1.xy, 1.0);
             float maxRad = params0.z * texelSize.x;
             velocity = clamp(velocity, -maxRad, maxRad);
             int samples = (int)params0.y;

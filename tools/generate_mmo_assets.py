@@ -10,46 +10,16 @@ Usage:
     python3 tools/generate_mmo_assets.py
 """
 
-import struct
-import zlib
 import math
 import os
-import wave
-import array
-import io
 import json
 
+from generate_default_assets import (
+    _make_png, make_solid, normal_map, surface, make_wav_ambient, make_wav_impact,
+    make_wav_music_loop, make_wav_sine, make_wav_sweep, pcm, smooth,
+)
+
 ASSET_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Assets")
-
-
-# ---------------------------------------------------------------------------
-# PNG writer (same as generate_default_assets.py)
-# ---------------------------------------------------------------------------
-
-def _make_png(width: int, height: int, pixels: list) -> bytes:
-    def _chunk(chunk_type: bytes, data: bytes) -> bytes:
-        c = chunk_type + data
-        return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
-
-    header = b"\x89PNG\r\n\x1a\n"
-    ihdr = _chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
-    raw = b""
-    for y in range(height):
-        raw += b"\x00"
-        for x in range(width):
-            r, g, b, a = pixels[y * width + x]
-            raw += struct.pack("BBBB", r, g, b, a)
-    idat = _chunk(b"IDAT", zlib.compress(raw, 9))
-    iend = _chunk(b"IEND", b"")
-    return header + ihdr + idat + iend
-
-
-def make_solid(w, h, color):
-    return _make_png(w, h, [color] * (w * h))
-
-
-def make_normal_flat(w, h):
-    return make_solid(w, h, (128, 128, 255, 255))
 
 
 def make_noise_color(w, h, base_color, variation=30, seed=42):
@@ -64,27 +34,6 @@ def make_noise_color(w, h, base_color, variation=30, seed=42):
         g = max(0, min(255, base_color[1] + offset))
         b = max(0, min(255, base_color[2] + offset))
         pixels.append((r, g, b, 255))
-    return _make_png(w, h, pixels)
-
-
-def make_brick_pattern(w, h, brick_color=(140, 120, 100), mortar_color=(90, 85, 75),
-                       brick_w=16, brick_h=8, mortar=1):
-    """Brick/cobblestone pattern."""
-    pixels = []
-    for y in range(h):
-        row = y // brick_h
-        offset = (brick_w // 2) if row % 2 == 1 else 0
-        for x in range(w):
-            ax = (x + offset) % w
-            if y % brick_h < mortar or ax % brick_w < mortar:
-                pixels.append((*mortar_color, 255))
-            else:
-                # Add subtle noise
-                v = ((x * 7 + y * 13 + row * 37) % 20) - 10
-                r = max(0, min(255, brick_color[0] + v))
-                g = max(0, min(255, brick_color[1] + v))
-                b = max(0, min(255, brick_color[2] + v))
-                pixels.append((r, g, b, 255))
     return _make_png(w, h, pixels)
 
 
@@ -108,132 +57,17 @@ def make_gradient_radial(w, h, center_color, edge_color):
 # WAV writer
 # ---------------------------------------------------------------------------
 
-def make_wav_noise(duration_s, sample_rate=22050, amplitude=0.3, seed=123):
-    n_samples = int(sample_rate * duration_s)
-    state = seed
-    samples = array.array("h")
-    for _ in range(n_samples):
-        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
-        val = int(amplitude * 32767 * ((state >> 16) / 32768.0 - 1.0))
-        samples.append(max(-32768, min(32767, val)))
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sample_rate)
-        w.writeframes(samples.tobytes())
-    return buf.getvalue()
-
-
-def make_wav_sine(duration_s, freq_hz, sample_rate=22050, amplitude=0.5):
-    n_samples = int(sample_rate * duration_s)
-    samples = array.array("h")
-    for i in range(n_samples):
-        t = i / sample_rate
-        val = int(amplitude * 32767 * math.sin(2 * math.pi * freq_hz * t))
-        samples.append(max(-32768, min(32767, val)))
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sample_rate)
-        w.writeframes(samples.tobytes())
-    return buf.getvalue()
-
-
-def make_wav_ambient(duration_s, base_freq=80, harmonics=4, sample_rate=22050, amplitude=0.15, seed=42):
-    """Low-frequency ambient drone with harmonics and filtered noise."""
-    n_samples = int(sample_rate * duration_s)
-    state = seed
-    samples = array.array("h")
-    for i in range(n_samples):
-        t = i / sample_rate
-        # Base drone
-        val = 0.0
-        for h in range(1, harmonics + 1):
-            val += math.sin(2 * math.pi * base_freq * h * t) / h
-        val *= 0.5
-        # Filtered noise
-        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
-        noise = ((state >> 16) / 32768.0 - 1.0) * 0.2
-        val = (val + noise) * amplitude
-        samples.append(max(-32768, min(32767, int(val * 32767))))
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sample_rate)
-        w.writeframes(samples.tobytes())
-    return buf.getvalue()
-
-
-def make_wav_impact(duration_s=0.15, sample_rate=22050):
-    n_samples = int(sample_rate * duration_s)
-    state = 777
-    samples = array.array("h")
-    for i in range(n_samples):
-        t = i / sample_rate
-        env = max(0.0, 1.0 - t / duration_s) ** 3
-        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
-        noise = (state >> 16) / 32768.0 - 1.0
-        val = int(0.7 * 32767 * env * noise)
-        samples.append(max(-32768, min(32767, val)))
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sample_rate)
-        w.writeframes(samples.tobytes())
-    return buf.getvalue()
-
-
-def make_wav_sweep(duration_s, freq_start, freq_end, sample_rate=22050, amplitude=0.5):
-    n_samples = int(sample_rate * duration_s)
-    samples = array.array("h")
-    state = 999
-    phase = 0.0
-    for i in range(n_samples):
-        t = i / sample_rate
-        progress = t / duration_s
-        freq = freq_start * (1 - progress) + freq_end * progress
-        env = max(0.0, 1.0 - progress) ** 2
-        phase += 2 * math.pi * freq / sample_rate
-        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
-        noise = (state >> 16) / 32768.0 - 1.0
-        val = int(amplitude * 32767 * env * (0.6 * math.sin(phase) + 0.4 * noise))
-        samples.append(max(-32768, min(32767, val)))
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sample_rate)
-        w.writeframes(samples.tobytes())
-    return buf.getvalue()
-
-
-def make_wav_fanfare(duration_s=2.0, sample_rate=22050):
-    """Rising chord fanfare for achievement/level-up."""
-    n_samples = int(sample_rate * duration_s)
-    samples = array.array("h")
-    notes = [261.6, 329.6, 392.0, 523.3]  # C4 E4 G4 C5
-    for i in range(n_samples):
-        t = i / sample_rate
-        progress = t / duration_s
-        env = min(1.0, t * 5) * max(0.0, 1.0 - progress * 0.5)
-        val = 0.0
-        for j, freq in enumerate(notes):
-            start = j * 0.15
-            if t >= start:
-                local_env = min(1.0, (t - start) * 8) * env
-                val += math.sin(2 * math.pi * freq * t) * local_env / len(notes)
-        samples.append(max(-32768, min(32767, int(val * 0.4 * 32767))))
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sample_rate)
-        w.writeframes(samples.tobytes())
-    return buf.getvalue()
+def make_wav_fanfare(duration_s=2.0, sample_rate=22050, root=261.63):
+    """Stagger four bell attacks and carry their decays underneath the cadence."""
+    signal = [0.] * round(duration_s * sample_rate)
+    for j, ratio in enumerate((1, 1.5, 1.25, 2)):
+        start = round(j * .145 * len(signal))
+        for i in range(len(signal) - start):
+            phase = math.tau * root * ratio * i / sample_rate
+            env = smooth(i / 190) * math.exp(-4.5 * i / len(signal))
+            signal[start + i] += env * (math.sin(phase) + .24 * math.sin(phase * 2.01)
+                                       + .19 * math.sin(phase * .5))
+    return pcm(signal, sample_rate, .63)
 
 
 # ---------------------------------------------------------------------------
@@ -257,37 +91,16 @@ def write_file(rel_path: str, data) -> None:
 def generate_mmo_textures():
     print("\n=== MMO Textures ===")
 
-    # Environment textures
-    write_file("Textures/MMO/cobblestone_diffuse.png",
-               make_brick_pattern(64, 64, brick_color=(140, 130, 115), mortar_color=(85, 80, 70),
-                                  brick_w=12, brick_h=6))
-    write_file("Textures/MMO/cobblestone_normal.png", make_normal_flat(64, 64))
+    for kind, seed, strength in (("cobblestone", 93, 2.7), ("stone", 101, 2.1),
+                                 ("dungeon_stone", 150, 2.5), ("foliage", 202, 0),
+                                 ("fabric", 303, 0), ("npc_guard", 404, 0)):
+        diffuse, relief = surface(kind, seed)
+        write_file(f"Textures/MMO/{kind}_diffuse.png", diffuse)
+        if strength:
+            write_file(f"Textures/MMO/{kind}_normal.png", normal_map(256, relief, strength))
 
-    write_file("Textures/MMO/stone_diffuse.png",
-               make_noise_color(64, 64, (130, 125, 118), variation=20, seed=101))
-    write_file("Textures/MMO/stone_normal.png", make_normal_flat(64, 64))
-
-    write_file("Textures/MMO/dungeon_stone_diffuse.png",
-               make_brick_pattern(64, 64, brick_color=(55, 50, 60), mortar_color=(30, 28, 35),
-                                  brick_w=16, brick_h=8, mortar=2))
-    write_file("Textures/MMO/dungeon_stone_normal.png", make_normal_flat(64, 64))
-
-    write_file("Textures/MMO/foliage_diffuse.png",
-               make_noise_color(64, 64, (50, 120, 40), variation=35, seed=202))
-
-    write_file("Textures/MMO/fabric_diffuse.png",
-               make_noise_color(32, 32, (140, 100, 70), variation=15, seed=303))
-
-    write_file("Textures/MMO/npc_guard_diffuse.png",
-               make_noise_color(32, 32, (100, 110, 130), variation=10, seed=404))
-
-    # Terrain variants
-    write_file("Textures/Terrain/grass_diffuse.png",
-               make_noise_color(64, 64, (75, 130, 55), variation=25, seed=505))
-    write_file("Textures/Terrain/rock_diffuse.png",
-               make_noise_color(64, 64, (130, 125, 115), variation=20, seed=606))
-    write_file("Textures/Terrain/sand_diffuse.png",
-               make_noise_color(64, 64, (210, 195, 150), variation=15, seed=707))
+    for kind, seed in (("grass", 505), ("rock", 606), ("sand", 707)):
+        write_file(f"Textures/Terrain/{kind}_diffuse.png", surface(kind, seed)[0])
 
     # UI textures
     write_file("Textures/MMO/UI/panel_bg.png",
@@ -360,7 +173,7 @@ def generate_mmo_textures():
 def generate_mmo_audio():
     print("\n=== MMO Audio ===")
 
-    # Ambient loops (3 seconds each for placeholder)
+    # Circular ambience with a different resonant space for each zone.
     write_file("Audio/MMO/ambient_town.wav",
                make_wav_ambient(3.0, base_freq=120, harmonics=3, amplitude=0.08, seed=100))
     write_file("Audio/MMO/ambient_wilderness.wav",
@@ -370,17 +183,10 @@ def generate_mmo_audio():
     write_file("Audio/MMO/ambient_arena.wav",
                make_wav_ambient(3.0, base_freq=100, harmonics=2, amplitude=0.06, seed=400))
 
-    # Music stubs (5 seconds each)
-    write_file("Audio/MMO/music_town.wav",
-               make_wav_sine(5.0, 262, amplitude=0.2))   # C4
-    write_file("Audio/MMO/music_combat.wav",
-               make_wav_sine(5.0, 165, amplitude=0.25))  # E3
-    write_file("Audio/MMO/music_dungeon.wav",
-               make_wav_sine(5.0, 110, amplitude=0.2))   # A2
-    write_file("Audio/MMO/music_boss.wav",
-               make_wav_sine(5.0, 82.4, amplitude=0.3))  # E2
-    write_file("Audio/MMO/music_victory.wav",
-               make_wav_fanfare(2.0))
+    for zone, chord, bpm in (("town", (196, 247, 294), 92), ("combat", (165, 196, 247), 132),
+                             ("dungeon", (110, 165, 208), 68), ("boss", (82, 123, 175), 148)):
+        write_file(f"Audio/MMO/music_{zone}.wav", make_wav_music_loop(chord, bpm))
+    write_file("Audio/MMO/music_victory.wav", make_wav_fanfare(2.0))
 
     # UI sounds
     write_file("Audio/MMO/ui_login.wav",
@@ -392,13 +198,13 @@ def generate_mmo_audio():
     write_file("Audio/MMO/ui_levelup.wav",
                make_wav_fanfare(1.5))
     write_file("Audio/MMO/ui_achievement.wav",
-               make_wav_fanfare(1.0))
+               make_wav_fanfare(1.0, root=349.23))
     write_file("Audio/MMO/ui_chat_msg.wav",
                make_wav_sine(0.05, 600, amplitude=0.15))
     write_file("Audio/MMO/ui_inventory_open.wav",
                make_wav_sine(0.1, 500, amplitude=0.2))
     write_file("Audio/MMO/ui_equip.wav",
-               make_wav_impact(0.15))
+               make_wav_impact(.15, hz=483, grit=.42))
     write_file("Audio/MMO/ui_craft_start.wav",
                make_wav_sweep(0.3, 300, 600, amplitude=0.3))
     write_file("Audio/MMO/ui_craft_complete.wav",
@@ -410,13 +216,13 @@ def generate_mmo_audio():
 
     # Combat sounds
     write_file("Audio/MMO/combat_sword_hit.wav",
-               make_wav_impact(0.12))
+               make_wav_impact(.26, hz=932, grit=.37, echo=.032))
     write_file("Audio/MMO/combat_magic_cast.wav",
                make_wav_sweep(0.4, 200, 800, amplitude=0.35))
     write_file("Audio/MMO/combat_heal.wav",
                make_wav_sweep(0.5, 400, 800, amplitude=0.25))
     write_file("Audio/MMO/combat_block.wav",
-               make_wav_impact(0.08))
+               make_wav_impact(.19, hz=295, grit=.53))
     write_file("Audio/MMO/combat_crit.wav",
                make_wav_sweep(0.2, 1000, 300, amplitude=0.5))
     write_file("Audio/MMO/combat_death.wav",
@@ -432,7 +238,7 @@ def generate_mmo_audio():
     write_file("Audio/MMO/boss_phase_change.wav",
                make_wav_sweep(1.5, 100, 300, amplitude=0.5))
     write_file("Audio/MMO/boss_defeated.wav",
-               make_wav_fanfare(2.0))
+               make_wav_fanfare(2.0, root=196.0))
 
 
 # ---------------------------------------------------------------------------
@@ -461,7 +267,7 @@ def generate_asset_manifest():
     manifest = {
         "name": "SparkGameMMO Assets",
         "version": "1.0.0",
-        "description": "Blender-authored models with legacy procedural textures and audio for SparkGameMMO",
+        "description": "Blender-authored models with tileable surfaces and synthesized audio for SparkGameMMO",
         "license": "Mixed: models use Spark Open License 1.0; legacy textures/audio retain CC0",
         "model_generator": "tools/blender/author_mmo_props.py",
         "model_provenance": "Art/Blender/MMO/provenance.json",
@@ -505,7 +311,11 @@ def generate_asset_manifest():
                     "Textures/MMO/stone_diffuse.png",
                     "Textures/MMO/dungeon_stone_diffuse.png",
                     "Textures/MMO/foliage_diffuse.png",
-                    "Textures/MMO/fabric_diffuse.png"
+                    "Textures/MMO/fabric_diffuse.png",
+                    "Textures/MMO/npc_guard_diffuse.png",
+                    "Textures/MMO/stone_normal.png",
+                    "Textures/MMO/cobblestone_normal.png",
+                    "Textures/MMO/dungeon_stone_normal.png"
                 ],
                 "ui": [
                     "Textures/MMO/UI/panel_bg.png",

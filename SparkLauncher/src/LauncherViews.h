@@ -15,10 +15,14 @@
 #pragma once
 
 #include "SparkUI/Tokens.h"
+#include "SparkUI/QuickChips.h"
+#include "LauncherGallery.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cmath>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,6 +74,24 @@ namespace SparkLauncher
             return columns;
         }
 
+        /// Responsive geometry in physical pixels from logical card width and gap.
+        /// Any thread, pure and allocation-free. Returns zero for invalid inputs, bounds integer conversion.
+        [[nodiscard]] inline int CardGridColumns(float availableWidth, float cardWidth, float gap,
+                                                 float dpiScale) noexcept
+        {
+            const float scale = Spark::Ui::ControlScale(dpiScale);
+            if (!std::isfinite(availableWidth) || !std::isfinite(cardWidth) || !std::isfinite(gap) ||
+                availableWidth <= 0.0f || cardWidth <= 0.0f || gap < 0.0f || scale <= 0.0f)
+            {
+                return 0;
+            }
+            const double scaledCard = static_cast<double>(cardWidth) * scale;
+            const double scaledGap = static_cast<double>(gap) * scale;
+            const double count =
+                std::floor((static_cast<double>(availableWidth) + scaledGap) / (scaledCard + scaledGap));
+            return static_cast<int>(std::clamp(count, 1.0, static_cast<double>((std::numeric_limits<int>::max)())));
+        }
+
         /// @brief Byte offset of every UTF-8 code point start in @p text.
         inline std::vector<std::size_t> CodepointStarts(std::string_view text)
         {
@@ -88,13 +110,29 @@ namespace SparkLauncher
         /**
          * @brief @p text shortened in the middle ("C:/Users/.../Game.sparkproject") so that
          *        @p measure of the result is at most @p maxWidth. Cuts only at code point boundaries.
+         *        Invalid widths or insufficient room for the ellipsis produce an empty string.
          * @param measure Callable `float(std::string_view)` returning the drawn width of a string.
+         * Pure with a pure callback, no thread affinity. Allocates the result and code point offsets.
          */
         template <typename Measure> std::string MiddleEllipsis(std::string_view text, float maxWidth, Measure&& measure)
         {
-            if (measure(text) <= maxWidth)
+            if (!std::isfinite(maxWidth) || maxWidth <= 0.0f)
+            {
+                return {};
+            }
+            const float textWidth = measure(text);
+            if (!std::isfinite(textWidth) || textWidth < 0.0f)
+            {
+                return {};
+            }
+            if (textWidth <= maxWidth)
             {
                 return std::string(text);
+            }
+            const float ellipsisWidth = measure(kEllipsis);
+            if (!std::isfinite(ellipsisWidth) || ellipsisWidth < 0.0f || ellipsisWidth > maxWidth)
+            {
+                return {};
             }
             const std::vector<std::size_t> starts = CodepointStarts(text);
             const std::size_t count = starts.size();
@@ -102,7 +140,8 @@ namespace SparkLauncher
             {
                 const std::size_t head = (keep + 1) / 2;
                 const std::size_t tail = keep / 2;
-                std::string out(text.substr(0, head < count ? starts[head] : text.size()));
+                const std::size_t headBytes = head == 0 ? 0 : (head < count ? starts[head] : text.size());
+                std::string out(text.substr(0, headBytes));
                 out += kEllipsis;
                 out += text.substr(tail == 0 ? text.size() : starts[count - tail]);
                 return out;
@@ -113,7 +152,8 @@ namespace SparkLauncher
             while (low < high)
             {
                 const std::size_t mid = (low + high + 1) / 2;
-                if (measure(build(mid)) <= maxWidth)
+                const float candidateWidth = measure(build(mid));
+                if (std::isfinite(candidateWidth) && candidateWidth >= 0.0f && candidateWidth <= maxWidth)
                 {
                     low = mid;
                 }
@@ -133,11 +173,22 @@ namespace SparkLauncher
          * components as fit. When not even the last component fits beside the root, the root goes too
          * (".../Release"); a single name that is still too long is shortened in the middle. Both '/' and
          * a backslash separate components, and the separator in the path is kept.
+         * Invalid widths produce an empty string. Pure with a pure callback, no thread affinity.
+         * Allocates temporary candidates and the owning result; borrowed input is never retained.
          * @param measure Callable `float(std::string_view)` returning the drawn width of a string.
          */
         template <typename Measure> std::string EllipsizePath(std::string_view path, float maxWidth, Measure&& measure)
         {
-            if (measure(path) <= maxWidth)
+            if (!std::isfinite(maxWidth) || maxWidth <= 0.0f)
+            {
+                return {};
+            }
+            const float pathWidth = measure(path);
+            if (!std::isfinite(pathWidth) || pathWidth < 0.0f)
+            {
+                return {};
+            }
+            if (pathWidth <= maxWidth)
             {
                 return std::string(path);
             }
@@ -158,7 +209,8 @@ namespace SparkLauncher
                     std::string candidate(root);
                     candidate += kEllipsis;
                     candidate += path.substr(separators[k]);
-                    if (measure(candidate) <= maxWidth)
+                    const float candidateWidth = measure(candidate);
+                    if (std::isfinite(candidateWidth) && candidateWidth >= 0.0f && candidateWidth <= maxWidth)
                     {
                         return candidate;
                     }
@@ -168,7 +220,8 @@ namespace SparkLauncher
             {
                 std::string candidate(kEllipsis);
                 candidate += path.substr(separators.back());
-                if (measure(candidate) <= maxWidth)
+                const float candidateWidth = measure(candidate);
+                if (std::isfinite(candidateWidth) && candidateWidth >= 0.0f && candidateWidth <= maxWidth)
                 {
                     return candidate;
                 }
@@ -177,10 +230,35 @@ namespace SparkLauncher
         }
     } // namespace LauncherLayout
 
-    /// @brief Transient page state that only the views read and write (search text, pending confirm).
+    /// Last visible layout. Scrolling by hand should not snap back to the selection every frame.
+    struct TemplateGridState
+    {
+        int selected = -1;
+        int templateIndex = -1;
+        int columns = 0;
+        float height = 0.0f;
+        float width = 0.0f;
+        float pageHeight = 0.0f;
+        float rowPitch = 0.0f;
+        bool reflow = false;
+        bool pendingReveal = false;
+    };
+
+    /// @brief Transient page state that only the views read and write (search text, filter, pending confirm).
     struct LauncherViewState
     {
-        std::array<char, 256> search{};  ///< Projects page filter (UTF-8), matched against name and path.
+        std::array<char, 256> search{}; ///< Projects page filter (UTF-8), matched against name and path.
+        std::array<char, 256> templateSearch{};
+        GalleryCategory projectCategory = GalleryCategory::All;
+        GalleryCategory templateCategory = GalleryCategory::All;
+        GalleryNavigation projectNavigation;
+        GalleryNavigation templateNavigation;
+        TemplateGridState templateGrid;
+        bool preferSceneMap = false; ///< View preference only. Never overrides a template validation result.
+        bool focusProjectName = false;
+        bool focusProjectLocation = false;
+        std::string projectError;
+        bool hideMissing = false;        ///< Hide missing project entries when ticked.
         std::string pendingRemovalPath;  ///< Recent-project path awaiting the remove confirmation.
         std::string pendingRemovalName;  ///< Display name shown in the remove confirmation.
         bool openRemovalConfirm = false; ///< Open the confirmation popup on the next draw of the page.

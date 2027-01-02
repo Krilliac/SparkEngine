@@ -12,7 +12,29 @@
 
 #pragma once
 
-#ifdef __APPLE__
+#include <cstdint>
+
+namespace Spark::RHI::Metal
+{
+    /// Widen before multiplying. Each product fits in 64 bits, but their sum can overflow.
+    inline bool ComputeCheckedMetalBlasByteSizes(uint32_t vertexCount, uint32_t vertexStride, uint32_t indexCount,
+                                                 uint64_t& outVertexBytes, uint64_t& outIndexBytes)
+    {
+        outVertexBytes = 0;
+        outIndexBytes = 0;
+        const uint64_t vertices = static_cast<uint64_t>(vertexCount) * vertexStride;
+        const uint64_t indices = static_cast<uint64_t>(indexCount) * sizeof(uint32_t);
+        if (vertices == 0 || vertices > UINT64_MAX - indices)
+        {
+            return false;
+        }
+        outVertexBytes = vertices;
+        outIndexBytes = indices;
+        return true;
+    }
+} // namespace Spark::RHI::Metal
+
+#if defined(__APPLE__) && defined(__OBJC__)
 
 #include "../RHIDevice.h"
 #include "../RHIResources.h"
@@ -20,6 +42,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 
+#include <memory>
 #include <unordered_map>
 #include <vector>
 #include <mutex>
@@ -39,10 +62,9 @@ namespace Spark
              * @brief RAII wrapper for Objective-C Metal objects using ARC-compatible
              *        __bridge casts. Retains on construction, releases on destruction.
              */
-            template <typename T>
-            class ObjCHandle
+            template <typename T> class ObjCHandle
             {
-            public:
+              public:
                 ObjCHandle() : m_handle(nil) {}
 
                 explicit ObjCHandle(T handle) : m_handle(handle)
@@ -51,6 +73,16 @@ namespace Spark
                     {
                         CFRetain((__bridge CFTypeRef)m_handle);
                     }
+                }
+
+                /// Balance the caller's ownership of a new... result in non-ARC builds.
+                static ObjCHandle Adopt(T handle)
+                {
+                    ObjCHandle owned(handle);
+#if !__has_feature(objc_arc)
+                    [handle release];
+#endif
+                    return owned;
                 }
 
                 ~ObjCHandle()
@@ -86,10 +118,7 @@ namespace Spark
                     return *this;
                 }
 
-                ObjCHandle(ObjCHandle&& other) noexcept : m_handle(other.m_handle)
-                {
-                    other.m_handle = nil;
-                }
+                ObjCHandle(ObjCHandle&& other) noexcept : m_handle(other.m_handle) { other.m_handle = nil; }
 
                 ObjCHandle& operator=(ObjCHandle&& other) noexcept
                 {
@@ -121,7 +150,7 @@ namespace Spark
                     }
                 }
 
-            private:
+              private:
                 T m_handle;
             };
 
@@ -131,7 +160,7 @@ namespace Spark
 
             class MetalBuffer : public IRHIBuffer
             {
-            public:
+              public:
                 MetalBuffer(const RHIBufferDesc& desc, id<MTLBuffer> buffer);
                 ~MetalBuffer() override = default;
 
@@ -146,14 +175,14 @@ namespace Spark
 
                 id<MTLBuffer> GetMTLBuffer() const { return m_buffer.Get(); }
 
-            private:
+              private:
                 RHIBufferDesc m_desc;
                 ObjCHandle<id<MTLBuffer>> m_buffer;
             };
 
             class MetalTexture : public IRHITexture
             {
-            public:
+              public:
                 MetalTexture(const RHITextureDesc& desc, id<MTLTexture> texture);
                 ~MetalTexture() override = default;
 
@@ -178,14 +207,14 @@ namespace Spark
 
                 void SetMTLTexture(id<MTLTexture> texture) { m_texture.Reset(texture); }
 
-            private:
+              private:
                 RHITextureDesc m_desc;
                 ObjCHandle<id<MTLTexture>> m_texture;
             };
 
             class MetalShader : public IRHIShader
             {
-            public:
+              public:
                 MetalShader(const RHIShaderDesc& desc, id<MTLLibrary> library, id<MTLFunction> function);
                 ~MetalShader() override = default;
 
@@ -202,7 +231,7 @@ namespace Spark
                 id<MTLLibrary> GetMTLLibrary() const { return m_library.Get(); }
                 id<MTLFunction> GetMTLFunction() const { return m_function.Get(); }
 
-            private:
+              private:
                 RHIShaderDesc m_desc;
                 ObjCHandle<id<MTLLibrary>> m_library;
                 ObjCHandle<id<MTLFunction>> m_function;
@@ -210,7 +239,7 @@ namespace Spark
 
             class MetalSampler : public IRHISampler
             {
-            public:
+              public:
                 MetalSampler(const RHISamplerDesc& desc, id<MTLSamplerState> sampler);
                 ~MetalSampler() override = default;
 
@@ -223,7 +252,7 @@ namespace Spark
 
                 id<MTLSamplerState> GetMTLSampler() const { return m_sampler.Get(); }
 
-            private:
+              private:
                 RHISamplerDesc m_desc;
                 ObjCHandle<id<MTLSamplerState>> m_sampler;
                 std::string m_debugName;
@@ -231,11 +260,9 @@ namespace Spark
 
             class MetalPipelineState : public IRHIPipelineState
             {
-            public:
-                MetalPipelineState(const RHIPipelineStateDesc& desc,
-                                   id<MTLRenderPipelineState> renderPipeline,
-                                   id<MTLDepthStencilState> depthStencilState,
-                                   MetalShader* vertexShader,
+              public:
+                MetalPipelineState(const RHIPipelineStateDesc& desc, id<MTLRenderPipelineState> renderPipeline,
+                                   id<MTLDepthStencilState> depthStencilState, MetalShader* vertexShader,
                                    MetalShader* fragmentShader);
                 ~MetalPipelineState() override = default;
 
@@ -251,7 +278,7 @@ namespace Spark
                 MetalShader* GetVertexShader() const { return m_vertexShader; }
                 MetalShader* GetFragmentShader() const { return m_fragmentShader; }
 
-            private:
+              private:
                 RHIPipelineStateDesc m_desc;
                 ObjCHandle<id<MTLRenderPipelineState>> m_renderPipeline;
                 ObjCHandle<id<MTLDepthStencilState>> m_depthStencilState;
@@ -264,9 +291,8 @@ namespace Spark
              */
             class MetalComputePipelineState
             {
-            public:
-                MetalComputePipelineState(id<MTLComputePipelineState> pipeline,
-                                          const std::string& debugName);
+              public:
+                MetalComputePipelineState(id<MTLComputePipelineState> pipeline, const std::string& debugName);
                 ~MetalComputePipelineState() = default;
 
                 bool IsValid() const { return static_cast<bool>(m_pipeline); }
@@ -276,7 +302,7 @@ namespace Spark
                 NSUInteger GetThreadExecutionWidth() const;
                 NSUInteger GetMaxTotalThreadsPerThreadgroup() const;
 
-            private:
+              private:
                 ObjCHandle<id<MTLComputePipelineState>> m_pipeline;
                 std::string m_debugName;
             };
@@ -292,10 +318,8 @@ namespace Spark
              */
             class MetalArgumentBuffer
             {
-            public:
-                MetalArgumentBuffer(id<MTLBuffer> argumentBuffer,
-                                    id<MTLArgumentEncoder> encoder,
-                                    uint32_t maxEntries);
+              public:
+                MetalArgumentBuffer(id<MTLBuffer> argumentBuffer, id<MTLArgumentEncoder> encoder, uint32_t maxEntries);
                 ~MetalArgumentBuffer() = default;
 
                 void SetBuffer(uint32_t index, id<MTLBuffer> buffer, uint64_t offset);
@@ -306,7 +330,7 @@ namespace Spark
                 id<MTLArgumentEncoder> GetEncoder() const { return m_encoder.Get(); }
                 uint32_t GetMaxEntries() const { return m_maxEntries; }
 
-            private:
+              private:
                 ObjCHandle<id<MTLBuffer>> m_argumentBuffer;
                 ObjCHandle<id<MTLArgumentEncoder>> m_encoder;
                 uint32_t m_maxEntries;
@@ -318,9 +342,8 @@ namespace Spark
 
             class MetalSwapChain : public IRHISwapChain
             {
-            public:
-                MetalSwapChain(id<MTLDevice> device, id<MTLCommandQueue> commandQueue,
-                               const RHISwapChainDesc& desc);
+              public:
+                MetalSwapChain(id<MTLDevice> device, id<MTLCommandQueue> commandQueue, const RHISwapChainDesc& desc);
                 ~MetalSwapChain() override;
 
                 bool Present(bool vsync) override;
@@ -335,7 +358,7 @@ namespace Spark
                 id<CAMetalDrawable> GetCurrentDrawable() const { return m_currentDrawable; }
                 void AcquireNextDrawable();
 
-            private:
+              private:
                 bool ConfigureMetalLayer();
 
                 RHISwapChainDesc m_desc;
@@ -353,7 +376,7 @@ namespace Spark
 
             class MetalCommandList : public IRHICommandList
             {
-            public:
+              public:
                 MetalCommandList(id<MTLCommandQueue> commandQueue, bool isImmediate);
                 ~MetalCommandList() override = default;
 
@@ -361,7 +384,8 @@ namespace Spark
                 void End() override;
                 void Reset() override;
 
-                void SetRenderTargets(IRHITexture* const* renderTargets, uint32_t count, IRHITexture* depthStencil) override;
+                void SetRenderTargets(IRHITexture* const* renderTargets, uint32_t count,
+                                      IRHITexture* depthStencil) override;
                 void ClearRenderTarget(IRHITexture* target, const float color[4]) override;
                 void ClearDepthStencil(IRHITexture* target, float depth, uint8_t stencil) override;
 
@@ -406,7 +430,7 @@ namespace Spark
 
                 void EndCurrentEncoder();
 
-            private:
+              private:
                 void EnsureRenderEncoder();
                 void EnsureComputeEncoder();
                 MTLPrimitiveType ConvertTopology(RHIPrimitiveTopology topology) const;
@@ -420,6 +444,7 @@ namespace Spark
                 MTLPrimitiveType m_currentTopology = MTLPrimitiveTypeTriangle;
                 ObjCHandle<id<MTLBuffer>> m_currentIndexBuffer;
                 uint32_t m_currentIndexBufferOffset = 0;
+                MTLIndexType m_currentIndexType = MTLIndexTypeUInt32;
                 bool m_isImmediate;
             };
 
@@ -436,17 +461,17 @@ namespace Spark
                 bool appleGPUFamily7 = false;    // A14+, M1+ base
                 bool appleGPUFamily8 = false;    // A15+, M2+
                 bool appleGPUFamily9 = false;    // A17 Pro, M3+
-                bool meshShaders = false;         // Object/mesh shader pipeline
-                bool rayTracing = false;          // Hardware-accelerated ray tracing
-                bool sparseTileTextures = false;  // Sparse/virtual textures
-                bool dynamicLibraries = false;    // MTLDynamicLibrary support
-                bool functionPointers = false;    // Indirect function calls in shaders
-                bool barycenticCoords = false;    // Fragment barycentric coordinates
-                bool int64Atomics = false;        // 64-bit atomic operations in shaders
-                bool simdPermute = false;         // SIMD group permute operations
+                bool meshShaders = false;        // Object/mesh shader pipeline
+                bool rayTracing = false;         // Hardware-accelerated ray tracing
+                bool sparseTileTextures = false; // Sparse/virtual textures
+                bool dynamicLibraries = false;   // MTLDynamicLibrary support
+                bool functionPointers = false;   // Indirect function calls in shaders
+                bool barycenticCoords = false;   // Fragment barycentric coordinates
+                bool int64Atomics = false;       // 64-bit atomic operations in shaders
+                bool simdPermute = false;        // SIMD group permute operations
                 bool losslessFramebufferCompression = false;
                 uint32_t maxArgumentBufferEntries = 0;
-                uint32_t maxBufferLength = 0;     // Maximum single buffer size in bytes
+                uint32_t maxBufferLength = 0; // Maximum single buffer size in bytes
                 uint32_t maxThreadgroupMemoryLength = 0;
             };
 
@@ -456,7 +481,7 @@ namespace Spark
 
             class MetalDevice : public IRHIDevice
             {
-            public:
+              public:
                 MetalDevice();
                 ~MetalDevice() override;
 
@@ -468,8 +493,7 @@ namespace Spark
 
                 std::unique_ptr<IRHIBuffer> CreateBuffer(const RHIBufferDesc& desc) override;
                 std::unique_ptr<IRHITexture> CreateTexture(const RHITextureDesc& desc) override;
-                std::unique_ptr<IRHITexture> WrapNativeTexture(void* nativeHandle,
-                                                                const RHITextureDesc& desc) override;
+                std::unique_ptr<IRHITexture> WrapNativeTexture(void* nativeHandle, const RHITextureDesc& desc) override;
                 std::unique_ptr<IRHIShader> CreateShader(const RHIShaderDesc& desc) override;
                 std::unique_ptr<IRHISampler> CreateSampler(const RHISamplerDesc& desc) override;
                 std::unique_ptr<IRHIPipelineState> CreatePipelineState(const RHIPipelineStateDesc& desc,
@@ -501,16 +525,15 @@ namespace Spark
                 id<MTLCommandQueue> GetMTLCommandQueue() const { return m_commandQueue.Get(); }
                 const MetalFeatureSet& GetMetalFeatures() const { return m_metalFeatures; }
 
-                // Compute pipeline creation
+                /// Returned pipeline and argument buffer pointers are borrowed until Shutdown().
                 MetalComputePipelineState* CreateComputePipeline(MetalShader* computeShader,
                                                                  const std::string& debugName = "");
 
                 // Argument buffer creation for bindless resources
-                MetalArgumentBuffer* CreateArgumentBuffer(id<MTLFunction> function,
-                                                          uint32_t bufferIndex,
+                MetalArgumentBuffer* CreateArgumentBuffer(id<MTLFunction> function, uint32_t bufferIndex,
                                                           uint32_t maxEntries);
 
-            private:
+              private:
                 void DetectFeatures();
                 void PopulateCapabilities();
 
@@ -530,6 +553,8 @@ namespace Spark
                 ObjCHandle<id<MTLCommandQueue>> m_commandQueue;
 
                 std::unique_ptr<MetalCommandList> m_immediateCommandList;
+                std::vector<std::unique_ptr<MetalComputePipelineState>> m_computePipelines;
+                std::vector<std::unique_ptr<MetalArgumentBuffer>> m_argumentBuffers;
 
                 RHIDeviceCapabilities m_capabilities;
                 RHIStatistics m_statistics;
@@ -542,4 +567,4 @@ namespace Spark
     } // namespace RHI
 } // namespace Spark
 
-#endif // __APPLE__
+#endif // __APPLE__ && __OBJC__

@@ -62,11 +62,15 @@ namespace ARPG
 
         bool BasicAttack();
         bool UsePrimarySkill();
+        bool UseSkillById(uint32_t skillId);
+        bool AllocateHeroAttribute(const std::string& attribute);
+        bool SwitchHeroClass(ARPGHeroClass heroClass);
 
         [[nodiscard]] const ARPGDemoEncounterState& GetState() const { return m_state; }
         [[nodiscard]] bool IsRunComplete() const { return m_state.runComplete; }
         [[nodiscard]] const HeroData* GetHero() const;
         [[nodiscard]] const MonsterData* GetTarget() const;
+        [[nodiscard]] uint32_t GetFloorGoal() const;
         [[nodiscard]] std::string GetStatusString() const;
         [[nodiscard]] std::string SerializeState() const;
         [[nodiscard]] bool CanRestoreState(const std::string& serializedState) const;

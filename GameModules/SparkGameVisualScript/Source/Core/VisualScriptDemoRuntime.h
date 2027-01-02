@@ -5,7 +5,8 @@
 
 #pragma once
 
-#include "Core/RuntimePackage.h"
+#include <Spark/NativeDiagnostics.h>
+#include <algorithm>
 
 #include <array>
 #include <cmath>
@@ -21,6 +22,13 @@
 
 namespace Spark::VisualScriptDemo
 {
+    /// Preserve Unicode content roots at the SDK's UTF-8 boundary.
+    inline std::string PathUtf8(const std::filesystem::path& path)
+    {
+        const auto text = path.generic_u8string();
+        return {text.begin(), text.end()};
+    }
+
     enum class RuntimeSupport
     {
         Ready,
@@ -108,12 +116,22 @@ namespace Spark::VisualScriptDemo
     inline std::vector<std::filesystem::path> ScriptSearchPaths(const std::filesystem::path& executableDirectory,
                                                                 const std::filesystem::path& workingDirectory)
     {
-        std::vector<std::filesystem::path> searchPaths =
-            RuntimePackage::ResolveContentRoots("Assets/Scripts/Generated", executableDirectory, workingDirectory);
-        for (auto& devRoot : RuntimePackage::ResolveContentRoots(
-                 "GameModules/SparkGameVisualScript/Assets/Scripts/Generated", executableDirectory, workingDirectory))
+        const auto roots = NativeDiagnostics::ResolveContentRootsUtf8(
+            "Assets/Scripts/Generated", PathUtf8(executableDirectory), PathUtf8(workingDirectory));
+        std::vector<std::filesystem::path> searchPaths;
+        for (const auto& root : roots)
+            searchPaths.push_back(std::filesystem::u8path(root));
+        if (!executableDirectory.empty())
         {
-            searchPaths.push_back(std::move(devRoot));
+            searchPaths.push_back((executableDirectory / ".." / "share" / "SparkEngine" / "samples" /
+                                   "SparkGameVisualScript" / "Assets" / "Scripts" / "Generated")
+                                      .lexically_normal());
+        }
+        for (auto& devRoot :
+             NativeDiagnostics::ResolveContentRootsUtf8("GameModules/SparkGameVisualScript/Assets/Scripts/Generated",
+                                                        PathUtf8(executableDirectory), PathUtf8(workingDirectory)))
+        {
+            searchPaths.push_back(std::filesystem::u8path(devRoot));
         }
         return searchPaths;
     }

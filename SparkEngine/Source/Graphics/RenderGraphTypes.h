@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -45,12 +46,13 @@ namespace Spark::Graphics
 
         uint32_t index = INVALID_INDEX; ///< Index into the graph's resource array
         uint32_t version = 0;           ///< Incremented on each write
+        uint64_t identity = 0;          ///< Stable across moves, unique per resource creation
 
         constexpr bool IsValid() const { return index != INVALID_INDEX; }
 
         constexpr bool operator==(const RenderGraphResource& other) const
         {
-            return index == other.index && version == other.version;
+            return index == other.index && version == other.version && identity == other.identity;
         }
 
         constexpr bool operator!=(const RenderGraphResource& other) const { return !(*this == other); }
@@ -228,6 +230,8 @@ namespace Spark::Graphics
         /// The pass that first creates / writes this resource (producer).
         uint32_t producerPass = RenderGraphResource::INVALID_INDEX;
 
+        uint64_t identity = 0; ///< Matches the opaque handle assigned at creation.
+
         /// Producer for each logical version. Imported version zero has no
         /// graph producer; versions created by Write() identify their pass.
         std::vector<uint32_t> versionProducers;
@@ -279,7 +283,7 @@ namespace Spark::Graphics
          */
         RenderTarget* GetTexture(RenderGraphResource handle) const
         {
-            if (!handle.IsValid() || handle.index >= m_resources.size())
+            if (!Contains(handle))
             {
                 return nullptr;
             }
@@ -299,7 +303,7 @@ namespace Spark::Graphics
          */
         ID3D11Buffer* GetBuffer(RenderGraphResource handle) const
         {
-            if (!handle.IsValid() || handle.index >= m_resources.size())
+            if (!Contains(handle))
             {
                 return nullptr;
             }
@@ -311,6 +315,10 @@ namespace Spark::Graphics
          */
         const RenderGraphTextureDesc& GetTextureDesc(RenderGraphResource handle) const
         {
+            if (!Contains(handle) || m_resources[handle.index].type != RenderGraphResourceType::Texture)
+            {
+                throw std::logic_error("RenderGraph registry has no such texture");
+            }
             return m_resources[handle.index].textureDesc;
         }
 
@@ -319,10 +327,20 @@ namespace Spark::Graphics
          */
         const RenderGraphBufferDesc& GetBufferDesc(RenderGraphResource handle) const
         {
+            if (!Contains(handle) || m_resources[handle.index].type != RenderGraphResourceType::Buffer)
+            {
+                throw std::logic_error("RenderGraph registry has no such buffer");
+            }
             return m_resources[handle.index].bufferDesc;
         }
 
       private:
+        bool Contains(RenderGraphResource handle) const
+        {
+            return handle.index < m_resources.size() && handle.identity == m_resources[handle.index].identity &&
+                   handle.version < m_resources[handle.index].versionProducers.size();
+        }
+
         const std::vector<RenderGraphResourceNode>& m_resources;
     };
 

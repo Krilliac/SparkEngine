@@ -10,10 +10,11 @@
 
 #pragma once
 
+#include <Spark/ITemplateSceneService.h>
+
+#include <cstddef>
 #include <cstdint>
 #include <vector>
-
-class World;
 
 namespace Platformer
 {
@@ -54,12 +55,16 @@ namespace Platformer
         /**
          * @brief Load a level and reset its checkpoints and collectibles, then place the player at its spawn.
          *
-         * With an engine world available (the level system's engine context), the previous level's kit meshes are replaced by the new
-         * level's: a floating_platform per platform (a spring_pad for Bouncy ones) and a goal_flag.
+         * Replaces stage, courier and backdrop together, preserving any camera already owned by the host.
          * @param index 0-based level index
          * @return false when the level does not exist or is still locked
          */
         bool StartLevel(uint32_t index);
+
+        /// Temporarily exclude the generated visuals from a synchronous world snapshot.
+        void DetachPresentation();
+        /// Restore the live view without resetting checkpoints, players, timers or collectible progress.
+        void RebuildPresentation();
 
         /**
          * @brief Advance one variable-rate frame.
@@ -73,9 +78,13 @@ namespace Platformer
          * @param fixedDeltaTime Fixed step in seconds; non-finite or non-positive values are ignored
          */
         void StepFixed(float fixedDeltaTime);
+        /// Game-thread diagnostic. Counts live session-owned meshes, excludes the camera, and allocates nothing.
+        std::size_t GetLiveKitPropCount() const;
 
       private:
         void PlaceLevelKit();
+        void SyncCamera(float x, float y, float z);
+        void SyncCourier(float deltaTime);
         void SyncLevelKit();
         void RemoveLevelKit();
 
@@ -85,7 +94,23 @@ namespace Platformer
         PlatformerHazardSystem& m_hazards;
         PlatformerCheckpointSystem& m_checkpoints;
 
-        ::World* m_kitWorld{nullptr};        ///< World the kit entities live in (non-owning)
-        std::vector<uint32_t> m_kitEntities; ///< One per platform collider (same index), then the goal flag
+        Spark::ITemplateSceneService* m_sceneService{nullptr};
+        Spark::TemplateSceneSessionId m_sceneSession{Spark::InvalidTemplateSceneSession};
+        Spark::TemplateEntityId m_cameraEntity{Spark::InvalidTemplateEntity};
+        // First N entries match platform colliders, then N optional deck overlays, followed by the scenery.
+        std::vector<Spark::TemplateEntityId> m_kitEntities;
+        struct CourierScene
+        {
+            Spark::TemplateEntityId body{Spark::InvalidTemplateEntity};
+            Spark::TemplateEntityId nearBoot{Spark::InvalidTemplateEntity};
+            Spark::TemplateEntityId farBoot{Spark::InvalidTemplateEntity};
+            Spark::TemplateEntityId marker{Spark::InvalidTemplateEntity};
+            Spark::TemplateEntityId sky{Spark::InvalidTemplateEntity};
+            Spark::TemplateEntityId coast{Spark::InvalidTemplateEntity};
+            Spark::TemplateEntityId airship{Spark::InvalidTemplateEntity};
+            float stride = 0.0f;
+            bool visible = true;
+        };
+        CourierScene m_courier{};
     };
 } // namespace Platformer

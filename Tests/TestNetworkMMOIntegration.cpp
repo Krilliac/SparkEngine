@@ -152,7 +152,8 @@ static std::vector<uint8_t> MakePacket(MessageType type, ChannelType channel, ui
     buf.WriteUint32(static_cast<uint32_t>(payload.size()));
     if (channel == ChannelType::ReliableOrdered)
     {
-        buf.WriteUint32(0); // protocol v3 ordered sequence; 0 = deliver unordered
+        // Chat is the only numbered traffic from each fixture client.
+        buf.WriteUint32(sequence);
     }
     if (!payload.empty())
         buf.WriteBytes(payload.data(), payload.size());
@@ -165,7 +166,8 @@ static std::vector<uint8_t> MakeConnectPacket(const std::string& playerName)
                       SparkTestFixtures::LegacyConnectPayload(playerName));
 }
 
-static std::vector<uint8_t> MakeChatPacket(uint32_t senderID, const std::string& name, const std::string& text)
+static std::vector<uint8_t> MakeChatPacket(uint32_t senderID, uint32_t sequence, const std::string& name,
+                                           const std::string& text)
 {
     // ChatMessage payload per docs/specs/networking-wire-format.md: sender name
     // then text, both NetBuffer strings starting at payload offset 0, which is
@@ -176,7 +178,7 @@ static std::vector<uint8_t> MakeChatPacket(uint32_t senderID, const std::string&
     NetBuffer payload;
     payload.WriteString(name);
     payload.WriteString(text);
-    return MakePacket(MessageType::ChatMessage, ChannelType::ReliableOrdered, senderID, 0, 0.0f,
+    return MakePacket(MessageType::ChatMessage, ChannelType::ReliableOrdered, senderID, sequence, 0.0f,
                       std::vector<uint8_t>(payload.GetData().begin(), payload.GetData().end()));
 }
 
@@ -320,8 +322,8 @@ TEST(MMOIntegration_ChatBroadcast)
     }
 
     // Client A sends a chat message
-    auto chatPkt = MakeChatPacket(1, "Alice", "Hello World!");
-    clientA.SendTo(chatPkt.data(), chatPkt.size(), port);
+    auto chatPkt = MakeChatPacket(1, 1, "Alice", "Hello World!");
+    EXPECT_TRUE(clientA.SendTo(chatPkt.data(), chatPkt.size(), port));
 
     // Process server frames — server should broadcast to client B
     RunServerFrames(nm, 10);
@@ -335,12 +337,15 @@ TEST(MMOIntegration_ChatBroadcast)
         if (received < 6)
             break;
 
-        NetBuffer verifyBuf;
-        verifyBuf.WriteBytes(drain, static_cast<size_t>(received));
-        uint32_t magic = verifyBuf.ReadUint32();
-        uint16_t msgType = verifyBuf.ReadUint16();
-        if (magic == 0x5350524B && msgType == static_cast<uint16_t>(MessageType::ChatMessage))
+        const auto chat = SparkTestFixtures::ParseWire(std::span(drain, static_cast<size_t>(received)));
+        if (chat && chat->type == MessageType::ChatMessage)
         {
+            NetBuffer expected;
+            expected.WriteString("Alice");
+            expected.WriteString("Hello World!");
+            EXPECT_TRUE(chat->payload == expected.GetData());
+            EXPECT_TRUE(chat->channel == ChannelType::ReliableOrdered);
+            EXPECT_TRUE(chat->sequence != 0 && chat->orderedSequence != 0);
             gotChat = true;
             break;
         }
@@ -603,10 +608,12 @@ TEST(MMOIntegration_ChatStress)
     nm.Initialize();
     EXPECT_TRUE(nm.StartServer(port, 64));
 
-    // Register broadcast handler
+    // Count actual chat dispatches so handshake traffic cannot satisfy the stress check.
+    int chatsReceived = 0;
     nm.RegisterHandler(MessageType::ChatMessage,
-                       [](const NetworkMessage& msg)
+                       [&chatsReceived](const NetworkMessage& msg)
                        {
+                           ++chatsReceived;
                            auto& mgr = NetworkManager::GetInstance();
                            if (mgr.GetRole() == NetworkRole::Server)
                                mgr.SendToAllExcept(msg.senderID, msg);
@@ -625,20 +632,22 @@ TEST(MMOIntegration_ChatStress)
     RunServerFrames(nm, 10);
     EXPECT_EQ(static_cast<int>(nm.GetClients().size()), kClients);
 
-    // Each client sends 10 chat messages
-    for (int round = 0; round < 10; ++round)
+    constexpr int kRounds = 10;
+    for (int round = 0; round < kRounds; ++round)
     {
         for (int i = 0; i < kClients; ++i)
         {
-            auto chatPkt =
-                MakeChatPacket(static_cast<uint32_t>(i + 1), "C" + std::to_string(i), "msg_" + std::to_string(round));
-            clients[i].SendTo(chatPkt.data(), chatPkt.size(), port);
+            auto chatPkt = MakeChatPacket(static_cast<uint32_t>(i + 1), static_cast<uint32_t>(round + 1),
+                                          "C" + std::to_string(i), "msg_" + std::to_string(round));
+            EXPECT_TRUE(clients[i].SendTo(chatPkt.data(), chatPkt.size(), port));
         }
         RunServerFrames(nm, 5);
     }
 
     // Process remaining
     RunServerFrames(nm, 20);
+    nm.UnregisterHandler(MessageType::ChatMessage);
+    EXPECT_EQ(chatsReceived, kClients * kRounds);
 
     // Server should still be healthy
     EXPECT_EQ(static_cast<int>(nm.GetRole()), static_cast<int>(NetworkRole::Server));
@@ -815,9 +824,9 @@ TEST(MMOIntegration_FullStackStress)
     {
         for (int i = 0; i < connectedCount && i < kClients; ++i)
         {
-            auto chatPkt = MakeChatPacket(static_cast<uint32_t>(i + 1), "S" + std::to_string(i),
-                                          "stress_" + std::to_string(round));
-            clients[i].SendTo(chatPkt.data(), chatPkt.size(), port);
+            auto chatPkt = MakeChatPacket(static_cast<uint32_t>(i + 1), static_cast<uint32_t>(round + 1),
+                                          "S" + std::to_string(i), "stress_" + std::to_string(round));
+            EXPECT_TRUE(clients[i].SendTo(chatPkt.data(), chatPkt.size(), port));
 
             auto posPkt = MakePositionPacket(static_cast<uint32_t>(i + 1), static_cast<uint32_t>(i + 100),
                                              static_cast<float>(i), static_cast<float>(round), 0.0f);

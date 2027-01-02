@@ -17,6 +17,8 @@
 
 #if defined(_WIN32) && !defined(SPARK_NO_D3D12)
 
+#include "RHI210D3D11EngineFixture.h"
+#include "Graphics/RHI/D3D11/D3D11Device.h"
 #include "Graphics/RHI/D3D12/D3D12Device.h"
 #include "Graphics/RHI/RHITypes.h"
 
@@ -171,6 +173,144 @@ TEST(D3D12Fallback_UnsupportedEntryPointsFailExplicitly)
     if (!caps.variableRateShadingSupport)
         EXPECT_FALSE(caps.rayTracing.supportsVRS);
     device.Shutdown();
+}
+
+TEST(RHIAdapterOverride_WarpSelectsSoftwareAcrossD3D11AndD3D12)
+{
+    RHI210::ScopedEnvironmentVariable clearDriver(L"SPARK_D3D11_DRIVER", nullptr);
+    RHI210::ScopedEnvironmentVariable warpAdapter(L"SPARK_RHI_ADAPTER", L"warp");
+
+    {
+        RHI210::HiddenWindow window;
+        ASSERT_TRUE(window.Get() != nullptr);
+        GraphicsEngine engine;
+        ASSERT_TRUE(SUCCEEDED(engine.Initialize(window.Get())));
+        Microsoft::WRL::ComPtr<IDXGIDevice> dxgi;
+        Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter1;
+        DXGI_ADAPTER_DESC1 desc{};
+        ASSERT_TRUE(SUCCEEDED(engine.GetDevice()->QueryInterface(IID_PPV_ARGS(&dxgi))));
+        ASSERT_TRUE(SUCCEEDED(dxgi->GetAdapter(&adapter)));
+        ASSERT_TRUE(SUCCEEDED(adapter.As(&adapter1)));
+        ASSERT_TRUE(SUCCEEDED(adapter1->GetDesc1(&desc)));
+        EXPECT_TRUE((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
+                    (desc.VendorId == 0x1414 && desc.DeviceId == 0x8C));
+        engine.Shutdown();
+    }
+
+    {
+        Spark::RHI::D3D11::D3D11Device d3d11;
+        RHIDeviceDesc desc;
+        desc.preferredBackend = GraphicsBackend::D3D11;
+        desc.applicationName = "SparkTests_RHIAdapter_Warp_D3D11";
+        ASSERT_TRUE(d3d11.Initialize(desc));
+        EXPECT_TRUE(d3d11.GetCapabilities().isSoftwareDevice);
+        d3d11.Shutdown();
+    }
+
+    {
+        D3D12Device d3d12;
+        RHIDeviceDesc desc;
+        desc.preferredBackend = GraphicsBackend::D3D12;
+        desc.applicationName = "SparkTests_RHIAdapter_Warp_D3D12";
+        ASSERT_TRUE(d3d12.Initialize(desc));
+        EXPECT_TRUE(d3d12.GetCapabilities().isSoftwareDevice);
+        d3d12.Shutdown();
+    }
+}
+
+TEST(RHIAdapterOverride_MalformedAndUnknownIdsFailClosedWithoutFallback)
+{
+    RHI210::ScopedEnvironmentVariable clearDriver(L"SPARK_D3D11_DRIVER", nullptr);
+    const wchar_t* invalidOverrides[] = {L"bogus", L"-1:1234",    L"-ffff0001:164e", L"1002:",
+                                         L":13c0", L"10021:13c0", L"0000:0000"};
+    RHI210::HiddenWindow window;
+    ASSERT_TRUE(window.Get() != nullptr);
+
+    for (const wchar_t* bad : invalidOverrides)
+    {
+        RHI210::ScopedEnvironmentVariable overrideVar(L"SPARK_RHI_ADAPTER", bad);
+
+        GraphicsEngine engine;
+        EXPECT_TRUE(FAILED(engine.Initialize(window.Get())));
+        engine.Shutdown();
+
+        Spark::RHI::D3D11::D3D11Device d3d11;
+        RHIDeviceDesc d11Desc;
+        d11Desc.preferredBackend = GraphicsBackend::D3D11;
+        EXPECT_FALSE(d3d11.Initialize(d11Desc));
+
+        D3D12Device d3d12;
+        RHIDeviceDesc d12Desc;
+        d12Desc.preferredBackend = GraphicsBackend::D3D12;
+        EXPECT_FALSE(d3d12.Initialize(d12Desc));
+    }
+}
+
+TEST(RHIAdapterOverride_IgpuNeverSelectsDiscreteOrSoftware)
+{
+    RHI210::ScopedEnvironmentVariable clearDriver(L"SPARK_D3D11_DRIVER", nullptr);
+    RHI210::ScopedEnvironmentVariable igpuOverride(L"SPARK_RHI_ADAPTER", L"igpu");
+
+    {
+        RHI210::HiddenWindow window;
+        ASSERT_TRUE(window.Get() != nullptr);
+        GraphicsEngine engine;
+        const HRESULT hr = engine.Initialize(window.Get());
+        if (SUCCEEDED(hr))
+        {
+            D3D11_FEATURE_DATA_D3D11_OPTIONS2 options2{};
+            ASSERT_TRUE(SUCCEEDED(
+                engine.GetDevice()->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &options2, sizeof(options2))));
+            EXPECT_TRUE(options2.UnifiedMemoryArchitecture == TRUE);
+
+            Microsoft::WRL::ComPtr<IDXGIDevice> dxgi;
+            Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+            Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter1;
+            DXGI_ADAPTER_DESC1 desc{};
+            ASSERT_TRUE(SUCCEEDED(engine.GetDevice()->QueryInterface(IID_PPV_ARGS(&dxgi))));
+            ASSERT_TRUE(SUCCEEDED(dxgi->GetAdapter(&adapter)));
+            ASSERT_TRUE(SUCCEEDED(adapter.As(&adapter1)));
+            ASSERT_TRUE(SUCCEEDED(adapter1->GetDesc1(&desc)));
+            EXPECT_EQ(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE, 0u);
+        }
+        else
+        {
+            EXPECT_EQ(hr, DXGI_ERROR_NOT_FOUND);
+        }
+        engine.Shutdown();
+    }
+
+    {
+        Spark::RHI::D3D11::D3D11Device d3d11;
+        RHIDeviceDesc desc;
+        desc.preferredBackend = GraphicsBackend::D3D11;
+        if (d3d11.Initialize(desc))
+        {
+            EXPECT_FALSE(d3d11.GetCapabilities().isSoftwareDevice);
+            D3D11_FEATURE_DATA_D3D11_OPTIONS2 options2{};
+            ASSERT_TRUE(SUCCEEDED(d3d11.GetD3D11Device()->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &options2,
+                                                                              sizeof(options2))));
+            EXPECT_TRUE(options2.UnifiedMemoryArchitecture == TRUE);
+            d3d11.Shutdown();
+        }
+    }
+
+    {
+        D3D12Device d3d12;
+        RHIDeviceDesc desc;
+        desc.preferredBackend = GraphicsBackend::D3D12;
+        if (d3d12.Initialize(desc))
+        {
+            EXPECT_FALSE(d3d12.GetCapabilities().isSoftwareDevice);
+            D3D12_FEATURE_DATA_ARCHITECTURE arch{};
+            arch.NodeIndex = 0;
+            ASSERT_TRUE(SUCCEEDED(
+                d3d12.GetD3D12Device()->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &arch, sizeof(arch))));
+            EXPECT_TRUE(arch.UMA == TRUE);
+            d3d12.Shutdown();
+        }
+    }
 }
 
 #endif // _WIN32 && !SPARK_NO_D3D12

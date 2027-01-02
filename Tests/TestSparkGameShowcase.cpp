@@ -15,6 +15,7 @@
 #if !defined(_WIN32) && defined(SPARK_TEST_SPARK_GAME_MODULE_PATH)
 
 #include "Fixtures/ScopedUnboundedFileSize.h"
+#include "Core/EngineContext.h"
 #include "Core/EngineSdkConsole.h"
 #include "Core/EngineSdkStateValidation.h"
 #include "Core/ModuleManager.h"
@@ -63,6 +64,13 @@ namespace
             : m_world(world), m_eventBus(eventBus), m_scheduler(scheduler), m_saveSystem(saveSystem),
               m_localization(localization), m_weather(weather), m_timeOfDay(timeOfDay)
         {
+            m_sdkContext.SetWorld(world);
+            m_sdkContext.SetEventBus(eventBus);
+            m_sdkContext.SetCoroutineScheduler(scheduler);
+            m_sdkContext.SetSaveSystem(saveSystem);
+            m_sdkContext.SetLocalization(localization);
+            m_sdkContext.SetWeather(weather);
+            m_sdkContext.SetTimeOfDay(timeOfDay);
         }
 
         GraphicsEngine* GetGraphics() override { return nullptr; }
@@ -93,10 +101,17 @@ namespace
         // them, and they forward to this process's SimpleConsole and InvalidStateDetector.
         Spark::IConsole* GetConsole() override { return &m_console; }
         Spark::IStateValidation* GetStateValidation() override { return &m_stateValidation; }
+        Spark::IWeatherService* GetWeatherService() override { return m_sdkContext.GetWeatherService(); }
+        Spark::ISaveService* GetSaveService() override { return m_saveSystem; }
+        Spark::ITemplateSceneService* GetTemplateSceneService() override
+        {
+            return m_sdkContext.GetTemplateSceneService();
+        }
         uint32_t GetEngineVersion() const override { return SPARK_ENGINE_VERSION_PACKED; }
         uint32_t GetSDKVersion() const override { return SPARK_SDK_VERSION; }
 
       private:
+        EngineContext m_sdkContext;
         EngineSdkConsole m_console;
         EngineSdkStateValidation m_stateValidation;
         World* m_world;
@@ -346,6 +361,14 @@ TEST(SparkGameShowcase_CoroutineSequence)
     ASSERT_TRUE(showcase.manager.LoadModule(SPARK_TEST_SPARK_GAME_MODULE_PATH));
     showcase.manager.InitializeAll(&context);
     ASSERT_TRUE(showcase.manager.GetModule(MODULE_NAME) != nullptr);
+
+    // Unmapping the first game must leave both the host's component pools
+    // and the replacement's coroutine usable during a second swap.
+    for (int swap = 0; swap < 2; ++swap)
+    {
+        ASSERT_TRUE(showcase.manager.ReloadModule(MODULE_NAME, &context));
+        ASSERT_EQ(scheduler.ActiveCount(), size_t{1});
+    }
 
     // Scheduled on the host scheduler during load, but no step runs until it ticks.
     EXPECT_TRUE(scheduler.IsRunning(COROUTINE_NAME));

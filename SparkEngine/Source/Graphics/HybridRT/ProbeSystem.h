@@ -66,6 +66,10 @@ namespace Spark::Graphics
         ProbeSystem() = default;
         ~ProbeSystem();
 
+        /// Pure validation of a borrowed config. No allocation, safe on any thread.
+        static bool IsValidConfig(const ProbeGridConfig& config);
+        static constexpr uint32_t kMaxProbes = 1u << 20;
+
         bool Initialize(RHI::IRHIDevice* device, const ProbeGridConfig& config);
         void Shutdown();
 
@@ -73,7 +77,8 @@ namespace Spark::Graphics
         void UpdateGridOrigin(const DirectX::XMFLOAT3& cameraPos);
 
         /// @brief Dispatch probe update compute shader (traces rays from probes)
-        void UpdateProbes(RHI::IRHICommandList* cmd, const DirectX::XMFLOAT3& lightDir, float lightIntensity);
+        void UpdateProbes(RHI::IRHICommandList* cmd, const DirectX::XMFLOAT3& lightDir, float lightIntensity,
+                          RHI::IRHIBuffer* sdfPrimitives = nullptr, uint32_t primitiveCount = 0);
 
         /// @brief Dispatch probe interpolation for per-pixel GI
         void InterpolateProbes(RHI::IRHICommandList* cmd, RHI::IRHITexture* gbufferNormals,

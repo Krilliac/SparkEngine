@@ -12,10 +12,11 @@
         },
         {
           "fields": {
-            "castShadows": "true",
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
             "emissive": "0.000000",
-            "materialPath": "",
-            "meshPath": "__spark_primitive_ground__.obj",
+            "materialPath": "Assets/Materials/switchyard.json",
+            "meshPath": "Assets/Models/Switchyard/court.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -39,7 +40,7 @@
         {
           "fields": {
             "castShadows": "true",
-            "color": "1.000000,0.960000,0.840000",
+            "color": "1.000000,0.957000,0.843000",
             "intensity": "1.250000",
             "range": "10.000000",
             "shadowMapResolution": "1024",
@@ -58,8 +59,8 @@
       "components": [
         {
           "fields": {
-            "position": "0.000000,14.000000,-10.000000",
-            "rotation": "55.000000,0.000000,0.000000",
+            "position": "0.000000,18.675000,-9.850000",
+            "rotation": "65.200000,0.000000,0.000000",
             "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
@@ -67,7 +68,7 @@
         {
           "fields": {
             "farPlane": "1000.000000",
-            "fov": "60.000000",
+            "fov": "58.000000",
             "isMainCamera": "true",
             "nearPlane": "0.100000"
           },
@@ -83,17 +84,18 @@
         {
           "fields": {
             "position": "0.000000,0.000000,-4.000000",
-            "rotation": "0.000000,180.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
             "scale": "2.500000,2.500000,2.500000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/tactician.obj",
+            "meshPath": "Assets/Models/Switchyard/kite.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -109,17 +111,18 @@
         {
           "fields": {
             "position": "2.500000,0.000000,3.800000",
-            "rotation": "0.000000,0.000000,0.000000",
+            "rotation": "0.000000,-162.230000,0.000000",
             "scale": "2.400000,2.400000,2.400000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/hunter_drone.obj",
+            "meshPath": "Assets/Models/Switchyard/razor.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -142,10 +145,11 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/energy_cell.obj",
+            "meshPath": "Assets/Models/Switchyard/flux.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -168,10 +172,11 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/skirmish_wall.obj",
+            "meshPath": "Assets/Models/Switchyard/north.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -179,7 +184,7 @@
         }
       ],
       "id": 6,
-      "name": "North Wall",
+      "name": "Switchyard North Rail",
       "parent": -1
     },
     {
@@ -194,10 +199,11 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/skirmish_wall.obj",
+            "meshPath": "Assets/Models/Switchyard/west.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -205,7 +211,7 @@
         }
       ],
       "id": 7,
-      "name": "East Wall",
+      "name": "Switchyard East Rail",
       "parent": -1
     },
     {
@@ -220,10 +226,11 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/skirmish_wall.obj",
+            "meshPath": "Assets/Models/Switchyard/south.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -231,7 +238,7 @@
         }
       ],
       "id": 8,
-      "name": "South Wall",
+      "name": "Switchyard South Rail",
       "parent": -1
     },
     {
@@ -246,10 +253,11 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/skirmish_wall.obj",
+            "meshPath": "Assets/Models/Switchyard/west.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -257,25 +265,26 @@
         }
       ],
       "id": 9,
-      "name": "West Wall",
+      "name": "Switchyard West Rail",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "-4.800000,0.000000,-2.200000",
-            "rotation": "0.000000,160.000000,0.000000",
-            "scale": "2.000000,2.000000,2.000000"
+            "position": "-12.776000,0.000000,-1.200000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/tactician.obj",
+            "meshPath": "Assets/Models/Switchyard/express.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -283,25 +292,26 @@
         }
       ],
       "id": 10,
-      "name": "Tactician Left Wing",
+      "name": "Switchyard Local",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "4.300000,0.000000,-3.000000",
-            "rotation": "0.000000,200.000000,0.000000",
-            "scale": "2.100000,2.100000,2.100000"
+            "position": "12.776000,0.000000,2.200000",
+            "rotation": "0.000000,180.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/tactician.obj",
+            "meshPath": "Assets/Models/Switchyard/express.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -309,25 +319,26 @@
         }
       ],
       "id": 11,
-      "name": "Tactician Right Wing",
+      "name": "Switchyard Rapid",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "-5.200000,0.000000,4.200000",
-            "rotation": "0.000000,18.000000,0.000000",
-            "scale": "2.150000,2.150000,2.150000"
+            "position": "-10.570000,0.000000,11.360000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.080000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/hunter_drone.obj",
+            "meshPath": "Assets/Models/Switchyard/tower.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -335,25 +346,26 @@
         }
       ],
       "id": 12,
-      "name": "Hunter Drone Alpha",
+      "name": "Switchyard North West",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "0.000000,0.000000,6.200000",
-            "rotation": "0.000000,-8.000000,0.000000",
-            "scale": "2.500000,2.500000,2.500000"
+            "position": "10.570000,0.000000,11.360000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.100000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/hunter_drone.obj",
+            "meshPath": "Assets/Models/Switchyard/tower.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -361,25 +373,26 @@
         }
       ],
       "id": 13,
-      "name": "Hunter Drone Commander",
+      "name": "Switchyard North East",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "5.200000,0.000000,4.300000",
-            "rotation": "0.000000,-20.000000,0.000000",
-            "scale": "2.150000,2.150000,2.150000"
+            "position": "-10.570000,0.000000,-11.360000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.080000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/hunter_drone.obj",
+            "meshPath": "Assets/Models/Switchyard/tower.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -387,25 +400,26 @@
         }
       ],
       "id": 14,
-      "name": "Hunter Drone Beta",
+      "name": "Switchyard South West",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "-1.800000,0.000000,2.700000",
-            "rotation": "0.000000,12.000000,0.000000",
-            "scale": "1.800000,1.800000,1.800000"
+            "position": "10.570000,0.000000,-11.360000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.060000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/hunter_drone.obj",
+            "meshPath": "Assets/Models/Switchyard/tower.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -413,25 +427,26 @@
         }
       ],
       "id": 15,
-      "name": "Hunter Drone Raider",
+      "name": "Switchyard South East",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "-7.000000,0.100000,6.500000",
+            "position": "0.000000,0.000000,10.730000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "1.450000,1.450000,1.450000"
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.180000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/energy_cell.obj",
+            "meshPath": "Assets/Models/Switchyard/marquee.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -439,25 +454,26 @@
         }
       ],
       "id": 16,
-      "name": "West Energy Relay",
+      "name": "Switchyard 09",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "7.000000,0.100000,6.500000",
+            "position": "15.979000,0.000000,-4.300000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "1.450000,1.450000,1.450000"
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.180000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/energy_cell.obj",
+            "meshPath": "Assets/Models/Switchyard/express.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -465,7 +481,7 @@
         }
       ],
       "id": 17,
-      "name": "East Energy Relay",
+      "name": "Switchyard Freight",
       "parent": -1
     },
     {
@@ -474,16 +490,17 @@
           "fields": {
             "position": "-4.500000,0.000000,0.800000",
             "rotation": "0.000000,90.000000,0.000000",
-            "scale": "5.000000,1.400000,0.700000"
+            "scale": "4.200000,1.200000,0.840000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/skirmish_wall.obj",
+            "meshPath": "Assets/Models/Switchyard/baffle.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -491,7 +508,7 @@
         }
       ],
       "id": 18,
-      "name": "West Lane Cover",
+      "name": "Switchyard West Baffle",
       "parent": -1
     },
     {
@@ -500,16 +517,17 @@
           "fields": {
             "position": "4.500000,0.000000,-0.500000",
             "rotation": "0.000000,90.000000,0.000000",
-            "scale": "5.000000,1.400000,0.700000"
+            "scale": "4.200000,1.200000,0.840000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/skirmish_wall.obj",
+            "meshPath": "Assets/Models/Switchyard/baffle.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -517,25 +535,26 @@
         }
       ],
       "id": 19,
-      "name": "East Lane Cover",
+      "name": "Switchyard East Baffle",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "0.000000,0.000000,4.500000",
+            "position": "-1.200000,0.000000,6.000000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "4.000000,1.200000,0.700000"
+            "scale": "3.600000,1.200000,0.840000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/skirmish_wall.obj",
+            "meshPath": "Assets/Models/Switchyard/baffle.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -543,25 +562,26 @@
         }
       ],
       "id": 20,
-      "name": "North Objective Cover",
+      "name": "Switchyard North Baffle",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "0.000000,0.000000,-5.500000",
+            "position": "1.500000,0.000000,-6.400000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "4.000000,1.200000,0.700000"
+            "scale": "3.600000,1.200000,0.840000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/skirmish_wall.obj",
+            "meshPath": "Assets/Models/Switchyard/baffle.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -569,7 +589,7 @@
         }
       ],
       "id": 21,
-      "name": "South Objective Cover",
+      "name": "Switchyard South Baffle",
       "parent": -1
     },
     {
@@ -585,7 +605,7 @@
         {
           "fields": {
             "castShadows": "false",
-            "color": "0.200000,0.800000,1.000000",
+            "color": "0.328000,0.716000,0.930000",
             "intensity": "2.600000",
             "range": "8.000000",
             "shadowMapResolution": "512",
@@ -613,7 +633,7 @@
         {
           "fields": {
             "castShadows": "false",
-            "color": "1.000000,0.220000,0.600000",
+            "color": "0.984000,0.312000,0.552000",
             "intensity": "2.800000",
             "range": "9.000000",
             "shadowMapResolution": "512",
@@ -641,7 +661,7 @@
         {
           "fields": {
             "castShadows": "false",
-            "color": "0.600000,0.450000,1.000000",
+            "color": "0.528000,0.492000,0.972000",
             "intensity": "2.200000",
             "range": "7.000000",
             "shadowMapResolution": "512",

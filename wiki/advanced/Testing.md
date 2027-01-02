@@ -95,7 +95,7 @@ Additions to jobs that already exist:
 
 ## Network boundary tooling
 
-`SparkNetworkBoundaryStatic` runs `Tools/check_network_boundary.py` with a 30-second
+`SparkNetworkBoundaryStatic` runs `Tools/check_network_boundary.py` with a 120-second
 CTest timeout. Its C++ masker scans whole comment and literal tokens with a regex,
 preserving the original scanner's offsets, newlines, and behavior on malformed
 input. This is a performance change, not a change to the network policy or C++
@@ -224,7 +224,7 @@ All macros use `do { ... } while(0)` for safe use in if/else blocks. Failed asse
   a single environment-sensitive assertion so unrelated assertions remain
   strict.
 - Per-assertion `EXPECT_WARN_ONLY` waivers are held to the same rule. The
-  validator inventories every call site in `Tests/**/*.cpp` (comments and
+  validator inventories every call site in C++ sources under `Tests/` (comments and
   string literals are ignored) and attributes it to its enclosing `TEST` /
   `TEST_F` body (fixture tests are keyed `Fixture.Name`). Each (file, test)
   pair needs a schema-2 `assertionWaivers` entry with the exact number of
@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*745 test-bearing `.cpp`/`.mm` files, 8649 source-level test definitions*
+*862 test-bearing `.cpp`/`.mm` files, 11560 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1186,6 +1186,11 @@ extents; this does not change plane order or clip-space calculations.
 | `TestClientPrediction` | 12 |
 | `TestClothSimulation` | 7 |
 | `TestClusteredLightGPU` | 7 |
+| `TestCodexCritEngineFixes` | 10 |
+| `TestCodexCritRhiEditorFixes` | 7 |
+| `TestCodexDaybreakSecFixes` | 5 |
+| `TestCodexPipelineUpgrades` | 8 |
+| `TestCodexServicesUpgrades` | 12 |
 | `TestCollaborativeEditing` | 33 |
 | `TestCollisionAvoidance` | 8 |
 | `TestCollisionLayers` | 10 |
@@ -1284,7 +1289,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestENG200ScriptAudioAnimationReal` | 6 |
 | `TestENG200ScriptBindingsReal` | 10 |
 | `TestENG200ScriptFaultsReal` | 7 |
-| `TestENG200ScriptHotReloadReal` | 10 |
+| `TestENG200ScriptHotReloadReal` | 11 |
 | `TestENG200ScriptRuntimeReal` | 1 |
 | `TestENG200VisualScriptRuntimeReal` | 3 |
 | `TestENG220GPUSkinningD3D11Real` | 4 |
@@ -1297,17 +1302,17 @@ extents; this does not change plane order or clip-space calculations.
 | `TestEditorCommands` | 8 |
 | `TestEditorCookPackageReal` | 6 |
 | `TestEditorCrashHandlerFilterReal` | 13 |
-| `TestEditorDocumentReal` | 5 |
+| `TestEditorDocumentReal` | 32 |
 | `TestEditorDocumentTransition` | 7 |
 | `TestEditorGizmoTransformReal` | 6 |
 | `TestEditorLayoutManager` | 20 |
 | `TestEditorPanelsRealBackends` | 13 |
 | `TestEditorPreferences` | 14 |
-| `TestEditorProjectMaterializationReal` | 7 |
+| `TestEditorProjectMaterializationReal` | 8 |
 | `TestEditorRecovery` | 18 |
 | `TestEditorStateCompatibility` | 8 |
 | `TestEditorSubsystems` | 160 |
-| `TestEditorSubsystemsReal` | 26 |
+| `TestEditorSubsystemsReal` | 54 |
 | `TestEditorUndoHierarchyReal` | 9 |
 | `TestEditorUndoWorldMatrixReal` | 2 |
 | `TestEditorUntrustedProject` | 5 |
@@ -1357,6 +1362,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestFoliageSystem` | 10 |
 | `TestFontSystem` | 13 |
 | `TestFormationSystem` | 9 |
+| `TestFpsBreakwater` | 11 |
 | `TestFrameAllocator` | 8 |
 | `TestFreezeDetector` | 10 |
 | `TestFreezeSystem` | 5 |
@@ -1447,7 +1453,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestLockFreeRingAllocator` | 8 |
 | `TestLockFreeRingAllocatorReal` | 10 |
 | `TestLogger` | 20 |
-| `TestLoggerSinksReal` | 7 |
+| `TestLoggerSinksReal` | 9 |
 | `TestLootAndCrafting` | 11 |
 | `TestMMOAssetImport` | 16 |
 | `TestMMOAuthHardening` | 5 |
@@ -1459,10 +1465,10 @@ extents; this does not change plane order or clip-space calculations.
 | `TestMOD320MMOPersistenceReal` | 22 |
 | `TestMOD330ARPGDungeonReal` | 7 |
 | `TestMOD330ARPGWorldActors` | 4 |
-| `TestMOD340PlatformerCompletionReal` | 12 |
+| `TestMOD340PlatformerCompletionReal` | 17 |
 | `TestMOD340PlatformerProgressReal` | 2 |
 | `TestMOD350RPGNPCNavigationReal` | 6 |
-| `TestMOD350RPGQuestSliceReal` | 9 |
+| `TestMOD350RPGQuestSliceReal` | 10 |
 | `TestMOD360OpenWorldPersistenceReal` | 5 |
 | `TestMOD360OpenWorldTraversalReal` | 5 |
 | `TestMOD370RTSSaveReal` | 3 |
@@ -1471,8 +1477,8 @@ extents; this does not change plane order or clip-space calculations.
 | `TestMOD380VehiclePhysicsReal` | 5 |
 | `TestMOD390VisualScriptDiagnosticsReal` | 7 |
 | `TestMOD390VisualScriptGameplayReal` | 4 |
-| `TestMOD390VisualScriptGraphsReal` | 15 |
-| `TestMOD390VisualScriptHotReloadReal` | 4 |
+| `TestMOD390VisualScriptGraphsReal` | 16 |
+| `TestMOD390VisualScriptHotReloadReal` | 5 |
 | `TestMSanCanary` | 2 |
 | `TestMacOSPlatform` | 6 |
 | `TestMain` | 1 |
@@ -1493,6 +1499,8 @@ extents; this does not change plane order or clip-space calculations.
 | `TestMeshShaderPipeline` | 9 |
 | `TestMetalRayTracing` | 16 |
 | `TestMetalRayTracingLive` | 10 |
+| `TestMmoLumenreach` | 12 |
+| `TestMmoShardhaven` | 5 |
 | `TestModSystem` | 9 |
 | `TestModuleABI` | 39 |
 | `TestModuleABIDiagnostics` | 6 |
@@ -1523,7 +1531,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestNetworkInterpolation` | 12 |
 | `TestNetworkMMOIntegration` | 11 |
 | `TestNetworkManagerEdgeCases` | 37 |
-| `TestNetworkManagerIntegration` | 39 |
+| `TestNetworkManagerIntegration` | 40 |
 | `TestNetworkManagerOrchestration` | 27 |
 | `TestNetworkManagerReal` | 24 |
 | `TestNetworkReplicationIntegration` | 13 |
@@ -1545,6 +1553,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestOnlineServices` | 26 |
 | `TestOnlineServicesLocalStack` | 6 |
 | `TestOpaqueHandle` | 7 |
+| `TestOpenWorldHighmere` | 6 |
 | `TestOpenWorldModule` | 61 |
 | `TestPLT210AngelScriptVector3Real` | 2 |
 | `TestPLT210ProcessPosixReal` | 7 |
@@ -1566,7 +1575,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestPhysicsSystem` | 29 |
 | `TestPhysicsTeardownGuard` | 7 |
 | `TestPlaneObjectFallbackReal` | 2 |
-| `TestPlatformInput` | 11 |
+| `TestPlatformInput` | 12 |
 | `TestPlayModeManager` | 34 |
 | `TestPluginABI` | 17 |
 | `TestPortalCulling` | 14 |
@@ -1586,7 +1595,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestProximityTriggerSystem` | 4 |
 | `TestQuaternionStubsReal` | 14 |
 | `TestQuestSystem` | 11 |
-| `TestRHI210D3D11DeferredResolveReal` | 3 |
+| `TestRHI210D3D11DeferredResolveReal` | 4 |
 | `TestRHI210D3D11DeviceLossReal` | 5 |
 | `TestRHI210D3D11FrameGoldenReal` | 5 |
 | `TestRHI210D3D11GoldenReal` | 4 |
@@ -1597,9 +1606,9 @@ extents; this does not change plane order or clip-space calculations.
 | `TestRHI210D3D11WorldGoldenReal` | 2 |
 | `TestRHI210MatrixContracts` | 3 |
 | `TestRHI210TextureDecode` | 3 |
-| `TestRHI225D3D12FallbackReal` | 3 |
+| `TestRHI225D3D12FallbackReal` | 6 |
 | `TestRHI225D3D12ParityReal` | 12 |
-| `TestRHI225D3D12ValidationReal` | 5 |
+| `TestRHI225D3D12ValidationReal` | 6 |
 | `TestRHI230VulkanGoldenReal` | 4 |
 | `TestRHI230VulkanValidationReal` | 18 |
 | `TestRHI240LinuxForwardPassReal` | 4 |
@@ -1612,7 +1621,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestRTHandleSystem` | 15 |
 | `TestRandomEngine` | 11 |
 | `TestRecastIntegration` | 6 |
-| `TestReflectedScene` | 17 |
+| `TestReflectedScene` | 23 |
 | `TestReflectedSceneCompatibility` | 3 |
 | `TestReflectedSceneEmissiveHierarchy` | 6 |
 | `TestReflection` | 18 |
@@ -1630,11 +1639,14 @@ extents; this does not change plane order or clip-space calculations.
 | `TestResult` | 8 |
 | `TestRingBuffer` | 14 |
 | `TestRingBufferReal` | 7 |
+| `TestRpgCiderwake` | 6 |
+| `TestRpgOakhollow` | 7 |
 | `TestRunnerSemanticsReal` | 17 |
 | `TestRuntimePackage` | 2 |
 | `TestRuntimePackageContentRoots` | 4 |
 | `TestRuntimePrefab` | 20 |
 | `TestSAVE230NewerFormatSlotReal` | 2 |
+| `TestSDK12ServicesReal` | 8 |
 | `TestSDK240ModuleDiagnostics` | 3 |
 | `TestSDKGameTypes` | 1 |
 | `TestSEC100ChatAuditLogReal` | 3 |
@@ -1656,7 +1668,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestSceneConfigDatabaseReal` | 9 |
 | `TestSceneGraph2D` | 14 |
 | `TestSceneManager` | 21 |
-| `TestSceneManagerReflectedReal` | 10 |
+| `TestSceneManagerReflectedReal` | 11 |
 | `TestSceneManagerUnicodeReal` | 1 |
 | `TestSceneRoundtrip` | 8 |
 | `TestSceneSaveConfinedReal` | 5 |
@@ -1704,6 +1716,8 @@ extents; this does not change plane order or clip-space calculations.
 | `TestShaderVariantSystem` | 21 |
 | `TestShadowAtlas` | 7 |
 | `TestShadowPassReal` | 11 |
+| `TestSharedRuntimeRegistry` | 0 |
+| `TestShowcaseMeridian` | 11 |
 | `TestSkyAtmosphere` | 5 |
 | `TestSoftwareRendering` | 5 |
 | `TestSparkBuildConfig` | 9 |
@@ -1737,6 +1751,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestStringUtilsReal` | 9 |
 | `TestSubTickInput` | 5 |
 | `TestSubsystemConsoleCommands` | 14 |
+| `TestSwarmEngineAndGames` | 30 |
 | `TestSystemManagerIntegration` | 11 |
 | `TestTF120HandoffReservation` | 3 |
 | `TestTF120Migration` | 6 |
@@ -1768,8 +1783,8 @@ extents; this does not change plane order or clip-space calculations.
 | `TestTelemetry` | 16 |
 | `TestTelemetryPhaseFF` | 7 |
 | `TestTelemetrySpool` | 11 |
-| `TestTemplateRuntimeReal` | 7 |
-| `TestTemplatesCompile` | 43 |
+| `TestTemplateRuntimeReal` | 8 |
+| `TestTemplatesCompile` | 44 |
 | `TestTemporalEffects` | 11 |
 | `TestTerrainRenderer` | 5 |
 | `TestTextureCompressor` | 12 |
@@ -1777,12 +1792,14 @@ extents; this does not change plane order or clip-space calculations.
 | `TestTextureStexBoundsReal` | 11 |
 | `TestTextureZombiePool` | 6 |
 | `TestThirdPartyIntegration` | 27 |
+| `TestThirdPersonMistral` | 4 |
 | `TestThreadDebugger` | 22 |
 | `TestThreadSafeQueue` | 10 |
 | `TestTimeOfDaySystem` | 18 |
 | `TestTimerManager` | 11 |
-| `TestTimerManagerReal` | 8 |
+| `TestTimerManagerReal` | 19 |
 | `TestTimerReal` | 6 |
+| `TestTopDownSwitchyard` | 8 |
 | `TestTransientBufferAllocator` | 10 |
 | `TestTransientBufferAllocatorPhaseX` | 14 |
 | `TestTutorialSystem` | 22 |
@@ -1813,6 +1830,106 @@ extents; this does not change plane order or clip-space calculations.
 | `TestVulkanLavapipe` | 5 |
 | `TestWARPRendering` | 4 |
 | `TestWaterRenderer` | 6 |
+| `TestWave10BlenderActionWorlds` | 52 |
+| `TestWave10BlenderFantasyWorlds` | 43 |
+| `TestWave10EditorDesignAndAuthoring` | 69 |
+| `TestWave10GameplayCameraAudioScripting` | 89 |
+| `TestWave10ProceduralAssetsAndTemplates` | 31 |
+| `TestWave10RenderingAndShaders` | 49 |
+| `TestWave11BlenderActionLandmarks` | 74 |
+| `TestWave11BlenderFantasyLandmarks` | 72 |
+| `TestWave11EditorWorkspaceAndMaterialUX` | 81 |
+| `TestWave11PbrAudioAndTemplates` | 61 |
+| `TestWave11PhysicsAiAnimSaveNetcode` | 110 |
+| `TestWave11PostProcessLightingAndShaders` | 81 |
+| `TestWave12BlenderActionPolish` | 61 |
+| `TestWave12BlenderFantasyPolish` | 48 |
+| `TestWave12EditorAndUiPolish` | 83 |
+| `TestWave12GraphicsAndRhiPolish` | 86 |
+| `TestWave12PhysicsAiAnimNetPolish` | 114 |
+| `TestWave12TemplatesAndMedia` | 55 |
+| `TestWave13EditorTools` | 19 |
+| `TestWave13Lighting` | 21 |
+| `TestWave13PhysicsLifetime` | 4 |
+| `TestWave13Systems` | 23 |
+| `TestWave14Launcher` | 9 |
+| `TestWave14Platformer` | 5 |
+| `TestWave14PortableOBJ` | 6 |
+| `TestWave14RtsBattlefield` | 3 |
+| `TestWave14Streaming` | 8 |
+| `TestWave15Arena` | 4 |
+| `TestWave15FpsHud` | 6 |
+| `TestWave15Project` | 7 |
+| `TestWave15SceneShading` | 2 |
+| `TestWave16Sunreach` | 4 |
+| `TestWave17Ashveil` | 8 |
+| `TestWave17Mmofps` | 5 |
+| `TestWave18Copperline` | 10 |
+| `TestWave18FpsViews` | 5 |
+| `TestWave19Breakwater` | 4 |
+| `TestWave19Editor` | 7 |
+| `TestWave19Mistral` | 6 |
+| `TestWave20Launcher` | 10 |
+| `TestWave20Platformer` | 6 |
+| `TestWave20Switchyard` | 5 |
+| `TestWave21Ciderwake` | 6 |
+| `TestWave21Editor` | 11 |
+| `TestWave21Plaza` | 6 |
+| `TestWave22Cinematic` | 9 |
+| `TestWave23FlightAudio` | 4 |
+| `TestWave2AnimAiSubsystems` | 17 |
+| `TestWave2EditorAndLauncher` | 21 |
+| `TestWave2GamesAndMMO` | 16 |
+| `TestWave2GraphicsAndShaders` | 22 |
+| `TestWave2NetSaveReplay` | 14 |
+| `TestWave2PhysicsUtilsConsole` | 22 |
+| `TestWave2RhiBackends` | 21 |
+| `TestWave2ScriptStreamPak` | 14 |
+| `TestWave2SdkAndPackager` | 7 |
+| `TestWave2TemplatesUpgrades` | 15 |
+| `TestWave2ToolchainAndServices` | 14 |
+| `TestWave3AssetCookingAndSpirv` | 24 |
+| `TestWave3GamesAndEditorPolish` | 28 |
+| `TestWave3GraphicsShaderPolish` | 25 |
+| `TestWave3NavMeshAndHlod` | 23 |
+| `TestWave3NetCoreMediums` | 27 |
+| `TestWave3PublicSdkSceneService` | 19 |
+| `TestWave4GameplayModLocalization` | 27 |
+| `TestWave4PhysicsEcsTransforms` | 17 |
+| `TestWave4PublicSdkTemplatesA` | 19 |
+| `TestWave4PublicSdkTemplatesB` | 19 |
+| `TestWave4RhiDeferredAndVulkan` | 23 |
+| `TestWave4ZeroUiLiteralsAndTools` | 10 |
+| `TestWave5CoreDaemonReplayEcs` | 20 |
+| `TestWave5DirectXRhiAndMesh` | 17 |
+| `TestWave5MmoAndWin32Hardening` | 15 |
+| `TestWave5PublicSdkPlatformer` | 20 |
+| `TestWave5PublicSdkRts` | 15 |
+| `TestWave5VulkanMetalRhi` | 25 |
+| `TestWave6Mmo3dShowcases` | 16 |
+| `TestWave6PublicSdkArpg` | 17 |
+| `TestWave6PublicSdkOpenWorld` | 21 |
+| `TestWave6PublicSdkRacing` | 22 |
+| `TestWave6PublicSdkRpg` | 21 |
+| `TestWave6Sdk16VisualScriptAndSparkGame` | 48 |
+| `TestWave7EngineHardening` | 14 |
+| `TestWave7PublicSdkMmo` | 19 |
+| `TestWave7PublicSdkMmofpsGameplay` | 20 |
+| `TestWave7PublicSdkMmofpsNetData` | 20 |
+| `TestWave7PublicSdkMmofpsWorldUi` | 18 |
+| `TestWave7Sdk17HostBridges` | 39 |
+| `TestWave8EditorWorkflow` | 25 |
+| `TestWave8HotpathPerf` | 21 |
+| `TestWave8NetworkingStress` | 37 |
+| `TestWave8RhiHybridParity` | 28 |
+| `TestWave8RuntimeLifecycle` | 25 |
+| `TestWave8WorldRendering` | 28 |
+| `TestWave9AiStreamingWorld` | 37 |
+| `TestWave9AssetDaemonLauncher` | 35 |
+| `TestWave9PersistenceReplay` | 29 |
+| `TestWave9PhysicsAnimation` | 26 |
+| `TestWave9RhiRenderGraph` | 36 |
+| `TestWave9ShippedGamesPolish` | 26 |
 | `TestWeaponMechanicsReal` | 22 |
 | `TestWeaponSystem` | 18 |
 | `TestWeatherSystem` | 8 |
@@ -1845,7 +1962,7 @@ extents; this does not change plane order or clip-space calculations.
 | `Test_persistence_AsyncDatabasePool` | 4 |
 | `Test_persistence_ModSystem` | 6 |
 | `Test_persistence_ReplaySystem` | 3 |
-| `Test_persistence_SaveSystem` | 43 |
+| `Test_persistence_SaveSystem` | 44 |
 | `Test_scripting_hardening` | 8 |
 | `Test_tests_ecsystemordering_real` | 6 |
 | `Test_tests_enginecontext_real` | 2 |

@@ -1,0 +1,15 @@
+# Skyrail Express | solid faceted diffuse palette
+
+newmtl Sr_signal
+Kd 0.9843137 0.0823529 0.3215686
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_white
+Kd 1 0.9921569 0.9411765
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

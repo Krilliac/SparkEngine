@@ -11,12 +11,21 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
 namespace SparkEditor
 {
+
+    /// Pure allocation-free bounds sanitation, safe on every thread.
+    inline float ClampDesignerBound(float value)
+    {
+        return std::isfinite(value) ? std::max(0.0f, value) : 0.0f;
+    }
 
     /// @brief UI widget types available in the WYSIWYG editor
     enum class DesignerWidgetType : uint8_t
@@ -110,6 +119,56 @@ namespace SparkEditor
         bool isActive = false;
     };
 
+    /// Borrows an immutable screen. Mark each visited path once so deep layouts stay linear.
+    inline bool ValidateDesignerHierarchy(const DesignerScreen& screen)
+    {
+        if (screen.widgets.empty() || screen.widgets.front().parentId != 0)
+        {
+            return false;
+        }
+        enum class Visit : uint8_t
+        {
+            New,
+            Visiting,
+            Attached
+        };
+        struct Node
+        {
+            uint32_t parent;
+            Visit state = Visit::New;
+        };
+        std::unordered_map<uint32_t, Node> nodes;
+        nodes.reserve(screen.widgets.size());
+        for (const auto& widget : screen.widgets)
+        {
+            if (widget.widgetId == 0 || !nodes.emplace(widget.widgetId, Node{widget.parentId}).second)
+            {
+                return false;
+            }
+        }
+        nodes.at(screen.widgets.front().widgetId).state = Visit::Attached;
+        for (const auto& widget : screen.widgets)
+        {
+            auto cursor = nodes.find(widget.widgetId);
+            while (cursor != nodes.end() && cursor->second.state == Visit::New)
+            {
+                cursor->second.state = Visit::Visiting;
+                cursor = nodes.find(cursor->second.parent);
+            }
+            if (cursor == nodes.end() || cursor->second.state == Visit::Visiting)
+            {
+                return false;
+            }
+            cursor = nodes.find(widget.widgetId);
+            while (cursor->second.state == Visit::Visiting)
+            {
+                cursor->second.state = Visit::Attached;
+                cursor = nodes.find(cursor->second.parent);
+            }
+        }
+        return true;
+    }
+
     /**
      * @brief WYSIWYG UI design system for visual interface authoring
      *
@@ -137,6 +196,10 @@ namespace SparkEditor
         bool RemoveWidget(uint32_t screenId, uint32_t widgetId);
         bool SetWidgetPosition(uint32_t screenId, uint32_t widgetId, float x, float y);
         bool SetWidgetSize(uint32_t screenId, uint32_t widgetId, float w, float h);
+        /// Borrowed IDs, no ownership transfer. Editor-thread operation, refuses cycles without mutation.
+        bool SetWidgetParent(uint32_t screenId, uint32_t widgetId, uint32_t parentId);
+        /// Read-only validation of a borrowed screen, safe on any thread when the screen is not mutated.
+        static bool ValidateHierarchy(const DesignerScreen& screen) { return ValidateDesignerHierarchy(screen); }
         bool SetWidgetText(uint32_t screenId, uint32_t widgetId, const std::string& text);
         bool SetWidgetAnchor(uint32_t screenId, uint32_t widgetId, DesignerAnchorPreset anchor);
         bool BindWidget(uint32_t screenId, uint32_t widgetId, const std::string& binding);

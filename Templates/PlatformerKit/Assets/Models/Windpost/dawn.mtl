@@ -1,0 +1,302 @@
+# Windpost Reach | solid faceted diffuse palette
+
+newmtl Wp_back
+Kd 0.4392157 0.5843137 0.6862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_cream
+Kd 1 0.9529412 0.8039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn00
+Kd 0.9882353 0.6588235 0.5019608
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn01
+Kd 0.972549 0.6352941 0.4941176
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn02
+Kd 0.9568627 0.6117647 0.4901961
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn03
+Kd 0.9372549 0.5843137 0.4862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn04
+Kd 0.9215686 0.5607843 0.4784314
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn05
+Kd 0.9019608 0.5647059 0.4901961
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn06
+Kd 0.8784314 0.5647059 0.5019608
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn07
+Kd 0.8588235 0.5686275 0.5137255
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn08
+Kd 0.8392157 0.5686275 0.5254902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn09
+Kd 0.8156863 0.572549 0.5372549
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn10
+Kd 0.7960784 0.5764706 0.5490196
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn11
+Kd 0.7764706 0.5764706 0.5607843
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn12
+Kd 0.7529412 0.5803922 0.572549
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn13
+Kd 0.7333333 0.5843137 0.5843137
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn14
+Kd 0.7137255 0.5843137 0.5960784
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn15
+Kd 0.6901961 0.5882353 0.6078431
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn16
+Kd 0.6705882 0.5882353 0.6196078
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn17
+Kd 0.6509804 0.5921569 0.6313725
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn18
+Kd 0.627451 0.5960784 0.6431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn19
+Kd 0.6078431 0.5960784 0.654902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn20
+Kd 0.5882353 0.6 0.6705882
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn21
+Kd 0.5686275 0.6 0.6823529
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn22
+Kd 0.545098 0.6039216 0.6941176
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn23
+Kd 0.5254902 0.6078431 0.7058824
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn24
+Kd 0.5058824 0.6078431 0.7176471
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn25
+Kd 0.4823529 0.6117647 0.7294118
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn26
+Kd 0.4627451 0.6117647 0.7411765
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn27
+Kd 0.4431373 0.6156863 0.7529412
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn28
+Kd 0.4196078 0.6196078 0.7647059
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn29
+Kd 0.4 0.6196078 0.7764706
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn30
+Kd 0.3803922 0.6235294 0.7882353
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn31
+Kd 0.3568627 0.627451 0.8
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn32
+Kd 0.3372549 0.627451 0.8117647
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn33
+Kd 0.3176471 0.6313725 0.8235294
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn34
+Kd 0.2941176 0.6313725 0.8352941
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dawn35
+Kd 0.2745098 0.6352941 0.8470588
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dusk
+Kd 0.4117647 0.3372549 0.4627451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_glacier
+Kd 0.5921569 0.7803922 0.8039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_mid
+Kd 0.3176471 0.427451 0.5764706
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_pale
+Kd 1 0.9098039 0.7019608
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_sun
+Kd 1 0.9647059 0.3803922
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

@@ -156,6 +156,13 @@ namespace Spark::AI
 
     void GroupAISystem::ReportThreat(uint32_t groupID, const ThreatInfo& threat)
     {
+        const auto& position = threat.lastKnownPosition;
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
+            !std::isfinite(threat.threatLevel))
+        {
+            return;
+        }
+        const float severity = std::clamp(threat.threatLevel, 0.f, 1.f);
         auto it = m_groups.find(groupID);
         if (it == m_groups.end())
         {
@@ -171,18 +178,19 @@ namespace Spark::AI
             {
                 existing.lastKnownPosition = threat.lastKnownPosition;
                 existing.lastSeenTime = m_gameTime;
-                existing.threatLevel = std::max(existing.threatLevel, threat.threatLevel);
+                existing.threatLevel = std::max(existing.threatLevel, severity);
                 return;
             }
         }
 
         // Add new threat with current game time
         ThreatInfo newThreat = threat;
+        newThreat.threatLevel = severity;
         newThreat.lastSeenTime = m_gameTime;
         threats.push_back(newThreat);
 
         SPARK_LOG_INFO(Spark::LogCategory::AI, "GroupAI: group %u detected new threat entity %u (level=%.2f)", groupID,
-                       threat.entityID, threat.threatLevel);
+                       threat.entityID, severity);
     }
 
     // =========================================================================
@@ -205,20 +213,38 @@ namespace Spark::AI
 
     void GroupAISystem::Update(float deltaTime)
     {
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(deltaTime) || deltaTime < 0.0f)
         {
             return;
         }
 
-        m_gameTime += deltaTime;
+        // Keep sub-frame precision for the 15-second memory even after long sessions.
+        // Rebase observations and the clock together. A gap longer than the entire memory
+        // invalidates every old entry without ever adding two enormous deltas.
+        const bool expired = deltaTime > kThreatDecayTime;
+        const float origin = m_gameTime >= 4096.f ? m_gameTime : 0.f;
+        m_gameTime = expired ? 0.f : (m_gameTime - origin) + deltaTime;
 
         for (auto& [groupID, group] : m_groups)
         {
             // --- Decay old threats ---
             auto& threats = group.knownThreats;
-            threats.erase(std::remove_if(threats.begin(), threats.end(), [this](const ThreatInfo& t)
-                                         { return (m_gameTime - t.lastSeenTime) > kThreatDecayTime; }),
-                          threats.end());
+            if (expired)
+            {
+                threats.clear();
+            }
+            else
+            {
+                if (origin != 0.f)
+                {
+                    for (auto& threat : threats)
+                    {
+                        threat.lastSeenTime -= origin;
+                    }
+                }
+                std::erase_if(threats,
+                              [this](const ThreatInfo& t) { return m_gameTime - t.lastSeenTime > kThreatDecayTime; });
+            }
 
             // --- Update alert level ---
             if (threats.empty())

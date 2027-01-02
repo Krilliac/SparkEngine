@@ -27,9 +27,11 @@ namespace Spark::Graphics::PostProcessShadersWin
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             float3 scene = sceneTexture.Sample(linearSampler, uv).rgb;
             float2 center = float2(params1.z, params1.w);
-            float2 dist = (uv - center) * float2(params1.x / params1.y, 1.0);
+            float2 dist = (uv - center) * float2(params1.x / max(params1.y, 1.0), 1.0);
             float d = length(dist);
-            float vignette = smoothstep(params0.y, params0.y - params0.x, d * (2.0 - params0.z));
+            float radius = max(params0.w, 0.001);
+            float vignette = 1.0 - saturate(params0.x) * smoothstep(radius - max(params0.y, 0.001),
+                                                                   radius, d * (2.0 - params0.z));
             float3 vigColor = float3(params2.x, params2.y, params2.z);
             float3 result = lerp(vigColor, scene, vignette);
             return float4(result, 1);
@@ -50,7 +52,7 @@ namespace Spark::Graphics::PostProcessShadersWin
             float2 center = float2(0.5, 0.5);
             float2 dir = uv - center;
             float dist = length(dir);
-            float falloff = pow(dist, params0.y) * params0.x * 0.01;
+            float falloff = pow(max(dist, 1e-6), params0.y) * params0.x * 0.01;
             float2 rUV = uv + dir * falloff * params0.z;
             float2 gUV = uv + dir * falloff * params0.w;
             float2 bUV = uv + dir * falloff * params1.z;
@@ -78,7 +80,7 @@ namespace Spark::Graphics::PostProcessShadersWin
         }
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             float3 scene = sceneTexture.Sample(linearSampler, uv).rgb;
-            float2 grainUV = uv * float2(params1.x, params1.y) / params0.y;
+            float2 grainUV = uv * float2(params1.x, params1.y) / max(params0.y, 0.001);
             float t = params1.z * params0.z;
             float grain = hash(grainUV + t) * 2.0 - 1.0;
             float lum = dot(scene, float3(0.299, 0.587, 0.114));
@@ -109,7 +111,7 @@ namespace Spark::Graphics::PostProcessShadersWin
             float2 coord = (uv - center) * 2.0;
             float r2 = dot(coord, coord);
             float distortion = 1.0 + params0.x * r2 + params1.z * r2 * r2;
-            float2 distortedUV = center + coord * distortion * 0.5 / params0.y;
+            float2 distortedUV = center + coord * distortion * 0.5 / max(params0.y, 0.001);
             if (any(distortedUV < 0) || any(distortedUV > 1))
                 return float4(0, 0, 0, 1);
             return sceneTexture.Sample(linearSampler, distortedUV);
@@ -129,7 +131,7 @@ namespace Spark::Graphics::PostProcessShadersWin
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             float3 scene = sceneTexture.Sample(linearSampler, uv).rgb;
             float2 lightPos = float2(params0.x, params0.y);
-            float2 deltaTexCoord = (uv - lightPos) * params0.z / params2.x;
+            float2 deltaTexCoord = (uv - lightPos) * params0.z / max(params2.x, 1.0);
             float2 texCoord = uv;
             float illuminationDecay = 1.0;
             float3 godRays = float3(0, 0, 0);
@@ -171,11 +173,11 @@ namespace Spark::Graphics::PostProcessShadersWin
                 w *= 1.0 - smoothstep(0.0, 0.75, d);
                 flare += s * w;
             }
-            float2 haloVec = normalize(float2(0.5, 0.5) - uv) * params1.z;
+            float2 haloVec = (float2(0.5, 0.5) - uv) * (params1.z / max(length(0.5 - uv), 1e-6));
             float2 haloUV = uv + haloVec;
             float haloD = length(haloUV - float2(0.5, 0.5));
-            float haloW = smoothstep(params1.z - params1.w, params1.z, haloD) *
-                          (1.0 - smoothstep(params1.z, params1.z + params1.w, haloD));
+            float haloW = smoothstep(params1.z - max(params1.w, 1e-4), params1.z, haloD) *
+                          (1.0 - smoothstep(params1.z, params1.z + max(params1.w, 1e-4), haloD));
             float3 haloSample = sceneTexture.Sample(linearSampler, haloUV).rgb;
             float haloLum = dot(haloSample, float3(0.299, 0.587, 0.114));
             flare += haloSample * haloW * max(0, haloLum - params0.x);

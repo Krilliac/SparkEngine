@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "Console/TFConsoleCommands.h"
 #include "Core/TFTypes.h"
 #include "Net/TFClientNet.h"
 
@@ -56,7 +57,7 @@ namespace Terrafront
         /// tf_place_faction, tf_flux_floor, tf_damage_vehicles. Handlers keep
         /// `ctx` by pointer, so they must be unregistered with the rest of the
         /// module's commands.
-        void RegisterConsoleCommandsHarness(TFGameContext& ctx);
+        void RegisterConsoleCommandsHarness(TFConsoleCommands& console, TFGameContext& ctx);
 
     } // namespace CommandDetail
 } // namespace Terrafront

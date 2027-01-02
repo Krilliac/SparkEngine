@@ -73,7 +73,7 @@ namespace SparkBuild::ArchiveExtraction
      * partial or reinterpreted extraction even when the extractor reported success.
      */
     [[nodiscard]] bool VerifyStagedMembers(const std::filesystem::path& staging, const std::vector<std::string>& names,
-                                           std::string& error);
+                                           std::string& error, MemberSyntax syntax = MemberSyntax::Zip);
 
     /**
      * @brief Walk a staged tree and prove it is self-contained.
@@ -84,7 +84,8 @@ namespace SparkBuild::ArchiveExtraction
      * then descend by plain names (no later '..'), so it can never leave the
      * tree and re-enter through the staging directory's own name. Its fully
      * resolved target must also stay inside @p staging. Dangling or looping
-     * links, special files and an empty tree are rejected.
+     * links, special files, hard-linked regular files (link count > 1),
+     * and an empty tree are rejected.
      */
     [[nodiscard]] bool ValidateStagedTree(const std::filesystem::path& staging, std::string& error);
 

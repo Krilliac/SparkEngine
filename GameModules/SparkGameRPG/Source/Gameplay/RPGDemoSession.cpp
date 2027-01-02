@@ -7,9 +7,11 @@
 
 #include "Character/RPGCharacterSystem.h"
 #include "Combat/RPGCombatSystem.h"
-#include "Engine/Gameplay/QuestSystem.h"
 #include "NPC/RPGNPCSystem.h"
 #include "World/RPGWorldSetup.h"
+
+#include "Enums/RPGEnums.h"
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <cmath>
@@ -30,6 +32,11 @@ namespace RPG
 
         /// Base damage of the mana-free weapon strike used when the primary ability is unaffordable.
         constexpr float kWeaponStrikeBaseDamage = 12.0f;
+
+        float EnemyMaximumHealth(const EncounterEntry& enemy)
+        {
+            return 35.0f + static_cast<float>(enemy.maxLevel) * 10.0f;
+        }
 
         const char* GetClassName(CharacterClass characterClass)
         {
@@ -71,7 +78,7 @@ namespace RPG
             std::string activeEnemyName;
             RPGInventoryData inventory;
             std::array<EquipmentBonus, static_cast<size_t>(ItemSlot::Count)> equipment{};
-            std::vector<Spark::Gameplay::QuestProgressSnapshot> quests;
+            std::vector<Spark::NativeQuestProgress> quests;
             NPCSystemSnapshot npcs;
         };
 
@@ -88,7 +95,9 @@ namespace RPG
                                   const RPGNPCSystem* npcSystem, const RPGWorldSetup* world, RPGDemoSnapshot& result)
         {
             if (!inventorySystem || !npcSystem || !world)
+            {
                 return false;
+            }
 
             std::istringstream snapshot(serializedState);
             std::string magic;
@@ -116,7 +125,9 @@ namespace RPG
                 result.inventory.maxSlots < 1 || result.inventory.maxSlots > 256 ||
                 !std::isfinite(result.inventory.maxWeight) || result.inventory.maxWeight <= 0.0f ||
                 result.inventory.currency < 0 || slotCount > static_cast<size_t>(result.inventory.maxSlots))
+            {
                 return false;
+            }
 
             result.characterClass = static_cast<CharacterClass>(characterClass);
             result.inventory.slots.reserve(slotCount);
@@ -124,18 +135,26 @@ namespace RPG
             {
                 RPGItemStack item;
                 if (!(snapshot >> item.itemDefId >> item.count) || item.itemDefId == 0 || item.count <= 0)
+                {
                     return false;
+                }
                 const RPGItemDef* definition = inventorySystem->GetItem(item.itemDefId);
                 if (!definition || item.count > definition->maxStackSize)
+                {
                     return false;
+                }
                 result.inventory.slots.push_back(item);
             }
             if (inventorySystem->GetTotalWeight(result.inventory) > result.inventory.maxWeight + 0.001f)
+            {
                 return false;
+            }
 
             size_t equipmentCount = 0;
             if (!(snapshot >> equipmentCount) || equipmentCount != result.equipment.size())
+            {
                 return false;
+            }
             for (size_t index = 0; index < equipmentCount; ++index)
             {
                 EquipmentBonus& equipment = result.equipment[index];
@@ -144,39 +163,51 @@ namespace RPG
                       equipment.statBonus.intelligence >> equipment.statBonus.wisdom >>
                       equipment.statBonus.constitution >> equipment.statBonus.charisma) ||
                     !IsFinite(equipment.statBonus))
+                {
                     return false;
+                }
                 for (float& resistance : equipment.resistances)
                 {
                     if (!(snapshot >> resistance) || !std::isfinite(resistance))
+                    {
                         return false;
+                    }
                 }
 
                 if (equipment.itemId != 0)
                 {
                     const RPGItemDef* item = inventorySystem->GetItem(equipment.itemId);
                     if (!item || item->equipSlot != equipment.slot)
+                    {
                         return false;
+                    }
                 }
             }
 
             size_t questCount = 0;
             if (!(snapshot >> questCount) || questCount > 64)
+            {
                 return false;
+            }
             result.quests.reserve(questCount);
             for (size_t questIndex = 0; questIndex < questCount; ++questIndex)
             {
-                Spark::Gameplay::QuestProgressSnapshot quest;
+                Spark::NativeQuestProgress quest;
                 int state = 0;
                 size_t objectiveCount = 0;
-                if (!(snapshot >> quest.questId >> state >> objectiveCount) || state < 1 || state > 3 ||
-                    objectiveCount > 64)
+                if (!(snapshot >> quest.questId >> state >> objectiveCount) || state < QuestCode::Active ||
+                    state > QuestCode::Failed || objectiveCount > 64)
+                {
                     return false;
-                quest.state = static_cast<Spark::Gameplay::QuestState>(state);
+                }
+                quest.state = static_cast<uint8_t>(state);
                 quest.objectiveCounts.resize(objectiveCount);
                 for (uint32_t& count : quest.objectiveCounts)
                 {
                     if (!(snapshot >> count))
+                    {
                         return false;
+                    }
                 }
                 result.quests.push_back(std::move(quest));
             }
@@ -192,7 +223,9 @@ namespace RPG
                 size_t npcCount = 0;
                 if (!(snapshot >> result.npcs.worldTime >> result.npcs.worldHour >> npcCount) ||
                     npcCount != npcSystem->GetNPCCount())
+                {
                     return false;
+                }
                 result.npcs.npcs.resize(npcCount);
                 for (NPCPersistentState& npc : result.npcs.npcs)
                 {
@@ -200,14 +233,16 @@ namespace RPG
                     if (!(snapshot >> npc.npcId >> npc.dispositionValue >> behavior >> npc.posX >> npc.posY >>
                           npc.posZ >> npc.currentWaypointIndex >> npc.waypointWaitTimer) ||
                         behavior < 0 || behavior >= static_cast<int>(NPCBehavior::Count))
+                    {
                         return false;
+                    }
                     npc.behavior = static_cast<NPCBehavior>(behavior);
                 }
             }
 
             snapshot >> std::ws;
             return snapshot.eof() && npcSystem->ValidateState(result.npcs) &&
-                   Spark::Gameplay::QuestSystem::GetInstance().ValidateEntityState(result.quests);
+                   Spark::NativeDiagnostics::QuestValidateEntityState(result.quests);
         }
     } // namespace
 
@@ -237,11 +272,15 @@ namespace RPG
 
         if (m_playerCharacterId != 0)
         {
-            Spark::Gameplay::QuestSystem::GetInstance().ClearEntityState(m_playerCharacterId);
+            Spark::NativeDiagnostics::QuestClearEntityState(m_playerCharacterId);
             if (m_combat)
+            {
                 m_combat->ClearCharacterState(m_playerCharacterId);
+            }
             if (m_characters)
+            {
                 m_characters->DestroyCharacter(m_playerCharacterId);
+            }
         }
 
         m_playerInventory = {};
@@ -251,6 +290,7 @@ namespace RPG
         m_activeEnemyId = 0;
         m_activeEnemyName.clear();
         m_activeEnemyHealth = 0.0f;
+        m_activeEnemyMaxHealth = 0.0f;
         m_encounterOrdinal = 0;
         m_lastAction = "Adventure stopped";
         m_characters = nullptr;
@@ -271,10 +311,9 @@ namespace RPG
         {
             m_combat->EndEncounter(m_activeEncounterId);
         }
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
         if (m_playerCharacterId != 0)
         {
-            quests.ClearEntityState(m_playerCharacterId);
+            Spark::NativeDiagnostics::QuestClearEntityState(m_playerCharacterId);
             m_combat->ClearCharacterState(m_playerCharacterId);
             m_characters->DestroyCharacter(m_playerCharacterId);
         }
@@ -289,11 +328,12 @@ namespace RPG
         m_activeEnemyId = 0;
         m_activeEnemyName.clear();
         m_activeEnemyHealth = 0.0f;
+        m_activeEnemyMaxHealth = 0.0f;
         m_encounterOrdinal = 0;
 
         EquipStarterGear(characterClass);
         m_inventory->AddItem(m_playerInventory, 1, 3);
-        quests.StartQuest(m_playerCharacterId, 1);
+        Spark::NativeDiagnostics::QuestStart(m_playerCharacterId, 1);
 
         m_lastAction = std::string("New ") + GetClassName(characterClass) + " adventure started in Oakhollow";
         return m_lastAction;
@@ -352,8 +392,7 @@ namespace RPG
         }
 
         m_currentAreaId = areaId;
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
-        quests.ReportProgress(m_playerCharacterId, Spark::Gameplay::QuestObjective::Type::Reach, areaId, 1);
+        Spark::NativeDiagnostics::QuestReportProgress(m_playerCharacterId, QuestCode::Reach, areaId, 1);
 
         if (destination->isSafeZone || destination->encounters.empty())
         {
@@ -365,10 +404,18 @@ namespace RPG
         ++m_encounterOrdinal;
         m_activeEnemyId = enemy.enemyId;
         m_activeEnemyName = enemy.enemyName;
-        m_activeEnemyHealth = 35.0f + static_cast<float>(enemy.maxLevel) * 10.0f;
+        m_activeEnemyHealth = EnemyMaximumHealth(enemy);
+        m_activeEnemyMaxHealth = m_activeEnemyHealth;
         m_activeEncounterId = m_combat->StartEncounter(m_playerCharacterId, m_activeEnemyId);
         m_lastAction = "Encountered " + m_activeEnemyName + " in " + destination->name;
         return m_lastAction;
+    }
+
+    uint32_t RPGDemoSession::GetEquippedItemId(ItemSlot slot) const
+    {
+        const auto* character = m_characters ? m_characters->GetCharacter(m_playerCharacterId) : nullptr;
+        const auto index = static_cast<size_t>(slot);
+        return character && index < character->equipment.size() ? character->equipment[index].itemId : 0;
     }
 
     const AbilityDef* RPGDemoSession::GetPrimaryAbility() const
@@ -455,10 +502,87 @@ namespace RPG
                 m_activeEnemyId = 0;
                 m_activeEnemyName.clear();
                 m_activeEnemyHealth = 0.0f;
+                m_activeEnemyMaxHealth = 0.0f;
                 message << "; Rowan was defeated";
             }
         }
         m_lastAction = message.str();
+        return m_lastAction;
+    }
+
+    std::string RPGDemoSession::WeaponStrike()
+    {
+        auto* character = m_characters ? m_characters->GetCharacter(m_playerCharacterId) : nullptr;
+        if (!character || !m_combat)
+        {
+            return "RPG demo session is not available";
+        }
+        if (m_activeEncounterId == 0)
+        {
+            return "No enemy is currently engaged; travel to a dangerous area first";
+        }
+        if (character->currentHealth <= 0.0f)
+        {
+            return "Rowan is defeated; rest in Oakhollow or restart the adventure";
+        }
+
+        const auto stats = m_characters->ComputeEffectiveStats(m_playerCharacterId);
+        const auto* combo = m_combat->GetComboState(m_playerCharacterId);
+        const ComboState noCombo{};
+        const ResistanceProfile noResistance{};
+        const auto result = m_combat->CalculateDamage(kWeaponStrikeBaseDamage, DamageType::Physical, stats.strength,
+                                                      8.0f, noResistance, combo ? *combo : noCombo);
+        m_combat->RegisterHit(m_playerCharacterId);
+        m_activeEnemyHealth = std::max(0.0f, m_activeEnemyHealth - result.mitigatedDamage);
+
+        std::ostringstream message;
+        message << "Weapon strike hit " << m_activeEnemyName << " for " << static_cast<int>(result.mitigatedDamage)
+                << " damage";
+        if (result.isCritical)
+        {
+            message << " (critical)";
+        }
+
+        if (m_activeEnemyHealth <= 0.0f)
+        {
+            FinishEnemy();
+            message << "; enemy defeated";
+        }
+        else
+        {
+            const auto* area = m_world->GetArea(m_currentAreaId);
+            const float retaliation = 4.0f + (area ? static_cast<float>(area->suggestedLevel) * 2.0f : 0.0f);
+            character->currentHealth = std::max(0.0f, character->currentHealth - retaliation);
+            message << "; " << m_activeEnemyName << " retaliated for " << static_cast<int>(retaliation);
+            if (character->currentHealth <= 0.0f)
+            {
+                m_combat->EndEncounter(m_activeEncounterId);
+                m_combat->ResetCombo(m_playerCharacterId);
+                m_activeEncounterId = 0;
+                m_activeEnemyId = 0;
+                m_activeEnemyName.clear();
+                m_activeEnemyHealth = 0.0f;
+                m_activeEnemyMaxHealth = 0.0f;
+                message << "; Rowan was defeated";
+            }
+        }
+        m_lastAction = message.str();
+        return m_lastAction;
+    }
+
+    std::string RPGDemoSession::AllocateStat(const std::string& statName)
+    {
+        auto* character = m_characters ? m_characters->GetCharacter(m_playerCharacterId) : nullptr;
+        if (!character || character->freeStatPoints <= 0)
+        {
+            return "No free stat points available";
+        }
+        const int before = character->freeStatPoints;
+        m_characters->AllocateStatPoint(m_playerCharacterId, statName);
+        if (character->freeStatPoints < before)
+        {
+            m_lastAction = "Allocated +1 " + statName;
+        }
         return m_lastAction;
     }
 
@@ -476,6 +600,7 @@ namespace RPG
         m_activeEnemyId = 0;
         m_activeEnemyName.clear();
         m_activeEnemyHealth = 0.0f;
+        m_activeEnemyMaxHealth = 0.0f;
         m_lastAction = "Escaped back to Oakhollow";
         return m_lastAction;
     }
@@ -487,12 +612,11 @@ namespace RPG
         m_characters->AddXP(m_playerCharacterId, 50);
         m_inventory->AddItem(m_playerInventory, 1, 1);
 
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
-        quests.ReportProgress(m_playerCharacterId, Spark::Gameplay::QuestObjective::Type::Kill, m_activeEnemyId, 1);
+        Spark::NativeDiagnostics::QuestReportProgress(m_playerCharacterId, QuestCode::Kill, m_activeEnemyId, 1);
         if (m_currentAreaId == 2)
         {
             m_inventory->AddItem(m_playerInventory, 200, 1);
-            quests.ReportProgress(m_playerCharacterId, Spark::Gameplay::QuestObjective::Type::Collect, 200, 1);
+            Spark::NativeDiagnostics::QuestReportProgress(m_playerCharacterId, QuestCode::Collect, 200, 1);
         }
         CompleteFinishedQuests();
 
@@ -500,14 +624,14 @@ namespace RPG
         m_activeEnemyId = 0;
         m_activeEnemyName.clear();
         m_activeEnemyHealth = 0.0f;
+        m_activeEnemyMaxHealth = 0.0f;
     }
 
     void RPGDemoSession::CompleteFinishedQuests()
     {
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
-        for (const uint32_t questId : quests.GetActiveQuests(m_playerCharacterId))
+        for (const uint32_t questId : Spark::NativeDiagnostics::QuestGetActive(m_playerCharacterId))
         {
-            if (!quests.IsQuestComplete(m_playerCharacterId, questId))
+            if (!Spark::NativeDiagnostics::QuestIsComplete(m_playerCharacterId, questId))
             {
                 continue;
             }
@@ -517,11 +641,12 @@ namespace RPG
             // before committing the completion and restore the pack if any of them do not fit, so a full
             // pack keeps the quest active and retryable instead of destroying the reward.
             const RPGInventoryData packBeforeReward = m_playerInventory;
-            const Spark::Gameplay::QuestDefinition* definition = quests.GetQuestDef(questId);
+            Spark::NativeQuestDefinition definition;
+            const bool hasDefinition = Spark::NativeDiagnostics::QuestGetDefinition(questId, definition);
             bool rewardDelivered = true;
-            if (definition && quests.GetPolicy() != nullptr)
+            if (hasDefinition && m_characters->HasQuestPolicy())
             {
-                for (const auto& [itemId, count] : definition->itemRewards)
+                for (const auto& [itemId, count] : definition.itemRewards)
                 {
                     const int wanted = static_cast<int>(count);
                     if (m_inventory->AddItem(m_playerInventory, itemId, wanted) != wanted)
@@ -532,7 +657,7 @@ namespace RPG
                 }
             }
 
-            if (!rewardDelivered || !quests.CompleteQuest(m_playerCharacterId, questId))
+            if (!rewardDelivered || !Spark::NativeDiagnostics::QuestComplete(m_playerCharacterId, questId))
             {
                 m_playerInventory = packBeforeReward;
             }
@@ -574,8 +699,7 @@ namespace RPG
             return npc->name + " is not in the current area";
         }
 
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
-        quests.ReportProgress(m_playerCharacterId, Spark::Gameplay::QuestObjective::Type::Talk, npcId, 1);
+        Spark::NativeDiagnostics::QuestReportProgress(m_playerCharacterId, QuestCode::Talk, npcId, 1);
         CompleteFinishedQuests();
 
         m_lastAction = "Talked with " + npc->name;
@@ -624,9 +748,38 @@ namespace RPG
             return "RPG demo session is not available";
         }
 
-        return Spark::Gameplay::QuestSystem::GetInstance().StartQuest(m_playerCharacterId, questId)
+        return Spark::NativeDiagnostics::QuestStart(m_playerCharacterId, questId)
                    ? "Accepted quest " + std::to_string(questId)
                    : "Quest " + std::to_string(questId) + " is unavailable or already active";
+    }
+
+    std::string RPGDemoSession::GetObjectiveSummary() const
+    {
+        const auto progress = Spark::NativeDiagnostics::QuestCaptureEntityState(m_playerCharacterId);
+        for (const auto& quest : progress)
+        {
+            if (quest.state != QuestCode::Active)
+            {
+                continue;
+            }
+            Spark::NativeQuestDefinition def;
+            if (!Spark::NativeDiagnostics::QuestGetDefinition(quest.questId, def))
+            {
+                continue;
+            }
+            for (size_t i = 0; i < def.objectives.size(); ++i)
+            {
+                const auto& objective = def.objectives[i];
+                const auto count = i < quest.objectiveCounts.size() ? quest.objectiveCounts[i] : 0u;
+                if (count < objective.requiredCount)
+                {
+                    return def.name + " - " + objective.description + " (" + std::to_string(count) + "/" +
+                           std::to_string(objective.requiredCount) + ")";
+                }
+            }
+            return def.name + " - objectives met";
+        }
+        return "Check nearby townsfolk for quests";
     }
 
     std::string RPGDemoSession::GetStatusString() const
@@ -648,8 +801,8 @@ namespace RPG
         status << "Area: " << area->name << " | Gold: " << m_playerInventory.currency
                << " | Carry: " << m_inventory->GetTotalWeight(m_playerInventory) << '/' << m_playerInventory.maxWeight
                << " kg\n";
-        status << "Active quests: "
-               << Spark::Gameplay::QuestSystem::GetInstance().GetActiveQuests(m_playerCharacterId).size() << '\n';
+        status << "Objective: " << GetObjectiveSummary() << '\n';
+        status << "Active quests: " << Spark::NativeDiagnostics::QuestGetActive(m_playerCharacterId).size() << '\n';
         if (m_activeEncounterId != 0)
         {
             status << "Enemy: " << m_activeEnemyName << " (HP " << static_cast<int>(m_activeEnemyHealth) << ")\n";
@@ -662,9 +815,11 @@ namespace RPG
     {
         const CharacterData* character = m_characters ? m_characters->GetCharacter(m_playerCharacterId) : nullptr;
         if (!character || !m_npcs || !m_world || !m_world->GetArea(m_currentAreaId))
+        {
             return {};
+        }
 
-        const auto questState = Spark::Gameplay::QuestSystem::GetInstance().CaptureEntityState(m_playerCharacterId);
+        const auto questState = Spark::NativeDiagnostics::QuestCaptureEntityState(m_playerCharacterId);
         std::ostringstream snapshot;
         snapshot << std::setprecision(std::numeric_limits<float>::max_digits10) << "RPGDEMO " << kRPGDemoSnapshotVersion
                  << ' ' << static_cast<int>(character->classId) << ' ' << character->level << ' ' << character->xp
@@ -678,7 +833,9 @@ namespace RPG
                  << m_playerInventory.maxWeight << ' ' << m_playerInventory.currency << ' '
                  << m_playerInventory.slots.size();
         for (const RPGItemStack& item : m_playerInventory.slots)
+        {
             snapshot << ' ' << item.itemDefId << ' ' << item.count;
+        }
 
         snapshot << ' ' << character->equipment.size();
         for (const EquipmentBonus& equipment : character->equipment)
@@ -688,16 +845,20 @@ namespace RPG
                      << equipment.statBonus.wisdom << ' ' << equipment.statBonus.constitution << ' '
                      << equipment.statBonus.charisma;
             for (float resistance : equipment.resistances)
+            {
                 snapshot << ' ' << resistance;
+            }
         }
 
         snapshot << ' ' << questState.size();
-        for (const Spark::Gameplay::QuestProgressSnapshot& quest : questState)
+        for (const Spark::NativeQuestProgress& quest : questState)
         {
             snapshot << ' ' << quest.questId << ' ' << static_cast<int>(quest.state) << ' '
                      << quest.objectiveCounts.size();
             for (uint32_t count : quest.objectiveCounts)
+            {
                 snapshot << ' ' << count;
+            }
         }
 
         const NPCSystemSnapshot npcState = m_npcs->CaptureState();
@@ -721,15 +882,21 @@ namespace RPG
     bool RPGDemoSession::RestoreState(const std::string& serializedState)
     {
         if (!m_characters || !m_combat || !m_inventory || !m_npcs || !m_world)
+        {
             return false;
+        }
 
         RPGDemoSnapshot snapshot;
         if (!ParseRPGDemoSnapshot(serializedState, m_inventory, m_npcs, m_world, snapshot))
+        {
             return false;
+        }
 
         CharacterData* character = m_characters->GetCharacter(m_playerCharacterId);
         if (!character)
+        {
             return false;
+        }
 
         // Loading replaces the current hero's state. Reset() starts a new adventure and allocates
         // a new character ID, invalidating the identity used by quests and other character references.
@@ -751,9 +918,8 @@ namespace RPG
         character->equipment = snapshot.equipment;
         character->freeStatPoints = snapshot.freeStatPoints;
 
-        auto& questSystem = Spark::Gameplay::QuestSystem::GetInstance();
-        questSystem.ClearEntityState(m_playerCharacterId);
-        if (!questSystem.RestoreEntityState(m_playerCharacterId, snapshot.quests))
+        Spark::NativeDiagnostics::QuestClearEntityState(m_playerCharacterId);
+        if (!Spark::NativeDiagnostics::QuestRestoreEntityState(m_playerCharacterId, snapshot.quests))
         {
             Reset(snapshot.characterClass);
             return false;
@@ -765,6 +931,22 @@ namespace RPG
         m_activeEnemyId = snapshot.activeEnemyId;
         m_activeEnemyName = std::move(snapshot.activeEnemyName);
         m_activeEnemyHealth = snapshot.activeEnemyHealth;
+        // Save versions 2 and 3 carry remaining HP only. Use the travel definition for the full
+        // value, preserving older records even if a mod has changed or retired that encounter.
+        m_activeEnemyMaxHealth = 0.0f;
+        if (m_activeEnemyId != 0)
+        {
+            m_activeEnemyMaxHealth = std::max(snapshot.activeEnemyHealth, 35.0f);
+            const auto& encounters = m_world->GetArea(m_currentAreaId)->encounters;
+            for (const auto& enemy : encounters)
+            {
+                if (enemy.enemyId == m_activeEnemyId)
+                {
+                    m_activeEnemyMaxHealth = std::max(snapshot.activeEnemyHealth, EnemyMaximumHealth(enemy));
+                    break;
+                }
+            }
+        }
         m_activeEncounterId = m_activeEnemyId == 0 ? 0 : m_combat->StartEncounter(m_playerCharacterId, m_activeEnemyId);
         // The NPC snapshot was validated during parsing, so this is the last step that can reject it.
         if ((m_activeEnemyId != 0 && m_activeEncounterId == 0) || !m_npcs->RestoreState(snapshot.npcs))

@@ -517,7 +517,8 @@ namespace
     bool SEC2RegistersHandler(const std::string& code)
     {
         return SEC2CallsFunction(code, "RegisterHandler") || SEC2CallsFunction(code, "RegisterSensitiveHandler") ||
-               SEC2CallsFunction(code, "SetTimeoutHandler");
+               SEC2CallsFunction(code, "SetTimeoutHandler") || SEC2CallsFunction(code, "InstanceRegisterHandler") ||
+               SEC2CallsFunction(code, "InstanceRegisterSensitiveHandler");
     }
 
     /// TERRAFRONT message-id names in @p code: kTF...Msg... constants and lists, and TFMsg::X enumerators.
@@ -683,7 +684,8 @@ TEST(SEC2GM_MMOFPSReleasesEveryNetworkHandlerItRegisters)
                 code.substr(release->second.bodyBegin, release->second.bodyEnd - release->second.bodyBegin);
 
             // Release removes; it never installs a replacement callback of its own.
-            const bool removes = SEC2CallsFunction(releaseBody, "UnregisterHandler");
+            const bool removes = SEC2CallsFunction(releaseBody, "UnregisterHandler") ||
+                                 SEC2CallsFunction(releaseBody, "InstanceUnregisterHandler");
             const bool reinstalls = SEC2RegistersHandler(releaseBody);
             if (!removes || reinstalls)
             {

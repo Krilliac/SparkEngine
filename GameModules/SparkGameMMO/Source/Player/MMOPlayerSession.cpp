@@ -3,8 +3,9 @@
  */
 #include "MMOPlayerSystem.h"
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -36,21 +37,20 @@ namespace MMO
 
 #ifdef ENABLE_NETWORKING
         auto* netMgr = m_context ? m_context->GetNetwork() : nullptr;
-        if (!netMgr || netMgr->GetRole() != Spark::Net::NetworkRole::Server)
+        if (!netMgr || Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) != Spark::Net::NativeNetworkRole::Server)
         {
             return false;
         }
 
-        Spark::Net::ReplicatedEntity replicated;
-        replicated.ownerID = clientId;
-        replicated.entityType = "MMOPlayer";
-        replicated.position = {x, y, z};
-        replicated.areaId = areaId;
-        player.networkId = netMgr->RegisterReplicatedEntity(replicated);
+        const DirectX::XMFLOAT3 initialPos{x, y, z};
+        player.networkId =
+            Spark::Net::NativeNetwork::InstanceRegisterReplicatedEntity(*netMgr, clientId, "MMOPlayer", initialPos);
         if (player.networkId == 0)
         {
             return false;
         }
+        Spark::Net::NativeNetwork::InstanceUpdateReplicatedEntity(*netMgr, player.networkId, &initialPos, nullptr,
+                                                                  nullptr, &areaId);
 #else
         (void)clientId;
 #endif
@@ -81,17 +81,22 @@ namespace MMO
 
 #ifdef ENABLE_NETWORKING
         auto* netMgr = m_context ? m_context->GetNetwork() : nullptr;
-        if (netMgr && netMgr->GetRole() == Spark::Net::NetworkRole::Server && it->second.networkId != 0)
+        if (netMgr && Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) == Spark::Net::NativeNetworkRole::Server &&
+            it->second.networkId != 0)
         {
-            Spark::Net::ReplicatedEntityUpdate update;
-            update.position = {movement.posX, movement.posY, movement.posZ};
-            update.velocity = {movement.velocityX, movement.velocityY, movement.velocityZ};
-            update.areaId = it->second.currentAreaId;
-            update.needsFullSync = true;
-            if (!netMgr->UpdateReplicatedEntity(it->second.networkId, update))
+            const auto entities = Spark::Net::NativeNetwork::InstanceGetReplicatedEntities(*netMgr);
+            const bool exists =
+                std::any_of(entities.begin(), entities.end(),
+                            [netId = it->second.networkId](const auto& info) { return info.networkID == netId; });
+            if (!exists)
             {
                 return false;
             }
+            const DirectX::XMFLOAT3 pos{movement.posX, movement.posY, movement.posZ};
+            const DirectX::XMFLOAT3 vel{movement.velocityX, movement.velocityY, movement.velocityZ};
+            const uint32_t areaId = it->second.currentAreaId;
+            Spark::Net::NativeNetwork::InstanceUpdateReplicatedEntity(*netMgr, it->second.networkId, &pos, nullptr,
+                                                                      &vel, &areaId);
         }
 #endif
         it->second.posX = it->second.targetPosX = movement.posX;
@@ -173,7 +178,7 @@ namespace MMO
 #ifdef ENABLE_NETWORKING
         if (auto* netMgr = m_context ? m_context->GetNetwork() : nullptr; netMgr)
         {
-            updated.isLocalPlayer = clientId == netMgr->GetLocalClientID();
+            updated.isLocalPlayer = clientId == Spark::Net::NativeNetwork::InstanceGetLocalClientID(*netMgr);
             if (updated.isLocalPlayer)
             {
                 m_localClientId = clientId;

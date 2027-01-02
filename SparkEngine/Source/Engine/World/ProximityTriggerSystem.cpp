@@ -11,6 +11,11 @@
 
 namespace Spark::World
 {
+    static bool IsFinitePosition(const XMFLOAT3& position)
+    {
+        return std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z);
+    }
+
 
     // ============================================================================
     // Initialization / Shutdown
@@ -40,9 +45,13 @@ namespace Spark::World
     uint32_t ProximityTriggerSystem::CreateSphereTrigger(const XMFLOAT3& center, float radius, TriggerCallback onEnter,
                                                          TriggerCallback onExit)
     {
+        if (!IsFinitePosition(center) || !std::isfinite(radius) || radius <= 0.0f)
+        {
+            return 0;
+        }
         uint32_t id = m_nextID++;
 
-        TriggerVolume trigger;
+        TriggerVolume trigger{};
         trigger.id = id;
         trigger.shape = TriggerShape::Sphere;
         trigger.center = center;
@@ -61,9 +70,14 @@ namespace Spark::World
     uint32_t ProximityTriggerSystem::CreateAABBTrigger(const XMFLOAT3& center, const XMFLOAT3& halfExtents,
                                                        TriggerCallback onEnter, TriggerCallback onExit)
     {
+        if (!IsFinitePosition(center) || !IsFinitePosition(halfExtents) || halfExtents.x < 0.0f ||
+            halfExtents.y < 0.0f || halfExtents.z < 0.0f)
+        {
+            return 0;
+        }
         uint32_t id = m_nextID++;
 
-        TriggerVolume trigger;
+        TriggerVolume trigger{};
         trigger.id = id;
         trigger.shape = TriggerShape::AABB;
         trigger.center = center;
@@ -89,24 +103,31 @@ namespace Spark::World
     void ProximityTriggerSystem::EnableTrigger(uint32_t triggerID, bool enabled)
     {
         auto it = m_triggers.find(triggerID);
-        if (it != m_triggers.end())
+        if (it == m_triggers.end())
         {
-            it->second.enabled = enabled;
+            return;
+        }
 
-            // When disabling, fire exit events for all current occupants
-            if (!enabled)
+        it->second.enabled = enabled;
+
+        // When disabling, snapshot callback and occupants before invoking so re-entrant
+        // RemoveTrigger / EnableTrigger calls inside onExit never invalidate iterators (S4-HIGH-01).
+        if (!enabled)
+        {
+            TriggerCallback onExit = it->second.onExit;
+            std::vector<uint32_t> exitedOccupants;
+            auto occIt = m_occupants.find(triggerID);
+            if (occIt != m_occupants.end())
             {
-                auto occIt = m_occupants.find(triggerID);
-                if (occIt != m_occupants.end())
+                exitedOccupants.assign(occIt->second.begin(), occIt->second.end());
+                occIt->second.clear();
+            }
+
+            if (onExit)
+            {
+                for (uint32_t entityID : exitedOccupants)
                 {
-                    for (uint32_t entityID : occIt->second)
-                    {
-                        if (it->second.onExit)
-                        {
-                            it->second.onExit(triggerID, entityID);
-                        }
-                    }
-                    occIt->second.clear();
+                    onExit(triggerID, entityID);
                 }
             }
         }
@@ -142,7 +163,8 @@ namespace Spark::World
             std::unordered_set<uint32_t> nowInside;
             for (const auto& ep : entityPositions)
             {
-                if (IsInsideTrigger(trigger, ep.position))
+                if (IsFinitePosition(ep.position) ? IsInsideTrigger(trigger, ep.position)
+                                                  : currentOccupants.contains(ep.entityID))
                 {
                     nowInside.insert(ep.entityID);
                 }
@@ -207,11 +229,11 @@ namespace Spark::World
         {
         case TriggerShape::Sphere:
         {
-            float dx = position.x - trigger.center.x;
-            float dy = position.y - trigger.center.y;
-            float dz = position.z - trigger.center.z;
-            float distSq = dx * dx + dy * dy + dz * dz;
-            return distSq <= (trigger.radius * trigger.radius);
+            const double dx = static_cast<double>(position.x) - trigger.center.x;
+            const double dy = static_cast<double>(position.y) - trigger.center.y;
+            const double dz = static_cast<double>(position.z) - trigger.center.z;
+            const double distSq = dx * dx + dy * dy + dz * dz;
+            return distSq <= static_cast<double>(trigger.radius) * trigger.radius;
         }
 
         case TriggerShape::AABB:

@@ -43,6 +43,24 @@ namespace ShowcaseLocalization
         {"showcase.status.time_of_day", "Time of day"},
         {"showcase.status.day_count", "Day count"},
         {"showcase.status.language", "Language"},
+        {"showcase.meridian.title", "MERIDIAN   /   Sun Court"},
+        {"showcase.meridian.intro", "Set the three keepers in time to light the solar trophy."},
+        {"showcase.meridian.rule", "Reach 0 on all three dials. Each button adds 1 to its dial and the next, wrapping "
+                                   "from Star to Moon. After 5 comes 0."},
+        {"showcase.meridian.offline", "Check the dials and revive any fallen keeper with +25 in the inspector."},
+        {"showcase.meridian.start", "Begin calibration"},
+        {"showcase.meridian.chart", "Chart"},
+        {"showcase.meridian.moon", "Moon"},
+        {"showcase.meridian.sun", "Sun"},
+        {"showcase.meridian.star", "Star"},
+        {"showcase.meridian.retry", "Reset chart"},
+        {"showcase.meridian.hint", "Hint"},
+        {"showcase.meridian.next", "Next chart"},
+        {"showcase.meridian.replay", "Play again"},
+        {"showcase.meridian.done", "The three dials are aligned."},
+        {"showcase.meridian.finale", "All three charts complete. The Sun Court shines again."},
+        {"showcase.meridian.orbit", "Orbit camera"},
+        {"showcase.meridian.tools", "Engine inspector"},
     };
 
     /// @brief Shipped languages: {ISO 639-1 code, path relative to the content root}

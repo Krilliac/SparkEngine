@@ -1,0 +1,12 @@
+SparkSequence 1 6 30 7 4
+Camera 0 -0.85 1.44 -3.65 0.235 0.085 41 0
+Camera 0.6 -0.66 1.52 -3.83 0.215 0.095 41.5 0
+Camera 1.55 0.8 1.98 -5.6 0.105 0.115 42.5 0
+Camera 2.6 3.9 3.15 -8.8 0.03 0.13 44 0
+Camera 3.6 7.8 4.45 -9.7 -0.015 0.155 46 0
+Camera 4.6 9.55 4.98 -10.75 -0.05 0.142 46.5 0
+Camera 6 5.6 4.08 -12.05 0 0.08527 44 0
+Wav 0.65 "Lift" "Assets/Audio/Showcase/jump.wav"
+Wav 2.3 "Step" "Assets/Audio/Showcase/land.wav"
+Wav 2.85 "Rise" "Assets/Audio/Showcase/jump.wav"
+Wav 4.35 "Touch down" "Assets/Audio/Showcase/land.wav"

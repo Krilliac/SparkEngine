@@ -61,23 +61,25 @@ namespace Spark::Graphics
         void UpdateScene(const std::vector<SDFPrimitive>& primitives);
 
         /// @brief Dispatch SDFGI sphere trace for reflections
-        void TraceReflections(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants,
+        bool TraceReflections(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants,
                               RHI::IRHITexture* gbufferNormals, RHI::IRHITexture* gbufferDepth,
                               RHI::IRHITexture* output);
 
         /// @brief Dispatch SDFGI sphere trace for global illumination
-        void TraceGI(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants, RHI::IRHITexture* gbufferNormals,
+        bool TraceGI(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants, RHI::IRHITexture* gbufferNormals,
                      RHI::IRHITexture* gbufferDepth, RHI::IRHITexture* gbufferAlbedo, RHI::IRHITexture* output);
 
         /// @brief Dispatch SDFGI sphere trace for soft shadows
-        void TraceShadows(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants,
+        bool TraceShadows(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants,
                           RHI::IRHITexture* gbufferNormals, RHI::IRHITexture* gbufferDepth, RHI::IRHITexture* output);
 
         uint32_t GetPrimitiveCount() const { return m_primitiveCount; }
+        /// Borrowed GPU scene buffer, valid until Shutdown; render-thread access only.
+        RHI::IRHIBuffer* GetPrimitiveBuffer() const { return m_primitiveBuffer.get(); }
         uint32_t GetMaxPrimitives() const { return kMaxPrimitives; }
 
       private:
-        void DispatchTrace(RHI::IRHICommandList* cmd, RHI::IRHIShader* shader, const SDFTraceConstants& constants,
+        bool DispatchTrace(RHI::IRHICommandList* cmd, RHI::IRHIShader* shader, const SDFTraceConstants& constants,
                            RHI::IRHITexture** srvs, uint32_t srvCount, RHI::IRHITexture* output);
 
         RHI::IRHIDevice* m_device = nullptr;
@@ -90,6 +92,8 @@ namespace Spark::Graphics
         /// Noise data from ScreenSpaceEffects SSAOKernel for trace jitter
         std::vector<Spark::Graphics::SamplePoint> m_noiseData;
 
+        // Render-thread owned staging storage. Capacity is bounded by kMaxPrimitives.
+        std::vector<SDFPrimitive> m_validPrimitives;
         uint32_t m_primitiveCount = 0;
         uint32_t m_width = 0;
         uint32_t m_height = 0;

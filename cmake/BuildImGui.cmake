@@ -98,7 +98,13 @@ if(IMGUI_INCLUDE_DIR AND _IMGUI_BACKEND_AVAILABLE)
                 target_link_libraries(imgui PUBLIC ${SDL2_LIBRARIES})
             endif()
 
-            target_link_libraries(imgui PUBLIC OpenGL::GL)
+            # ImGui's Linux backend has its own loader. Only the GUI executables
+            # that call GL directly need the system GL link dependency.
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                target_link_libraries(imgui PRIVATE ${CMAKE_DL_LIBS})
+            else()
+                target_link_libraries(imgui PUBLIC OpenGL::GL)
+            endif()
         endif()
 
         target_include_directories(imgui PUBLIC

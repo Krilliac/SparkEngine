@@ -629,9 +629,14 @@ TEST(CollabEdit_HostAndConnect)
     // The client adopts the PeerID the host assigned, so both sides agree on who it is.
     EXPECT_TRUE(client.GetLocalPeerID() != host.GetLocalPeerID());
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    host.Update(0.1f);
-    client.Update(0.1f);
+    const auto connectDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while ((host.GetConnectedPeers().size() < 2u || host.GetPeer(client.GetLocalPeerID()) == nullptr) &&
+           std::chrono::steady_clock::now() < connectDeadline)
+    {
+        host.Update(0.01f);
+        client.Update(0.01f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
 
     auto hostPeers = host.GetConnectedPeers();
     EXPECT_EQ(hostPeers.size(), 2u);
@@ -640,8 +645,12 @@ TEST(CollabEdit_HostAndConnect)
     EXPECT_EQ(joined->userName, "ClientEditor");
 
     client.Disconnect();
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    host.Update(0.1f);
+    const auto disconnectDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (host.GetConnectedPeers().size() > 1u && std::chrono::steady_clock::now() < disconnectDeadline)
+    {
+        host.Update(0.01f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     host.Disconnect();
 }
 
@@ -669,7 +678,9 @@ TEST(LiveEditBridge_DefaultState)
 TEST(LiveEditBridge_ConnectToRefusedPort)
 {
     LiveEditBridge bridge;
-    bool connected = bridge.Connect("127.0.0.1", 59999, "TestEditor");
+    RefusedPortReservation reservation;
+    ASSERT_TRUE(reservation.Reserve());
+    bool connected = bridge.Connect("127.0.0.1", reservation.port, "TestEditor");
     EXPECT_TRUE(!connected);
     EXPECT_TRUE(!bridge.IsConnected());
 }

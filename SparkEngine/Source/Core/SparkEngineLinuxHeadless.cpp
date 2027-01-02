@@ -13,6 +13,7 @@
 #include "Engine/Cinematic/Sequencer.h"
 #include "EngineRuntime.h"
 #include "EngineContext.h"
+#include "StandaloneLaunch.h"
 #include "ModuleManager.h"
 #include "FaultIsolation.h" // SPARK_GUARDED_UPDATE / SubsystemFaultIsolator (mirrors SparkEngineWindows.cpp)
 #include "Engine/Events/EventSystem.h"
@@ -66,7 +67,9 @@ static uint64_t ReadOwnPeakRssKib()
 #ifdef __linux__
     std::ifstream status("/proc/self/status");
     if (!status)
+    {
         return 0;
+    }
     const std::string text{std::istreambuf_iterator<char>(status), std::istreambuf_iterator<char>()};
     return Spark::HeadlessTickStats::ParseVmHwmKib(text);
 #else
@@ -192,7 +195,9 @@ static int RunHeadlessLinuxImpl(int argc, char* argv[])
     console.LogInfo("Press Ctrl+C to stop.");
 
     if (g_testFrameLimit > 0)
+    {
         console.LogInfo(std::format("Test mode: will exit after {} frames", g_testFrameLimit));
+    }
 
     int frameCount = 0;
     int nullRhiFrameCount = 0;
@@ -203,7 +208,9 @@ static int RunHeadlessLinuxImpl(int argc, char* argv[])
         if (g_shutdownRequested)
         {
             if (CanShutdownEngine())
+            {
                 break;
+            }
             console.LogError("Shutdown request cancelled: a module could not checkpoint for safe unload");
             g_shutdownRequested.store(false, std::memory_order_relaxed);
         }
@@ -226,7 +233,9 @@ static int RunHeadlessLinuxImpl(int argc, char* argv[])
         Spark::FixedTimestepAccumulator::GetInstance().Advance(dt);
 
         if (GetEngineRuntime().headlessRhiBridge)
+        {
             GetEngineRuntime().headlessRhiBridge->BeginFrame();
+        }
 
         SPARK_GUARDED_UPDATE("Modules", "Core", {
             if (GetEngineRuntime().moduleManager && GetEngineRuntime().moduleManager->HasInitializedModules())
@@ -235,12 +244,16 @@ static int RunHeadlessLinuxImpl(int argc, char* argv[])
                 auto& fixedAcc = Spark::FixedTimestepAccumulator::GetInstance();
                 const float fixedDt = fixedAcc.GetFixedTimestep();
                 for (uint32_t i = fixedAcc.GetFixedStepCount(); i > 0; --i)
+                {
                     GetEngineRuntime().moduleManager->FixedUpdateAll(fixedDt);
+                }
             }
         });
 
         if (GetEngineRuntime().moduleHotReload)
+        {
             GetEngineRuntime().moduleHotReload->PollChanges();
+        }
 
         // Pump the audio engine — see TickFrame for the rationale.
         SPARK_GUARDED_UPDATE("Audio", "Core", {
@@ -269,9 +282,13 @@ static int RunHeadlessLinuxImpl(int argc, char* argv[])
         auto elapsed = std::chrono::steady_clock::now() - tickStart;
         tickStats.Record(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()));
         if (elapsed < TICK_INTERVAL)
+        {
             std::this_thread::sleep_for(TICK_INTERVAL - elapsed);
+        }
     }
 
+    const bool sceneVerified = !Spark::Standalone::launch.receipt.empty() && EngineContext::Get() &&
+                               Spark::IsStandaloneSceneReady(*EngineContext::Get());
     const auto teardownStart = std::chrono::steady_clock::now();
     const bool teardownClean = ShutdownLinuxAfterPreflight();
     const auto teardownElapsed = std::chrono::steady_clock::now() - teardownStart;
@@ -295,7 +312,9 @@ static int RunHeadlessLinuxImpl(int argc, char* argv[])
     // NullRHI resources an owner kept past device shutdown (the soak harness,
     // tools/perf-budget/run_nullrhi_soak.py, requires live=0).
     if (const std::optional<uint32_t> liveResources = GetEngineRuntime().headlessRhiLiveResourcesAtShutdown)
+    {
         std::fprintf(stdout, "SPARK_HEADLESS_NULLRHI_RESOURCES live=%u\n", static_cast<unsigned>(*liveResources));
+    }
     // Teardown wall time, rounded up so a finished teardown never reads 0 ms;
     // Tests/PackageSmoke/run_headless_boot_loop.py enforces the
     // nullrhi.headless.shutdown_time ceiling of perf-budgets/v1/budget.json.
@@ -304,14 +323,30 @@ static int RunHeadlessLinuxImpl(int argc, char* argv[])
         static_cast<unsigned long long>(std::chrono::ceil<std::chrono::milliseconds>(teardownElapsed).count()));
     std::fflush(stdout);
     if (!nullRhiShutdown && exitCode == 0)
+    {
         exitCode = 3;
+    }
     if (!teardownClean && exitCode == 0)
+    {
         exitCode = 1;
+    }
+
+    if (!Spark::Standalone::launch.receipt.empty() && exitCode == 0)
+    {
+        if (!sceneVerified || frameCount <= 0 || frameCount != g_testFrameLimit || nullRhiFrameCount != frameCount ||
+            evidence.initialized != 1 || evidence.updated != static_cast<uint64_t>(frameCount) ||
+            evidence.unloaded != 1 || evidence.faults || !Spark::Standalone::PublishReceipt())
+        {
+            exitCode = 4;
+        }
+    }
 
     // Headless teardown keeps module images mapped until process exit (see
     // ShutdownEngineAfterPreflight), so this record reports destroy=0.
     if (requireGameModule)
+    {
         EmitLinuxModuleLifecycleRecord();
+    }
 
     // One machine-readable record after full teardown, consumed by
     // tools/perf-budget/collect_headless_result.py. Every tick ran on NullRHI

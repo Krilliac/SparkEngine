@@ -140,50 +140,64 @@
       "scene": "Frame_ForwardLit",
       "backendRow": "d3d11-warp",
       "software": true,
-      "status": "awaiting-capture",
-      "thresholdPolicy": "set from measured variance"
+      "perPixelThreshold": 0,
+      "tolerancePercent": 0,
+      "reviewer": "Owner approved 2026-12-26, review set 340ac42250058f77, all seven images at exact pixel equality. WARP 10.0.26100.10248 on Windows 10.0.26200.0.",
+      "baselineSha256": "ea07825702eb2bfb4ad374898cc4bb29d61bf6da590be834158dc9c260a57278"
     },
     {
       "scene": "Frame_ForwardMaterial",
       "backendRow": "d3d11-warp",
       "software": true,
-      "status": "awaiting-capture",
-      "thresholdPolicy": "set from measured variance"
+      "perPixelThreshold": 2,
+      "tolerancePercent": 0.5,
+      "reviewer": "Owner approved 2026-12-27 (updating 2026-12-26 review set 340ac42250058f77): exact 0/0 on WARP 10.0.26100.10248 (Windows 10.0.26200.0 / windows-2025); perPixelThreshold 2, tolerancePercent 0.5 approved for cross-OS WARP 10.0.20348 (windows-2022) bilinear/trilinear checker filtering.",
+      "baselineSha256": "cecb1cc8ac339744b0b4df39909b9f4cdb8421b7ba0091c7a9c5ab727e18929f"
     },
     {
       "scene": "Frame_DrawList",
       "backendRow": "d3d11-warp",
       "software": true,
-      "status": "awaiting-capture",
-      "thresholdPolicy": "set from measured variance"
+      "perPixelThreshold": 2,
+      "tolerancePercent": 0.5,
+      "reviewer": "Owner approved 2026-12-27 (updating 2026-12-26 review set 340ac42250058f77): exact 0/0 on WARP 10.0.26100.10248 (Windows 10.0.26200.0 / windows-2025); perPixelThreshold 2, tolerancePercent 0.5 approved for cross-OS WARP 10.0.20348 (windows-2022) bilinear/trilinear checker filtering.",
+      "baselineSha256": "6d19c57c462485090d4a7fbd2bc85424a4bdedcae8bf003a059e93596a3e3bb7"
     },
     {
       "scene": "Frame_PostChain",
       "backendRow": "d3d11-warp",
       "software": true,
-      "status": "awaiting-capture",
-      "thresholdPolicy": "set from measured variance"
+      "perPixelThreshold": 0,
+      "tolerancePercent": 0,
+      "reviewer": "Owner approved 2026-12-26, review set 340ac42250058f77, all seven images at exact pixel equality. WARP 10.0.26100.10248 on Windows 10.0.26200.0.",
+      "baselineSha256": "70161fdd7162bbd59059b08e85959eedc4705eaee85e8beda9541b191ce92a3f"
     },
     {
       "scene": "Scene_FPSLevel1_MainCamera",
       "backendRow": "d3d11-warp",
       "software": true,
-      "status": "awaiting-capture",
-      "thresholdPolicy": "set from measured variance"
+      "perPixelThreshold": 0,
+      "tolerancePercent": 0,
+      "reviewer": "Owner approved 2026-12-26, review set 340ac42250058f77, all seven images at exact pixel equality. WARP 10.0.26100.10248 on Windows 10.0.26200.0.",
+      "baselineSha256": "25e2e8d96a0f445d432658aa6647de38058f501ca9c88e4620663e39f4a41719"
     },
     {
       "scene": "Scene_FPSLevel1_Overview",
       "backendRow": "d3d11-warp",
       "software": true,
-      "status": "awaiting-capture",
-      "thresholdPolicy": "set from measured variance"
+      "perPixelThreshold": 0,
+      "tolerancePercent": 0,
+      "reviewer": "Owner approved 2026-12-26, review set 340ac42250058f77, all seven images at exact pixel equality. WARP 10.0.26100.10248 on Windows 10.0.26200.0.",
+      "baselineSha256": "c2ab24bf79dcc0b255cceda7f66c34482bb58a7b3cc5c8f3faf18a6df98b3947"
     },
     {
       "scene": "World_OpaqueAndSprites",
       "backendRow": "d3d11-warp",
       "software": true,
-      "status": "awaiting-capture",
-      "thresholdPolicy": "set from measured variance"
+      "perPixelThreshold": 0,
+      "tolerancePercent": 0,
+      "reviewer": "Owner approved 2026-12-26, review set 340ac42250058f77, all seven images at exact pixel equality. WARP 10.0.26100.10248 on Windows 10.0.26200.0.",
+      "baselineSha256": "4562859277a512e2a397d1aa6af3be5770c88bae513b9bd40bc2ba1a2fb9d889"
     },
     {
       "scene": "Primary_DeferredGeometry",

@@ -222,6 +222,8 @@ class PhysicsSystem
     std::shared_ptr<PhysicsBody> CreateBody(const PhysicsBodyDesc& desc);
     void RemoveBody(std::shared_ptr<PhysicsBody> body);
     void RemoveAllBodies();
+    void RegisterVehicle(VehiclePhysics* vehicle);
+    void UnregisterVehicle(VehiclePhysics* vehicle);
     const std::vector<std::shared_ptr<PhysicsBody>>& GetBodies() const { return m_bodies; }
 
     // =========================================================================
@@ -708,6 +710,10 @@ class PhysicsSystem
 
     std::vector<std::shared_ptr<PhysicsBody>> m_bodies;
     std::vector<std::shared_ptr<PhysicsConstraint>> m_constraints;
+    std::vector<VehiclePhysics*> m_vehicles;
+    friend class SoftBody;
+    std::vector<SoftBody*> m_softBodies; ///< Non-owning. Created and destroyed on the world owner thread.
+    void DetachSoftBodies();
     std::unordered_map<std::string, std::shared_ptr<PhysicsBody>> m_namedBodies;
 
     /** @brief Maps Jolt BodyID raw values → PhysicsBody for fast collision lookups. */
@@ -777,10 +783,23 @@ class PhysicsSystem
     // Callbacks
     // =========================================================================
 
+    struct TriggerPair
+    {
+        uint32_t bodyIdA = 0;
+        uint32_t bodyIdB = 0;
+        uint64_t instanceA = 0;
+        uint64_t instanceB = 0;
+        bool operator==(const TriggerPair&) const = default;
+    };
+
     std::function<void(const ContactInfo&)> m_collisionCallback;
     std::function<void(PhysicsBody*, PhysicsBody*, bool)> m_triggerCallback;
     Spark::EventBus* m_eventBus = nullptr;
-    std::vector<std::pair<PhysicsBody*, PhysicsBody*>> m_activeTriggerPairs;
+    std::vector<TriggerPair> m_activeTriggerPairs;
+    std::vector<TriggerPair>* m_inFlightTriggerPairs = nullptr;
+    std::unordered_map<uint32_t, uint64_t> m_bodyInstanceIds;
+    uint64_t m_nextBodyInstanceId = 1;
+    bool m_hasFactoryLease = false;
 
     // =========================================================================
     // Metrics
@@ -804,10 +823,12 @@ class PhysicsSystem
     void* CreateConvexHullShape(const std::vector<XMFLOAT3>& vertices);
 #endif // SPARK_JOLT_PHYSICS_AVAILABLE
 
+    void PurgeBodyTracking(uint32_t joltBodyID);
+    void PurgeAllBodyTracking();
     void UpdateMetrics();
     void ProcessCollisions();
-    void DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody*, PhysicsBody*>>& outTriggerPairs);
-    void UpdateTriggerExitEvents(const std::vector<std::pair<PhysicsBody*, PhysicsBody*>>& currentTriggerPairs);
+    void DispatchCollisionCallbacks(std::vector<TriggerPair>& outTriggerPairs);
+    void UpdateTriggerExitEvents(const std::vector<TriggerPair>& currentTriggerPairs);
     size_t HashShape(const CollisionShapeDesc& desc) const;
 
     /** @brief Look up a PhysicsBody wrapper by its Jolt BodyID raw value. */

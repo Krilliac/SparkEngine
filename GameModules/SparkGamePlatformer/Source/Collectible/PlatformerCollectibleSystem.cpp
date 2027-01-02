@@ -4,10 +4,11 @@
  */
 
 #include "PlatformerCollectibleSystem.h"
-#include "Engine/ECS/Components.h"
 #include "Spark/ModuleLog.h"
 
-#ifdef SPARK_HAS_IMGUI
+#include <Spark/ITemplateSceneService.h>
+
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
 #include <imgui.h>
 #endif
 
@@ -19,6 +20,44 @@ namespace Platformer
     namespace
     {
         constexpr float CoinMeshHalfHeight = 0.25f;
+
+        Spark::TemplateEntityId CreatePickup(Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session,
+                                             const CollectibleInstance& item)
+        {
+            // The original coin pivots on its rim. All other props pivot on their pickup centre.
+            Spark::TemplateTransform pose{item.posX, item.posY, item.posZ, 0, 0, 0, 1, 1, 1};
+            switch (item.type)
+            {
+            case CollectibleType::Coin:
+                pose.posY -= CoinMeshHalfHeight;
+                pose.rotY = 180.0f;
+                return scene.CreateMeshProp(session, "Platformer_Coin", "Assets/Models/Platformer/Kit/coin.obj", pose);
+            case CollectibleType::Gem:
+                return scene.CreateMeshProp(session, "Platformer_Opal", "Assets/Models/Platformer/Quay/opal.obj", pose);
+            case CollectibleType::Star:
+                return scene.CreateMeshProp(session, "Platformer_Star", "Assets/Models/Platformer/Quay/star.obj", pose);
+            case CollectibleType::AbilityOrb:
+                if (item.abilityType == PowerUpType::Dash)
+                {
+                    pose.rotZ = -90.0f;
+                }
+                else if (item.abilityType == PowerUpType::GroundPound)
+                {
+                    pose.rotZ = 180.0f;
+                }
+                return scene.CreateMeshProp(session, "Platformer_Flight", "Assets/Models/Platformer/Quay/flight.obj",
+                                            pose);
+            case CollectibleType::Key:
+                return scene.CreateMeshProp(session, "Platformer_Key", "Assets/Models/Platformer/Quay/brass_key.obj",
+                                            pose);
+            case CollectibleType::ExtraLife:
+            case CollectibleType::HealthPickup:
+                return scene.CreateMeshProp(session, "Platformer_Heart", "Assets/Models/Platformer/Quay/heart.obj",
+                                            pose);
+            default:
+                return Spark::InvalidTemplateEntity;
+            }
+        }
     } // namespace
 
     bool PlatformerCollectibleSystem::Initialize(Spark::IEngineContext* context)
@@ -28,7 +67,7 @@ namespace Platformer
         m_context = context;
 
         BuildDemoCollectibles();
-        PlaceCoinMeshes();
+        PlacePickupMeshes();
 
         m_initialized = true;
 
@@ -145,8 +184,9 @@ namespace Platformer
         std::vector<CollectedPickup> collected;
         float collectionMultiplier = magnetActive ? m_magnetRadius : 1.0f;
 
-        for (auto& item : m_collectibles)
+        for (size_t index = 0; index < m_collectibles.size(); ++index)
         {
+            auto& item = m_collectibles[index];
             if (item.collected)
             {
                 continue;
@@ -162,6 +202,14 @@ namespace Platformer
             {
                 item.collected = true;
                 collected.push_back({item.type, item.abilityType, item.value, item.powerUpDuration});
+
+                if (m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession &&
+                    index < m_pickupEntities.size() && m_pickupEntities[index] != Spark::InvalidTemplateEntity &&
+                    m_context && m_context->GetTemplateSceneService() == m_sceneService)
+                {
+                    m_sceneService->DestroyOwnedEntity(m_sceneSession, m_pickupEntities[index]);
+                    m_pickupEntities[index] = Spark::InvalidTemplateEntity;
+                }
 
                 switch (item.type)
                 {
@@ -225,9 +273,30 @@ namespace Platformer
             return false;
         }
 
-        for (auto& item : m_collectibles)
+        const bool liveScene = m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession && m_context &&
+                               m_context->GetTemplateSceneService() == m_sceneService &&
+                               m_sceneService->IsSessionActive(m_sceneSession);
+        if (liveScene && m_pickupEntities.size() < m_collectibles.size())
         {
+            m_pickupEntities.resize(m_collectibles.size(), Spark::InvalidTemplateEntity);
+        }
+        for (size_t index = 0; index < m_collectibles.size(); ++index)
+        {
+            auto& item = m_collectibles[index];
             item.collected = std::ranges::find(progress.collectedIds, item.id) != progress.collectedIds.end();
+            if (!liveScene || index >= m_pickupEntities.size())
+            {
+                continue;
+            }
+            if (item.collected && m_pickupEntities[index] != Spark::InvalidTemplateEntity)
+            {
+                m_sceneService->DestroyOwnedEntity(m_sceneSession, m_pickupEntities[index]);
+                m_pickupEntities[index] = Spark::InvalidTemplateEntity;
+            }
+            else if (!item.collected && m_pickupEntities[index] == Spark::InvalidTemplateEntity)
+            {
+                m_pickupEntities[index] = CreatePickup(*m_sceneService, m_sceneSession, item);
+            }
         }
         m_coinsCollected = progress.coins;
         m_gemsCollected = progress.gems;
@@ -245,6 +314,10 @@ namespace Platformer
         for (auto& item : m_collectibles)
         {
             item.collected = false;
+        }
+        if (m_initialized)
+        {
+            PlacePickupMeshes();
         }
     }
 
@@ -292,58 +365,79 @@ namespace Platformer
 
     void PlatformerCollectibleSystem::Update(float deltaTime)
     {
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(deltaTime) || deltaTime < 0.0f)
         {
             return;
         }
 
-        // Update bobbing/spinning animation timer
+        auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr;
+        if (m_context && m_context->IsHeadless())
+        {
+            if (m_sceneService)
+            {
+                RemovePickupMeshes();
+            }
+        }
+        else if (scene)
+        {
+            // A save can clear the registry in place, leaving an active session with stale entity ids.
+            const auto first =
+                std::ranges::find_if(m_pickupEntities, [](auto id) { return id != Spark::InvalidTemplateEntity; });
+            if (scene != m_sceneService || !scene->IsSessionActive(m_sceneSession) ||
+                (first != m_pickupEntities.end() && !scene->HasMeshRenderer(m_sceneSession, *first)))
+            {
+                PlacePickupMeshes();
+            }
+        }
         m_animationTimer += deltaTime;
     }
 
-    void PlatformerCollectibleSystem::PlaceCoinMeshes()
+    void PlatformerCollectibleSystem::PlacePickupMeshes()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world)
+        RemovePickupMeshes();
+        auto* service = m_context ? m_context->GetTemplateSceneService() : nullptr;
+        if (!service || m_context->IsHeadless())
         {
-            return; // No engine world (the level-flow tests): collectibles work without meshes.
+            return; // No scene service (the level-flow tests): collectibles work without meshes.
         }
 
-        // coin (tools/blender/author_platformer_kit.py) is a 0.5 m disc, pivot at its bottom edge, face towards +Z.
-        // Collectible positions are item centres, so the mesh is lowered by half its height.
-        m_coinEntities.assign(m_collectibles.size(), 0);
+        const Spark::TemplateSceneSessionId session = service->OpenLiveWorldSession("SparkGamePlatformer.Collectibles");
+        if (session == Spark::InvalidTemplateSceneSession)
+        {
+            return;
+        }
+
+        m_sceneService = service;
+        m_sceneSession = session;
+
+        m_pickupEntities.assign(m_collectibles.size(), Spark::InvalidTemplateEntity);
         for (size_t index = 0; index < m_collectibles.size(); ++index)
         {
             const CollectibleInstance& item = m_collectibles[index];
-            if (item.type != CollectibleType::Coin)
+            if (!item.collected)
             {
-                continue;
+                m_pickupEntities[index] = CreatePickup(*service, session, item);
             }
-
-            EntityID entity = world->CreateEntity("Platformer_Coin");
-            world->AddComponent<Transform>(
-                entity,
-                Transform{{item.posX, item.posY - CoinMeshHalfHeight, item.posZ}, {0.0f, 180.0f, 0.0f}, {1, 1, 1}});
-            world->AddComponent<MeshRenderer>(entity).meshPath = "Assets/Models/Platformer/Kit/coin.obj";
-            m_coinEntities[index] = static_cast<uint32_t>(entity);
         }
     }
 
-    void PlatformerCollectibleSystem::RemoveCoinMeshes()
+    void PlatformerCollectibleSystem::RemovePickupMeshes()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world)
+        if (m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession && m_context &&
+            m_context->GetTemplateSceneService() == m_sceneService)
         {
-            for (uint32_t entityId : m_coinEntities)
+            for (const Spark::TemplateEntityId entity : m_pickupEntities)
             {
-                const auto entity = static_cast<EntityID>(entityId);
-                if (entityId != 0 && world->GetRegistry().valid(entity))
+                if (entity != Spark::InvalidTemplateEntity)
                 {
-                    world->DestroyEntity(entity);
+                    m_sceneService->DestroyOwnedEntity(m_sceneSession, entity);
                 }
             }
+            m_sceneService->CloseSession(m_sceneSession);
         }
-        m_coinEntities.clear();
+        m_pickupEntities.clear();
+        m_sceneSession = Spark::InvalidTemplateSceneSession;
+        m_sceneService = nullptr;
     }
 
     void PlatformerCollectibleSystem::Render()
@@ -353,47 +447,38 @@ namespace Platformer
             return;
         }
 
-        // Coins are drawn by the engine's RenderSystem from the kit meshes PlaceCoinMeshes adds to the world; here
-        // they spin, bob and disappear once collected.
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world && !m_coinEntities.empty())
+        // Keep the directional glyphs legible while the rim-pivoted coins spin.
+        if (m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession && m_context &&
+            m_context->GetTemplateSceneService() == m_sceneService && !m_pickupEntities.empty())
         {
             const float bob = std::sin(m_animationTimer * m_bobFrequency) * m_bobAmplitude;
             const float spin = std::fmod(180.0f + m_animationTimer * m_spinSpeed, 360.0f);
-            const size_t count = std::min(m_coinEntities.size(), m_collectibles.size());
+            const float turn = 11.0f * std::sin(m_animationTimer * 1.5f);
+            const size_t count = std::min(m_pickupEntities.size(), m_collectibles.size());
             for (size_t index = 0; index < count; ++index)
             {
-                const auto entity = static_cast<EntityID>(m_coinEntities[index]);
-                if (m_coinEntities[index] == 0 || !world->GetRegistry().valid(entity))
+                const Spark::TemplateEntityId entity = m_pickupEntities[index];
+                if (entity == Spark::InvalidTemplateEntity)
                 {
                     continue;
                 }
-                auto* transform = world->GetComponent<Transform>(entity);
-                auto* renderer = world->GetComponent<MeshRenderer>(entity);
-                if (!transform || !renderer)
+                Spark::TemplateTransform transform{};
+                if (!m_sceneService->GetTransform(m_sceneSession, entity, transform))
                 {
                     continue;
                 }
                 const CollectibleInstance& item = m_collectibles[index];
-                transform->position.y = item.posY - CoinMeshHalfHeight + bob;
-                transform->rotation.y = spin;
-                renderer->visible = !item.collected;
-                renderer->worldMatrixDirty = true;
+                const bool coin = item.type == CollectibleType::Coin;
+                transform.posY = item.posY + (coin ? bob - CoinMeshHalfHeight : bob * 0.25f);
+                transform.rotY = coin ? spin : turn;
+                m_sceneService->SetTransform(m_sceneSession, entity, transform);
             }
         }
-
-        // In a full implementation, this would also render each uncollected item:
-        // - Gems: colored crystal with glow
-        // - Stars: golden star with pulse
-        // - Keys: key model with bob animation
-        // - Ability orbs: glowing sphere with particle trail
-        // All items use sin(m_animationTimer * m_bobFrequency) * m_bobAmplitude
-        // for vertical bobbing and m_spinSpeed for Y-axis rotation.
     }
 
     void PlatformerCollectibleSystem::Shutdown()
     {
-        RemoveCoinMeshes();
+        RemovePickupMeshes();
         m_collectibles.clear();
         m_initialized = false;
     }
@@ -406,6 +491,7 @@ namespace Platformer
         result += "Gems: " + std::to_string(stats.collectedGems) + "/" + std::to_string(stats.totalGems) + "\n";
         result += "Stars: " + std::to_string(stats.collectedStars) + "/" + std::to_string(stats.totalStars) + "\n";
         result += "Keys: " + std::to_string(stats.collectedKeys) + "/" + std::to_string(stats.totalKeys) + "\n";
+        result += "Level pickups left: " + std::to_string(stats.Remaining()) + "\n";
         result += "Total coins (all levels): " + std::to_string(m_coinsCollected) + "\n";
         result += "Total stars (all levels): " + std::to_string(m_starsCollected) + "\n";
         return result;
@@ -413,7 +499,7 @@ namespace Platformer
 
     void PlatformerCollectibleSystem::RenderDebugUI()
     {
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
         if (!ImGui::CollapsingHeader("Platformer Collectibles"))
         {
             return;

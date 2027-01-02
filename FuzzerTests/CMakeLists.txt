@@ -29,6 +29,7 @@ set_source_files_properties(
 
 target_include_directories(SparkFuzzJsonUtils PRIVATE
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkSDK/Include"
 )
 target_compile_features(SparkFuzzJsonUtils PRIVATE cxx_std_23)
 target_compile_definitions(SparkFuzzJsonUtils PRIVATE SPARK_SHIPPING=1)
@@ -947,6 +948,7 @@ add_executable(SparkFuzzReflectedScene
     FuzzReflectedScene.cpp
     FuzzReflectedSceneProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneSerializer.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/EntityEventBus.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneValidation.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Core/ComponentReflection.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
@@ -958,6 +960,7 @@ add_executable(SparkFuzzReflectedScene
 set_source_files_properties(
     FuzzReflectedSceneProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneSerializer.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/EntityEventBus.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneValidation.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Core/ComponentReflection.cpp"
     PROPERTIES COMPILE_OPTIONS "-stdlib=libc++"
@@ -1858,22 +1861,25 @@ add_executable(SparkFuzzVisualScriptGraph
     FuzzVisualScriptGraph.cpp
     FuzzVisualScriptGraphProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptGraphIO.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptCodegen.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptGraphWriter.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptNodePalette.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
 )
 # Same split as SparkFuzzJsonUtils: the libFuzzer driver and the harness use
-# libstdc++; the production decoder, writer, palette, logger and adapter use
+# libstdc++; the production decoder, codegen, writer, palette, logger and adapter use
 # libc++ and meet the driver only at the C ABI in FuzzVisualScriptGraphProduction.h.
 set_source_files_properties(
     FuzzVisualScriptGraphProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptGraphIO.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptCodegen.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptGraphWriter.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptNodePalette.cpp"
     "${SPARK_FUZZ_PRODUCTION_LOGGER}"
     PROPERTIES COMPILE_OPTIONS "-stdlib=libc++"
 )
 target_include_directories(SparkFuzzVisualScriptGraph PRIVATE
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkSDK/Include"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source"
 )
 target_compile_features(SparkFuzzVisualScriptGraph PRIVATE cxx_std_23)
@@ -2452,11 +2458,13 @@ add_executable(SparkFuzzReplay
     FuzzReplay.cpp
     FuzzReplayProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Replay/ReplaySystem.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/SaveFileDurability.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
 )
 set_source_files_properties(
     FuzzReplayProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Replay/ReplaySystem.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/SaveFileDurability.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
     PROPERTIES COMPILE_OPTIONS "-stdlib=libc++"
 )
@@ -3510,6 +3518,7 @@ add_executable(SparkFuzzEditorRecovery
     FuzzEditorRecoveryProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEditor/Source/Core/EditorRecovery.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneSerializer.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/EntityEventBus.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneValidation.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Core/ComponentReflection.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
@@ -3518,6 +3527,7 @@ set_source_files_properties(
     FuzzEditorRecoveryProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEditor/Source/Core/EditorRecovery.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneSerializer.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/EntityEventBus.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneValidation.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Core/ComponentReflection.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
@@ -3831,6 +3841,10 @@ add_executable(SparkFuzzUILayout
 add_executable(SparkFuzzAssetCooker
     FuzzAssetCooker.cpp FuzzAssetCookerProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/AssetCooker.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/ShaderCookProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/TextureCookProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/TextureImage.cpp"
     # Spark::Json (the accepted-output oracle) logs through Spark::Logger.
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp")
 add_executable(SparkFuzzLauncherTemplate
@@ -3872,7 +3886,7 @@ target_link_libraries(SparkFuzzAssetMigration PRIVATE Threads::Threads c++ c++ab
 target_link_libraries(SparkFuzzAchievement PRIVATE Threads::Threads c++ c++abi)
 target_link_libraries(SparkFuzzEventResponse PRIVATE Threads::Threads c++ c++abi)
 target_link_libraries(SparkFuzzUILayout PRIVATE Threads::Threads c++ c++abi)
-target_link_libraries(SparkFuzzAssetCooker PRIVATE Threads::Threads c++ c++abi)
+target_link_libraries(SparkFuzzAssetCooker PRIVATE SparkFuzzMiniz Threads::Threads c++ c++abi)
 target_link_libraries(SparkFuzzLauncherTemplate PRIVATE Threads::Threads c++ c++abi)
 target_link_libraries(SparkFuzzLauncherModuleManifest PRIVATE Threads::Threads c++ c++abi)
 target_compile_definitions(SparkFuzzRuntimePrefab PRIVATE SPARK_SHIPPING=1)
@@ -3892,6 +3906,10 @@ set_source_files_properties(FuzzRuntimePrefabProduction.cpp FuzzAssetMigrationPr
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/UI/UIWidgets.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/AssetCooker.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/ShaderCookProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/TextureCookProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/TextureImage.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkLauncher/src/LauncherTemplates.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkLauncher/src/LauncherProcess.cpp"
     PROPERTIES COMPILE_OPTIONS "-stdlib=libc++")

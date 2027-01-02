@@ -11,16 +11,13 @@
  */
 
 #pragma once
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include <Spark/StateMachine.h>
 
 #include <Spark/GameObject.h>
 #include <Spark/GameTypes.h>
 #include "Projectiles/WeaponStats.h"
 #include "ClassSystem.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <vector>
 #include <memory>
 #include <string>

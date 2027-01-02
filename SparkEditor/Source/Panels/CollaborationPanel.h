@@ -22,7 +22,7 @@ namespace SparkEditor
       public:
         /// @param collabSession Non-owning pointer to the session owned by EditorUI
         explicit CollaborationPanel(CollaborativeEditSession* collabSession);
-        ~CollaborationPanel() override = default;
+        ~CollaborationPanel() override;
 
         bool Initialize() override;
         void Update(float deltaTime) override;

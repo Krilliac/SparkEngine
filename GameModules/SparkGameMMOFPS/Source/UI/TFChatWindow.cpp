@@ -12,9 +12,9 @@
 #include "UI/TFKeybinds.h" // ui-map-keys seam: Action::FocusChat / CloseOverlay
 #include "UI/TFUiCommon.h"
 
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeInput.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -88,7 +88,7 @@ namespace Terrafront
             ctx.clientNet->SetChatUI(this);
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFChatWindow initialized");
+        Spark::ModuleLog::Info("[TF] TFChatWindow initialized");
         return true;
     }
 
@@ -146,10 +146,10 @@ namespace Terrafront
         m_focusInput = true;
         if (m_ctx && m_ctx->engine && m_ctx->engine->GetInput())
         {
-            InputManager* input = m_ctx->engine->GetInput();
-            m_releasedMouse = input->IsMouseCaptured();
+            const Spark::NativeInput input(*m_ctx->engine->GetInput());
+            m_releasedMouse = input.IsMouseCaptured();
             if (m_releasedMouse)
-                input->CaptureMouse(false);
+                input.CaptureMouse(false);
         }
     }
 
@@ -158,7 +158,7 @@ namespace Terrafront
         m_open = false;
         m_focusInput = false;
         if (m_releasedMouse && m_ctx && m_ctx->engine && m_ctx->engine->GetInput() && LocalPawnAlive())
-            m_ctx->engine->GetInput()->CaptureMouse(true);
+            Spark::NativeInput(*m_ctx->engine->GetInput()).CaptureMouse(true);
         m_releasedMouse = false;
     }
 
@@ -339,11 +339,11 @@ namespace Terrafront
         {
             const TFClientNet::ChatLine& line = **it;
 
-            const ImU32 channelColor = line.channel == ChatChannel::Squad     ? IM_COL32(110, 225, 150, 255)
+            const ImU32 channelColor = line.channel == ChatChannel::Squad     ? TFUi::Ink(TFUi::Role::Success)
                                        : line.channel == ChatChannel::Faction ? TFUi::FactionCol(m_ctx->localFaction)
-                                       : line.channel == ChatChannel::Yell    ? IM_COL32(255, 180, 90, 255)
-                                       : line.channel == ChatChannel::Outfit  ? IM_COL32(205, 145, 255, 255)
-                                                                              : IM_COL32(130, 205, 255, 255);
+                                       : line.channel == ChatChannel::Yell    ? TFUi::Ink(TFUi::Role::Warning)
+                                       : line.channel == ChatChannel::Outfit  ? TFUi::Ink(TFUi::Role::Accent)
+                                                                              : TFUi::Ink(TFUi::Role::Info);
             char tag[16];
             std::snprintf(tag, sizeof(tag), "[%s] ", ChatChannelName(line.channel));
             ImGui::PushStyleColor(ImGuiCol_Text, channelColor);
@@ -366,7 +366,7 @@ namespace Terrafront
         }
         for (const Notice* n : notices)
         {
-            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(200, 200, 140, 255));
+            ImGui::PushStyleColor(ImGuiCol_Text, TFUi::Ink(TFUi::Role::Warning));
             ImGui::PushTextWrapPos(0.0f);
             ImGui::TextUnformatted(n->text.c_str());
             ImGui::PopTextWrapPos();
@@ -389,13 +389,16 @@ namespace Terrafront
             const bool active = m_channel == ch.channel;
             if (i > 0 && !compact)
                 ImGui::SameLine();
-            ImGui::PushStyleColor(ImGuiCol_Button, active ? IM_COL32(70, 95, 130, 255) : IM_COL32(40, 44, 52, 255));
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  active ? TFUi::Ink(TFUi::Role::Accent) : TFUi::Ink(TFUi::Role::SurfaceOverlay));
+            if (active)
+                ImGui::PushStyleColor(ImGuiCol_Text, TFUi::Ink(TFUi::Role::TextOnAccent));
             if (ImGui::SmallButton(ch.tab))
             {
                 m_channel = ch.channel;
                 m_focusInput = true;
             }
-            ImGui::PopStyleColor();
+            ImGui::PopStyleColor(active ? 2 : 1);
         }
 
         // --- input line --------------------------------------------------------------

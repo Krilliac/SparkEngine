@@ -14,6 +14,7 @@
 #include "Graphics/ConstantBufferDiff.h"
 #include "Physics/PhysicsSystem.h"
 #include "Utils/EventBus.h"
+#include "Utils/ScopeGuard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -416,6 +417,7 @@ TEST(Integration_NetworkingECS_ReplicationLatencyJitterPredictionReconciliation)
     EXPECT_TRUE(networkInitialized);
     if (!networkInitialized)
         return;
+    const auto shutdownNetwork = Spark::MakeScopeExit([&networkManager]() { networkManager.Shutdown(); });
 
     World world;
     auto entity = world.CreateEntity("ReplicatedPawn");
@@ -436,12 +438,19 @@ TEST(Integration_NetworkingECS_ReplicationLatencyJitterPredictionReconciliation)
 
     auto& simulator = Spark::Net::InstabilitySimulator::GetInstance();
     simulator.Shutdown(); // Ensure deterministic clean state across test runs.
+    const auto restoreSimulator = Spark::MakeScopeExit(
+        [&simulator]()
+        {
+            simulator.SetSettings(Spark::Net::InstabilitySettings{});
+            simulator.Shutdown();
+        });
     Spark::Net::InstabilitySettings instability{};
     instability.enabled = true;
     instability.latencyMs = 90.0f;
     instability.jitterMs = 20.0f;
     instability.packetLossPercent = 0.0f;
     instability.reorderPercent = 0.0f;
+    instability.seed = 0x5EED2027ULL;
     simulator.SetSettings(instability);
 
     std::deque<float> observedDelays;
@@ -506,9 +515,6 @@ TEST(Integration_NetworkingECS_ReplicationLatencyJitterPredictionReconciliation)
     EXPECT_TRUE(minDelay >= 69.0f);
     EXPECT_TRUE(maxDelay <= 111.0f);
     EXPECT_TRUE((maxDelay - minDelay) > 0.01f);
-
-    simulator.Shutdown();
-    networkManager.Shutdown();
 }
 
 TEST(Integration_SceneSaveLoad_RoundTripIdentityForEntityAndComponentSets)

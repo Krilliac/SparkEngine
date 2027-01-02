@@ -211,6 +211,7 @@ jobs:
       run: |
         python3 Tests/PackageSmoke/package_runtime_probe_tests.py
         python3 Tests/Tools/test_package_smoke_artifacts.py
+        python3 Tests/Tools/test_wine_runner_contracts.py
         python3 .github/scripts/test-run-non-elevated-windows.py
 
     - name: Test exact release asset publication boundary
@@ -273,6 +274,9 @@ jobs:
 
     - name: Verify wiki pages match the sidebar
       run: bash tools/check-wiki-nav.sh
+
+    - name: Test system wiring checker
+      run: python3 Tests/Tools/test_check_wiring.py
 
     - name: Verify initialized systems are wired in
       run: bash tools/check-wiring.sh
@@ -1157,7 +1161,7 @@ jobs:
     name: "Terrafront Multi-client (advisory)"
     runs-on: ubuntu-24.04
     continue-on-error: true
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1294,7 +1298,7 @@ jobs:
   service-contract:
     name: "Online Service Contract"
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1376,17 +1380,18 @@ jobs:
     continue-on-error: true
     timeout-minutes: 120
     env:
-      # LLVM release matching the runner's apt clang (noble: clang-18 1:18.1.3-1ubuntu1).
+      # Noble updates ships clang-19 and compiler-rt 19.1.1. LLVM 18 aborts at
+      # 2^20 stack origins (run 52220814663), even with track-origins=1.
       # Bump LLVM_TAG/LLVM_VERSION/LLVM_SERIES and both hashes together. Bump
       # MSAN_LIBCXX_RECIPE when the fetch/build steps change; edits to
       # .github/msan/libcxx-runtime.cmake re-key the prefix cache by themselves.
-      LLVM_TAG: llvmorg-18.1.3
-      LLVM_VERSION: 18.1.3
-      LLVM_SERIES: "18.1"
-      LLVM_TARBALL_SIZE: "132049300"
-      LLVM_TARBALL_SHA256: 2929f62d69dec0379e529eb632c40e15191e36f3bd58c2cb2df0413a0dc48651
-      LLVM_TARBALL_SHA512: b8b8a00c560bc7d4c4b5d533b92dbd52f2c0254f0acf687e787e8b7fa780cd5d96f6e9709356d2c406c0b36b186dee4de6b1bc1928a97de0bda863fa873e0783
-      MSAN_LIBCXX_RECIPE: r1
+      LLVM_TAG: llvmorg-19.1.1
+      LLVM_VERSION: 19.1.1
+      LLVM_SERIES: "19.1"
+      LLVM_TARBALL_SIZE: "141244648"
+      LLVM_TARBALL_SHA256: d40e933e2a208ee142898f85d886423a217e991abbcd42dd8211f507c93e1266
+      LLVM_TARBALL_SHA512: 84adab40ffb9ec236dbf203d86c08a0c2c651f98278a9d0936490c7901159eb26eabd3db9316013886b549426d4acb43b75d866f7dc670ab299bf93ba35b1891
+      MSAN_LIBCXX_RECIPE: r2
       # ccache 4.9.1 hashes -fsanitize-blacklist= contents but not
       # -fsanitize-ignorelist=; hash the ignorelist explicitly.
       CCACHE_EXTRAFILES: ${{ github.workspace }}/Tests/msan_ignorelist.txt
@@ -1406,24 +1411,24 @@ jobs:
 
     # No libc++-dev/libc++abi-dev: the only libc++ on this runner is the
     # instrumented one, so a lost -L/-isystem fails the link instead of
-    # silently linking the distro library. libclang-rt-18-dev (the MSan
-    # runtime) is only a Recommends of libclang-common-18-dev, so name it.
+    # silently linking the distro library. Install the matching MSan runtime
+    # explicitly instead of relying on the runner's default Clang version.
     - name: Install dependencies
       id: install-deps
       run: |
         sudo apt-get update
-        sudo apt-get install -y clang clang-18 libclang-rt-18-dev cmake ninja-build ccache libgl-dev libvulkan-dev glslang-tools libsdl2-dev libfreetype-dev mesa-vulkan-drivers
+        sudo apt-get install -y clang-19 libclang-rt-19-dev cmake ninja-build ccache libgl-dev libvulkan-dev glslang-tools libsdl2-dev libfreetype-dev mesa-vulkan-drivers
 
     - name: Pin the runner clang to the LLVM series
       id: clang
       run: |
         set -euo pipefail
-        clang --version
-        version="$(clang --version | head -n1 | grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+' | head -n1)"
+        clang-19 --version
+        version="$(clang-19 -dumpversion)"
         series="${version%.*}"
         test "$series" = "$LLVM_SERIES" || { echo "::error::runner clang ${version} is not the ${LLVM_SERIES}.x series of LLVM_TAG ${LLVM_TAG}; bump LLVM_TAG, LLVM_VERSION, LLVM_SERIES and both tarball hashes together"; exit 1; }
         test "$version" = "$LLVM_VERSION" || echo "::warning::runner clang ${version} differs from LLVM_TAG ${LLVM_TAG} (same series; the prefix is re-keyed on the compiler version)"
-        package="$(dpkg-query -W -f='${Version}' clang-18 | tr -c 'A-Za-z0-9.+-' '_' | tr -d '\n')"
+        package="$(dpkg-query -W -f='${Version}' clang-19 | tr -c 'A-Za-z0-9.+-' '_' | tr -d '\n')"
         echo "version=${version}" >> "$GITHUB_OUTPUT"
         echo "package=${package}" >> "$GITHUB_OUTPUT"
 
@@ -1467,8 +1472,8 @@ jobs:
         set -euo pipefail
         cmake -G Ninja -S "$MSAN_LLVM_SRC/runtimes" -B "$MSAN_LLVM_SRC/build-msan" \
           -C "${GITHUB_WORKSPACE}/.github/msan/libcxx-runtime.cmake" \
-          -DCMAKE_C_COMPILER=clang \
-          -DCMAKE_CXX_COMPILER=clang++ \
+          -DCMAKE_C_COMPILER=clang-19 \
+          -DCMAKE_CXX_COMPILER=clang++-19 \
           -DCMAKE_INSTALL_PREFIX="$MSAN_LIBCXX_PREFIX"
         cmake --build "$MSAN_LLVM_SRC/build-msan" --parallel "$(nproc)" --target cxx cxxabi
         cmake --build "$MSAN_LLVM_SRC/build-msan" --target install-cxx install-cxxabi
@@ -1533,8 +1538,8 @@ jobs:
           -DENABLE_SDL2=OFF \
           -DENABLE_VULKAN=OFF \
           -DSPARK_IMGUI_ENABLE_FREETYPE=OFF \
-          -DCMAKE_C_COMPILER=clang \
-          -DCMAKE_CXX_COMPILER=clang++ \
+          -DCMAKE_C_COMPILER=clang-19 \
+          -DCMAKE_CXX_COMPILER=clang++-19 \
           -DCMAKE_C_COMPILER_LAUNCHER=ccache \
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
           -DCMAKE_CXX_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins=2 -fsanitize-recover=memory -fno-omit-frame-pointer -stdlib=libc++ -nostdinc++ -isystem ${MSAN_LIBCXX_PREFIX}/include/c++/v1 -fsanitize-ignorelist=${{ github.workspace }}/Tests/msan_ignorelist.txt" \
@@ -1556,6 +1561,14 @@ jobs:
       run: |
         set -euo pipefail
         test -x build/bin/SparkTests
+        # Verify the linked x86-64 runtime, including on cache hits. Each entry
+        # is one pointer. LLVM 19 raises this table to 2^22 entries on x86-64.
+        slots="$(nm --no-sort --defined-only --print-size --radix=d --demangle build/bin/SparkTests | \
+          awk '$4 == "__msan::StackOriginDescr" { printf "%d\n", $2 / 8 }')"
+        if [[ ! "$slots" =~ ^[0-9]+$ ]] || (( slots < 4194304 )); then
+          echo "::error::Missing, ambiguous or undersized MSan stack-origin table"; exit 1
+        fi
+        echo "MSan stack-origin slots: $slots"
         checked=0
         while IFS= read -r -d '' elf; do
           [ "$(head -c 4 "$elf" | od -An -c | tr -d ' ')" = '177ELF' ] || continue
@@ -2971,7 +2984,7 @@ jobs:
         if-no-files-found: error
 
     # VS 18 ships an independent MSVC toolset. When its fail-closed ISA scan
-    # rejects unreviewed CRT/STL ranges, retain one broad and one small image
+    # rejects unreviewed CRT/STL ranges, retain the engine, console and starter images
     # with their build PDBs so the guard-dominance review can be performed
     # without weakening the x86-64-v2 floor or guessing from truncated logs.
     - name: Upload bounded VS2026 CPU-floor review inputs
@@ -2984,9 +2997,11 @@ jobs:
           build/bin/Release/SparkEngine.pdb
           build/bin/Release/SparkConsole.exe
           build/bin/Release/SparkConsole.pdb
+          build/bin/Release/Starters/*.dll
+          build/bin/Release/Starters/*.pdb
           build/CMakeCache.txt
           build/ctest-junit.xml
-        retention-days: ${{ env.ERROR_RETENTION_DAYS }}
+        retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
         if-no-files-found: error
 
     - name: Upload Build Artifacts
@@ -3112,6 +3127,20 @@ jobs:
         set -o pipefail
         find build -name '*.pch' -delete 2>/dev/null || true
         cmake --build build --parallel $(nproc) 2>&1 | tee cmake-build.log
+
+    - name: Start OpenGL-enabled SparkTests without GL dispatch
+      run: |
+        set -euo pipefail
+        # Shadow GLVND for this process only. Any eager GL/EGL/GLX dependency
+        # on Ubuntu will now fail in the ELF loader before main can select NullRHI.
+        scratch=$(mktemp -d)
+        trap 'rm -f "$scratch/libGLdispatch.so.0"; rmdir "$scratch"' EXIT
+        : > "$scratch/libGLdispatch.so.0"
+        cd build
+        LD_LIBRARY_PATH="$scratch${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+          SPARK_RHI_BACKEND=null SPARK_TEST_EXPECT_COUNT=1 \
+          SPARK_TEST_NAME=Wave9RhiRenderGraph_GLRejectsNullAndEmptyNativeHandles \
+          ./bin/SparkTests --empty-is-error --warn-is-error
 
     - name: Refuse a below-floor CPU under Intel SDE
       if: matrix.config == 'Release'

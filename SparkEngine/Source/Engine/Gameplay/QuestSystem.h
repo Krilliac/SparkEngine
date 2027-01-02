@@ -33,6 +33,8 @@
 
 #pragma once
 
+#include "Core/ModuleBindingSlot.h"
+
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -227,10 +229,14 @@ namespace Spark::Gameplay
 
         /// @brief Install (or clear) a module-provided quest policy strategy.
         /// @param policy Non-owning pointer. Caller must keep object alive while installed.
-        void SetPolicy(IQuestPolicy* policy);
+        void SetPolicy(IQuestPolicy* policy, const void* owner = nullptr);
 
         /// @brief Current installed policy, if any.
-        [[nodiscard]] IQuestPolicy* GetPolicy() const { return m_policy; }
+        [[nodiscard]] IQuestPolicy* GetPolicy() const
+        {
+            auto* policy = m_policies.Current();
+            return policy ? *policy : nullptr;
+        }
 
       private:
         QuestSystem() = default;
@@ -250,7 +256,7 @@ namespace Spark::Gameplay
         std::unordered_map<uint32_t, std::unordered_map<uint32_t, ActiveQuestData>> m_entityQuests;
 
         // Optional non-owning policy strategy for module specialization.
-        IQuestPolicy* m_policy = nullptr;
+        ModuleBindingSlot<IQuestPolicy*> m_policies;
     };
 
 } // namespace Spark::Gameplay

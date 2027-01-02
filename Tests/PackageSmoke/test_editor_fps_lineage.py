@@ -39,6 +39,14 @@ class LineageTests(unittest.TestCase):
         for path, data in assets.items():
             if path.startswith('Models/'):
                 self.write(self.host.parent / 'Assets' / path, data)
+        spawns = [
+            {'id': i + 2, 'name': label, 'parent': -1, 'components': [
+                {'type': 'Transform', 'fields': {'position': f'{8+i}.000000,11.000000,-13.000000',
+                    'rotation': f'0.000000,{yaw}.000000,0.000000', 'scale': '1.000000,1.000000,1.000000'}},
+                {'type': 'SpawnPointComponent', 'fields': {
+                    'spawnTag': 'default', 'teamID': '0', 'spawnRadius': '0.000000', 'respawnDelay': '0.000000',
+                    'maxConcurrent': '-1', 'enabled': 'true', 'priority': str(i + 1)}}]}
+            for i, (label, yaw) in enumerate((('FPS Spawn Point', -45), ('FPS Spawn Point 2', 90)))]
         scene = json.dumps({'version': 1, 'entities': [
             {'id': 0, 'name': 'Crate', 'parent': -1, 'components': [
                 {'type': 'Transform', 'fields': {'position': '3.000000,2.000000,5.000000',
@@ -49,7 +57,7 @@ class LineageTests(unittest.TestCase):
                 {'type': 'Transform', 'fields': {'position': '7.000000,11.000000,-13.000000',
                  'rotation': '0.000000,0.000000,0.000000', 'scale': '1.000000,1.000000,1.000000'}},
                 {'type': 'Camera', 'fields': {'isMainCamera': 'true', 'fov': '70.000000',
-                                            'nearPlane': '0.100000', 'farPlane': '1000.000000'}}]}]}).encode()
+                                            'nearPlane': '0.100000', 'farPlane': '1000.000000'}}]}, *spawns]}).encode()
         for name in lineage.CASES:
             case = self.root / name
             project, package = case / 'CrateProject', case / 'Package'
@@ -73,9 +81,12 @@ class LineageTests(unittest.TestCase):
             for prefix in (project / 'Cooked', package):
                 self.write_json(prefix / 'Assets/spark-cook-manifest.json', manifest)
             logs = {
-                'positive': 'SPARK_FPS_STARTUP scene=Startup.sparkscene nodes=2 rendering=1\n'
+                'positive': 'SPARK_FPS_STARTUP scene=Startup.sparkscene nodes=4 rendering=1\n'
                             'SPARK_FPS_STARTUP_NODE index=0 type=model position=3,2,5 rotation=0,0,0 scale=1,1,1\n'
                             'SPARK_FPS_STARTUP_NODE index=1 type=Camera position=7,11,-13 rotation=0,0,0 scale=1,1,1\n'
+                            'SPARK_FPS_STARTUP_NODE index=2 type=SpawnPoint position=8,11,-13 rotation=0,-45,0 scale=1,1,1\n'
+                            'SPARK_FPS_STARTUP_NODE index=3 type=SpawnPoint position=9,11,-13 rotation=0,90,0 scale=1,1,1\n'
+                            'SPARK_FPS_STARTUP_SPAWN count=2 priority=2 position=9,11,-13 rotation=0,90,0\n'
                             'SPARK_FPS_STARTUP_MESH index=0 position=3,2,5 scale=1,1,1\n'
                             'SPARK_FPS_STARTUP_CAMERA position=7,11,-13 fov=70 near=0.100000001 far=1000\n'
                             'SPARK_FPS_STARTUP_PLAYER position=7,11,-13\n',
@@ -227,6 +238,10 @@ class LineageTests(unittest.TestCase):
         path = self.root/'positive/runtime.log'
         old = path.read_bytes()
         for mutation in (old.replace(b'position=3,2,5', b'position=0,0,0'),
+                         old.replace(b'count=2 priority=2', b'count=2 priority=1'),
+                         old.replace(b'position=8,11,-13', b'position=9,11,-13'),
+                         old.replace(b'priority=2 position=9', b'priority=2 position=8'),
+                         old.replace(b'rotation=0,90,0', b'rotation=0,-45,0'),
                          old.replace(b'scene=Startup.sparkscene', b'scene=Scenes/Startup.sparkscene'),
                          old.replace(b'fov=70', b'fov=nan'), old.replace(b'fov=70', b'fov=69.99'),
                          old + old.splitlines()[0] + b'\n',

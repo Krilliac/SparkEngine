@@ -37,9 +37,9 @@ namespace SparkInstaller
     [[nodiscard]] std::string PathToUtf8(const std::filesystem::path& path);
 
     // UTF-8 text -> the narrow encoding SparkBuild::ProcessRunner passes to the
-    // OS (the ANSI code page on Windows; the bytes unchanged elsewhere). On
-    // Windows returns false, leaving @p narrow untouched, when the text is not
-    // valid UTF-8, the code page cannot represent it exactly, or a converted
+    // OS (the ANSI code page on Windows; the bytes unchanged elsewhere).
+    // Returns false, leaving @p narrow untouched, for malformed UTF-8 or NUL.
+    // On Windows also refuses text the code page cannot represent exactly, or a converted
     // double-byte character has a 0x5C trail byte (ContainsDbcsBackslashTrail).
     [[nodiscard]] bool ProcessArgFromUtf8(std::string_view utf8, std::string& narrow);
 

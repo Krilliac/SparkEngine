@@ -55,9 +55,8 @@ TEST(UtilsStress_RingBufferEmptyPop)
     EXPECT_TRUE(ring.IsEmpty());
     EXPECT_EQ(ring.Size(), static_cast<size_t>(0));
 
-    // Accessing index 0 on empty buffer reads default-initialized storage
-    // This should not crash even though Size() is 0
-    EXPECT_NO_THROW((void)ring[0]);
+    // Accessing index 0 on an empty bounds-checked buffer throws std::out_of_range
+    EXPECT_THROW((void)ring[0], std::out_of_range);
 }
 
 TEST(UtilsStress_RingBufferRapidPushPop)

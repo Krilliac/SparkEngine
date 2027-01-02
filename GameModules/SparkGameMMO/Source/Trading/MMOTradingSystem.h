@@ -70,6 +70,8 @@ namespace MMO
         float timeRemaining = 0.0f;
         bool sold = false;
         bool expired = false;
+        bool itemEscrowed = false;
+        bool bidEscrowed = false;
     };
 
     /**
@@ -98,11 +100,24 @@ namespace MMO
         // === Auction House ===
         uint32_t CreateListing(uint32_t sellerId, const std::string& sellerName, uint32_t itemDefId, int count,
                                int startPrice, int buyoutPrice, AuctionDuration duration);
+        /// Escrow-backed listing: atomically removes the listed item stack from sellerInv.
+        uint32_t CreateListing(uint32_t sellerId, const std::string& sellerName, uint32_t itemDefId, int count,
+                               int startPrice, int buyoutPrice, AuctionDuration duration, InventoryData& sellerInv,
+                               MMOInventorySystem& invSys);
         bool PlaceBid(uint32_t listingId, uint32_t bidderId, const std::string& bidderName, int amount);
+        /// Escrow-backed bid: deducts bidderInv.currency and queues a refund for any previous escrowed high bidder.
+        bool PlaceBid(uint32_t listingId, uint32_t bidderId, const std::string& bidderName, int amount,
+                      InventoryData& bidderInv);
         bool Buyout(uint32_t listingId, uint32_t buyerId, InventoryData& buyerInv, MMOInventorySystem& invSys);
         bool CancelListing(uint32_t listingId, uint32_t sellerId);
         std::vector<const AuctionListing*> SearchListings(const std::string& term,
                                                           const MMOInventorySystem& invSys) const;
+
+        /// Pending auction proceeds, outbid refunds, and won/returned items queued for delivery.
+        int GetPendingCurrency(uint32_t playerId) const;
+        int ClaimPendingCurrency(uint32_t playerId, InventoryData& inv);
+        size_t GetPendingItemCount(uint32_t playerId) const;
+        size_t ClaimPendingItems(uint32_t playerId, InventoryData& inv, MMOInventorySystem& invSys);
 
         size_t GetListingCount() const { return m_listings.size(); }
         std::string GetAuctionListString() const;
@@ -110,10 +125,15 @@ namespace MMO
       private:
         float GetDurationSeconds(AuctionDuration d) const;
         TradeSession* GetTradeMut(uint32_t tradeId);
+        void PruneSettledListings();
+        void CreditPendingCurrency(uint32_t playerId, int amount);
+        void QueuePendingItem(uint32_t playerId, uint32_t itemDefId, int count);
 
         Spark::IEngineContext* m_context{nullptr};
         std::unordered_map<uint32_t, TradeSession> m_trades;
         std::vector<AuctionListing> m_listings;
+        std::unordered_map<uint32_t, int> m_pendingCurrency;
+        std::unordered_map<uint32_t, std::vector<ItemStack>> m_pendingItems;
         uint32_t m_nextTradeId = 1;
         uint32_t m_nextListingId = 1;
 

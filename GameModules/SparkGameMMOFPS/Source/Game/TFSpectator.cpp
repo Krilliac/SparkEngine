@@ -14,19 +14,18 @@
 #include "UI/TFChatWindow.h"
 #include "UI/TFDeathRecap.h" // killcam lane: SetKillcamNotify push hook
 #include "UI/TFHUD.h"
-#include "UI/TFKeybinds.h" // killcam lane: kVkEscape skip key (TFTutorial precedent)
 #include "UI/TFLoginFlow.h"
 #include "UI/TFMapScreen.h"
 #include "UI/TFSocialPanel.h"
 #include "UI/TFSpawnScreen.h"
 #include "World/TFWorldSetup.h"
 
-#include "Camera/SparkEngineCamera.h"
-#include "Core/Platform.h"
-#include "Engine/ECS/Components.h"
-#include "Input/InputManager.h"
+#include <Spark/SparkEngineCamera.h>
+#include <Spark/NativeTypes.h>
+#include "Game/TFWorldAccess.h"
+#include <Spark/NativeInput.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <vector>
@@ -54,7 +53,7 @@ namespace Terrafront
         m_ctx = &ctx;
         m_events = &events;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFSpectator initialized (client-only dead-time camera)");
+        Spark::ModuleLog::Info("[TF] TFSpectator initialized (client-only dead-time camera)");
         return true;
     }
 
@@ -202,15 +201,15 @@ namespace Terrafront
         {
             if (World* world = m_ctx->engine->GetWorld())
             {
-                const auto e = static_cast<EntityID>(localEnt);
-                if (world->GetRegistry().valid(e))
+                const auto e = static_cast<uint32_t>(localEnt);
+                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
                 {
-                    if (const Transform* t = world->GetComponent<Transform>(e))
+                    if (TFTransformState t; t.Load(*world, e))
                     {
-                        outPos[0] = t->position.x;
-                        outPos[1] = t->position.y;
-                        outPos[2] = t->position.z;
-                        outYawRad = t->rotation.y / kRadToDeg; // Transform stores degrees
+                        outPos[0] = t.position.x;
+                        outPos[1] = t.position.y;
+                        outPos[2] = t.position.z;
+                        outYawRad = t.rotation.y / kRadToDeg; // Transform stores degrees
                     }
                 }
             }
@@ -287,7 +286,7 @@ namespace Terrafront
         if (m_mode == Mode::KillcamFollow)
         {
             InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
-            const bool skip = input && !FullscreenUiOpen() && input->IsKeyDown(TFKeys::kVkEscape);
+            const bool skip = input && !FullscreenUiOpen() && Spark::NativeInput(*input).IsKeyDown(VK_ESCAPE);
             m_killcamTimer -= deltaTime;
             if (skip || m_killcamTimer <= 0.0f)
             {

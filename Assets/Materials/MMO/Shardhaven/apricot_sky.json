@@ -1,0 +1,10 @@
+{
+  "name": "apricot_sky",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/MMO/Shardhaven/apricot_sky.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.86
+}

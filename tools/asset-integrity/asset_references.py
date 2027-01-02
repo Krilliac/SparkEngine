@@ -27,8 +27,8 @@ Formats and the runtime convention each reference follows:
   ``environment.skyTexture`` are ``Assets``-root relative; a leading
   ``Assets/`` is accepted. An empty value means "none".
 * Material JSON (``GraphicsEngine::GetOrLoadBasicMaterial``). ``albedo``,
-  ``normal`` and a string ``roughness`` name textures relative to ``Assets``
-  unless already prefixed with ``Assets/``.
+  ``normal``, ``orm``, ``emissive``, and a string ``roughness`` name textures
+  relative to ``Assets`` unless already prefixed with ``Assets/``.
 
 Scene and material dialects name references differently, so the parser fails
 closed: a value that looks like an asset path (it contains a path separator or
@@ -62,7 +62,7 @@ ASSET_SUFFIXES = MODEL_SUFFIXES | MATERIAL_SUFFIXES | TEXTURE_SUFFIXES | AUDIO_S
 CUBEMAP_FACES = ("px", "nx", "py", "ny", "pz", "nz")
 BUILTIN_SKYBOXES = frozenset({"default"})
 BUILTIN_MESH_PREFIX = "Primitive/"
-MATERIAL_TEXTURE_KEYS = ("albedo", "normal", "roughness")
+MATERIAL_TEXTURE_KEYS = ("albedo", "normal", "roughness", "orm", "emissive")
 MATERIAL_TEXT_KEYS = frozenset({"name", "shader"})
 # (enclosing object key, value key) -> reference kind, for the JSON scene dialect.
 JSON_SCENE_REFERENCE_KEYS = {

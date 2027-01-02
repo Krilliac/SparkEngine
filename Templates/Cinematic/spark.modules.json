@@ -1,0 +1,8 @@
+{
+  "modules": [
+    {
+      "name": "Cinematic",
+      "path": "Cinematic.dll"
+    }
+  ]
+}

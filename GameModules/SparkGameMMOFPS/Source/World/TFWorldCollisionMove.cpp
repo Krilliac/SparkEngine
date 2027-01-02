@@ -11,7 +11,7 @@
 
 #include "Game/TFMovementModel.h" // kTFPawnRadiusM / kTFPawnHeightM
 
-#include "Physics/PhysicsSystem.h"
+#include <Spark/NativePhysics.h>
 
 #include <algorithm>
 #include <cmath>
@@ -27,6 +27,7 @@ namespace Terrafront
     {
         if (!IsActive())
             return;
+        const Spark::NativePhysics nphys(*m_physics);
 
         bool anyHit = false;
 
@@ -59,8 +60,8 @@ namespace Terrafront
 
                 const XMFLOAT3 from{curX, centerY, curZ};
                 const XMFLOAT3 to{curX + remX, centerY, curZ + remZ};
-                const RaycastHit hit =
-                    m_physics->CapsuleCastFiltered(kTFPawnRadiusM, capCyl, from, to, CollisionLayers::MovementMask);
+                const Spark::NativeRaycastHit hit = nphys.CapsuleCastFiltered(
+                    kTFPawnRadiusM, capCyl, from, to, Spark::NativeCollisionLayers::MovementMask);
                 if (!hit.hasHit)
                 {
                     curX += remX;
@@ -130,8 +131,8 @@ namespace Terrafront
             // of walls, so a straight-up sweep only meets real overheads.
             const XMFLOAT3 from{curX, prevPos[1] + halfTotal, curZ};
             const XMFLOAT3 to{curX, prevPos[1] + halfTotal + dy, curZ};
-            const RaycastHit hit =
-                m_physics->CapsuleCastFiltered(kTFPawnRadiusM, fullCyl, from, to, CollisionLayers::MovementMask);
+            const Spark::NativeRaycastHit hit = nphys.CapsuleCastFiltered(kTFPawnRadiusM, fullCyl, from, to,
+                                                                          Spark::NativeCollisionLayers::MovementMask);
             if (hit.hasHit)
             {
                 pos[1] = prevPos[1] + std::clamp(hit.distance - kTFMoveSkinM, 0.0f, dy);
@@ -150,8 +151,8 @@ namespace Terrafront
             const float sweepLen = -dy + kTFLandSnapM;
             const XMFLOAT3 from{curX, prevPos[1] + halfTotal, curZ};
             const XMFLOAT3 to{curX, prevPos[1] + halfTotal - sweepLen, curZ};
-            const RaycastHit hit =
-                m_physics->CapsuleCastFiltered(kTFPawnRadiusM, fullCyl, from, to, CollisionLayers::MovementMask);
+            const Spark::NativeRaycastHit hit = nphys.CapsuleCastFiltered(kTFPawnRadiusM, fullCyl, from, to,
+                                                                          Spark::NativeCollisionLayers::MovementMask);
             if (hit.hasHit && hit.normal.y > kTFWalkableNormalY)
             {
                 // Walkable top: stand skin-height above the contact. Side/edge

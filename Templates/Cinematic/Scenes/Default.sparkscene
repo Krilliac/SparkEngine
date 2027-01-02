@@ -1,0 +1,1731 @@
+{
+  "entities": [
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "4.800000,2.850000,-28.800000",
+            "rotation": "6.312569,-141.340192,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "farPlane": "1000.000000",
+            "fov": "55.000000",
+            "isMainCamera": "true",
+            "nearPlane": "0.100000"
+          },
+          "type": "Camera"
+        }
+      ],
+      "id": 0,
+      "name": "Main Camera",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,10.000000,0.000000",
+            "rotation": "50.000000,-30.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "castShadows": "false",
+            "color": "1.000000,0.957000,0.843000",
+            "intensity": "1.150000",
+            "range": "10.000000",
+            "shadowMapResolution": "1024",
+            "spotAngle": "45.000000",
+            "spotInnerAngle": "30.000000",
+            "type": "0"
+          },
+          "type": "LightComponent"
+        }
+      ],
+      "id": 1,
+      "name": "Directional Light",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,2.000000,-34.800000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.175000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/kestrel.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 2,
+      "name": "Kestrel",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-1.670000,2.000000,-33.740000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.084000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/rotor.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 3,
+      "name": "Port Rotor",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-1.670000,2.000000,-35.900000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/exhaust.obj",
+            "receiveShadows": "true",
+            "visible": "false"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 4,
+      "name": "Port Exhaust",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-2.760000,2.130000,-34.750000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.120000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/port.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 5,
+      "name": "Port Lamp",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "1.670000,2.000000,-33.740000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.084000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/rotor.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 6,
+      "name": "Starboard Rotor",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "1.670000,2.000000,-35.900000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/exhaust.obj",
+            "receiveShadows": "true",
+            "visible": "false"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 7,
+      "name": "Starboard Exhaust",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "2.760000,2.130000,-34.750000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.120000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/starboard.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 8,
+      "name": "Starboard Lamp",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-6.000000,7.000000,62.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/west.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 9,
+      "name": "Skygate West",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "6.000000,7.000000,62.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/east.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 10,
+      "name": "Skygate East",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,7.000000,88.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.420000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/fire.obj",
+            "receiveShadows": "true",
+            "visible": "false"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 11,
+      "name": "Beacon Fire",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,88.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/tower.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 12,
+      "name": "Beacon Tower",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,7.000000,12.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.770000,0.880000,0.960000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/arch.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 13,
+      "name": "Amber Arch",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-2.000000,7.000000,28.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.770000,0.880000,0.960000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/arch.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 14,
+      "name": "Meridian Arch",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "2.000000,7.000000,44.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.770000,0.880000,0.960000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/arch.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 15,
+      "name": "North Arch",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,7.000000,62.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/lock.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 16,
+      "name": "Skygate",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,50.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.296000",
+            "materialPath": "Assets/Materials/skyrail.json",
+            "meshPath": "Assets/Models/Skyrail/sky.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 17,
+      "name": "Sunrise",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,-0.419000,-80.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 18,
+      "name": "Mail Viaduct 01",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,-0.419000,-60.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 19,
+      "name": "Mail Viaduct 02",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,-0.419000,-40.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 20,
+      "name": "Mail Viaduct 03",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,-0.419000,-20.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 21,
+      "name": "Mail Viaduct 04",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 22,
+      "name": "Mail Viaduct 05",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,20.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 23,
+      "name": "Mail Viaduct 06",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,40.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 24,
+      "name": "Mail Viaduct 07",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,60.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 25,
+      "name": "Mail Viaduct 08",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,80.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 26,
+      "name": "Mail Viaduct 09",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,100.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 27,
+      "name": "Mail Viaduct 10",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,120.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 28,
+      "name": "Mail Viaduct 11",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,140.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 29,
+      "name": "Mail Viaduct 12",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,160.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 30,
+      "name": "Mail Viaduct 13",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,180.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.780000,0.860000,0.920000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/span.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 31,
+      "name": "Mail Viaduct 14",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-32.000000,-18.000000,-55.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.690000,0.740000,0.890000",
+            "castShadows": "false",
+            "emissive": "0.071000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/clouds.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 32,
+      "name": "Nimbus 01",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "32.000000,-19.000000,-39.000000",
+            "rotation": "0.000000,180.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.690000,0.740000,0.890000",
+            "castShadows": "false",
+            "emissive": "0.071000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/clouds.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 33,
+      "name": "Nimbus 02",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-32.000000,-20.000000,5.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.690000,0.740000,0.890000",
+            "castShadows": "false",
+            "emissive": "0.071000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/clouds.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 34,
+      "name": "Nimbus 03",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "32.000000,-18.000000,21.000000",
+            "rotation": "0.000000,180.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.690000,0.740000,0.890000",
+            "castShadows": "false",
+            "emissive": "0.071000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/clouds.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 35,
+      "name": "Nimbus 04",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-32.000000,-19.000000,65.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.690000,0.740000,0.890000",
+            "castShadows": "false",
+            "emissive": "0.071000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/clouds.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 36,
+      "name": "Nimbus 05",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "32.000000,-20.000000,81.000000",
+            "rotation": "0.000000,180.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.690000,0.740000,0.890000",
+            "castShadows": "false",
+            "emissive": "0.071000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/clouds.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 37,
+      "name": "Nimbus 06",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-32.000000,-18.000000,125.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.690000,0.740000,0.890000",
+            "castShadows": "false",
+            "emissive": "0.071000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/clouds.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 38,
+      "name": "Nimbus 07",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "32.000000,-19.000000,141.000000",
+            "rotation": "0.000000,180.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.690000,0.740000,0.890000",
+            "castShadows": "false",
+            "emissive": "0.071000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/clouds.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 39,
+      "name": "Nimbus 08",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-73.000000,-10.000000,-8.000000",
+            "rotation": "0.000000,29.000000,0.000000",
+            "scale": "0.930000,0.930000,0.930000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.890000,0.910000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/aerie.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 40,
+      "name": "Windward Borough 01",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-58.000000,-10.000000,57.000000",
+            "rotation": "0.000000,52.000000,0.000000",
+            "scale": "0.910000,0.910000,0.910000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.890000,0.910000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/aerie.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 41,
+      "name": "Windward Borough 02",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "56.000000,-9.000000,47.000000",
+            "rotation": "0.000000,-65.000000,0.000000",
+            "scale": "0.830000,0.830000,0.830000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.890000,0.910000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/aerie.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 42,
+      "name": "Windward Borough 03",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-55.000000,-9.000000,103.000000",
+            "rotation": "0.000000,-13.000000,0.000000",
+            "scale": "0.770000,0.770000,0.770000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.890000,0.910000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/aerie.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 43,
+      "name": "Windward Borough 04",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "24.000000,20.350000,147.000000",
+            "rotation": "0.000000,-96.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/liner.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 44,
+      "name": "Morning Ferry",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-57.000000,14.000000,-27.000000",
+            "rotation": "0.000000,-10.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/liner.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 45,
+      "name": "Evening Ferry",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,-90.000000",
+            "rotation": "0.000000,180.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/terminus.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 46,
+      "name": "South Station",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,0.000000,190.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/terminus.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 47,
+      "name": "North Station",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-1.180000,1.250000,-34.440000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/mainwheel.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 48,
+      "name": "Port Wheel",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "1.180000,1.250000,-34.440000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/mainwheel.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 49,
+      "name": "Starboard Wheel",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,1.180000,-36.780000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/tailwheel.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 50,
+      "name": "Tail Wheel",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,1.006000,-34.800000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/shadow.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 51,
+      "name": "Runway Shadow",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "0.000000,1.000000,-46.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/takeoff.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 52,
+      "name": "Departure Runway",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-18.000000,9.000000,143.500000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/landing.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 53,
+      "name": "Arrival Runway",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "17.690000,1.000000,-43.300000",
+            "rotation": "0.000000,-107.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/watch.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 54,
+      "name": "Departure Tower",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-35.690000,9.000000,145.690000",
+            "rotation": "0.000000,70.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/arrival.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 55,
+      "name": "Arrival Tower",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-34.400000,1.000000,-51.700000",
+            "rotation": "0.000000,-118.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/dispatch.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 56,
+      "name": "South Dispatch Hall",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-24.300000,9.000000,174.050000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/posthouse.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 57,
+      "name": "Summit Post House",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "12.113000,0.850000,-43.300000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/apron.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 58,
+      "name": "Departure Walk",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-30.113000,8.850000,145.690000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/apron.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 59,
+      "name": "Arrival Walk",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-17.100000,1.000000,-15.300000",
+            "rotation": "0.000000,-24.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/windmast.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 60,
+      "name": "South Windsock",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-33.200000,9.000000,122.100000",
+            "rotation": "0.000000,116.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
+            "emissive": "0.000000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/windmast.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 61,
+      "name": "Summit Windsock",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "-49.000000,-9.000000,182.000000",
+            "rotation": "0.000000,153.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.690000,0.740000,0.890000",
+            "castShadows": "false",
+            "emissive": "0.071000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/clouds.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 62,
+      "name": "Nimbus 09",
+      "parent": -1
+    },
+    {
+      "components": [
+        {
+          "type": "Transform",
+          "fields": {
+            "position": "16.000000,-11.000000,199.000000",
+            "rotation": "0.000000,-19.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
+          }
+        },
+        {
+          "fields": {
+            "baseColorTint": "0.690000,0.740000,0.890000",
+            "castShadows": "false",
+            "emissive": "0.071000",
+            "materialPath": "",
+            "meshPath": "Assets/Models/Skyrail/clouds.obj",
+            "receiveShadows": "true",
+            "visible": "true"
+          },
+          "type": "MeshRenderer"
+        }
+      ],
+      "id": 63,
+      "name": "Nimbus 10",
+      "parent": -1
+    }
+  ],
+  "version": 1
+}

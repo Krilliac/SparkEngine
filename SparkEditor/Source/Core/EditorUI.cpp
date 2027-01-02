@@ -31,12 +31,19 @@
 #include "../Panels/InspectorPanel.h"
 #include "../Panels/AssetBrowserPanel.h"
 #include "../Panels/GameViewPanel.h"
+#include "../Panels/CinematicSequencerPanel.h"
+#include "../Panels/PlayControlPanel.h"
+#include "../Panels/ScriptEditorPanel.h"
+#include "EditorPanelHelp.h"
+#include "Utils/SaveFileDurability.h"
 #include "../Panels/WeaponEditorPanel.h"
 #include "../Panels/FPSToolsPanel.h"
 #include "../Panels/ProjectBrowserPanel.h"
 #include "../Panels/DebugVisualizerPanel.h"
 #include "../Panels/ObjectPlacementPanel.h"
 #include "../Panels/BuildCookPanel.h"
+#include "../Panels/GameModuleSelectorPanel.h"
+#include "../Utils/EditorProcessLaunch.h"
 #include "../Panels/SpriteEditorPanel.h"
 #include "../Panels/TilemapEditorPanel.h"
 #include "../Panels/SpriteAnimationEditorPanel.h"
@@ -44,6 +51,8 @@
 #include "../Panels/UndoHistoryPanel.h"
 #include "../Panels/SceneStatisticsPanel.h"
 #include "../Panels/PrefabEditorPanel.h"
+#include "../Panels/VisualScriptPanel.h"
+#include "VisualScriptAttachment.h"
 #include "../Panels/SearchPanel.h"
 #include "../Panels/DedicatedServerPanel.h"
 #include "../Panels/MaterialEditorPanel.h"
@@ -163,6 +172,7 @@ namespace SparkEditor
                 m_lastObservedUndoDepth = history.UndoCount();
                 m_lastObservedRedoDepth = history.RedoCount();
                 CaptureRecoveryIfDue(true);
+                m_recoveryCaptureRequested = false;
             },
             [this]()
             {
@@ -174,6 +184,8 @@ namespace SparkEditor
 
     EditorUI::~EditorUI()
     {
+        Spark::Editor::CommandHistory::GetInstance().RemoveChangeListener(m_recoveryHistoryListener);
+        m_recoveryHistoryListener = 0;
         if (m_isInitialized)
         {
             Shutdown();
@@ -246,6 +258,25 @@ namespace SparkEditor
 
             // Wire project-opened / project-closed callbacks into panels
             WireCallbacks();
+            if (!config.testMode && !m_preferences.lastLayout.empty())
+            {
+                if (!LoadLayout(m_preferences.lastLayout))
+                {
+                    console.LogWarning("Could not restore layout " + m_preferences.lastLayout +
+                                       ". Using default panels.");
+                }
+            }
+            else if (!config.testMode && !m_preferences.workspacePreset.empty())
+            {
+                for (const auto& preset : kWorkspacePresets)
+                {
+                    if (m_preferences.workspacePreset == preset.name)
+                    {
+                        SelectWorkspace(preset, true);
+                        break;
+                    }
+                }
+            }
 
             // Honour --project before deciding whether the browser is needed.
             // This value was previously parsed and then ignored.
@@ -348,6 +379,13 @@ namespace SparkEditor
         }
         m_recoveryStore =
             std::make_unique<EditorRecoveryStore>(PathFromUtf8(ProjectManager::GetEditorDataDirectory()) / "Crashes");
+        if (m_recoveryHistoryListener == 0)
+        {
+            // ICommand execution can replace the World or run before the rest
+            // of a document mutation finishes. Defer serialization until Update.
+            m_recoveryHistoryListener =
+                Spark::Editor::CommandHistory::GetInstance().OnChange([this]() { RequestRecoveryCapture(); });
+        }
         m_projectBrowserPanel = std::make_shared<ProjectBrowserPanel>(m_projectManager.get());
         m_projectBrowserPanel->SetOpenProjectRequestHandler([this](const std::string& projectPath)
                                                             { return RequestOpenProject(projectPath); });
@@ -478,6 +516,38 @@ namespace SparkEditor
                     }
                 }
 
+                // This callback runs only after the project has opened. Do not discard drafts
+                // in the request, confirmation or close paths, where opening can still fail.
+                const auto root = PathFromUtf8(project.path);
+                if (const auto it = m_panels.find("MaterialEditor"); it != m_panels.end())
+                {
+                    if (auto* material = dynamic_cast<MaterialEditorPanel*>(it->second.get()))
+                    {
+                        material->ResetForProject(m_projectManager->GetProjectAssetsPath());
+                    }
+                }
+                if (const auto it = m_panels.find("VisualScript"); it != m_panels.end())
+                {
+                    if (auto* graph = dynamic_cast<VisualScriptPanel*>(it->second.get()))
+                    {
+                        graph->ResetForProject();
+                    }
+                }
+                if (const auto it = m_panels.find("CinematicSequencer"); it != m_panels.end())
+                {
+                    if (auto* sequencer = dynamic_cast<CinematicSequencerPanel*>(it->second.get()))
+                    {
+                        sequencer->ResetForProject(root);
+                    }
+                }
+                if (const auto it = m_panels.find("PrefabEditor"); it != m_panels.end())
+                {
+                    if (auto* prefabs = dynamic_cast<PrefabEditorPanel*>(it->second.get()))
+                    {
+                        prefabs->ResetForProject();
+                    }
+                }
+
                 // Update asset browser path
                 auto it = m_panels.find("AssetBrowser");
                 if (it != m_panels.end())
@@ -493,9 +563,9 @@ namespace SparkEditor
                 // project's prefabs are loaded now, each through the version gate and .bak recovery.
                 if (m_prefabManager)
                 {
-                    m_prefabManager->SetProjectPrefabDirectory(PathFromUtf8(project.path) / "Prefabs");
                     std::vector<std::string> prefabDiagnostics;
-                    const size_t loadedPrefabs = m_prefabManager->LoadProjectPrefabs(prefabDiagnostics);
+                    const size_t loadedPrefabs =
+                        m_prefabManager->OpenProjectPrefabs(root / "Prefabs", prefabDiagnostics);
                     auto& console = Spark::SimpleConsole::GetInstance();
                     for (const std::string& diagnostic : prefabDiagnostics)
                     {
@@ -555,6 +625,13 @@ namespace SparkEditor
                     if (auto* assetBrowser = dynamic_cast<AssetBrowserPanel*>(it->second.get()))
                     {
                         assetBrowser->ClearProject();
+                    }
+                }
+                if (const auto materialPanel = m_panels.find("MaterialEditor"); materialPanel != m_panels.end())
+                {
+                    if (auto* material = dynamic_cast<MaterialEditorPanel*>(materialPanel->second.get()))
+                    {
+                        material->SetTextureRoot({});
                     }
                 }
                 ShowNotification("Project closed: " + project.name, "info");
@@ -657,6 +734,7 @@ namespace SparkEditor
         // Input handling (scene shortcuts, play mode, transform tools)
         ProcessSceneShortcuts();
         ProcessGlobalHotkeys();
+        UpdatePlayScene();
 
         // Tick notification lifetimes and remove expired ones
         m_notificationManager->Update(deltaTime);
@@ -702,19 +780,33 @@ namespace SparkEditor
     {
         ImGuiIO& io = ImGui::GetIO();
 
-        // Ctrl+N / Ctrl+S: Scene shortcuts
-        if (io.KeyCtrl && !io.WantTextInput)
+        // A focused material owns Ctrl+S, including when its current row is already clean.
+        if (io.KeyCtrl && !io.KeyAlt && !io.KeySuper && !io.WantTextInput &&
+            !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
         {
-            if (ImGui::IsKeyPressed(ImGuiKey_N))
+            if (ImGui::IsKeyPressed(ImGuiKey_N, false))
             {
                 NewScene();
             }
-            else if (ImGui::IsKeyPressed(ImGuiKey_O))
+            else if (ImGui::IsKeyPressed(ImGuiKey_O, false))
             {
                 ShowOpenSceneDialog();
             }
-            else if (ImGui::IsKeyPressed(ImGuiKey_S))
+            else if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false))
             {
+                const auto it = m_panels.find("MaterialEditor");
+                if (it != m_panels.end())
+                {
+                    auto* panel = dynamic_cast<MaterialEditorPanel*>(it->second.get());
+                    if (panel && panel->IsVisible() && panel->IsFocused())
+                    {
+                        if (panel->CanSaveSelection() && panel->SaveMaterial())
+                        {
+                            ShowNotification("Material saved", "info", 1.5f);
+                        }
+                        return;
+                    }
+                }
                 SaveScene();
             }
         }
@@ -724,19 +816,69 @@ namespace SparkEditor
     {
         ImGuiIO& io = ImGui::GetIO();
 
-        // F5: Open the verified out-of-process gameplay surface. The old
-        // in-editor state machine only advances preview counters and must not
-        // be presented as a playable game session.
-        if (ImGui::IsKeyPressed(ImGuiKey_F5) && !io.WantTextInput)
+        if (io.KeyCtrl && io.KeyShift && !io.KeyAlt && !io.KeySuper)
         {
-            SetPanelVisible("PlayControl", true);
-            ShowNotification(io.KeyShift ? "Play Control opened — use STOP ALL to stop game processes"
-                                         : "Play Control opened — select a module, then Launch Game",
-                             "info", 3.0f);
+            if (io.WantTextInput || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) ||
+                (m_commandPalette && m_commandPalette->IsOpen()))
+            {
+                return;
+            }
+            for (int key = 1; key <= 12; ++key)
+            {
+                if (!ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_F1 + key - 1), false))
+                {
+                    continue;
+                }
+                const auto action = FindEditorShortcut(m_preferences, key);
+                if (!action)
+                {
+                    return;
+                }
+                switch (*action)
+                {
+                case EditorShortcut::Play:
+                    PlayProject();
+                    break;
+                case EditorShortcut::Stop:
+                    StopProject();
+                    break;
+                case EditorShortcut::PlayControl:
+                    SetPanelVisible("PlayControl", true);
+                    break;
+                case EditorShortcut::SaveScene:
+                    SaveScene();
+                    break;
+                case EditorShortcut::Appearance:
+                    OpenAppearanceWindow();
+                    break;
+                case EditorShortcut::UndoHistory:
+                    SetPanelVisible("UndoHistory", true);
+                    break;
+                case EditorShortcut::AssetBrowser:
+                    SetPanelVisible("AssetBrowser", true);
+                    break;
+                case EditorShortcut::FirstPlayableScene:
+                    StartFirstPlayGuide();
+                    break;
+                case EditorShortcut::Count:
+                    break;
+                }
+                return;
+            }
         }
 
-        // F6 remains a discoverable alias for the same real-play surface. Do
-        // not route it to the synthetic simulation counters either.
+        if (ImGui::IsKeyPressed(ImGuiKey_F5, false) && !io.WantTextInput)
+        {
+            if (io.KeyShift)
+            {
+                StopProject();
+            }
+            else
+            {
+                PlayProject();
+            }
+        }
+
         if (ImGui::IsKeyPressed(ImGuiKey_F6) && !io.WantTextInput)
         {
             SetPanelVisible("PlayControl", true);
@@ -838,7 +980,9 @@ namespace SparkEditor
 
         // Preserve a dock tree loaded from ImGui settings. A reset remains an
         // explicit destructive action, while a new workspace is still seeded.
-        if (m_firstFrame || m_defaultDockLayoutResetRequested)
+        const auto dockSize = ImGui::GetMainViewport()->WorkSize;
+        if ((m_firstFrame || m_defaultDockLayoutResetRequested) &&
+            Spark::Ui::OverlayRect{0, 0, dockSize.x, dockSize.y}.Valid())
         {
             if (NeedsDefaultEditorDockLayout(dockspaceId, m_defaultDockLayoutResetRequested))
             {
@@ -876,9 +1020,28 @@ namespace SparkEditor
         RenderToolbar();
         RenderPanels();
         RenderStartPage();
+        RenderFirstPlayGuide(toastAreaMin.x, toastAreaMin.y);
         m_notificationManager->Render(toastAreaMin.x, toastAreaMin.y, toastAreaSize.x, toastAreaSize.y);
         RenderNotificationHistory();
         RenderAppearanceWindow();
+        for (const auto& [key, panel] : m_panels)
+        {
+            if (panel && panel->IsVisible() && panel->IsFocused())
+            {
+                m_helpPanel = key;
+                break;
+            }
+        }
+        const auto& keys = ImGui::GetIO();
+        if (!keys.KeyCtrl && !keys.KeyAlt && !keys.KeyShift && !keys.KeySuper && !keys.WantTextInput &&
+            !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && ImGui::IsKeyPressed(ImGuiKey_F1, false))
+        {
+            m_showPanelHelp = !m_showPanelHelp;
+        }
+        RenderPanelHelp(
+            m_showPanelHelp, m_helpPanel, [this](const char* key) { SetPanelVisible(key, true); },
+            [this]() { StartFirstPlayGuide(); });
+        RenderDroppedAssets();
         RenderModalDialogs();
         RenderRecoveryModal();
 
@@ -901,36 +1064,128 @@ namespace SparkEditor
         {
             ImGui::ShowDemoWindow(&m_showDemoWindow);
         }
+        if (m_recoveryCaptureRequested)
+        {
+            // Panel commands are emitted during Render, after Update's normal
+            // capture boundary. Persist only after all widgets have finished.
+            ObserveDocumentHistoryForRecovery();
+        }
     }
 
     void EditorUI::SetupDefaultDockLayout(ImGuiID dockspaceId)
     {
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Setting up default dock layout");
-        const auto [dockToolbar, dockLeft, dockRight, dockBottom, dockCenter] =
-            BuildEditorDockLayout(dockspaceId, ImGui::GetMainViewport()->WorkSize, Spark::Ui::Scale());
+        const auto [dockToolbar, dockLeft, dockRight, dockBottom, dockCenter] = BuildEditorDockLayout(
+            dockspaceId, ImGui::GetMainViewport()->WorkSize, Spark::Ui::Scale(), m_workspacePreset);
+        m_leftDockId = dockLeft;
+        m_rightDockId = dockRight;
+        m_bottomDockId = dockBottom;
         m_centreDockId = dockCenter;
 
-        // Derive dock names from the live panels. Two hard-coded IDs here had
-        // drifted (Hierarchy/Console), leaving those panels as tiny floating
-        // windows after Reset Layout.
+        // Derive dock names from the live panels. Pre-docking secondary tool, inspector, and diagnostic
+        // panels into their natural home slots ensures opening them later tabs cleanly into the workspace
+        // instead of spawning floating windows at (0, 0) over the Hierarchy and Scene View.
         auto dockPanel = [this](const char* key, ImGuiID node)
         {
             const std::string dockName = PanelDockWindowName(key);
-            if (!dockName.empty())
+            if (!dockName.empty() && node != 0)
             {
                 ImGui::DockBuilderDockWindow(dockName.c_str(), node);
             }
         };
+
+        for (const auto& [key, panel] : m_panels)
+        {
+            if (!panel || (m_workspacePreset && m_workspacePreset->Shows(key)) || key == "Hierarchy" ||
+                key == "Inspector" || key == "SceneView" || key == "GameView" || key == "Console" ||
+                key == "AssetBrowser")
+            {
+                continue;
+            }
+            const ImGuiID preferred = ResolvePreferredDockNode(key, panel->GetCategory());
+            if (preferred != 0)
+            {
+                const std::string dockName = "###" + panel->GetID();
+                ImGui::DockBuilderDockWindow(dockName.c_str(), preferred);
+            }
+        }
+
+        // Dock each panel once. The preset chooses the visible tools. Keep the other
+        // primary windows docked in their usual places for later use via the Window menu.
         dockPanel("Hierarchy", dockLeft);
-        dockPanel("Inspector", dockRight);
-        dockPanel("SceneView", dockCenter);
-        dockPanel("GameView", dockCenter);
+        if (m_workspacePreset)
+        {
+            dockPanel(m_workspacePreset->center, dockCenter);
+            dockPanel(m_workspacePreset->right, dockRight);
+            dockPanel(m_workspacePreset->bottom, dockBottom);
+        }
+        const auto dockRemaining = [&](const char* key, ImGuiID node)
+        {
+            if (!m_workspacePreset || !m_workspacePreset->Shows(key))
+            {
+                dockPanel(key, node);
+            }
+        };
+        dockRemaining("Inspector", dockRight);
+        dockRemaining("SceneView", dockCenter);
+        dockRemaining("GameView", dockCenter);
         ImGui::DockBuilderDockWindow(EditorStartPage::kWindowName, dockCenter);
         ImGui::DockBuilderDockWindow(EditorToolbarWindowName, dockToolbar);
-        dockPanel("Console", dockBottom);
-        dockPanel("AssetBrowser", dockBottom);
+        dockRemaining("Console", dockBottom);
+        dockRemaining("AssetBrowser", dockBottom);
 
         ImGui::DockBuilderFinish(dockspaceId);
+    }
+
+    ImGuiID EditorUI::ResolvePreferredDockNode(const std::string& panelKey, PanelCategory category) const
+    {
+        const auto liveDockOf = [this](const char* anchorKey, ImGuiID cached) -> ImGuiID
+        {
+            if (const auto it = m_panels.find(anchorKey); it != m_panels.end() && it->second)
+            {
+                const std::string winName = "###" + it->second->GetID();
+                if (const ImGuiWindow* window = ImGui::FindWindowByName(winName.c_str()))
+                {
+                    if (window->DockId != 0)
+                    {
+                        return window->DockId;
+                    }
+                }
+            }
+            return cached;
+        };
+
+        if (panelKey == "Hierarchy")
+        {
+            return liveDockOf("Hierarchy", m_leftDockId);
+        }
+
+        if (panelKey == "SceneView" || panelKey == "GameView" || panelKey == "MaterialEditor" ||
+            panelKey == "BasicMaterialEditor" || panelKey == "VisualScript" || panelKey == "PrefabEditor" ||
+            panelKey == "SpriteEditor" || panelKey == "TilemapEditor" || panelKey == "SpriteAnimationEditor" ||
+            panelKey == "UIDesigner" || panelKey == "CinematicSequencer" || panelKey == "DialogueEditor" ||
+            panelKey == "SplineEditor" || panelKey == "ParticleEditor")
+        {
+            return liveDockOf("SceneView", m_centreDockId);
+        }
+
+        if (panelKey == "Console" || panelKey == "AssetBrowser" || panelKey == "Profiler" ||
+            panelKey == "UndoHistory" || panelKey == "SceneStatistics" || panelKey == "Search" ||
+            panelKey == "EventMonitor" || panelKey == "Collaboration" || panelKey == "AIDebug" ||
+            panelKey == "ScriptDebug" || panelKey == "DedicatedServer")
+        {
+            return liveDockOf("Console", m_bottomDockId);
+        }
+
+        if (category == PanelCategory::Viewport)
+        {
+            return liveDockOf("SceneView", m_centreDockId);
+        }
+        if (category == PanelCategory::Debug)
+        {
+            return liveDockOf("Console", m_bottomDockId);
+        }
+        return liveDockOf("Inspector", m_rightDockId);
     }
 
     std::string EditorUI::PanelDockWindowName(const char* panelKey) const
@@ -948,6 +1203,8 @@ namespace SparkEditor
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         auto& console = Spark::SimpleConsole::GetInstance();
         console.LogInfo("Shutting down EditorUI...");
+        Spark::Editor::CommandHistory::GetInstance().RemoveChangeListener(m_recoveryHistoryListener);
+        m_recoveryHistoryListener = 0;
 
         // Retire play/simulate while every document callback and panel is
         // still alive. This restores or commits the active snapshot and closes
@@ -970,6 +1227,7 @@ namespace SparkEditor
                 {
                     console.LogInfo("Shutting down " + it->first + " panel");
                     it->second->Shutdown();
+                    it->second->EditorPanel::Shutdown();
                     console.LogSuccess(it->first + " panel shutdown complete");
                 }
             }
@@ -985,6 +1243,7 @@ namespace SparkEditor
         if (m_projectBrowserPanel)
         {
             m_projectBrowserPanel->Shutdown();
+            m_projectBrowserPanel->EditorPanel::Shutdown();
             m_projectBrowserPanel.reset();
         }
 
@@ -1104,7 +1363,7 @@ namespace SparkEditor
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
 
-                // Left: mode, then connection, project and scene. The cell clips them on narrow windows.
+                // Left: mode, workspace link state, active project, and open scene document.
                 if (previewing)
                 {
                     ImGui::AlignTextToFramePadding();
@@ -1122,26 +1381,64 @@ namespace SparkEditor
                 }
 
                 ImGui::SameLine();
-                Ui::StatusChip(m_engineConnected ? Ui::Status::Success : Ui::Status::Error,
-                               m_engineConnected ? "Connected" : "Disconnected",
-                               m_engineConnected ? "Engine connected" : "Engine disconnected");
+                if (m_engineConnected)
+                {
+                    Ui::StatusChip(Ui::Status::Success, "Connected", "Live engine runtime bridge connected");
+                }
+                else
+                {
+                    Ui::Badge("Standalone");
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                    {
+                        ImGui::SetTooltip("Local standalone authoring mode (use Play Control / F5 to launch runtime)");
+                    }
+                }
 
                 if (m_projectManager && m_projectManager->HasOpenProject())
                 {
-                    const std::string& projectName = m_projectManager->GetCurrentProject().name;
-                    const std::string projectTooltip = "Project: " + projectName;
+                    const std::string projectBadge =
+                        std::string(ICON_FA_FOLDER "  ") + m_projectManager->GetCurrentProject().name;
+                    const std::string projectTooltip = "Project: " + m_projectManager->GetCurrentProject().name;
                     ImGui::SameLine();
-                    Ui::StatusChip(Ui::Status::Neutral, projectName.c_str(), projectTooltip.c_str());
+                    Ui::Badge(projectBadge.c_str());
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                    {
+                        ImGui::SetTooltip("%s", projectTooltip.c_str());
+                    }
                 }
 
                 const bool sceneModified = IsSceneModified();
-                const std::string sceneLabel = m_currentSceneName + (sceneModified ? " *" : "");
                 const std::string sceneTooltip =
                     "Scene: " + (m_currentScenePath.empty() ? m_currentSceneName : m_currentScenePath) +
                     (sceneModified ? " (unsaved changes)" : "");
                 ImGui::SameLine();
-                Ui::StatusChip(sceneModified ? Ui::Status::Warning : Ui::Status::Neutral, sceneLabel.c_str(),
-                               sceneTooltip.c_str());
+                if (sceneModified)
+                {
+                    const std::string dirtyLabel = m_currentSceneName + " *";
+                    Ui::StatusChip(Ui::Status::Warning, dirtyLabel.c_str(), sceneTooltip.c_str());
+                }
+                else
+                {
+                    const std::string cleanLabel = std::string(ICON_FA_CUBE "  ") + m_currentSceneName;
+                    Ui::Badge(cleanLabel.c_str());
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                    {
+                        ImGui::SetTooltip("%s", sceneTooltip.c_str());
+                    }
+                }
+
+                if (!previewing && m_commandPalette)
+                {
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(ICON_FA_TERMINAL " Cmd (Ctrl+P)"))
+                    {
+                        m_commandPalette->Open();
+                    }
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                    {
+                        ImGui::SetTooltip("Execute editor command or jump to panel (Ctrl+P)");
+                    }
+                }
 
                 ImGui::TableSetColumnIndex(1);
                 RenderStatusBarMetrics();
@@ -1164,6 +1461,39 @@ namespace SparkEditor
         const int liveObjectCount = world ? static_cast<int>(world->GetEntityCount()) : m_sceneObjectCount;
         const int liveSelectedCount = world && selected != entt::null && world->GetRegistry().valid(selected) ? 1 : 0;
         static constexpr const char* kToolNames[] = {"Move", "Rotate", "Scale"};
+
+        if (!previewing)
+        {
+#ifdef _WIN32
+            int msaa = 1;
+            if (const auto svIt = m_panels.find("SceneView"); svIt != m_panels.end() && svIt->second)
+            {
+                if (const auto* sv = dynamic_cast<const SceneViewPanel*>(svIt->second.get()))
+                {
+                    msaa = sv->GetMSAASampleCount();
+                }
+            }
+            char rhiLabel[32] = {};
+            if (msaa > 1)
+                std::snprintf(rhiLabel, sizeof(rhiLabel), "D3D11 · %dx MSAA", msaa);
+            else
+                std::snprintf(rhiLabel, sizeof(rhiLabel), "D3D11");
+            Ui::Badge(rhiLabel);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+            {
+                ImGui::SetTooltip("Hardware Direct3D 11 studio viewport backend active");
+            }
+#else
+            Ui::Badge("OpenGL");
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+            {
+                ImGui::SetTooltip("OpenGL studio viewport backend active");
+            }
+#endif
+            ImGui::SameLine();
+            Ui::VerticalSeparator();
+            ImGui::SameLine();
+        }
 
         ImGui::AlignTextToFramePadding();
         {
@@ -1276,8 +1606,82 @@ namespace SparkEditor
         }
     }
 
+    bool EditorUI::QueueTakeRender(const std::string& name, bool gif)
+    {
+        const auto it = m_panels.find("GameView");
+        auto* game = it == m_panels.end() ? nullptr : dynamic_cast<GameViewPanel*>(it->second.get());
+        // A failed project scene load falls back to a fresh world with a camera.
+        // Never publish that fallback as the requested scene.
+        if (!game || name.empty() || m_currentScenePath.empty() || !m_projectManager ||
+            !m_projectManager->HasOpenProject())
+        {
+            return false;
+        }
+        SetPanelVisible("GameView", true);
+        game->QueueTake(name, gif);
+        m_takeRequested = true;
+        m_takeSucceeded = false;
+        m_takeError.clear();
+        return true;
+    }
+
     void EditorUI::RenderPanels()
     {
+        if (m_takeRequested)
+        {
+            auto* game = dynamic_cast<GameViewPanel*>(m_panels.at("GameView").get());
+            game->RenderQueuedTakeFrame();
+            const auto status = game->RecordingStatus();
+            if (status.active)
+            {
+                return;
+            }
+            m_takeRequested = false;
+            m_takeSucceeded =
+                status.succeeded && status.written > 0 && !status.dropped && game->RecordingError().empty();
+            if (m_takeSucceeded)
+            {
+                SPARK_LOG_INFO(Spark::LogCategory::Editor, "Saved take with %llu frames",
+                               static_cast<unsigned long long>(status.written));
+            }
+            else
+            {
+                const auto error = !status.error.empty() ? status.error : game->RecordingError();
+                m_takeError = error.empty() ? "Game View unavailable" : error;
+                SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Take export failed: %s",
+                                error.empty() ? "Game View unavailable" : error.c_str());
+            }
+            return;
+        }
+        if (auto it = m_panels.find("CinematicSequencer");
+            it != m_panels.end() && it->second && !it->second->IsVisible())
+        {
+            if (auto* panel = dynamic_cast<CinematicSequencerPanel*>(it->second.get()))
+            {
+                panel->Stop();
+            }
+        }
+        if (auto it = m_panels.find("GameView"); it != m_panels.end() && it->second && !it->second->IsVisible())
+        {
+            if (auto* game = dynamic_cast<GameViewPanel*>(it->second.get()))
+            {
+                game->StopCapture();
+            }
+        }
+
+        // Resolve before iterating: tab priority must not depend on panel map order.
+        if (m_pendingFocusPanel == "GameView" || m_pendingFocusPanel == "VisualScript" ||
+            m_pendingFocusPanel == "PrefabEditor" || m_pendingFocusPanel == "CinematicSequencer")
+        {
+            if (auto it = m_panels.find("SceneView"); it != m_panels.end())
+            {
+                if (auto* scene = dynamic_cast<SceneViewPanel*>(it->second.get()))
+                {
+                    scene->CancelStartupFocus();
+                }
+            }
+        }
+
         static float lastUpdateTime = 0.0f;
         static auto lastClock = std::chrono::steady_clock::now();
 
@@ -1314,7 +1718,44 @@ namespace SparkEditor
             if (panel && panel->IsVisible())
             {
                 SPARK_GUARDED_UPDATE("EditorPanel:Update", "Editor", { panel->Update(deltaTime); });
+                // Auto-dock newly opened panels that lack a saved dock node (e.g. from older imgui.ini files)
+                // into their preferred category workspace slot so they never float over (0, 0).
+                const std::string winLookup = "###" + panel->GetID();
+                const ImGuiWindow* existingWin = ImGui::FindWindowByName(winLookup.c_str());
+                if (existingWin == nullptr || (existingWin->DockId == 0 && !existingWin->WasActive))
+                {
+                    const ImGuiID targetDock = ResolvePreferredDockNode(name, panel->GetCategory());
+                    if (targetDock != 0)
+                    {
+                        ImGui::SetNextWindowDockID(targetDock, ImGuiCond_Appearing);
+                    }
+                }
+                const bool focus = m_pendingFocusPanel == name;
+                if (focus)
+                {
+                    ImGui::SetNextWindowFocus();
+                }
                 SPARK_GUARDED_UPDATE("EditorPanel:Render", "Editor", { panel->Render(); });
+                if (focus)
+                {
+                    // DockBuilder selects a default tab when it creates the dock. Apply an
+                    // explicit panel request to the live tab bar after the first layout pass.
+                    if (auto* window = ImGui::FindWindowByName(winLookup.c_str()))
+                    {
+                        if (window->DockNode && window->DockNode->TabBar)
+                        {
+                            window->DockNode->TabBar->NextSelectedTabId = window->TabId;
+                        }
+                        if (window->WasActive)
+                        {
+                            m_pendingFocusPanel.clear();
+                        }
+                    }
+                    else
+                    {
+                        m_pendingFocusPanel.clear();
+                    }
+                }
             }
         }
     }
@@ -1355,6 +1796,57 @@ namespace SparkEditor
         }
     }
 
+    std::string EditorUI::UnsavedProjectAssets(DocumentTransitionAction action, std::string* firstPanel) const
+    {
+        if (action != DocumentTransitionAction::OpenProject && action != DocumentTransitionAction::CreateProject &&
+            action != DocumentTransitionAction::Exit)
+        {
+            return {};
+        }
+        std::string names;
+        const auto add = [&](const char* panel, const std::string& title)
+        {
+            if (names.empty() && firstPanel)
+            {
+                *firstPanel = panel;
+            }
+            if (!names.empty())
+            {
+                names += ", ";
+            }
+            names += title;
+        };
+        if (auto it = m_panels.find("MaterialEditor"); it != m_panels.end())
+        {
+            auto* materials = dynamic_cast<MaterialEditorPanel*>(it->second.get());
+            if (materials && materials->HasUnsavedChanges())
+            {
+                add("MaterialEditor", "Material Editor");
+            }
+        }
+        for (const char* key : {"VisualScript", "CinematicSequencer"})
+        {
+            auto it = m_panels.find(key);
+            if (it != m_panels.end() && it->second && it->second->IsModified())
+            {
+                add(key, std::string_view(key) == "VisualScript" ? "Visual Script" : "Cinematic Sequencer");
+            }
+        }
+        if (m_prefabManager)
+        {
+            for (const auto& name : m_prefabManager->GetPrefabNames())
+            {
+                auto* asset = m_prefabManager->GetPrefab(name);
+                if (asset && asset->IsModified())
+                {
+                    add("PrefabEditor", "Prefab Editor");
+                    break;
+                }
+            }
+        }
+        return names;
+    }
+
     void EditorUI::RenderUnsavedChangesDialog()
     {
         if (!m_documentTransitionGuard.HasPending())
@@ -1362,7 +1854,9 @@ namespace SparkEditor
             return;
         }
 
-        constexpr const char* popupTitle = "Unsaved Scene Changes";
+        std::string reviewPanel;
+        const auto assets = UnsavedProjectAssets(m_documentTransitionGuard.GetPending(), &reviewPanel);
+        const char* popupTitle = assets.empty() ? "Unsaved Scene Changes" : "Unsaved Project Changes";
         ImGui::OpenPopup(popupTitle);
         ImGui::SetNextWindowSize(ImVec2(Spark::Ui::Em(34.0f), 0.0f), ImGuiCond_Appearing);
         if (!ImGui::BeginPopupModal(popupTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
@@ -1370,12 +1864,27 @@ namespace SparkEditor
             return;
         }
 
-        ImGui::TextWrapped("%s has unsaved changes.", m_currentSceneName.c_str());
-        ImGui::TextWrapped("Save before continuing?");
+        if (!assets.empty())
+        {
+            ImGui::TextWrapped("Unsaved edits in %s. Return to these panels to save them.", assets.c_str());
+            if (ImGui::Button("Review edits"))
+            {
+                m_documentTransitionGuard.Resolve(UnsavedChangesDecision::Cancel);
+                ClearPendingProjectTransition();
+                ImGui::CloseCurrentPopup();
+                SetPanelVisible(reviewPanel, true);
+                ImGui::EndPopup();
+                return;
+            }
+        }
+        if (IsSceneModified())
+        {
+            ImGui::TextWrapped("%s has unsaved changes.", m_currentSceneName.c_str());
+        }
         ImGui::Separator();
 
         const ImVec2 decisionButtonSize(Spark::Ui::Em(8.0f), 0.0f);
-        if (ImGui::Button("Save", decisionButtonSize))
+        if (assets.empty() && ImGui::Button("Save", decisionButtonSize))
         {
             if (SaveScene())
             {
@@ -1390,8 +1899,12 @@ namespace SparkEditor
             // A failed save deliberately leaves both the modal and pending
             // action intact so the user can retry, Discard, or Cancel.
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Discard", decisionButtonSize))
+        if (assets.empty())
+        {
+            ImGui::SameLine();
+        }
+        if (ImGui::Button(assets.empty() ? "Discard" : "Continue without saving",
+                          assets.empty() ? decisionButtonSize : ImVec2{}))
         {
             const auto action = m_documentTransitionGuard.Resolve(UnsavedChangesDecision::Discard);
             SuppressRecoveryAfterExplicitDocumentDiscard();
@@ -1407,6 +1920,324 @@ namespace SparkEditor
         }
 
         ImGui::EndPopup();
+    }
+
+    void EditorUI::QueueDroppedAsset(const std::filesystem::path& path)
+    {
+        if (!m_projectManager || !m_projectManager->HasOpenProject())
+        {
+            ShowNotification("Open a project before importing assets.", "warning", 4.f);
+            return;
+        }
+        if (m_pendingDrops.size() >= 64)
+        {
+            ShowNotification("Only the first 64 files were queued. Drop the rest separately.", "warning", 5.f);
+            return;
+        }
+        try
+        {
+            if (m_pendingDrops.empty())
+            {
+                m_dropProject = ProjectManager::GetActiveProjectPath();
+                m_dropFolder.clear();
+                m_dropPopupRequested = true;
+            }
+            m_pendingDrops.push_back(PathToUtf8(path));
+        }
+        catch (const std::exception&)
+        {
+            ShowNotification("Could not read a dropped filename.", "error", 5.f);
+        }
+    }
+
+    void EditorUI::RenderDroppedAssets()
+    {
+        if (m_pendingDrops.empty())
+        {
+            return;
+        }
+        const auto it = m_panels.find("AssetBrowser");
+        auto* browser = it == m_panels.end() ? nullptr : dynamic_cast<AssetBrowserPanel*>(it->second.get());
+        const bool available = browser && m_dropProject == ProjectManager::GetActiveProjectPath() &&
+                               !browser->GetProjectPath().empty() && !browser->GetCurrentFolder().empty();
+        const char* title = "Import assets";
+        if (m_dropPopupRequested)
+        {
+            if (!available)
+            {
+                ShowNotification("Choose an asset folder in the open project and drop the files again.", "warning",
+                                 5.f);
+                m_pendingDrops.clear();
+                return;
+            }
+            if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+            {
+                return;
+            }
+            m_dropFolder = browser->GetCurrentFolder();
+            SetPanelVisible("AssetBrowser", true);
+            ImGui::OpenPopup(title);
+            m_dropPopupRequested = false;
+        }
+        if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            if (!ImGui::IsPopupOpen(title))
+            {
+                m_pendingDrops.clear();
+            }
+            return;
+        }
+        const bool unchanged = available && browser->GetCurrentFolder() == m_dropFolder;
+        const float width = std::min(34.f * ImGui::GetFontSize(), 0.8f * ImGui::GetIO().DisplaySize.x);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+        ImGui::Text("Copy %zu file(s) into", m_pendingDrops.size());
+        ImGui::TextUnformatted(m_dropFolder.c_str());
+        ImGui::PopTextWrapPos();
+        if (ImGui::BeginChild("Files", ImVec2(width, 7.f * ImGui::GetTextLineHeightWithSpacing()),
+                              ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar))
+        {
+            for (const auto& path : m_pendingDrops)
+            {
+                ImGui::TextUnformatted(path.c_str());
+            }
+        }
+        ImGui::EndChild();
+        if (!unchanged)
+        {
+            ImGui::TextUnformatted("Destination changed. Cancel and drop the files again.");
+        }
+        ImGui::BeginDisabled(!unchanged);
+        const bool importNow = ImGui::Button("Import");
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        const bool cancelled = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        if (cancelled || (importNow && unchanged))
+        {
+            if (!cancelled && importNow && unchanged)
+            {
+                const bool ok = browser->ImportDroppedFiles(m_pendingDrops);
+                ShowNotification(browser->GetLastOperationMessage(), ok ? "success" : "warning", 6.f);
+            }
+            m_pendingDrops.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    bool EditorUI::NeedsPreviewCamera() const
+    {
+        if (!m_projectManager || !m_projectManager->HasOpenProject() || !GetWorld())
+        {
+            return false;
+        }
+        const auto& project = m_projectManager->GetCurrentProject();
+        if (!project.hasTemplateIdentity || project.templateType != ProjectTemplate::Empty)
+        {
+            return false;
+        }
+        auto& registry = GetWorld()->GetRegistry();
+        for (auto id : registry.view<::NameComponent, ::Camera, ::Transform>())
+        {
+            if (registry.get<::NameComponent>(id).name == "Preview Camera")
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void EditorUI::StartFirstPlayGuide()
+    {
+        auto& tutorial = TutorialSystem::GetInstance();
+        tutorial.StopTutorial();
+        TutorialSequence guide;
+        guide.name = "First playable scene";
+        guide.description = "Try a change in a running starter project.";
+        const auto add = [&](const char* action, const char* text, const char* panel = "") {
+            guide.steps.push_back({TutorialStepType::WaitForAction, panel, text, TooltipPosition::Bottom, action, 0.f});
+        };
+        add("open", "Open a starter project. Platformer Kit has coins you can move and collect.");
+        add("select", "Choose a prop in Hierarchy, then use the current selection. In Platformer Kit, try Coin 1.",
+            "Hierarchy");
+        add("edit", "In Inspector, adjust the X position a little. Press Enter to commit the edit.", "Inspector");
+        add("launch", "Press F5 to launch the game with your unsaved changes. Look for the prop you moved.");
+        add("stop", "Switch back to the editor. Press Shift+F5 to stop this game.");
+        add("finish", "Your edit stays in the scene. Ctrl+Z undoes the edit. Ctrl+S saves it.");
+        tutorial.RegisterTutorial(std::move(guide));
+        tutorial.StartTutorial("First playable scene");
+        m_startPage.Close();
+        m_guideSequence = Spark::Editor::CommandHistory::GetInstance().GetEditSequence();
+        SetPanelVisible("Hierarchy", true);
+        SetPanelVisible("Inspector", true);
+    }
+
+    void EditorUI::RenderFirstPlayGuide(float sceneLeft, float sceneTop)
+    {
+        auto& tutorial = TutorialSystem::GetInstance();
+        if (tutorial.GetCurrentTutorialName() != "First playable scene")
+        {
+            return;
+        }
+        const auto* step = tutorial.GetCurrentStep();
+        if (!step)
+        {
+            return;
+        }
+        const auto index = tutorial.GetCurrentStepIndex();
+        const bool project = m_projectManager && m_projectManager->HasOpenProject();
+        const auto selected = GetSelectedEntity();
+        const auto sequence = Spark::Editor::CommandHistory::GetInstance().GetEditSequence();
+        if (index && !project)
+        {
+            tutorial.GoToStep(0);
+            return;
+        }
+        const auto& action = step->requiredAction;
+        auto* pose = GetWorld() && selected != entt::null && GetWorld()->GetRegistry().valid(selected)
+                         ? GetWorld()->GetComponent<::Transform>(selected)
+                         : nullptr;
+        if (action == "edit" && (!pose || selected != m_guideSelection))
+        {
+            tutorial.GoToStep(1);
+            return;
+        }
+        const bool needsPreview = action == "select" && NeedsPreviewCamera();
+        if (action == "stop" && !IsProjectPlaying() && ProjectControls() && ProjectControls()->ProjectFailed())
+        {
+            ShowNotification(ProjectControls()->GetProjectStatus(), "error", 6.f);
+            tutorial.GoToStep(3);
+            return;
+        }
+        if ((action == "open" && project) ||
+            (action == "edit" && pose && pose->position.x != m_guidePositionX && sequence != m_guideSequence &&
+             IsSceneModified()) ||
+            (action == "launch" && IsProjectPlaying() && !m_playSnapshot.empty() &&
+             m_playSnapshot != m_guidePreviousSession) ||
+            (action == "stop" && !IsProjectPlaying() && ProjectControls() && !ProjectControls()->ProjectFailed()))
+        {
+            if (action == "edit")
+            {
+                m_guidePreviousSession = m_playSnapshot;
+            }
+            m_guideSequence = sequence;
+            tutorial.AdvanceStep();
+            return;
+        }
+
+        bool open = true;
+        // Keep the Hierarchy and Inspector accessible throughout the exercise.
+        ImGui::SetNextWindowPos(ImVec2(sceneLeft + ImGui::GetFontSize(), sceneTop + 5.f * ImGui::GetFontSize()),
+                                ImGuiCond_Appearing);
+        ImGui::SetNextWindowSize(ImVec2(22.f * ImGui::GetFontSize(), 0.f), ImGuiCond_Appearing);
+        if (ImGui::Begin("First playable scene", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking))
+        {
+            const float width = 20.f * ImGui::GetFontSize();
+            ImGui::Text("Step %u of %u", index + 1, tutorial.GetTotalSteps());
+            ImGui::ProgressBar(float(index + 1) / float(tutorial.GetTotalSteps()), ImVec2(width, 0.f), "");
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+            ImGui::TextUnformatted(
+                needsPreview
+                    ? "Open the Empty starter's preview scene to edit a prop. Your blank scene is kept separate."
+                    : step->message.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+            if (action == "open" && ImGui::Button("Open project"))
+            {
+                ShowOpenProjectDialog();
+            }
+            if (needsPreview && ImGui::Button("Open RuntimePreview"))
+            {
+                std::string preview;
+                if (m_projectManager->ResolveProjectScenePath("Scenes/RuntimePreview.sparkscene", preview))
+                {
+                    RequestOpenScenePath(preview);
+                }
+                else
+                {
+                    ShowNotification(
+                        "No preview scene is installed for this project. Choose Platformer Kit to follow the guide.",
+                        "warning", 7.f);
+                    ShowNewProjectDialog();
+                }
+            }
+            if (action == "select" && !needsPreview && GetWorld())
+            {
+                if (ImGui::Button("Show hierarchy"))
+                {
+                    SetPanelVisible("Hierarchy", true);
+                }
+                auto& registry = GetWorld()->GetRegistry();
+                const auto choose = [&](::EntityID entity)
+                {
+                    SetSelectedEntity(entity);
+                    m_guideSelection = entity;
+                    m_guidePositionX = registry.get<::Transform>(entity).position.x;
+                    m_guideSequence = sequence;
+                    tutorial.AdvanceStep();
+                };
+                for (auto entity : registry.view<::NameComponent, ::Transform>())
+                {
+                    if (registry.get<::NameComponent>(entity).name == "Coin 1")
+                    {
+                        if (ImGui::Button("Select Coin 1"))
+                        {
+                            choose(entity);
+                        }
+                        break;
+                    }
+                }
+                if (pose && ImGui::Button("Use current selection"))
+                {
+                    choose(selected);
+                }
+            }
+            if (action == "edit" && pose)
+            {
+                if (const auto* name = GetWorld()->GetComponent<::NameComponent>(selected))
+                {
+                    ImGui::TextWrapped("Editing %s", name->name.c_str());
+                }
+                if (ImGui::Button("Show inspector"))
+                {
+                    SetPanelVisible("Inspector", true);
+                }
+                if (ImGui::Button("Move X by +0.5 m"))
+                {
+                    const auto before = m_document.Capture();
+                    const float previous = pose->position.x;
+                    pose->position.x += 0.5f;
+                    if (!m_document.RecordApplied(before, "Move selected object along X"))
+                    {
+                        pose->position.x = previous;
+                    }
+                }
+            }
+            if (action == "launch" && ImGui::Button("Play (F5)"))
+            {
+                PlayProject();
+            }
+            if (action == "stop" && ImGui::Button("Stop (Shift+F5)"))
+            {
+                StopProject();
+            }
+            if (action == "finish" && ImGui::Button("Finish"))
+            {
+                tutorial.AdvanceStep();
+            }
+            if (action != "finish")
+            {
+                ImGui::SameLine();
+                if (ImGui::Button("End guide"))
+                {
+                    open = false;
+                }
+            }
+        }
+        ImGui::End();
+        if (!open)
+        {
+            tutorial.StopTutorial();
+        }
     }
 
     void EditorUI::RenderStartPage()
@@ -1439,6 +2270,9 @@ namespace SparkEditor
 
         switch (result.action)
         {
+        case StartPageAction::FirstPlay:
+            StartFirstPlayGuide();
+            break;
         case StartPageAction::OpenScene:
             ShowOpenSceneDialog();
             break;
@@ -1611,6 +2445,7 @@ namespace SparkEditor
     {
         m_preferences = std::move(prefs);
         m_persistPreferences = persist;
+        Spark::Ui::SetStatusCues(m_preferences.statusLabels, m_preferences.statusPatterns);
     }
 
     void EditorUI::FollowSystemAppearance()
@@ -1689,10 +2524,29 @@ namespace SparkEditor
 
     void EditorUI::SetPanelVisible(const std::string& panelName, bool visible)
     {
+        if (visible && panelName == "Appearance")
+        {
+            OpenAppearanceWindow();
+            return;
+        }
+        if (visible && panelName == "PanelHelp")
+        {
+            m_showPanelHelp = true;
+            return;
+        }
+        if (visible && panelName == "FirstPlay")
+        {
+            StartFirstPlayGuide();
+            return;
+        }
         auto it = m_panels.find(panelName);
         if (it != m_panels.end() && it->second)
         {
             it->second->SetVisible(visible);
+            if (visible)
+            {
+                m_pendingFocusPanel = panelName;
+            }
         }
     }
 
@@ -1754,6 +2608,8 @@ namespace SparkEditor
             }
 
             // The toolbar Layout dropdown shows the layout last saved or loaded.
+            m_workspacePreset = nullptr;
+            m_preferences.workspacePreset.clear();
             m_preferences.lastLayout = layoutName;
             SavePreferences();
             return true;
@@ -1798,9 +2654,15 @@ namespace SparkEditor
             // Loading an ini file rebuilds ImGui's dock tree.  Queue it for
             // the start of the next frame so no dockspace/window is active.
             m_pendingLayoutIniPath = filePath.string();
+            m_workspacePreset = nullptr;
+            m_defaultDockLayoutResetRequested = false;
 
-            m_preferences.lastLayout = layoutName;
-            SavePreferences();
+            if (m_preferences.lastLayout != layoutName || !m_preferences.workspacePreset.empty())
+            {
+                m_preferences.workspacePreset.clear();
+                m_preferences.lastLayout = layoutName;
+                SavePreferences();
+            }
 
             return true;
         }
@@ -1814,6 +2676,7 @@ namespace SparkEditor
     {
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Resetting to default layout");
         // Keep one canonical visibility policy for first launch and reset.
+        m_workspacePreset = nullptr;
         SetDefaultPanelVisibility();
 
         // Re-apply the current theme instead of resetting to bare defaults
@@ -1823,8 +2686,9 @@ namespace SparkEditor
         // initialization itself preserves any saved ImGui dock tree.
         m_defaultDockLayoutResetRequested = true;
 
-        if (!m_preferences.lastLayout.empty())
+        if (!m_preferences.lastLayout.empty() || !m_preferences.workspacePreset.empty())
         {
+            m_preferences.workspacePreset.clear();
             m_preferences.lastLayout.clear();
             SavePreferences();
         }
@@ -1896,7 +2760,7 @@ namespace SparkEditor
 
     void EditorUI::RegisterCommand(const std::string& name,
                                    std::function<std::string(const std::vector<std::string>&)> handler,
-                                   const std::string& description)
+                                   const std::string&)
     {
         if (name.empty() || !handler)
         {
@@ -2066,12 +2930,14 @@ namespace SparkEditor
             m_lastObservedUndoDepth = undoDepth;
             m_lastObservedRedoDepth = redoDepth;
             CaptureRecoveryIfDue(true);
+            m_recoveryCaptureRequested = false;
             return;
         }
 
         m_lastObservedUndoDepth = undoDepth;
         m_lastObservedRedoDepth = redoDepth;
-        CaptureRecoveryIfDue(false);
+        CaptureRecoveryIfDue(m_recoveryCaptureRequested);
+        m_recoveryCaptureRequested = false;
     }
 
     void EditorUI::CaptureRecoveryIfDue(bool force)
@@ -2084,6 +2950,11 @@ namespace SparkEditor
         }
 
         auto& history = Spark::Editor::CommandHistory::GetInstance();
+        if (history.IsTransientSessionActive())
+        {
+            // Simulated edits must never replace the author's durable recovery.
+            return;
+        }
         const uint64_t editSequence = history.GetEditSequence();
         const auto now = std::chrono::steady_clock::now();
         if (!force && editSequence == m_lastCapturedSequence && now - m_lastRecoveryCapture < kRecoveryCaptureInterval)
@@ -2584,7 +3455,9 @@ namespace SparkEditor
         }
 
         m_pendingProjectPath = projectPath;
-        if (!m_documentTransitionGuard.Request(DocumentTransitionAction::OpenProject, IsSceneModified()))
+        if (!m_documentTransitionGuard.Request(
+                DocumentTransitionAction::OpenProject,
+                IsSceneModified() || !UnsavedProjectAssets(DocumentTransitionAction::OpenProject).empty()))
         {
             return m_documentTransitionGuard.GetPending() == DocumentTransitionAction::OpenProject;
         }
@@ -2603,7 +3476,9 @@ namespace SparkEditor
         m_pendingProjectParentDirectory = parentDirectory;
         m_pendingProjectTemplate = templateType;
         m_pendingProjectDescription = description;
-        if (!m_documentTransitionGuard.Request(DocumentTransitionAction::CreateProject, IsSceneModified()))
+        if (!m_documentTransitionGuard.Request(
+                DocumentTransitionAction::CreateProject,
+                IsSceneModified() || !UnsavedProjectAssets(DocumentTransitionAction::CreateProject).empty()))
         {
             return m_documentTransitionGuard.GetPending() == DocumentTransitionAction::CreateProject;
         }
@@ -2612,7 +3487,7 @@ namespace SparkEditor
 
     bool EditorUI::RequestDocumentTransition(DocumentTransitionAction action)
     {
-        if (!m_documentTransitionGuard.Request(action, IsSceneModified()))
+        if (!m_documentTransitionGuard.Request(action, IsSceneModified() || !UnsavedProjectAssets(action).empty()))
         {
             return false;
         }
@@ -2668,7 +3543,12 @@ namespace SparkEditor
             if (!m_projectManager ||
                 !m_projectManager->CreateProject(projectName, parentDirectory, templateType, description))
             {
-                ShowNotification("Failed to create project: " + projectName, "error");
+                auto reason = m_projectManager ? m_projectManager->GetLastCreateError() : std::string{};
+                if (reason.empty())
+                {
+                    reason = "Choose a new project name and a writable parent folder.";
+                }
+                ShowNotification("Could not create " + projectName + ". " + reason, "error", 8.f);
                 return false;
             }
             return true;
@@ -2739,6 +3619,7 @@ namespace SparkEditor
         fresh->AddComponent<::Camera>(cameraEntity).isMainCamera = true;
 
         SwapWorld(std::move(fresh));
+        SelectPrimaryWorldEntity();
         m_currentScenePath.clear();
         m_currentSceneName = "Untitled";
         m_sceneModified = false;
@@ -2780,8 +3661,312 @@ namespace SparkEditor
         return true;
     }
 
+    PlayControlPanel* EditorUI::ProjectControls()
+    {
+        auto it = m_panels.find("PlayControl");
+        return it == m_panels.end() ? nullptr : dynamic_cast<PlayControlPanel*>(it->second.get());
+    }
+
+    bool EditorUI::IsProjectPlaying()
+    {
+        auto* controls = ProjectControls();
+        return controls && controls->IsProjectRunning();
+    }
+
+    bool EditorUI::PublishPlayScene(std::string& error)
+    {
+        namespace fs = std::filesystem;
+        try
+        {
+            std::string contents;
+            // EmptyProject intentionally ships a separate camera scene. The blank
+            // authoring document and its history must stay untouched during preview.
+            const auto& project = m_projectManager->GetCurrentProject();
+            const auto* source = GetWorld();
+            std::unique_ptr<::World> preview;
+            if (project.hasTemplateIdentity && project.templateType == ProjectTemplate::Empty && source &&
+                !source->GetEntityCount())
+            {
+                preview = std::make_unique<::World>(::World::EntityEventCleanupMode::Suppressed);
+                std::string resolved;
+                if (!m_projectManager->LoadProjectScene("Scenes/RuntimePreview.sparkscene", *preview, resolved, &error))
+                {
+                    return false;
+                }
+                source = preview.get();
+            }
+            if (!source || !Spark::TrySerializeWorld(*source, contents, &error))
+            {
+                if (error.empty())
+                {
+                    error = "Open a scene before playing.";
+                }
+                return false;
+            }
+            if (contents == m_lastPlayContents && !contents.empty())
+            {
+                return true;
+            }
+
+            fs::path file;
+            if (!ResolvePathInsideProject(PathFromUtf8(m_playRoot), PathFromUtf8(m_playSnapshot), file, error))
+            {
+                return false;
+            }
+            std::error_code ec;
+            if (!Spark::SaveFileDurability::WriteFileAtomically(file, contents, false, ec))
+            {
+                error = "Cannot update the play scene. Check free space and project permissions. " + ec.message();
+                return false;
+            }
+            if (preview)
+            {
+                ShowNotification("Empty scene. Playing RuntimePreview. Open that scene to edit the preview.", "info",
+                                 6.f);
+            }
+            m_lastPlayContents.swap(contents);
+            return true;
+        }
+        catch (const std::exception& ex)
+        {
+            error = ex.what();
+            return false;
+        }
+    }
+
+    void EditorUI::ReleasePlayScene()
+    {
+        if (m_playSnapshot.empty())
+        {
+            return;
+        }
+        if (auto it = m_panels.find("ScriptEditor"); it != m_panels.end())
+        {
+            if (auto* scripts = dynamic_cast<ScriptEditorPanel*>(it->second.get()))
+            {
+                scripts->SyncPlayScripts({});
+            }
+        }
+        if (auto it = m_panels.find("Profiler"); it != m_panels.end())
+        {
+            if (auto* profiler = dynamic_cast<PerformanceProfiler*>(it->second.get()))
+            {
+                profiler->SyncPlayPacing({});
+            }
+        }
+        if (auto* controls = ProjectControls(); controls && controls->ProjectStopUnconfirmed())
+        {
+            // The OS handle was closed without a confirmed exit. Leave the last published
+            // copy intact for that process, but detach it from all future document updates.
+            m_playSnapshot.clear();
+            m_lastPlayContents.clear();
+            m_playPublishing = false;
+            return;
+        }
+        std::filesystem::path file;
+        std::string error;
+        if (ResolvePathInsideProject(PathFromUtf8(m_playRoot), PathFromUtf8(m_playSnapshot), file, error))
+        {
+            std::error_code ec;
+            std::filesystem::remove(file, ec);
+            if (!ec)
+            {
+                std::filesystem::remove(file.parent_path() / "Reload.enabled", ec);
+            }
+            if (!ec)
+            {
+                std::filesystem::remove(file.parent_path() / "Reload.status", ec);
+            }
+            if (!ec)
+            {
+                std::filesystem::remove(file.parent_path() / "Pacing.enabled", ec);
+            }
+            if (!ec)
+            {
+                std::filesystem::remove(file.parent_path() / "Pacing.status", ec);
+            }
+            if (!ec)
+            {
+                std::filesystem::remove(file.parent_path() / "Scripts.status", ec);
+            }
+            if (!ec)
+            {
+                std::filesystem::remove(file.parent_path() / "Scripts.trusted", ec);
+            }
+            if (!ec)
+            {
+                std::filesystem::remove(file.parent_path(), ec); // Only our empty session directory.
+            }
+            if (ec)
+            {
+                Spark::SimpleConsole::GetInstance().LogWarning("Play snapshot cleanup: " + ec.message());
+            }
+        }
+        m_playSnapshot.clear();
+        m_playRoot.clear();
+        m_lastPlayContents.clear();
+        m_playSyncFailed = false;
+    }
+
+    void EditorUI::PlayProject()
+    {
+        auto* controls = ProjectControls();
+        if (!controls || !m_projectManager || !m_projectManager->HasOpenProject())
+        {
+            SetPanelVisible("PlayControl", true);
+            ShowNotification("Open a project for F5, or choose a module in Play Control.", "warning", 5.0f);
+            return;
+        }
+        if (IsProjectPlaying())
+        {
+            ShowNotification("Game already running. Shift+F5 stops it.", "info", 3.0f);
+            return;
+        }
+        if (NeedsPreviewCamera() && GetWorld()->GetEntityCount())
+        {
+            ShowNotification("The bundled Empty starter needs a camera named Preview Camera. "
+                             "Open Scenes/RuntimePreview.sparkscene or add that camera.",
+                             "warning", 7.f);
+        }
+        if (controls->ProjectStopUnconfirmed())
+        {
+            ShowNotification(controls->GetProjectStatus(), "error", 6.0f);
+            return;
+        }
+        if (Spark::Editor::CommandHistory::GetInstance().IsTransientSessionActive())
+        {
+            ShowNotification("Stop the state preview before playing.", "warning", 4.0f);
+            return;
+        }
+
+        ReleasePlayScene();
+        try
+        {
+            namespace fs = std::filesystem;
+            m_playRoot = ProjectManager::GetActiveProjectPath();
+            const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+            fs::path session;
+            std::string error;
+            if (!ResolvePathInsideProject(PathFromUtf8(m_playRoot), fs::path(".spark") / "Play" / std::to_string(stamp),
+                                          session, error))
+            {
+                throw std::runtime_error(error);
+            }
+            if (!fs::create_directories(session))
+            {
+                throw std::runtime_error("Play folder already exists. Retry F5.");
+            }
+            m_playSnapshot = PathToUtf8(session / "Current.sparkscene");
+            if (!PublishPlayScene(error))
+            {
+                throw std::runtime_error(error);
+            }
+            m_playPublishing = true;
+            controls->PlayProject(m_playSnapshot, m_projectManager->GetCurrentProject());
+            const bool launched = controls->IsProjectRunning();
+            ShowNotification(controls->GetProjectStatus(), launched ? "info" : "error", 5.0f);
+            if (!launched)
+            {
+                SetPanelVisible("PlayControl", true);
+                ReleasePlayScene();
+            }
+        }
+        catch (const std::exception& ex)
+        {
+            ShowNotification(std::string("Cannot start game. ") + ex.what(), "error", 6.0f);
+            if (!IsProjectPlaying())
+            {
+                ReleasePlayScene();
+            }
+        }
+    }
+
+    void EditorUI::StopProject()
+    {
+        // Never send a replacement document to a process still closing.
+        m_playPublishing = false;
+        if (auto* controls = ProjectControls(); controls && controls->IsProjectRunning())
+        {
+            controls->StopProject();
+            ShowNotification(controls->GetProjectStatus(), controls->ProjectStopUnconfirmed() ? "error" : "info", 5.0f);
+        }
+        if (!IsProjectPlaying())
+        {
+            ReleasePlayScene();
+        }
+    }
+
+    void EditorUI::UpdatePlayScene()
+    {
+        if (m_playSnapshot.empty())
+        {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now < m_nextPlaySync)
+        {
+            return;
+        }
+        m_nextPlaySync = now + std::chrono::milliseconds(250);
+        if (!IsProjectPlaying())
+        {
+            ReleasePlayScene();
+            return;
+        }
+        if (!m_playPublishing)
+        {
+            return;
+        }
+        if (m_playRoot != ProjectManager::GetActiveProjectPath())
+        {
+            StopProject();
+            return;
+        }
+        if (Spark::Editor::CommandHistory::GetInstance().IsTransientSessionActive())
+        {
+            return;
+        }
+        std::string error;
+        if (auto it = m_panels.find("ScriptEditor"); it != m_panels.end())
+        {
+            if (auto* scripts = dynamic_cast<ScriptEditorPanel*>(it->second.get()))
+            {
+                scripts->SyncPlayScripts(PathFromUtf8(m_playSnapshot).parent_path());
+            }
+        }
+        if (auto it = m_panels.find("Profiler"); it != m_panels.end())
+        {
+            if (auto* profiler = dynamic_cast<PerformanceProfiler*>(it->second.get()))
+            {
+                profiler->SyncPlayPacing(PathFromUtf8(m_playSnapshot).parent_path());
+            }
+        }
+        // Command changes wake the publisher. The slower fallback also picks
+        // up direct panel edits that bypass history without copying idle worlds at 4 Hz.
+        if (!m_playDirty && now < m_nextPlayHeartbeat)
+        {
+            return;
+        }
+        if (!m_playDirty && m_projectManager->GetCurrentProject().templateType == ProjectTemplate::Empty &&
+            GetWorld() && !GetWorld()->GetEntityCount())
+        {
+            m_nextPlayHeartbeat = now + std::chrono::seconds(2);
+            return;
+        }
+        m_playDirty = false;
+        m_nextPlayHeartbeat = now + std::chrono::seconds(2);
+        const bool failed = !PublishPlayScene(error);
+        if (failed != m_playSyncFailed)
+        {
+            ShowNotification(failed ? "Play sync paused. " + error : "Play sync resumed.", failed ? "error" : "info",
+                             5.0f);
+        }
+        m_playSyncFailed = failed;
+    }
+
     void EditorUI::StopPlayModeForDocumentTransition()
     {
+        StopProject();
         if (m_playModeManager.IsInPlayMode())
         {
             m_playModeManager.ExitPlayMode();
@@ -2800,6 +3985,13 @@ namespace SparkEditor
 
         // Install the new document. The previous World is freed here, after the
         // history that could reference it has already been cleared.
+        if (auto it = m_panels.find("UndoHistory"); it != m_panels.end())
+        {
+            if (auto* history = dynamic_cast<UndoHistoryPanel*>(it->second.get()))
+            {
+                history->SetDocument(nullptr);
+            }
+        }
         m_document.ReplaceWorld(std::move(newWorld));
         ResetRecoveryCaptureTracking();
 
@@ -2845,6 +4037,66 @@ namespace SparkEditor
 
     void EditorUI::RewirePanelsToWorld()
     {
+        if (auto it = m_panels.find("BuildCook"); it != m_panels.end())
+        {
+            if (auto* build = dynamic_cast<BuildCookPanel*>(it->second.get()))
+            {
+                build->SetExportProvider(
+                    [this](StandaloneExport::Request& request, std::string& error)
+                    {
+                        if (!m_projectManager || !m_projectManager->HasOpenProject() || m_currentScenePath.empty() ||
+                            IsSceneModified())
+                        {
+                            error = "Open a project and save the scene before exporting.";
+                            return false;
+                        }
+                        const auto dirty = UnsavedProjectAssets(DocumentTransitionAction::Exit);
+                        if (!dirty.empty())
+                        {
+                            error = "Save changes before exporting in " + dirty + ".";
+                            return false;
+                        }
+                        const auto module = m_panels.find("GameModuleSelector");
+                        auto* selector = module == m_panels.end()
+                                             ? nullptr
+                                             : dynamic_cast<GameModuleSelectorPanel*>(module->second.get());
+                        if (!selector)
+                        {
+                            error = "The Game Module Selector is unavailable.";
+                            return false;
+                        }
+                        const auto& project = m_projectManager->GetCurrentProject();
+                        if (!selector->SelectProjectModule(project, error) ||
+                            !FindEngineExecutable(request.engine, error))
+                        {
+                            return false;
+                        }
+                        request.module = PathFromUtf8(selector->GetLaunchSelectionPath());
+                        request.projectRoot = PathFromUtf8(project.path);
+                        request.scene = PathFromUtf8(m_currentScenePath);
+                        if (request.scene.is_relative())
+                        {
+                            request.scene = request.projectRoot / request.scene;
+                        }
+                        return true;
+                    });
+            }
+        }
+        if (auto it = m_panels.find("VisualScript"); it != m_panels.end())
+        {
+            if (auto* panel = dynamic_cast<VisualScriptPanel*>(it->second.get()))
+            {
+                panel->SetAttachHandler([this](const std::string& name, const std::string& path, std::string& error)
+                                        { return AttachVisualScript(m_document, name, path, error); });
+            }
+        }
+        if (auto it = m_panels.find("UndoHistory"); it != m_panels.end())
+        {
+            if (auto* history = dynamic_cast<UndoHistoryPanel*>(it->second.get()))
+            {
+                history->SetDocument(&m_document);
+            }
+        }
         auto& console = Spark::SimpleConsole::GetInstance();
 
         // SceneView caches a raw ::World* — re-point it at the current
@@ -2883,6 +4135,7 @@ namespace SparkEditor
         {
             if (auto* inspector = dynamic_cast<InspectorPanel*>(inspectorIt->second.get()))
             {
+                inspector->ResetForWorldChange();
                 inspector->SetEditorUI(this);
             }
         }
@@ -2893,6 +4146,44 @@ namespace SparkEditor
             if (auto* gameView = dynamic_cast<GameViewPanel*>(gameViewIt->second.get()))
             {
                 gameView->SetWorld(GetWorld());
+            }
+        }
+
+        if (auto it = m_panels.find("CinematicSequencer"); it != m_panels.end() && gameViewIt != m_panels.end())
+        {
+            auto sequencer = std::dynamic_pointer_cast<CinematicSequencerPanel>(it->second);
+            auto game = std::dynamic_pointer_cast<GameViewPanel>(gameViewIt->second);
+            if (sequencer && game)
+            {
+                sequencer->Stop();
+                sequencer->SetProjectRoot(PathFromUtf8(ProjectManager::GetActiveProjectPath()));
+                std::weak_ptr<GameViewPanel> view = game;
+                std::weak_ptr<CinematicSequencerPanel> source = sequencer;
+                sequencer->SetCameraCallbacks(
+                    [view]() -> std::optional<CinematicCameraPose>
+                    {
+                        if (auto target = view.lock())
+                        {
+                            return target->CaptureCamera();
+                        }
+                        return std::nullopt;
+                    },
+                    [view](std::optional<CinematicCameraPose> pose)
+                    {
+                        if (auto target = view.lock())
+                        {
+                            target->PreviewCamera(pose);
+                        }
+                    });
+                game->SetTimelineSource(
+                    [source]() -> std::optional<CinematicTimeline>
+                    {
+                        if (auto panel = source.lock())
+                        {
+                            return panel->GetTimeline();
+                        }
+                        return std::nullopt;
+                    });
             }
         }
 
@@ -2937,11 +4228,55 @@ namespace SparkEditor
         // Inspector reads EditorUI::GetWorld()/GetSelectedEntity() live each
         // frame — no re-wire needed.
 
-        // The previously-selected entity belongs to the old World; clear it
-        // so the Inspector doesn't try to reflect a stale/foreign handle.
-        m_document.SetSelectedEntity(entt::null);
+        // The previously-selected entity belongs to the old World; clear both
+        // the World selection and the legacy SelectionManager singleton so
+        // Inspector never falls through to a stale empty legacy SceneObject ID.
+        m_document.ClearSelection();
+        SelectionManager::GetInstance().ResetForSceneChange();
 
         console.LogSuccess("Panels rewired to current World");
+    }
+
+    void EditorUI::SelectPrimaryWorldEntity()
+    {
+        ::World* world = GetWorld();
+        if (!world)
+        {
+            return;
+        }
+        entt::registry& registry = world->GetRegistry();
+        ::EntityID fallbackFirst = entt::null;
+        ::EntityID firstHeroMesh = entt::null;
+
+        for (auto&& [entity] : registry.storage<entt::entity>().each())
+        {
+            if (fallbackFirst == entt::null)
+            {
+                fallbackFirst = entity;
+            }
+            const ::NameComponent* nc = world->GetComponent<::NameComponent>(entity);
+            const std::string name = nc ? nc->name : std::string{};
+            if (name == "Soldier")
+            {
+                SetSelectedEntity(entity);
+                return;
+            }
+            if (firstHeroMesh == entt::null && world->GetComponent<::MeshRenderer>(entity) != nullptr &&
+                name.find("Ground") == std::string::npos && name.find("Platform") == std::string::npos &&
+                name.find("Floor") == std::string::npos)
+            {
+                firstHeroMesh = entity;
+            }
+        }
+
+        if (firstHeroMesh != entt::null)
+        {
+            SetSelectedEntity(firstHeroMesh);
+        }
+        else if (fallbackFirst != entt::null)
+        {
+            SetSelectedEntity(fallbackFirst);
+        }
     }
 
     bool EditorUI::SaveCurrentScene(const std::string& path)
@@ -2953,6 +4288,12 @@ namespace SparkEditor
 
         if (!GetWorld())
         {
+            return false;
+        }
+
+        if (Spark::Editor::CommandHistory::GetInstance().IsTransientSessionActive())
+        {
+            Spark::SimpleConsole::GetInstance().LogWarning("Stop the transient state preview before saving the scene.");
             return false;
         }
 
@@ -2977,7 +4318,18 @@ namespace SparkEditor
             // Containment is established above before any directory creation
             // or file write. weakly_canonical resolves existing symlinks and
             // junctions, so a lexical path cannot redirect a project save.
-            auto parentPath = PathFromUtf8(resolvedPath).parent_path();
+            const std::filesystem::path targetFsPath = PathFromUtf8(resolvedPath);
+            std::error_code targetEc;
+            if (std::filesystem::exists(targetFsPath, targetEc) &&
+                (std::filesystem::is_directory(targetFsPath, targetEc) ||
+                 !std::filesystem::is_regular_file(targetFsPath, targetEc)))
+            {
+                Spark::SimpleConsole::GetInstance().LogError(
+                    "Refusing to save scene: target path is a directory or non-regular file: " + resolvedPath);
+                return false;
+            }
+
+            auto parentPath = targetFsPath.parent_path();
             if (!parentPath.empty())
             {
                 std::filesystem::create_directories(parentPath);
@@ -3002,6 +4354,13 @@ namespace SparkEditor
 
             if (insideOpenProject)
             {
+                if (auto it = m_panels.find("BuildCook"); it != m_panels.end())
+                {
+                    if (auto* build = dynamic_cast<BuildCookPanel*>(it->second.get()))
+                    {
+                        build->ResetScriptConsent();
+                    }
+                }
                 m_currentScenePath = resolvedPath;
 
                 if (m_projectManager && m_projectManager->HasOpenProject() &&
@@ -3064,6 +4423,7 @@ namespace SparkEditor
         // rewires the caching panels in one step -- so no stale command can
         // reference the freed old World (use-after-free).
         SwapWorld(std::move(fresh));
+        SelectPrimaryWorldEntity();
 
         m_currentScenePath = loadedPath;
         m_currentSceneName = PathToUtf8(PathFromUtf8(loadedPath).stem());
@@ -3113,24 +4473,60 @@ namespace SparkEditor
         // will operate on.
         if (!GetWorld())
         {
-            // Build the seed document on a local World, then install it via
-            // SwapWorld so the initial world creation shares the same
+            // Build the studio architectural courtyard showcase on a local World,
+            // then install it via SwapWorld so initial startup shares the exact
             // history-clear + panel-rewire path as OpenScene().
             auto fresh = std::make_unique<::World>();
-            ::EntityID e = fresh->CreateEntity("Soldier");
-            fresh->AddComponent<::Transform>(e); // identity at origin
-            ::MeshRenderer& mr = fresh->AddComponent<::MeshRenderer>(e);
-            // The test seed must also render when no project is open; reserved
-            // primitives are the only intentionally unrooted mesh identities.
-            mr.meshPath = "__spark_primitive_Cube.obj";
-            SwapWorld(std::move(fresh));
 
-            // The seed is editor-provided onboarding content, not user work.
-            // CommandHistory deliberately preserves dirty state across a
-            // generic World swap, so establish an explicit clean baseline for
-            // this newly created document. Without it, initialization work
-            // performed before the graphics device arrives can make an
-            // untouched editor prompt to save on its first exit.
+            const ::EntityID sunEntity = fresh->CreateEntity("Directional Light");
+            auto& sunTransform = fresh->AddComponent<::Transform>(sunEntity);
+            sunTransform.position = {4.0f, 8.5f, -4.5f};
+            sunTransform.rotation = {48.0f, -34.0f, 0.0f};
+            fresh->AddComponent<::LightComponent>(sunEntity).type = ::LightComponent::Type::Directional;
+
+            const ::EntityID camEntity = fresh->CreateEntity("Main Camera");
+            auto& camTransform = fresh->AddComponent<::Transform>(camEntity);
+            camTransform.position = {-3.8f, 2.4f, -5.2f};
+            camTransform.rotation = {16.0f, 32.0f, 0.0f};
+            fresh->AddComponent<::Camera>(camEntity).isMainCamera = true;
+
+            struct StudioPrimitiveSeed
+            {
+                const char* name;
+                const char* meshPath;
+                DirectX::XMFLOAT3 position;
+                DirectX::XMFLOAT3 scale;
+            };
+            static constexpr std::array<StudioPrimitiveSeed, 4> kStudioPrimitives = {{
+                {"Courtyard Platform", "__spark_primitive_Cube.obj", {0.0f, -0.06f, 0.0f}, {8.0f, 0.12f, 8.0f}},
+                {"Soldier", "__spark_primitive_Cube.obj", {0.0f, 0.65f, 0.0f}, {1.10f, 1.30f, 1.10f}},
+                {"Calibration Sphere", "__spark_primitive_Sphere.obj", {-2.15f, 0.55f, 0.65f}, {1.10f, 1.10f, 1.10f}},
+                {"Architectural Pillar",
+                 "__spark_primitive_Cylinder.obj",
+                 {2.15f, 1.00f, 0.85f},
+                 {0.72f, 2.00f, 0.72f}},
+            }};
+
+            ::EntityID heroEntity = entt::null;
+            for (const StudioPrimitiveSeed& seed : kStudioPrimitives)
+            {
+                const ::EntityID entity = fresh->CreateEntity(seed.name);
+                auto& transform = fresh->AddComponent<::Transform>(entity);
+                transform.position = seed.position;
+                transform.scale = seed.scale;
+                fresh->AddComponent<::MeshRenderer>(entity).meshPath = seed.meshPath;
+                if (std::string_view(seed.name) == "Soldier")
+                {
+                    heroEntity = entity;
+                }
+            }
+
+            SwapWorld(std::move(fresh));
+            if (heroEntity != entt::null)
+            {
+                SetSelectedEntity(heroEntity);
+            }
+
             m_currentScenePath.clear();
             m_currentSceneName = "Untitled";
             m_sceneModified = false;
@@ -3186,9 +4582,13 @@ namespace SparkEditor
                 assetBrowser->SetGraphics(m_graphics.get());
         }
 
-        // Wire document-backed panels. Any subsequent OpenScene() reuses the
-        // same path.
+        // Wire document-backed panels while preserving the primary selected entity.
+        const ::EntityID preservedSelection = GetSelectedEntity();
         RewirePanelsToWorld();
+        if (preservedSelection != entt::null && GetWorld() && GetWorld()->GetRegistry().valid(preservedSelection))
+        {
+            SetSelectedEntity(preservedSelection);
+        }
     }
 #endif
     void EditorUI::HandleKeyboardShortcuts()
@@ -3201,35 +4601,31 @@ namespace SparkEditor
             return;
         }
 
-        // Undo/redo shortcuts operate on the process-wide CommandHistory —
-        // the same history every edit surface (Inspector, Hierarchy, Gizmo)
-        // executes into and the one SwapWorld() clears on scene replacement.
-        // Skipped while a text field is capturing input so typing Ctrl+Z in
-        // an ImGui InputText doesn't also undo scene edits.
-        if (!io.WantTextInput)
+        // One owner for history shortcuts across all panels. Do not replay held keys or
+        // interrupt a rename, drag or confirmation dialog with a document mutation.
+        if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+        {
+            return;
+        }
+        if (io.KeyCtrl && !io.KeyAlt && !io.KeySuper && !io.WantTextInput && !ImGui::IsAnyItemActive())
         {
             auto& history = Spark::Editor::CommandHistory::GetInstance();
-
-            // Ctrl+Z: Undo
-            if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z) && !io.KeyShift)
+            const bool pressedZ = ImGui::IsKeyPressed(ImGuiKey_Z, false);
+            const bool pressedY = ImGui::IsKeyPressed(ImGuiKey_Y, false);
+            if (pressedZ && !io.KeyShift && history.CanUndo())
             {
-                if (history.CanUndo())
+                const auto description = history.GetUndoDescription();
+                if (history.Undo())
                 {
-                    history.Undo();
-                    // The just-undone command is now the top of the redo stack.
-                    ShowNotification("Undo: " + history.GetRedoDescription(), "info", 1.5f);
+                    ShowNotification("Undo: " + description, "info", 1.5f);
                 }
             }
-
-            // Ctrl+Y or Ctrl+Shift+Z: Redo
-            if ((io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) ||
-                (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))
+            else if (((pressedY && !io.KeyShift) || (pressedZ && io.KeyShift)) && history.CanRedo())
             {
-                if (history.CanRedo())
+                const auto description = history.GetRedoDescription();
+                if (history.Redo())
                 {
-                    history.Redo();
-                    // The just-redone command is now the top of the undo stack.
-                    ShowNotification("Redo: " + history.GetUndoDescription(), "info", 1.5f);
+                    ShowNotification("Redo: " + description, "info", 1.5f);
                 }
             }
         }
@@ -3244,7 +4640,7 @@ namespace SparkEditor
         }
 
         // Ctrl+F: Search Panel
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F))
+        if (io.KeyCtrl && !m_appearanceWindow.OwnsSearch() && ImGui::IsKeyPressed(ImGuiKey_F))
         {
             SetPanelVisible("Search", true);
         }

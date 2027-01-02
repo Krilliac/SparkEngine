@@ -18,11 +18,11 @@
 #include "Game/TFWeaponMath.h"
 #include "World/TFWorldSetup.h"
 
-#include "Physics/PhysicsSystem.h" // engine umbrella header; stub-safe when Jolt is absent
+#include <Spark/NativePhysics.h> // engine umbrella header; stub-safe when Jolt is absent
 #include "Spark/IEngineContext.h"
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -199,8 +199,8 @@ namespace Terrafront
             {
                 const DirectX::XMFLOAT3 o{prev[0], prev[1], prev[2]};
                 const DirectX::XMFLOAT3 d{seg[0] / segLen, seg[1] / segLen, seg[2] / segLen};
-                const RaycastHit hit =
-                    physics->RaycastFiltered(o, d, segLen, CollisionLayers::WorldStatic | CollisionLayers::Deployable);
+                const Spark::NativeRaycastHit hit = Spark::NativePhysics(*physics).RaycastFiltered(
+                    o, d, segLen, Spark::NativeCollisionLayers::WorldStatic | Spark::NativeCollisionLayers::Deployable);
                 if (hit.hasHit && hit.distance <= segLen)
                 {
                     float n[3] = {hit.normal.x, hit.normal.y, hit.normal.z};
@@ -347,18 +347,19 @@ namespace Terrafront
         }
 
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = reliable ? Spark::Net::ChannelType::Reliable : Spark::Net::ChannelType::Unreliable;
         msg.payload.resize(size);
         std::memcpy(msg.payload.data(), payload, size);
-        for (const auto& [id, info] : nm.GetClients())
+        for (const auto& info : Spark::Net::NativeNetwork::InstanceGetClients(nm))
         {
+            const auto id = info.id;
             if (info.state == Spark::Net::ConnectionState::Connected)
-                nm.SendToClient(id, msg);
+                Spark::Net::NativeNetwork::InstanceSendToClient(nm, id, msg);
         }
 #else
         (void)reliable;
@@ -435,15 +436,15 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         if (!m_ctx || m_ctx->role == NetRole::Standalone)
             return;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(size);
         std::memcpy(msg.payload.data(), payload, size);
-        nm.SendToClient(owner, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, owner, msg);
 #else
         (void)msgId;
         (void)payload;

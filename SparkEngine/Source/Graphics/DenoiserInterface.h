@@ -64,7 +64,8 @@ namespace Spark::Graphics
     };
 
     /**
-     * @brief Image buffer for denoiser input/output
+     * @brief Non-owning image buffer for denoiser input/output.
+     * The caller retains storage until Execute returns and serializes access to its denoiser.
      */
     struct DenoiserBuffer
     {
@@ -73,6 +74,7 @@ namespace Spark::Graphics
         uint32_t height = 0;
         uint32_t channels = 3;  ///< 3 for RGB, 4 for RGBA
         uint32_t rowStride = 0; ///< Bytes per row (0 = tight packing)
+        uint64_t sizeBytes = 0; ///< Accessible storage size for neural validation (0 = caller guarantees storage).
     };
 
     // =========================================================================

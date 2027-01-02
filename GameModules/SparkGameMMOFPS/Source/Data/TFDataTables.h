@@ -273,6 +273,8 @@ namespace Terrafront
         ContinentDef m_continent;
         WorldPresentationDef m_presentation;
         std::vector<DeployableVisualDef> m_deployableVisuals;
+        std::string m_pinnedContinentKey;
+        std::string m_pinnedRegionsFile;
     };
 
 } // namespace Terrafront

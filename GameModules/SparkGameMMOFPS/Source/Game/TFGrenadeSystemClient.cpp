@@ -23,13 +23,13 @@
 #include "UI/TFSpawnScreen.h"
 #include "World/TFWorldSetup.h"
 
-#include "Audio/AudioEngine.h"
-#include "Input/InputManager.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeInput.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -89,7 +89,7 @@ namespace Terrafront
         PawnInfo pi{};
         if (!m_ctx->players || !m_ctx->players->GetPawnByPlayer(m_ctx->localPlayer, pi) || !pi.alive)
             return;
-        if (!input->WasKeyPressed(m_throwVk))
+        if (!Spark::NativeInput(*input).WasKeyPressed(m_throwVk))
             return;
         if (m_localRemaining == 0)
             return; // known-empty: don't spam the server (unknown (-1) still sends)
@@ -171,8 +171,8 @@ namespace Terrafront
             {
                 m_boomAudioLoaded = true;
                 const std::string full = std::string("Assets/") + kBoomAudio;
-                if (FAILED(audio->LoadSound(kBoomAudio, std::wstring(full.begin(), full.end()))))
-                    SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] grenade boom audio load FAIL %s", kBoomAudio);
+                if (!Spark::NativeDiagnostics::AudioLoadSound(audio, kBoomAudio, full))
+                    Spark::ModuleLog::Warn("[TF] grenade boom audio load FAIL {}", kBoomAudio);
             }
             // Manual range gate on top of the 3D pan/attenuation so far-away
             // booms cost nothing.
@@ -186,7 +186,7 @@ namespace Terrafront
             }
             const float dx = fx.pos[0] - lx, dy = fx.pos[1] - ly, dz = fx.pos[2] - lz;
             if (dx * dx + dy * dy + dz * dz <= kBoomAudioRangeM * kBoomAudioRangeM)
-                audio->PlaySound3D(kBoomAudio, DirectX::XMFLOAT3(fx.pos[0], fx.pos[1], fx.pos[2]), 0.9f);
+                Spark::NativeDiagnostics::AudioPlaySound3D(audio, kBoomAudio, fx.pos, 0.9f);
         }
     }
 
@@ -262,80 +262,80 @@ namespace Terrafront
 
     bool TFGrenadeSystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return m_ctx->role == NetRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFGrenadeSystem::EnsureClientHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgGrenadeSpawn),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_GrenadeSpawn))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_GrenadeSpawn msg{};
-                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
-                               ClientHandleSpawn(msg);
-                           });
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgGrenadeUpdate),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_GrenadeUpdate))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_GrenadeUpdate msg{};
-                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
-                               ClientHandleUpdate(msg);
-                           });
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgGrenadeBoom),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_GrenadeBoom))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_GrenadeBoom msg{};
-                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
-                               ClientHandleBoom(msg);
-                           });
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgGrenadeSpawn),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_GrenadeSpawn))
+                                                               {
+                                                                   ++m_badPackets;
+                                                                   return;
+                                                               }
+                                                               TF_GrenadeSpawn msg{};
+                                                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
+                                                               ClientHandleSpawn(msg);
+                                                           });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgGrenadeUpdate),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_GrenadeUpdate))
+                                                               {
+                                                                   ++m_badPackets;
+                                                                   return;
+                                                               }
+                                                               TF_GrenadeUpdate msg{};
+                                                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
+                                                               ClientHandleUpdate(msg);
+                                                           });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgGrenadeBoom),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_GrenadeBoom))
+                                                               {
+                                                                   ++m_badPackets;
+                                                                   return;
+                                                               }
+                                                               TF_GrenadeBoom msg{};
+                                                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
+                                                               ClientHandleBoom(msg);
+                                                           });
         // loadout-depth wave
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgFlashState),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_FlashState))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_FlashState msg{};
-                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
-                               ClientHandleFlash(msg);
-                           });
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgSmokeSpawn),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_SmokeSpawn))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_SmokeSpawn msg{};
-                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
-                               ClientHandleSmoke(msg);
-                           });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgFlashState),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_FlashState))
+                                                               {
+                                                                   ++m_badPackets;
+                                                                   return;
+                                                               }
+                                                               TF_FlashState msg{};
+                                                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
+                                                               ClientHandleFlash(msg);
+                                                           });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgSmokeSpawn),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_SmokeSpawn))
+                                                               {
+                                                                   ++m_badPackets;
+                                                                   return;
+                                                               }
+                                                               TF_SmokeSpawn msg{};
+                                                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
+                                                               ClientHandleSmoke(msg);
+                                                           });
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] grenade mirror handlers registered");
+        Spark::ModuleLog::Info("[TF] grenade mirror handlers registered");
     }
 
     void TFGrenadeSystem::ReleaseClientHandlers()
@@ -344,11 +344,11 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (uint16_t id :
              {kTFMsgGrenadeSpawn, kTFMsgGrenadeUpdate, kTFMsgGrenadeBoom, kTFMsgFlashState, kTFMsgSmokeSpawn})
         {
-            nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(id));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(id));
         }
         m_clientHandlers = false;
     }

@@ -1,4 +1,4 @@
-# Blender 5.2.0 LTS
+# Blender 5.2.1 LTS
 # www.blender.org
 mtllib power_generator_array_lod1.mtl
 g rts_generator_lod1_base_Cylinder.093
@@ -1766,7 +1766,7 @@ f 318/223/342 311/200/337 310/199/336
 f 318/223/342 319/225/343 311/200/337
 f 319/225/343 312/201/338 311/200/337
 f 319/225/343 320/227/344 312/201/338
-g rts_generator_lod1_cap_Sphere.027
+g rts_generator_lod1_cap_Sphere.045
 v 0.000000 1.509000 0.000000
 v 0.000000 1.131000 0.000000
 v -0.079351 1.483679 0.109217

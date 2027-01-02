@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -168,6 +169,42 @@ namespace SparkInstaller
             return dest.parent_path() / leaf;
         }
 
+        fs::path RelativeBuildPath(const fs::path& path, const fs::path& root)
+        {
+            const auto child = path.lexically_normal();
+            auto parent = root.lexically_normal();
+            if (!parent.has_filename() && parent != parent.root_path())
+            {
+                parent = parent.parent_path();
+            }
+#ifdef _WIN32
+            const auto folded = [](const fs::path& component)
+            {
+                auto text = component.native();
+                std::transform(text.begin(), text.end(), text.begin(),
+                               [](wchar_t character) { return static_cast<wchar_t>(std::towlower(character)); });
+                return text;
+            };
+            auto component = child.begin();
+            for (const auto& prefix : parent)
+            {
+                if (component == child.end() || folded(*component) != folded(prefix))
+                {
+                    return {};
+                }
+                ++component;
+            }
+            fs::path relative;
+            for (; component != child.end(); ++component)
+            {
+                relative /= *component;
+            }
+            return relative.empty() ? fs::path(".") : relative;
+#else
+            return child.lexically_relative(parent);
+#endif
+        }
+
         bool PathLooksLikeEngineClone(const fs::path& dest)
         {
             std::error_code ec;
@@ -187,9 +224,6 @@ namespace SparkInstaller
             {
                 ctx.configManager.config.buildPath = PathToUtf8(PathFromUtf8(ctx.destination) / "build");
             }
-
-            std::error_code ec;
-            fs::create_directories(PathFromUtf8(ctx.configManager.config.buildPath), ec);
 
             // Every string in the config is UTF-8; ProcessRunner needs the
             // process code page. Commands run from a converted copy, logs show
@@ -240,6 +274,16 @@ namespace SparkInstaller
             catch (const std::invalid_argument& error)
             {
                 Emit(log, std::string("error: unsafe CMake configure input: ") + error.what());
+                return 6;
+            }
+            // Validate all arguments before creating anything. CMake interprets
+            // relative build paths from its working directory, the install root.
+            std::error_code ec;
+            fs::create_directories(PathFromUtf8(ctx.destination) / PathFromUtf8(ctx.configManager.config.buildPath),
+                                   ec);
+            if (ec)
+            {
+                Emit(log, "error: could not create the build directory: " + ec.message());
                 return 6;
             }
             Emit(log, "Configuring: " + configureDisplay);
@@ -398,7 +442,7 @@ namespace SparkInstaller
                                             ? fs::path("build")
                                             : PathFromUtf8(ctx.configManager.config.buildPath);
             fs::path relativeBuild =
-                (configured.is_absolute() ? configured.lexically_relative(dest) : configured).lexically_normal();
+                (configured.is_absolute() ? RelativeBuildPath(configured, dest) : configured).lexically_normal();
             if (!relativeBuild.has_filename() && relativeBuild.has_relative_path())
             {
                 relativeBuild = relativeBuild.parent_path();
@@ -417,13 +461,22 @@ namespace SparkInstaller
                 Emit(ctx.log, "error: staging path is not available: " + PathToUtf8(staging));
                 return 5;
             }
+            struct StagingCleanup
+            {
+                const fs::path& path;
+                bool keep = false;
+                ~StagingCleanup()
+                {
+                    if (!keep)
+                    {
+                        std::error_code ignored;
+                        fs::remove_all(path, ignored);
+                    }
+                }
+            } cleanup{staging};
             const auto fail = [&](const std::string& reason, int code)
             {
                 Emit(ctx.log, "error: " + reason + "; working install was not changed");
-                // Only this run's unique clone is discarded. Never delete the
-                // previous tree, even if activation/recovery later fails.
-                std::error_code ignored;
-                fs::remove_all(staging, ignored);
                 return code;
             };
             Emit(ctx.log, "Staging update " + ctx.ref + " at " + PathToUtf8(staging));
@@ -443,8 +496,7 @@ namespace SparkInstaller
             }
             if (ctx.skipBuild)
             {
-                Emit(ctx.log, "skipBuild set; unverified update kept at " + PathToUtf8(staging) +
-                                  "; working install was not changed");
+                Emit(ctx.log, "skipBuild set; discarded unverified staged update; working install was not changed");
                 return 0;
             }
 
@@ -489,6 +541,7 @@ namespace SparkInstaller
             std::string error;
             if (!detail::ActivateStagedTree(staging, dest, error, PendingPreviousPath(dest)))
             {
+                cleanup.keep = true;
                 Emit(ctx.log, "error: " + error + "; staged build kept at " + PathToUtf8(staging));
                 return 9;
             }
@@ -520,7 +573,7 @@ namespace SparkInstaller
         // CWD-change during configure produces a "<dest>/<dest>" source path.
         // Every frontend hands over UTF-8; anything else would name a
         // different directory than the one the user chose.
-        if (!IsValidUtf8(ctx.destination))
+        if (!IsValidUtf8(ctx.destination) || ctx.destination.find('\0') != std::string::npos)
         {
             Emit(ctx.log, "error: destination is not valid UTF-8");
             return 2;
@@ -623,9 +676,13 @@ namespace SparkInstaller
         }
         if (recoveryPending || recoveredUpdate)
         {
-            for (const auto& failure : Preflight::Run(ctx))
+            const auto failures = Preflight::Run(ctx);
+            for (const auto& failure : failures)
             {
                 Emit(ctx.log, "preflight " + failure.code + ": " + failure.message);
+            }
+            if (!failures.empty())
+            {
                 return 10;
             }
         }
@@ -848,6 +905,11 @@ namespace SparkInstaller
                                     const fs::path& previous)
     {
         std::error_code ec;
+        if (staging.lexically_normal() == destination.lexically_normal())
+        {
+            error = "activation requires separate staging and destination directories";
+            return false;
+        }
         if (!PlainDirectory(staging))
         {
             error = "staging tree is not an ordinary directory: " + PathToUtf8(staging);
@@ -900,9 +962,15 @@ namespace SparkInstaller
         const bool existed = fs::exists(status);
         if (existed)
         {
-            if (fs::is_symlink(status) || !fs::is_directory(status))
+            if (!PlainDirectory(destination))
             {
-                error = PathToUtf8(destination) + " exists and is not a directory";
+                error = PathToUtf8(destination) + " exists and is not an ordinary directory";
+                return false;
+            }
+            const bool sameDirectory = fs::equivalent(staging, destination, ec);
+            if (ec || sameDirectory)
+            {
+                error = "activation requires separate readable staging and destination directories";
                 return false;
             }
             if (!fs::is_empty(destination, ec) || ec)
@@ -925,8 +993,11 @@ namespace SparkInstaller
             error = "could not move the staged clone to " + PathToUtf8(destination) + ": " + ec.message();
             if (existed)
             {
-                std::error_code ignored;
-                fs::create_directory(destination, ignored);
+                std::error_code restoreError;
+                if (!fs::create_directory(destination, restoreError) || restoreError)
+                {
+                    error += "; could not restore the empty destination: " + restoreError.message();
+                }
             }
             return false;
         }

@@ -1,0 +1,6 @@
+newmtl eye
+Kd 0.988235 1.000000 1.000000
+illum 1
+newmtl night
+Kd 0.141176 0.098039 0.207843
+illum 1

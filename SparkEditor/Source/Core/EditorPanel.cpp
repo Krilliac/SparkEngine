@@ -20,6 +20,20 @@ namespace SparkEditor
         SPARK_WARN_IF(Spark::LogCategory::Editor, id.empty(), "EditorPanel created with empty id");
     }
 
+    EditorPanel::~EditorPanel()
+    {
+        m_stateChangeCallback = nullptr;
+        m_isFocused = false;
+        m_isInitialized = false;
+    }
+
+    void EditorPanel::Shutdown()
+    {
+        m_stateChangeCallback = nullptr;
+        m_isFocused = false;
+        m_isInitialized = false;
+    }
+
     const char* EditorPanel::CategoryIcon(PanelCategory category)
     {
         switch (category)
@@ -70,9 +84,9 @@ namespace SparkEditor
             NotifyStateChange();
         }
 
+        m_isFocused = result && visible && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
         if (result)
         {
-            m_isFocused = ImGui::IsWindowFocused();
 
             // Update position and size
             ImVec2 pos = ImGui::GetWindowPos();

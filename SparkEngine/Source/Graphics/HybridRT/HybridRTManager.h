@@ -188,7 +188,8 @@ namespace Spark::Graphics
 
       private:
         RHI::RayTracingBackend DetectBestBackend() const;
-        void ExecuteSDFGI(RHI::IRHICommandList* cmd, const RTFrameParams& params, RHI::IRHITexture* gbufferNormals,
+        bool ExecuteSDFGI(RHI::IRHICommandList* cmd, const RTFrameParams& params,
+                          const DirectX::XMFLOAT4X4& inverseViewProj, RHI::IRHITexture* gbufferNormals,
                           RHI::IRHITexture* gbufferDepth, RHI::IRHITexture* gbufferAlbedo);
 
         RHI::IRHIDevice* m_device = nullptr;
@@ -225,6 +226,7 @@ namespace Spark::Graphics
         std::unique_ptr<RHI::IRHITexture> m_rtReflections;
         std::unique_ptr<RHI::IRHITexture> m_rtGI;
         std::unique_ptr<RHI::IRHITexture> m_rtShadows;
+        std::unique_ptr<RHI::IRHITexture> m_compositeOutput;
 
         // Scene accumulation for current frame
         std::vector<SDFPrimitive> m_pendingPrimitives;

@@ -14,7 +14,7 @@
 #pragma once
 
 #include "Spark/IEngineContext.h"
-#include "Utils/EventBus.h"
+#include <Spark/EventBus.h>
 
 #include <string>
 #include <vector>
@@ -22,6 +22,7 @@
 namespace Racing
 {
     class RacingAIDriver;
+    class RacingCameraSystem;
     class RacingRaceManager;
     class RacingTrackSystem;
     class RacingVehicleSystem;
@@ -52,7 +53,7 @@ namespace Racing
          */
         bool Initialize(Spark::IEngineContext* context, RacingVehicleSystem* vehicleSystem = nullptr,
                         RacingTrackSystem* trackSystem = nullptr, RacingRaceManager* raceManager = nullptr,
-                        RacingAIDriver* aiDriver = nullptr);
+                        RacingAIDriver* aiDriver = nullptr, RacingCameraSystem* cameraSystem = nullptr);
 
         /** @brief Per-frame update for engine system integration. */
         void Update(float deltaTime);
@@ -94,6 +95,7 @@ namespace Racing
         RacingTrackSystem* m_trackSystem = nullptr;
         RacingRaceManager* m_raceManager = nullptr;
         RacingAIDriver* m_aiDriver = nullptr;
+        RacingCameraSystem* m_cameraSystem = nullptr;
         bool m_initialized = false;
 
         // RAII event handles -- auto-unsubscribe on destruction

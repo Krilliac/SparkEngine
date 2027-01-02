@@ -9,9 +9,16 @@ Primary suite passed, and each disabled pass produced an actual pixel mismatch
 against its approved baseline. These are local WARP results, not release or
 exact-commit hosted qualification.
 
-The other seven scenes remain capture plans with `awaiting-capture` status and
-thresholds to be set from measured variance. Existing post-processing entries
-remain unchanged.
+On 2026-12-26 the owner approved the seven frame, FPS and world images
+in review set `340ac42250058f77`. WARP 10.0.26100.10248 on Windows build
+26200 produced byte-identical PNGs in five runs for every scene (`0 / 0` on
+`windows-2025` as well); five scenes enforce exact `0 / 0` thresholds across
+all hosts, and on 2026-12-27 the owner approved `perPixelThreshold: 2,
+tolerancePercent: 0.5` on the two checker-textured scenes (`Frame_ForwardMaterial`
+and `Frame_DrawList`) for cross-OS WARP `10.0.20348` (`windows-2022`)
+bilinear/trilinear filter rounding. The manifest
+records the full SHA-256 of each file. The world CPU reference clamps source
+colour to the UNORM range before blending and matched all 74,409 probes.
 
 | Scene | Production path | Disabled-pass token |
 | --- | --- | --- |
@@ -41,11 +48,12 @@ limited: no shadow visibility sampling, area lights, IBL or motion history;
 point/spot behavior, fallback/recovery and complete scene lifecycle still need
 their dedicated qualification. ShadowDepth validates caster depth output only.
 
-RHI-210[0] remains incomplete: seven planned scenes and exact-commit hosted
-evidence are still pending. The Primary suite is enabled after a fresh normal
-run passed all four tests and each of its three disabled-pass controls produced
-an actual pixel mismatch. The frame, FPS-scene and world suites remain disabled
-until their separate integration requirements are satisfied.
+The frame, FPS-scene and world suites now run through CTest with the reviewed
+images. All seven matched locally. With each pass disabled, the numbers of
+changed pixels were 41,653 for forward lighting, 43,715 for material, 30,261
+for the draw list, 76,800 for post-processing, 110,713 and 69,062 for the FPS
+views, and 40,133 for the world. Both FPS views share the scene control.
+Exact-commit hosted qualification remains open.
 
 Integration on Windows (2026-10-01) found further production defects behind the
 CPU-reference checks: the basic shader receives the plain inverse instead of the
@@ -54,24 +62,9 @@ matrix rows instead of columns, the Windows texture loader decodes only TGA (a
 PNG becomes the 2x2 fallback), and the reserved Plane primitive faces -y and is
 culled from above. Source review on 2026-10-07 confirms corrections in the normal
 matrix upload/column-major shader contract, column-based frustum extraction,
-WIC PNG decoding, and reserved ground winding. The pending suites still need
-their runtime probes; source review does not approve their baselines. Complete
-`D3D11FrameGolden`, `D3D11SceneGolden` and `D3D11WorldGolden` capture plans. Those
-three suites retain the CTest `DISABLED` property. The separate missing-asset
-`PlaneObject` fallback now has an upward-wound quad and a baseline-independent
+WIC PNG decoding, and reserved ground winding. The separate missing-asset
+`PlaneObject` fallback has an upward-wound quad and a baseline-independent
 WARP readback regression that preserves generic sprite-plane winding.
-The reviewed Primary captures
-and implemented deferred/shadow paths pass independently. Run a pending suite
-directly while working on it, for example:
-
-```powershell
-$env:SPARK_TEST_FILE='TestRHI210D3D11FrameGoldenReal.cpp'
-& build/windows-release/bin/Release/SparkTests.exe --warn-is-error
-Remove-Item Env:SPARK_TEST_FILE
-```
-
-Remove the `DISABLED` property for a suite in the same change that lands its
-fixes and its reviewed captures.
 
 ## Windows integration and capture
 
@@ -87,9 +80,8 @@ ctest --test-dir build/windows-release -C Release -R '^(D3D11_Validation|D3D11_D
 ctest --test-dir build/windows-release -C Release -R '^D3D11(Frame|Scene|World)Golden$' --output-on-failure --no-tests=error
 ```
 
-The second CTest command lists pending suites as disabled; invoke their files
-directly to investigate failures and generate review captures. Capture from the
-binary's runtime directory, with the staged assets produced by the SparkEngine build.
+Both commands run enabled tests. When preparing a new review packet, capture from the
+runtime directory with the staged assets produced by the SparkEngine build.
 Find the built executable rather than guessing its configuration subdirectory:
 
 ```powershell

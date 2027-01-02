@@ -185,8 +185,17 @@ class Abi10OrchestrationTests(OrchestrationTests):
 
 
 class Abi11OrchestrationTests(OrchestrationTests):
-    """Current actor SDK host11 rejects benign10/12 declarations before loading."""
+    """Actor SDK host11 rejects benign10/12 declarations before loading."""
     SDK_VERSION = 11
+
+
+class Abi12OrchestrationTests(OrchestrationTests):
+    SDK_VERSION = 12
+
+
+class Abi13OrchestrationTests(OrchestrationTests):
+    """The scene-service host rejects both earlier and later module declarations."""
+    SDK_VERSION = 13
 
 
 if __name__ == "__main__":

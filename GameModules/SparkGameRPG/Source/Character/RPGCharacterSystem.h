@@ -22,6 +22,8 @@
 
 namespace RPG
 {
+    class RPGGameplayBridge;
+
 
     /// @brief Core character attributes
     struct CharacterStats
@@ -125,6 +127,11 @@ namespace RPG
         CharacterData* GetCharacter(uint32_t characterId);
         const CharacterData* GetCharacter(uint32_t characterId) const;
 
+        // A replacement bridge may be staged while the live adventure still owns the policy.
+        void SetQuestPolicyOwner(const RPGGameplayBridge* owner);
+        void ClearQuestPolicyOwner(const RPGGameplayBridge* owner);
+        [[nodiscard]] bool HasQuestPolicy() const;
+
         // === Leveling ===
         void AddXP(uint32_t characterId, uint32_t amount);
         CharacterStats ComputeEffectiveStats(uint32_t characterId) const;
@@ -141,6 +148,7 @@ namespace RPG
         uint32_t CalculateXPForLevel(int level) const;
 
         Spark::IEngineContext* m_context{nullptr};
+        std::vector<const RPGGameplayBridge*> m_questPolicyOwners;
         std::vector<ClassDef> m_classes;
         std::unordered_map<uint32_t, CharacterData> m_characters;
         uint32_t m_nextCharId = 1;

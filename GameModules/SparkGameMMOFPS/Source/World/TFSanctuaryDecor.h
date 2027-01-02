@@ -36,6 +36,8 @@
 #include <cstdint>
 #include <vector>
 
+class World;
+
 namespace Terrafront
 {
 
@@ -64,6 +66,7 @@ namespace Terrafront
         bool m_initialized{false};
         bool m_spawned{false};
 
+        ::World* m_spawnedWorld{nullptr};
         std::vector<uint32_t> m_entities; ///< every decor entity, for Shutdown
 
         // class-terminal interaction state (travel-terminal UX pattern)

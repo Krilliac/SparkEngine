@@ -18,13 +18,17 @@ namespace SparkBuild::DownloadSecurity
         bool StartsWithCaseInsensitive(std::string_view value, std::string_view prefix)
         {
             if (value.size() < prefix.size())
+            {
                 return false;
+            }
             for (size_t index = 0; index < prefix.size(); ++index)
             {
                 const auto actual = static_cast<unsigned char>(value[index]);
                 const auto expected = static_cast<unsigned char>(prefix[index]);
                 if (std::tolower(actual) != std::tolower(expected))
+                {
                     return false;
+                }
             }
             return true;
         }
@@ -53,14 +57,20 @@ namespace SparkBuild::DownloadSecurity
                 if (m_bufferSize > 56)
                 {
                     while (m_bufferSize < 64)
+                    {
                         m_buffer[m_bufferSize++] = 0;
+                    }
                     Transform(m_buffer.data());
                     m_bufferSize = 0;
                 }
                 while (m_bufferSize < 56)
+                {
                     m_buffer[m_bufferSize++] = 0;
+                }
                 for (size_t index = 0; index < 8; ++index)
+                {
                     m_buffer[63 - index] = static_cast<uint8_t>(m_bitLength >> (index * 8u));
+                }
                 Transform(m_buffer.data());
 
                 static constexpr char kHex[] = "0123456789abcdef";
@@ -149,6 +159,129 @@ namespace SparkBuild::DownloadSecurity
         };
     } // namespace
 
+    bool IsValidHttpUrl(std::string_view url)
+    {
+        size_t authorityStart = 0;
+        if (StartsWithCaseInsensitive(url, "https://"))
+        {
+            authorityStart = 8;
+        }
+        else if (StartsWithCaseInsensitive(url, "http://"))
+        {
+            authorityStart = 7;
+        }
+        else
+        {
+            return false;
+        }
+        for (size_t index = 0; index < url.size(); ++index)
+        {
+            const auto character = static_cast<unsigned char>(url[index]);
+            if (character <= 32 || character == 127 || character == '\\')
+            {
+                return false;
+            }
+            if (character == '%')
+            {
+                if (url.size() - index < 3 || !std::isxdigit(static_cast<unsigned char>(url[index + 1])) ||
+                    !std::isxdigit(static_cast<unsigned char>(url[index + 2])))
+                {
+                    return false;
+                }
+                index += 2;
+            }
+        }
+        const size_t authorityEnd = url.find_first_of("/?#", authorityStart);
+        const std::string_view authority = url.substr(authorityStart, authorityEnd - authorityStart);
+        if (authority.empty() || authority.find('@') != std::string_view::npos)
+        {
+            return false;
+        }
+        size_t portStart = std::string_view::npos;
+        if (authority.front() == '[')
+        {
+            const size_t bracket = authority.find(']');
+            if (bracket == std::string_view::npos || bracket == 1)
+            {
+                return false;
+            }
+            const std::string_view literal = authority.substr(1, bracket - 1);
+            const size_t zone = literal.find("%25");
+            const std::string_view address = literal.substr(0, zone);
+            if (address.find(':') == std::string_view::npos)
+            {
+                return false;
+            }
+            for (const unsigned char character : address)
+            {
+                if (!std::isxdigit(character) && character != ':' && character != '.')
+                {
+                    return false;
+                }
+            }
+            if (zone != std::string_view::npos)
+            {
+                if (zone + 3 == literal.size())
+                {
+                    return false;
+                }
+                for (const unsigned char character : literal.substr(zone + 3))
+                {
+                    if (!std::isalnum(character) && character != '_' && character != '-' && character != '.' &&
+                        character != '~')
+                    {
+                        return false;
+                    }
+                }
+            }
+            if (bracket + 1 < authority.size())
+            {
+                if (authority[bracket + 1] != ':')
+                {
+                    return false;
+                }
+                portStart = bracket + 2;
+            }
+        }
+        else
+        {
+            const size_t colon = authority.find(':');
+            if (colon == 0 || authority.find_first_of("[]") != std::string_view::npos)
+            {
+                return false;
+            }
+            if (colon != std::string_view::npos)
+            {
+                portStart = colon + 1;
+            }
+        }
+        if (portStart != std::string_view::npos)
+        {
+            if (portStart == authority.size())
+            {
+                return false;
+            }
+            unsigned int port = 0;
+            for (const char digit : authority.substr(portStart))
+            {
+                if (digit < '0' || digit > '9')
+                {
+                    return false;
+                }
+                port = port * 10u + static_cast<unsigned int>(digit - '0');
+                if (port > 65535u)
+                {
+                    return false;
+                }
+            }
+            if (port == 0)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     std::string RedirectProtocolPolicy(std::string_view sourceUrl)
     {
         return StartsWithCaseInsensitive(sourceUrl, "https://") ? "=https" : "=http,https";
@@ -171,7 +304,9 @@ namespace SparkBuild::DownloadSecurity
             file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
             const std::streamsize count = file.gcount();
             if (count > 0)
+            {
                 sha.Update(buffer.data(), static_cast<size_t>(count));
+            }
         }
         if (!file.eof())
         {
@@ -201,7 +336,9 @@ namespace SparkBuild::DownloadSecurity
 
         std::string actualDigest;
         if (!ComputeSha256(path, actualDigest, error))
+        {
             return false;
+        }
 
         unsigned int difference = 0;
         for (size_t index = 0; index < actualDigest.size(); ++index)

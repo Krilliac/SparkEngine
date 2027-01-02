@@ -21,12 +21,15 @@
 #include <cstdint>
 #include <string>
 
-namespace Spark::UI
+namespace Spark
 {
-    class UILabel;
-    class UIProgressBar;
-    class UISystem;
-} // namespace Spark::UI
+    struct NativeUiHudPanel;
+
+    namespace UI
+    {
+        class UISystem;
+    } // namespace UI
+} // namespace Spark
 
 namespace ARPG
 {
@@ -40,6 +43,7 @@ namespace ARPG
         int floor = 0;
         uint32_t totalKills = 0;
         uint32_t killsOnFloor = 0;
+        uint32_t floorGoal = 0;
         std::string heroName;
         int heroLevel = 0;
         float heroHealth = 0.0f;
@@ -69,6 +73,12 @@ namespace ARPG
     class ARPGHud
     {
       public:
+        ARPGHud() = default;
+        ~ARPGHud();
+
+        ARPGHud(const ARPGHud&) = delete;
+        ARPGHud& operator=(const ARPGHud&) = delete;
+
         static constexpr const char* PanelName = "ARPGHud";
         /// Widget names inside the panel (labels, then progress bars), for tools and tests that read the HUD.
         static constexpr size_t LabelCount = 5;
@@ -89,8 +99,7 @@ namespace ARPG
 
       private:
         Spark::UI::UISystem* m_ui = nullptr;
-        std::array<Spark::UI::UILabel*, LabelCount> m_labels{};
-        std::array<Spark::UI::UIProgressBar*, BarCount> m_bars{};
+        Spark::NativeUiHudPanel* m_hud = nullptr;
         ARPGHudModel m_applied;
         bool m_hasApplied = false;
     };

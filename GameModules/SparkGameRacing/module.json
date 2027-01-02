@@ -13,13 +13,18 @@
       {
         "directory": "Assets/Audio/Racing",
         "manifest": "Assets/assets.integrity.json"
+      },
+      {
+        "directory": "Assets/Textures/Racing",
+        "manifest": "Assets/assets.integrity.json"
       }
     ]
   },
   "tests": {
     "files": [
       "Tests/TestGameModuleRacing.cpp",
-      "Tests/TestMOD380RacingCompleteRaceReal.cpp"
+      "Tests/TestMOD380RacingCompleteRaceReal.cpp",
+      "Tests/TestWave16Sunreach.cpp"
     ],
     "prefixes": [
       {
@@ -29,6 +34,10 @@
       {
         "prefix": "RacingCompleteRace_",
         "count": 12
+      },
+      {
+        "prefix": "Wave16Sunreach_",
+        "count": 4
       }
     ]
   },

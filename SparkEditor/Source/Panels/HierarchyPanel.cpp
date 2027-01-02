@@ -9,6 +9,7 @@
  */
 
 #include "HierarchyPanel.h"
+#include "HierarchyControls.h"
 #include "SelectionManager.h"
 #include <algorithm>
 #include <cctype>
@@ -27,6 +28,7 @@
 #include "Utils/ContainerUtils.h"
 #include "../../../SparkEngine/Source/Utils/Validate.h"
 #include "Utils/LogMacros.h"
+#include "SparkUI/Fonts.h"
 #include "SparkUI/Runtime.h"
 #include "SparkUI/Widgets.h"
 
@@ -35,12 +37,27 @@ namespace SparkEditor
 
     HierarchyPanel::HierarchyPanel() : EditorPanel("Hierarchy", "hierarchy_panel") {}
 
-    HierarchyPanel::~HierarchyPanel() {}
+    HierarchyPanel::~HierarchyPanel()
+    {
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
+        m_selectionCallback = nullptr;
+        m_objectOperationCallback = nullptr;
+    }
 
     bool HierarchyPanel::Initialize()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Initializing Hierarchy panel");
+
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
 
         // Create a default scene so the panel works immediately
         ResetToDefault();
@@ -54,7 +71,9 @@ namespace SparkEditor
             [this](const SelectionChangedEvent& event)
             {
                 if (m_syncingFromSelectionManager)
+                {
                     return;
+                }
                 std::vector<ObjectID> incoming;
                 incoming.reserve(event.current.size());
                 for (auto entityId : event.current)
@@ -66,11 +85,21 @@ namespace SparkEditor
                 m_syncingFromSelectionManager = false;
             });
 
+        m_isInitialized = true;
         return true;
     }
 
     void HierarchyPanel::Update(float /*deltaTime*/)
     {
+        // Menu, palette and shortcut undo all run outside the legacy tree. Reconcile
+        // its selection after any history change, regardless of which window has focus.
+        const auto sequence = Spark::Editor::CommandHistory::GetInstance().GetEditSequence();
+        if (!m_world && sequence != m_lastHistorySequence)
+        {
+            m_lastHistorySequence = sequence;
+            m_needsSelectionUpdate = true;
+            m_filterCacheDirty = true;
+        }
         if (m_needsSelectionUpdate)
         {
             UpdateSelection();
@@ -82,7 +111,9 @@ namespace SparkEditor
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         if (!IsVisible())
+        {
             return;
+        }
 
         if (BeginPanel())
         {
@@ -91,8 +122,15 @@ namespace SparkEditor
                 // Unit C2: World-backed mode — list/create/delete/select real
                 // ECS entities. The legacy SceneFile tree below stays dormant
                 // while a World is set.
-                RenderWorldToolbar();
-                RenderWorldHierarchy();
+                if (m_selectionSink && m_selectionSink->GetWorld() == m_world)
+                {
+                    RenderWorldToolbar();
+                    RenderWorldHierarchy();
+                }
+                else
+                {
+                    Spark::Ui::SecondaryText("Waiting for the active scene.");
+                }
             }
             else
             {
@@ -110,6 +148,13 @@ namespace SparkEditor
             SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
             m_selectionMgrCallbackId = 0;
         }
+        m_selectionCallback = nullptr;
+        m_objectOperationCallback = nullptr;
+        m_world = nullptr;
+        m_selectionSink = nullptr;
+        m_renamingWorldEntity = entt::null;
+        m_renameFocusPending = false;
+        EditorPanel::Shutdown();
         std::cout << "Shutting down Hierarchy panel\n";
     }
 
@@ -120,29 +165,80 @@ namespace SparkEditor
 
     void HierarchyPanel::SetScene(SceneFile* scene)
     {
-        m_scene = scene;
+        if (m_scene != scene)
+        {
+            Spark::Editor::CommandHistory::GetInstance().Clear();
+            m_expandedObjects.clear();
+            m_renamingObject = INVALID_OBJECT_ID;
+            m_scene = scene;
+        }
         ClearSelection();
         m_filterCacheDirty = true;
     }
 
     void HierarchyPanel::SetWorld(::World* world)
     {
+        // Restoring a snapshot can also replace the registry at the same World address.
+        m_renamingWorldEntity = entt::null;
+        m_renameFocusPending = false;
+        m_requestedReveal = entt::null;
+        m_worldDragSource = entt::null;
+        if (m_world != world)
+        {
+            m_pressedEye = entt::null;
+            m_lastWorldSelection = entt::null;
+            m_worldScope = Outliner::Scope::All;
+            SetSearchFilter("");
+            m_renamingObject = INVALID_OBJECT_ID;
+            m_draggedObject = INVALID_OBJECT_ID;
+            m_isDragging = false;
+            m_contextMenuObject = INVALID_OBJECT_ID;
+            m_expandedObjects.clear();
+            m_selectedObjects.clear();
+            m_selectedSet.clear();
+            m_lastClickedObject = INVALID_OBJECT_ID;
+            m_filterCacheDirty = true;
+        }
         m_world = world;
     }
 
     void HierarchyPanel::SetSelectedObjects(const std::vector<ObjectID>& objectIDs)
     {
-        m_selectedObjects = objectIDs;
+        m_selectedObjects.clear();
         m_selectedSet.clear();
-        for (auto id : objectIDs)
+        m_selectedObjects.reserve(objectIDs.size());
+        for (const ObjectID id : objectIDs)
         {
-            m_selectedSet.insert(id);
+            if (id == INVALID_OBJECT_ID)
+            {
+                continue;
+            }
+            if (m_world)
+            {
+                if (id > UINT32_MAX)
+                {
+                    continue;
+                }
+                const auto entity = static_cast<::EntityID>(id);
+                if (entity == entt::null || !m_world->GetRegistry().valid(entity))
+                {
+                    continue;
+                }
+            }
+            if (m_selectedSet.insert(id).second)
+            {
+                m_selectedObjects.push_back(id);
+            }
         }
         NotifySelectionChanged();
     }
 
     void HierarchyPanel::SelectObject(ObjectID objectID, bool addToSelection)
     {
+        if (m_world && (objectID > UINT32_MAX || !m_world->GetRegistry().valid(static_cast<::EntityID>(objectID))))
+        {
+            return;
+        }
         if (!addToSelection)
         {
             m_selectedObjects.clear();
@@ -191,10 +287,14 @@ namespace SparkEditor
     {
         // Expand all parents up to the root
         if (!m_scene)
+        {
             return;
+        }
         SceneObject* obj = m_scene->FindObject(objectID);
         if (!obj)
+        {
             return;
+        }
 
         ObjectID parentID = obj->transform.parentID;
         while (parentID != INVALID_OBJECT_ID)
@@ -202,7 +302,9 @@ namespace SparkEditor
             ExpandObject(parentID);
             SceneObject* parent = m_scene->FindObject(parentID);
             if (!parent)
+            {
                 break;
+            }
             parentID = parent->transform.parentID;
         }
 
@@ -221,7 +323,9 @@ namespace SparkEditor
 
     void HierarchyPanel::SetSearchFilter(const std::string& searchText)
     {
+        m_filterChanged = true;
         m_searchFilter = searchText;
+        std::snprintf(m_searchBuffer, sizeof(m_searchBuffer), "%s", m_searchFilter.c_str());
         m_filterCacheDirty = true;
     }
 
@@ -232,7 +336,9 @@ namespace SparkEditor
     void HierarchyPanel::RenderToolbar()
     {
         if (!Spark::Ui::BeginPanelToolbar("##HierarchyToolbar"))
+        {
             return;
+        }
 
         if (Spark::Ui::IconButton("Create", ICON_FA_PLUS, "Create object"))
         {
@@ -283,21 +389,33 @@ namespace SparkEditor
             if (ImGui::BeginMenu(ICON_FA_CUBE " 3D Object"))
             {
                 if (ImGui::MenuItem("Cube"))
+                {
                     CreateObject("Cube");
+                }
                 if (ImGui::MenuItem("Sphere"))
+                {
                     CreateObject("Sphere");
+                }
                 if (ImGui::MenuItem("Plane"))
+                {
                     CreateObject("Plane");
+                }
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu(ICON_FA_LIGHTBULB " Light"))
             {
                 if (ImGui::MenuItem("Directional Light"))
+                {
                     CreateObject("Directional Light");
+                }
                 if (ImGui::MenuItem("Point Light"))
+                {
                     CreateObject("Point Light");
+                }
                 if (ImGui::MenuItem("Spot Light"))
+                {
                     CreateObject("Spot Light");
+                }
                 ImGui::EndMenu();
             }
             if (ImGui::MenuItem(ICON_FA_CAMERA " Camera"))
@@ -311,7 +429,8 @@ namespace SparkEditor
 
     void HierarchyPanel::RenderSearchBar()
     {
-        if (Spark::Ui::SearchField("##HierarchySearch", m_searchBuffer, sizeof(m_searchBuffer), "Search objects"))
+        if (Spark::Ui::ClearableSearchField("##HierarchySearch", m_searchBuffer, sizeof(m_searchBuffer),
+                                            "Filter by name"))
         {
             SetSearchFilter(m_searchBuffer);
         }
@@ -328,27 +447,17 @@ namespace SparkEditor
             return;
         }
 
-        // Keyboard shortcuts: Ctrl+Z / Ctrl+Y
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
+        // EditorUI handles history shortcuts once. Leave rename and popup input to their widgets.
+        if (m_renamingObject != INVALID_OBJECT_ID && !m_scene->FindObject(m_renamingObject))
         {
-            auto& history = Spark::Editor::CommandHistory::GetInstance();
-            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z))
-            {
-                if (ImGui::GetIO().KeyShift)
-                    history.Redo();
-                else
-                    history.Undo();
-                m_needsSelectionUpdate = true;
-                m_filterCacheDirty = true;
-            }
-            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y))
-            {
-                history.Redo();
-                m_needsSelectionUpdate = true;
-                m_filterCacheDirty = true;
-            }
+            m_renamingObject = INVALID_OBJECT_ID;
+        }
+        const auto& io = ImGui::GetIO();
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && m_renamingObject == INVALID_OBJECT_ID &&
+            !io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+        {
             // Delete key
-            if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !m_selectedObjects.empty())
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !m_selectedObjects.empty())
             {
                 auto toDelete = m_selectedObjects;
                 for (auto id : toDelete)
@@ -357,7 +466,7 @@ namespace SparkEditor
                 }
             }
             // F2 to rename
-            if (ImGui::IsKeyPressed(ImGuiKey_F2) && m_selectedObjects.size() == 1)
+            if (!ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F2, false) && m_selectedObjects.size() == 1)
             {
                 m_renamingObject = m_selectedObjects[0];
                 SceneObject* obj = m_scene->FindObject(m_renamingObject);
@@ -368,7 +477,7 @@ namespace SparkEditor
                 }
             }
             // Ctrl+D to duplicate
-            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D))
+            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false))
             {
                 auto toDuplicate = m_selectedObjects;
                 for (auto id : toDuplicate)
@@ -383,7 +492,9 @@ namespace SparkEditor
         for (auto* obj : rootObjects)
         {
             if (!m_searchFilter.empty() && !ObjectOrDescendantPassesFilter(obj))
+            {
                 continue;
+            }
             RenderObjectNode(obj, 0);
         }
 
@@ -429,33 +540,103 @@ namespace SparkEditor
 
     void HierarchyPanel::RenderWorldToolbar()
     {
-        if (!m_world || !Spark::Ui::BeginPanelToolbar("##WorldHierarchyToolbar"))
+        if (!Spark::Ui::BeginPanelToolbar("##WorldHierarchyToolbar"))
+        {
             return;
-
-        if (Spark::Ui::IconButton("CreateEntity", ICON_FA_PLUS, "Create entity"))
-        {
-            if (m_selectionSink)
-                m_selectionSink->CreateDocumentEntity("Empty");
         }
-        ImGui::SameLine();
 
-        ::EntityID selected = m_selectionSink ? m_selectionSink->GetSelectedEntity() : entt::null;
-        bool hasValidSelection = selected != entt::null && m_world->GetRegistry().valid(selected);
-
-        if (Spark::Ui::IconButton("Delete", ICON_FA_TRASH, "Delete entity (Del)", false, hasValidSelection))
+        const auto selected = m_selectionSink->GetSelectedEntity();
+        const auto previous = m_worldScope;
+        const bool matches = Outliner::Filter{m_worldScope, m_searchFilter}.Matches(*m_world, selected);
+        const auto action = Outliner::Toolbar(m_worldScope, selected != entt::null, matches);
+        if (previous != m_worldScope)
         {
-            if (m_selectionSink)
-                m_selectionSink->DeleteSelectedDocumentEntity();
+            m_filterChanged = true;
         }
-        ImGui::SameLine();
-        if (Spark::Ui::IconButton("Duplicate", ICON_FA_COPY, "Duplicate entity (Ctrl+D)", false, hasValidSelection))
+        if (action == Outliner::Action::Create)
+        {
+            ImGui::OpenPopup("CreateWorldEntityPopup");
+        }
+        else if (action == Outliner::Action::Reveal)
+        {
+            SetSearchFilter("");
+            m_worldScope = Outliner::Scope::All;
+            m_requestedReveal = selected;
+        }
+        else if (matches && action == Outliner::Action::Duplicate)
         {
             SceneEditTools::DuplicateEntity(*m_world, selected);
         }
-        ImGui::SameLine();
-        if (Spark::Ui::IconButton("Rename", ICON_FA_EDIT, "Rename entity (F2)", false, hasValidSelection))
+        else if (matches && action == Outliner::Action::Rename)
         {
             BeginWorldEntityRename(selected);
+        }
+        else if (matches && action == Outliner::Action::DeleteEntity)
+        {
+            m_selectionSink->DeleteSelectedDocumentEntity();
+        }
+
+        if (ImGui::BeginPopup("CreateWorldEntityPopup"))
+        {
+            if (ImGui::MenuItem(ICON_FA_DOT_CIRCLE "  Empty Entity"))
+            {
+                if (m_selectionSink)
+                {
+                    m_selectionSink->CreateDocumentEntity("Empty");
+                }
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem(ICON_FA_CUBE "  Cube"))
+            {
+                if (m_selectionSink)
+                {
+                    m_selectionSink->CreateDocumentEntity("Cube");
+                }
+            }
+            if (ImGui::MenuItem(ICON_FA_CIRCLE "  Sphere"))
+            {
+                if (m_selectionSink)
+                {
+                    m_selectionSink->CreateDocumentEntity("Sphere");
+                }
+            }
+            if (ImGui::MenuItem(ICON_FA_VECTOR_SQUARE "  Plane"))
+            {
+                if (m_selectionSink)
+                {
+                    m_selectionSink->CreateDocumentEntity("Plane");
+                }
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem(ICON_FA_CAMERA "  Camera"))
+            {
+                if (m_selectionSink)
+                {
+                    m_selectionSink->CreateDocumentEntity("Camera");
+                }
+            }
+            if (ImGui::MenuItem(ICON_FA_SUN "  Directional Light"))
+            {
+                if (m_selectionSink)
+                {
+                    m_selectionSink->CreateDocumentEntity("Directional Light");
+                }
+            }
+            if (ImGui::MenuItem(ICON_FA_LIGHTBULB "  Point Light"))
+            {
+                if (m_selectionSink)
+                {
+                    m_selectionSink->CreateDocumentEntity("Point Light");
+                }
+            }
+            if (ImGui::MenuItem(ICON_FA_FLAG "  FPS Spawn Point"))
+            {
+                if (m_selectionSink)
+                {
+                    m_selectionSink->CreateDocumentEntity("FPS Spawn Point");
+                }
+            }
+            ImGui::EndPopup();
         }
         Spark::Ui::EndPanelToolbar();
     }
@@ -463,18 +644,31 @@ namespace SparkEditor
     void HierarchyPanel::BeginWorldEntityRename(::EntityID entity)
     {
         if (!m_world || entity == entt::null || !m_world->GetRegistry().valid(entity))
+        {
             return;
+        }
         m_renamingWorldEntity = entity;
+        // An explicit row action can target a contextual ancestor of a search hit.
+        if (!Outliner::Filter{m_worldScope, m_searchFilter}.Matches(*m_world, entity))
+        {
+            m_worldScope = Outliner::Scope::All;
+            SetSearchFilter("");
+        }
+        m_requestedReveal = entity;
         m_renameFocusPending = true;
         const ::NameComponent* nc = m_world->GetComponent<::NameComponent>(entity);
         const std::string current = (nc && !nc->name.empty()) ? nc->name : std::string("Entity");
         std::snprintf(m_renameBuffer, sizeof(m_renameBuffer), "%s", current.c_str());
+        m_initialWorldRename = m_renameBuffer;
     }
 
     void HierarchyPanel::RenameWorldEntity(::EntityID entity, const std::string& newName)
     {
-        if (!m_world)
+        // An unchanged display fallback or truncated edit buffer must never replace the actual name.
+        if (!m_world || newName == m_initialWorldRename)
+        {
             return;
+        }
 
         // Same undo surface as reparent/duplicate: a CommandHistory entry that
         // captures the entity id, never a component pointer.
@@ -489,57 +683,93 @@ namespace SparkEditor
 
     void HierarchyPanel::RenderWorldHierarchy()
     {
-        ImGui::BeginChild("##WorldHierarchyTree");
-
-        if (!m_world)
+        Spark::Ui::SearchFieldNavigation navigation;
+        if (Outliner::Search(m_searchBuffer, sizeof(m_searchBuffer), navigation))
         {
-            Spark::Ui::EmptyState(ICON_FA_SITEMAP, "No world loaded", "Open or create a scene to list its entities.");
-            ImGui::EndChild();
-            return;
+            SetSearchFilter(m_searchBuffer);
         }
 
-        entt::registry& registry = m_world->GetRegistry();
-
-        // An entity destroyed elsewhere while its rename box was open must not leave the panel stuck
-        // in rename mode: that state disables every keyboard shortcut below for the rest of the session.
-        if (m_renamingWorldEntity != entt::null && !registry.valid(m_renamingWorldEntity))
+        const Outliner::Filter filter{m_worldScope, m_searchFilter};
+        auto& registry = m_world->GetRegistry();
+        if (m_renamingWorldEntity != entt::null && !filter.Matches(*m_world, m_renamingWorldEntity))
         {
+            // Leaving an active rename via the filters commits it just like clicking another row.
+            if (registry.valid(m_renamingWorldEntity) && !m_renameFocusPending)
+            {
+                RenameWorldEntity(m_renamingWorldEntity, m_renameBuffer);
+            }
             m_renamingWorldEntity = entt::null;
             m_renameFocusPending = false;
         }
 
-        // Keyboard parity with the legacy path: Delete removes, F2 renames and
-        // Ctrl+D duplicates the selected entity. Every one of them is undoable.
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && m_renamingWorldEntity == entt::null)
+        // A selected entity outside the current results must not be edited by a stray Delete or F2.
+        auto selected = m_selectionSink->GetSelectedEntity();
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && m_renamingWorldEntity == entt::null &&
+            !navigation.active && !navigation.submitted && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+            !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && filter.Matches(*m_world, selected))
         {
-            const ::EntityID selected = m_selectionSink ? m_selectionSink->GetSelectedEntity() : entt::null;
-            const bool hasSelection = selected != entt::null && registry.valid(selected);
-            if (hasSelection && ImGui::IsKeyPressed(ImGuiKey_Delete))
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
             {
                 m_selectionSink->DeleteSelectedDocumentEntity();
             }
-            else if (hasSelection && ImGui::IsKeyPressed(ImGuiKey_F2))
+            else if (!ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F2, false))
             {
                 BeginWorldEntityRename(selected);
             }
-            else if (hasSelection && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D))
+            else if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false))
             {
                 SceneEditTools::DuplicateEntity(*m_world, selected);
             }
         }
 
-        // Non-const overload of entt::registry::storage<Type>() returns a
-        // reference (the const overload used by ReflectedSceneSerializer
-        // returns a pointer) — use '.' here, not '->'.
-        // Roots: entities with no Transform, or whose Transform has no (valid)
-        // parent. Children are rendered recursively by RenderWorldEntityNode.
-        for (auto&& [e] : registry.storage<entt::entity>().each())
+        Outliner::View view(*m_world, filter);
+        Outliner::NavigateSearch(m_selectionSink, m_world, navigation, view);
+        selected = m_selectionSink->GetSelectedEntity();
+        if (m_requestedReveal != entt::null)
         {
-            const ::Transform* t = m_world->GetComponent<::Transform>(e);
-            const bool isRoot = !t || t->parent == entt::null || !registry.valid(t->parent);
-            if (isRoot)
+            view.Reveal(*m_world, m_requestedReveal);
+            m_requestedReveal = entt::null;
+        }
+        else if (selected != m_lastWorldSelection)
+        {
+            view.Reveal(*m_world, selected);
+        }
+
+        const bool outside = selected != entt::null && !filter.Matches(*m_world, selected);
+        Outliner::Header(view, m_worldScope, outside);
+        if (!ImGui::BeginChild("##WorldHierarchyTree"))
+        {
+            ImGui::EndChild();
+            m_requestedReveal = view.focus;
+            m_worldDragSource = entt::null;
+            m_pressedEye = entt::null;
+            return;
+        }
+        ImGui::PushID(m_world);
+        if (m_filterChanged && view.focus == entt::null)
+        {
+            ImGui::SetScrollY(0.f);
+        }
+        m_filterChanged = false;
+
+        if (view.filtered && view.hits.empty())
+        {
+            if (Spark::Ui::EmptyState(ICON_FA_SEARCH, "No matching entities", "Try a name, type or #ID.",
+                                      "Clear filters"))
             {
-                RenderWorldEntityNode(e);
+                SetSearchFilter("");
+                m_worldScope = Outliner::Scope::All;
+                m_requestedReveal = selected;
+            }
+        }
+        else
+        {
+            for (const auto root : view.roots)
+            {
+                if (view.Contains(root))
+                {
+                    RenderWorldEntityNode(root, view);
+                }
             }
         }
 
@@ -553,25 +783,50 @@ namespace SparkEditor
         {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kWorldEntityPayload))
             {
-                uint32_t raw = 0;
-                std::memcpy(&raw, payload->Data, sizeof(raw));
-                ReparentWorldEntity(static_cast<::EntityID>(raw), entt::null);
+                const auto dragged =
+                    Outliner::ResolveDrop(*m_world, m_worldDragSource, payload->Data, payload->DataSize);
+                if (dragged != entt::null)
+                {
+                    ReparentWorldEntity(dragged, entt::null);
+                }
             }
             ImGui::EndDragDropTarget();
         }
 
+        ImGui::PopID();
         ImGui::EndChild();
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        {
+            m_pressedEye = entt::null;
+            m_worldDragSource = entt::null;
+        }
+        // Clicking a parent's disclosure arrow can remove a live rename box in the same frame.
+        if (m_renamingWorldEntity != entt::null && !m_renameFocusPending && !view.renameDrawn)
+        {
+            if (!ImGui::IsKeyPressed(ImGuiKey_Escape))
+            {
+                RenameWorldEntity(m_renamingWorldEntity, m_renameBuffer);
+            }
+            m_renamingWorldEntity = entt::null;
+        }
+        m_lastWorldSelection = m_selectionSink->GetSelectedEntity();
+        // Commit after the last row and drag target: RecordAppliedDocumentMutation rebuilds the registry.
+        if (view.toggle != entt::null)
+        {
+            Outliner::ToggleVisibility(m_selectionSink, m_world, view.toggle);
+        }
     }
 
-    void HierarchyPanel::RenderWorldEntityNode(::EntityID entity)
+    void HierarchyPanel::RenderWorldEntityNode(::EntityID entity, Outliner::View& view)
     {
         entt::registry& registry = m_world->GetRegistry();
         if (!registry.valid(entity))
+        {
             return;
+        }
 
-        ::EntityID selected = m_selectionSink ? m_selectionSink->GetSelectedEntity() : entt::null;
-        const ::NameComponent* nc = m_world->GetComponent<::NameComponent>(entity);
-        const char* label = (nc && !nc->name.empty()) ? nc->name.c_str() : "Entity";
+        const auto selected = m_selectionSink->GetSelectedEntity();
+        const auto label = Outliner::Label(*m_world, entity);
 
         // Copy the children list before recursing: a drop handled mid-walk
         // mutates the live vectors (ReparentWorldEntity), which must not
@@ -582,8 +837,10 @@ namespace SparkEditor
         {
             for (::EntityID c : t->children)
             {
-                if (registry.valid(c))
+                if (registry.valid(c) && Outliner::Parent(*m_world, c) == entity && view.Contains(c))
+                {
                     children.push_back(c);
+                }
             }
         }
         const bool hasChildren = !children.empty();
@@ -594,9 +851,13 @@ namespace SparkEditor
         ImGuiTreeNodeFlags flags =
             ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen;
         if (!hasChildren)
+        {
             flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        }
         if (entity == selected)
+        {
             flags |= ImGuiTreeNodeFlags_Selected;
+        }
 
         if (m_renamingWorldEntity == entity)
         {
@@ -613,6 +874,11 @@ namespace SparkEditor
             const bool committed =
                 ImGui::InputText("##WorldRename", m_renameBuffer, sizeof(m_renameBuffer),
                                  ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+            view.renameDrawn = true;
+            if (view.focus == entity)
+            {
+                ImGui::SetScrollHereY(.5f);
+            }
             const bool cancelled = ImGui::IsKeyPressed(ImGuiKey_Escape);
             if (committed)
             {
@@ -640,7 +906,7 @@ namespace SparkEditor
                 ImGui::Indent();
                 for (::EntityID child : children)
                 {
-                    RenderWorldEntityNode(child);
+                    RenderWorldEntityNode(child, view);
                 }
                 ImGui::Unindent();
             }
@@ -649,24 +915,157 @@ namespace SparkEditor
             return;
         }
 
-        const bool nodeOpen = ImGui::TreeNodeEx(label, flags);
+        const auto kind = Outliner::Kind(*m_world, entity);
+        const auto visual = Outliner::Style(kind);
+        const auto eye = Outliner::Visibility(*m_world, entity);
+        const bool isEntityVisible = eye.visible;
+        const auto textRole =
+            !isEntityVisible || view.Context(entity) ? Spark::Ui::Role::TextSecondary : Spark::Ui::Role::TextPrimary;
 
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen() && m_selectionSink)
+        // Subtle alternating Outliner row tint + active selection bar
+        const ImVec2 rowStart = ImGui::GetCursorScreenPos();
+        const float rowAvailW = ImGui::GetContentRegionAvail().x;
+        const float rowH = ImGui::GetFrameHeight();
         {
-            m_selectionSink->SetSelectedEntity(entity);
+            ImDrawList* bgDl = ImGui::GetWindowDrawList();
+            const uint32_t rowParity = static_cast<uint32_t>(entity) & 1u;
+            if (entity != selected && rowParity == 1u)
+            {
+                bgDl->AddRectFilled(ImVec2(ImGui::GetWindowPos().x, rowStart.y),
+                                    ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), rowStart.y + rowH),
+                                    Spark::Ui::Col(Spark::Ui::Role::SurfaceRaised, 0.25f));
+            }
         }
 
-        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+        const float rightEdge = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+        const float eyeSlotW = Spark::Ui::Px(22.0f);
+        const bool drewEye = eye.available && rowAvailW > Spark::Ui::Em(9.0f);
+
+        ImGui::PushStyleColor(ImGuiCol_Header, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Spark::Ui::ColV(Spark::Ui::Role::SurfaceHover));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
+        if (hasChildren)
+        {
+            Outliner::OpenBranch(view, entity);
+        }
+        const float labelOffset = ImGui::GetTreeNodeToLabelSpacing() + ImGui::CalcTextSize(visual.icon).x +
+                                  ImGui::GetStyle().ItemInnerSpacing.x;
+        const float nameWidth = rowAvailW - labelOffset - (drewEye ? eyeSlotW : 0.f) - Spark::Ui::Px(6.f);
+        const std::string shown = Spark::Ui::FitTextToWidth(label, nameWidth);
+        // Draw the label as data. A user name containing "##" must not be parsed as an ImGui ID.
+        const bool nodeOpen = ImGui::TreeNodeEx("##world_node", flags | ImGuiTreeNodeFlags_AllowOverlap, " ");
+        ImGui::PopStyleColor(3);
+        if (view.focus == entity)
+        {
+            ImGui::SetScrollHereY(.5f);
+        }
+        if (shown != label && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        {
+            ImGui::SetTooltip("%s", label.c_str());
+        }
+
+        // Semantic colored entity icon, left focus bar, WCAG-AA Type pill, and clickable Eye visibility toggle
+        {
+            const ImVec2 itemMin = ImGui::GetItemRectMin();
+            const ImVec2 itemMax = ImGui::GetItemRectMax();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+
+            // Draw semantic colored icon right after the tree arrow at full 1.0f contrast
+            const float arrowWidth = ImGui::GetTreeNodeToLabelSpacing();
+            const ImVec2 iconPos(itemMin.x + arrowWidth,
+                                 itemMin.y + (itemMax.y - itemMin.y - ImGui::GetFontSize()) * 0.5f);
+            dl->AddText(iconPos, Spark::Ui::Col(isEntityVisible ? visual.ink : Spark::Ui::Role::TextSecondary),
+                        visual.icon);
+            dl->AddText({itemMin.x + labelOffset, iconPos.y}, Spark::Ui::Col(textRole), shown.c_str());
+
+            // Subtle bottom row hairline
+            dl->AddLine(ImVec2(ImGui::GetWindowPos().x, itemMax.y),
+                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), itemMax.y),
+                        Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.25f));
+
+            if (entity == selected)
+            {
+                dl->AddRectFilled(ImVec2(ImGui::GetWindowPos().x, itemMin.y),
+                                  ImVec2(ImGui::GetWindowPos().x + Spark::Ui::Px(3.0f), itemMax.y),
+                                  Spark::Ui::Col(Spark::Ui::Role::AccentFill));
+            }
+
+            const float textWidth = ImGui::CalcTextSize(shown.c_str()).x;
+            if (shown == label)
+            {
+                const Spark::Ui::ScopedFont monoSmall(Spark::Ui::FontRole::MonoSmall);
+                const ImVec2 badgeSize = ImGui::CalcTextSize(Outliner::Title(kind));
+                const ImVec2 pillPad = Spark::Ui::Px2(5.0f, 1.5f);
+                const float pillW = badgeSize.x + pillPad.x * 2.0f;
+                const float pillH = badgeSize.y + pillPad.y * 2.0f;
+                const float pillX = rightEdge - eyeSlotW - pillW - Spark::Ui::Px(6.0f);
+                if (pillX > itemMin.x + labelOffset + textWidth + Spark::Ui::Px(5))
+                {
+                    const float pillY = itemMin.y + (itemMax.y - itemMin.y - pillH) * 0.5f;
+                    const ImVec2 pillMin(pillX, pillY);
+                    const ImVec2 pillMax(pillX + pillW, pillY + pillH);
+                    // Opaque SurfaceSunken pill + full 1.0f alpha semantic ink guarantees >= 5.66:1 WCAG AA
+                    // contrast in Professional Light (and >= 7.5:1 in Dark / >= 10:1 in High Contrast).
+                    dl->AddRectFilled(pillMin, pillMax, Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken),
+                                      Spark::Ui::Px(3.0f));
+                    dl->AddRect(pillMin, pillMax, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.85f),
+                                Spark::Ui::Px(3.0f));
+                    dl->AddText(ImVec2(pillMin.x + pillPad.x, pillMin.y + pillPad.y),
+                                Spark::Ui::Col(isEntityVisible ? visual.ink : Spark::Ui::Role::TextSecondary),
+                                Outliner::Title(kind));
+                }
+            }
+
+            if (drewEye)
+            {
+                const char* eyeGlyph = isEntityVisible ? ICON_FA_EYE : ICON_FA_EYE_SLASH;
+                const ImVec2 eyeSize = ImGui::CalcTextSize(eyeGlyph);
+                const ImVec2 eyeMin(rightEdge - eyeSlotW, itemMin.y);
+                const ImVec2 eyeMax(rightEdge, itemMax.y);
+                const ImVec2 mouse = ImGui::GetIO().MousePos;
+                const bool eyeHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+                                        mouse.x >= eyeMin.x && mouse.x <= eyeMax.x && mouse.y >= eyeMin.y &&
+                                        mouse.y <= eyeMax.y;
+                dl->AddText(ImVec2(eyeMin.x + (eyeSlotW - eyeSize.x) * 0.5f,
+                                   itemMin.y + (itemMax.y - itemMin.y - eyeSize.y) * 0.5f),
+                            Spark::Ui::Col(eyeHovered ? Spark::Ui::Role::TextPrimary
+                                                      : (isEntityVisible ? Spark::Ui::Role::TextSecondary
+                                                                         : Spark::Ui::Role::TextDisabled)),
+                            eyeGlyph);
+                if (eyeHovered)
+                {
+                    ImGui::SetTooltip("%s", isEntityVisible ? "Hide entity" : "Show entity");
+                }
+                if (Outliner::EyeButton(m_pressedEye, entity, eyeHovered))
+                {
+                    view.toggle = entity;
+                }
+            }
+        }
+
+        const bool clickedInsideEyeSlot = drewEye && ImGui::GetIO().MousePos.x >= rightEdge - eyeSlotW;
+        const bool rowClicked =
+            ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen() && !clickedInsideEyeSlot;
+        const bool rowConfirmed =
+            ImGui::IsItemFocused() && !ImGui::GetIO().WantTextInput &&
+            (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+        if (rowClicked || rowConfirmed)
+        {
+            Outliner::Select(m_selectionSink, m_world, selected, entity);
+        }
+
+        if (rowClicked && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
         {
             BeginWorldEntityRename(entity);
         }
 
         // Drag source: carry the raw entity id.
-        if (ImGui::BeginDragDropSource())
+        if (m_pressedEye == entt::null && ImGui::BeginDragDropSource())
         {
-            const uint32_t raw = static_cast<uint32_t>(entity);
+            m_worldDragSource = entity;
+            const auto raw = static_cast<uint32_t>(entity);
             ImGui::SetDragDropPayload(kWorldEntityPayload, &raw, sizeof(raw));
-            ImGui::Text("%s", label);
+            ImGui::TextUnformatted(label.c_str());
             ImGui::EndDragDropSource();
         }
 
@@ -675,9 +1074,12 @@ namespace SparkEditor
         {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kWorldEntityPayload))
             {
-                uint32_t raw = 0;
-                std::memcpy(&raw, payload->Data, sizeof(raw));
-                ReparentWorldEntity(static_cast<::EntityID>(raw), entity);
+                const auto dragged =
+                    Outliner::ResolveDrop(*m_world, m_worldDragSource, payload->Data, payload->DataSize);
+                if (dragged != entt::null)
+                {
+                    ReparentWorldEntity(dragged, entity);
+                }
             }
             ImGui::EndDragDropTarget();
         }
@@ -685,23 +1087,36 @@ namespace SparkEditor
         // Context menu: explicit Set-Parent escape hatches.
         if (ImGui::BeginPopupContextItem("##WorldEntityCtx"))
         {
+            if (eye.available &&
+                ImGui::MenuItem(isEntityVisible ? ICON_FA_EYE " Hide entity" : ICON_FA_EYE_SLASH " Show entity"))
+            {
+                view.toggle = entity;
+            }
             if (!hasParent)
+            {
                 ImGui::BeginDisabled();
+            }
             if (ImGui::MenuItem(ICON_FA_LEVEL_UP_ALT " Unparent"))
             {
                 ReparentWorldEntity(entity, entt::null);
             }
             if (!hasParent)
+            {
                 ImGui::EndDisabled();
+            }
             const bool canParentToSelection = selected != entt::null && selected != entity && registry.valid(selected);
             if (!canParentToSelection)
+            {
                 ImGui::BeginDisabled();
+            }
             if (ImGui::MenuItem(ICON_FA_SITEMAP " Set Parent: Selected Entity"))
             {
                 ReparentWorldEntity(entity, selected);
             }
             if (!canParentToSelection)
+            {
                 ImGui::EndDisabled();
+            }
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_EDIT " Rename", "F2"))
             {
@@ -718,7 +1133,7 @@ namespace SparkEditor
         {
             for (::EntityID child : children)
             {
-                RenderWorldEntityNode(child);
+                RenderWorldEntityNode(child, view);
             }
             ImGui::TreePop();
         }
@@ -730,7 +1145,9 @@ namespace SparkEditor
     {
         // Same undo surface as rename/duplicate; refuses cycles and no-ops.
         if (!m_world || !SceneEditTools::CommitEntityReparent(*m_world, child, newParent))
+        {
             return;
+        }
 
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Reparented ECS entity %u under %s", static_cast<uint32_t>(child),
                        newParent == entt::null ? "<root>" : std::to_string(static_cast<uint32_t>(newParent)).c_str());
@@ -739,18 +1156,26 @@ namespace SparkEditor
     void HierarchyPanel::RenderObjectNode(SceneObject* object, int depth)
     {
         if (!object)
+        {
             return;
+        }
         if (!m_showInactiveObjects && !object->active)
+        {
             return;
+        }
 
         auto children = GetChildObjects(object->id);
         bool hasChildren = !children.empty();
 
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow;
         if (!hasChildren)
+        {
             flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        }
         if (IsObjectSelected(object->id))
+        {
             flags |= ImGuiTreeNodeFlags_Selected;
+        }
 
         const char* icon = GetObjectIcon(object);
 
@@ -795,6 +1220,10 @@ namespace SparkEditor
                 ImGui::PushStyleColor(ImGuiCol_Text, Spark::Ui::ColV(Spark::Ui::Role::TextDisabled));
             }
 
+            if (hasChildren && !m_searchFilter.empty())
+            {
+                ImGui::SetNextItemOpen(true);
+            }
             bool nodeOpen;
             if (m_showObjectIDs)
             {
@@ -873,7 +1302,10 @@ namespace SparkEditor
             {
                 for (auto* child : children)
                 {
-                    RenderObjectNode(child, depth + 1);
+                    if (m_searchFilter.empty() || ObjectOrDescendantPassesFilter(child))
+                    {
+                        RenderObjectNode(child, depth + 1);
+                    }
                 }
                 ImGui::TreePop();
             }
@@ -885,7 +1317,9 @@ namespace SparkEditor
     void HierarchyPanel::RenderObjectContextMenu(SceneObject* object)
     {
         if (!object)
+        {
             return;
+        }
 
         ImGui::Text("%s", object->name.c_str());
         ImGui::Separator();
@@ -909,11 +1343,17 @@ namespace SparkEditor
         if (ImGui::BeginMenu(ICON_FA_PLUS " Create Child"))
         {
             if (ImGui::MenuItem("Empty"))
+            {
                 CreateObject("Empty", object->id);
+            }
             if (ImGui::MenuItem("Cube"))
+            {
                 CreateObject("Cube", object->id);
+            }
             if (ImGui::MenuItem("Sphere"))
+            {
                 CreateObject("Sphere", object->id);
+            }
             ImGui::EndMenu();
         }
 
@@ -937,11 +1377,17 @@ namespace SparkEditor
             if (ImGui::BeginMenu(ICON_FA_CUBE " 3D Object"))
             {
                 if (ImGui::MenuItem("Cube"))
+                {
                     CreateObject("Cube");
+                }
                 if (ImGui::MenuItem("Sphere"))
+                {
                     CreateObject("Sphere");
+                }
                 if (ImGui::MenuItem("Plane"))
+                {
                     CreateObject("Plane");
+                }
                 ImGui::EndMenu();
             }
 
@@ -988,21 +1434,29 @@ namespace SparkEditor
     bool HierarchyPanel::HandleObjectDragDrop(SceneObject* draggedObject, SceneObject* targetObject)
     {
         if (!draggedObject || !targetObject || !m_scene)
+        {
             return false;
+        }
 
         // Prevent parenting to self
         if (draggedObject->id == targetObject->id)
+        {
             return false;
+        }
 
         // Prevent circular parenting: walk up from target to ensure dragged isn't an ancestor
         ObjectID checkID = targetObject->transform.parentID;
         while (checkID != INVALID_OBJECT_ID)
         {
             if (checkID == draggedObject->id)
+            {
                 return false; // would create cycle
+            }
             SceneObject* parent = m_scene->FindObject(checkID);
             if (!parent)
+            {
                 break;
+            }
             checkID = parent->transform.parentID;
         }
 
@@ -1013,28 +1467,44 @@ namespace SparkEditor
     const char* HierarchyPanel::GetObjectIcon(const SceneObject* object) const
     {
         if (!object)
+        {
             return ICON_FA_CUBE;
+        }
 
         // Check component types first
         for (auto type : object->componentTypes)
         {
             if (type == ComponentType::CAMERA)
+            {
                 return ICON_FA_CAMERA;
+            }
             if (type == ComponentType::LIGHT)
+            {
                 return ICON_FA_LIGHTBULB;
+            }
             if (type == ComponentType::AUDIO_SOURCE)
+            {
                 return ICON_FA_VOLUME_UP;
+            }
             if (type == ComponentType::PARTICLE_SYSTEM)
+            {
                 return ICON_FA_FIRE;
+            }
         }
 
         // Fallback: check name for hints
         if (object->name.contains("Camera"))
+        {
             return ICON_FA_CAMERA;
+        }
         if (object->name.contains("Light"))
+        {
             return ICON_FA_LIGHTBULB;
+        }
         if (object->name.contains("Player"))
+        {
             return ICON_FA_CROSSHAIRS;
+        }
 
         return ICON_FA_CUBE;
     }
@@ -1043,7 +1513,9 @@ namespace SparkEditor
     {
         std::vector<SceneObject*> children;
         if (!m_scene)
+        {
             return children;
+        }
 
         for (auto& obj : m_scene->objects)
         {
@@ -1057,32 +1529,23 @@ namespace SparkEditor
 
     bool HierarchyPanel::PassesFilter(const SceneObject* object) const
     {
-        if (m_searchFilter.empty())
-            return true;
-        if (!object)
-            return false;
-
-        // Case-insensitive name search
-        std::string lowerName = object->name;
-        std::string lowerFilter = m_searchFilter;
-        std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        std::transform(lowerFilter.begin(), lowerFilter.end(), lowerFilter.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-        return lowerName.contains(lowerFilter);
+        return object && Spark::Ui::ContainsIgnoreCase(object->name, m_searchFilter);
     }
 
     bool HierarchyPanel::ObjectOrDescendantPassesFilter(const SceneObject* object) const
     {
         if (PassesFilter(object))
+        {
             return true;
+        }
 
         auto children = GetChildObjects(object->id);
         for (auto* child : children)
         {
             if (ObjectOrDescendantPassesFilter(child))
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -1094,7 +1557,9 @@ namespace SparkEditor
     ObjectID HierarchyPanel::CreateObject(const std::string& name, ObjectID parentID)
     {
         if (!m_scene)
+        {
             return INVALID_OBJECT_ID;
+        }
 
         ObjectID newID = m_scene->GetNextObjectID();
         SceneFile* capturedScene = m_scene;
@@ -1150,11 +1615,15 @@ namespace SparkEditor
     ObjectID HierarchyPanel::DuplicateObject(ObjectID objectID)
     {
         if (!m_scene)
+        {
             return INVALID_OBJECT_ID;
+        }
 
         SceneObject* original = m_scene->FindObject(objectID);
         if (!original)
+        {
             return INVALID_OBJECT_ID;
+        }
 
         ObjectID newID = m_scene->GetNextObjectID();
         SceneObject copyData = *original;
@@ -1209,11 +1678,15 @@ namespace SparkEditor
     void HierarchyPanel::DeleteObject(ObjectID objectID)
     {
         if (!m_scene)
+        {
             return;
+        }
 
         SceneObject* obj = m_scene->FindObject(objectID);
         if (!obj)
+        {
             return;
+        }
 
         // Recursively collect objectID plus every descendant so none of them
         // are left behind with transform.parentID pointing at a deleted,
@@ -1224,7 +1697,9 @@ namespace SparkEditor
             subtreeIDs.push_back(id);
             SceneObject* current = m_scene->FindObject(id);
             if (!current)
+            {
                 return;
+            }
             for (ObjectID childID : current->transform.childIDs)
             {
                 collectSubtree(childID);
@@ -1294,6 +1769,12 @@ namespace SparkEditor
                 objs.erase(std::remove_if(objs.begin(), objs.end(), [&subtreeIDs](const SceneObject& o)
                                           { return Spark::ContainerUtils::Contains(subtreeIDs, o.id); }),
                            objs.end());
+
+                // Observers may inspect the scene synchronously, including during redo.
+                for (ObjectID id : subtreeIDs)
+                {
+                    SelectionManager::GetInstance().PurgeEntity(id);
+                }
             },
             [capturedScene, savedObj, savedSubtree, savedComponents]()
             {
@@ -1325,16 +1806,21 @@ namespace SparkEditor
 
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Deleted object '%s' (ID=%llu)", savedObj.name.c_str(),
                        (unsigned long long)objectID);
+        NotifySelectionChanged();
         NotifyObjectOperation("delete", objectID);
     }
 
     void HierarchyPanel::RenameObject(ObjectID objectID, const std::string& newName)
     {
         if (!m_scene)
+        {
             return;
+        }
         SceneObject* obj = m_scene->FindObject(objectID);
         if (!obj)
+        {
             return;
+        }
 
         std::string oldName = obj->name;
         SceneFile* capturedScene = m_scene;
@@ -1345,13 +1831,17 @@ namespace SparkEditor
             {
                 SceneObject* o = capturedScene->FindObject(objectID);
                 if (o)
+                {
                     o->name = newName;
+                }
             },
             [capturedScene, objectID, oldName]()
             {
                 SceneObject* o = capturedScene->FindObject(objectID);
                 if (o)
+                {
                     o->name = oldName;
+                }
             },
             "Rename '" + oldName + "' to '" + newName + "'"));
 
@@ -1363,10 +1853,14 @@ namespace SparkEditor
     void HierarchyPanel::MoveObject(ObjectID objectID, ObjectID newParentID)
     {
         if (!m_scene)
+        {
             return;
+        }
         SceneObject* obj = m_scene->FindObject(objectID);
         if (!obj)
+        {
             return;
+        }
 
         // Prevent circular parenting
         if (newParentID != INVALID_OBJECT_ID)
@@ -1375,10 +1869,14 @@ namespace SparkEditor
             while (checkID != INVALID_OBJECT_ID)
             {
                 if (checkID == objectID)
+                {
                     return; // Would create a cycle
+                }
                 SceneObject* parent = m_scene->FindObject(checkID);
                 if (!parent)
+                {
                     break;
+                }
                 checkID = parent->transform.parentID;
             }
         }
@@ -1392,7 +1890,9 @@ namespace SparkEditor
             {
                 SceneObject* o = capturedScene->FindObject(objectID);
                 if (!o)
+                {
                     return;
+                }
 
                 // Remove from old parent's child list
                 if (oldParentID != INVALID_OBJECT_ID)
@@ -1422,7 +1922,9 @@ namespace SparkEditor
             {
                 SceneObject* o = capturedScene->FindObject(objectID);
                 if (!o)
+                {
                     return;
+                }
 
                 // Remove from new parent's child list
                 if (newParentID != INVALID_OBJECT_ID)
@@ -1463,7 +1965,7 @@ namespace SparkEditor
     void HierarchyPanel::UpdateSelection()
     {
         // Verify all selected objects still exist
-        if (!m_scene)
+        if (!m_world && !m_scene)
         {
             ClearSelection();
             return;
@@ -1472,7 +1974,8 @@ namespace SparkEditor
         std::vector<ObjectID> validSelection;
         for (auto id : m_selectedObjects)
         {
-            if (m_scene->FindObject(id))
+            if (m_world ? (id <= UINT32_MAX && m_world->GetRegistry().valid(static_cast<::EntityID>(id)))
+                        : m_scene->FindObject(id) != nullptr)
             {
                 validSelection.push_back(id);
             }
@@ -1500,7 +2003,9 @@ namespace SparkEditor
             {
                 ids.push_back(static_cast<EntityId>(id));
             }
+            m_syncingFromSelectionManager = true;
             SelectionManager::GetInstance().SelectMultiple(ids);
+            m_syncingFromSelectionManager = false;
         }
 
         if (m_selectionCallback)

@@ -621,10 +621,17 @@ namespace DirectX
     // Transform functions
     inline XMVECTOR XMVector3Transform(XMVECTOR v, const XMMATRIX& m)
     {
-        return XMVector3TransformCoord(v, m);
+        // DirectXMath treats the input as a point and returns all four clip
+        // components. Only XMVector3TransformCoord performs the perspective divide.
+        return XMVector4Transform(XMVectorSetW(v, 1.0f), m);
     }
 
     // Quaternion stubs
+    inline XMVECTOR XMQuaternionIdentity() noexcept
+    {
+        return {0.0f, 0.0f, 0.0f, 1.0f};
+    }
+
     inline XMVECTOR XMQuaternionRotationRollPitchYaw(float pitch, float yaw, float roll)
     {
         float halfPitch = pitch * 0.5f;

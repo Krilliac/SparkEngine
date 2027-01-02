@@ -47,6 +47,16 @@ namespace SparkEditor
             error = "project root or candidate path is empty";
             return false;
         }
+        const auto hasNul = [](const fs::path& p)
+        {
+            const auto& native = p.native();
+            return std::find(native.begin(), native.end(), static_cast<fs::path::value_type>(0)) != native.end();
+        };
+        if (hasNul(projectRoot) || hasNul(candidate))
+        {
+            error = "project root or candidate path contains an embedded NUL";
+            return false;
+        }
 
         std::error_code filesystemError;
         const fs::path canonicalRoot = fs::weakly_canonical(projectRoot, filesystemError);
@@ -55,8 +65,67 @@ namespace SparkEditor
             error = "project root could not be canonicalized";
             return false;
         }
+        if (fs::exists(canonicalRoot, filesystemError) && !fs::is_directory(canonicalRoot, filesystemError))
+        {
+            error = "project root is not a directory";
+            return false;
+        }
+
+        if (IsReparseOrSymlink(projectRoot))
+        {
+            error = "project root is a symlink or reparse point";
+            return false;
+        }
 
         const fs::path requested = candidate.is_absolute() ? candidate : canonicalRoot / candidate;
+        const fs::path rootNorm = (candidate.is_absolute() ? projectRoot : canonicalRoot).lexically_normal();
+        const fs::path candNorm = requested.lexically_normal();
+        auto segmentsMatch = [](const fs::path& a, const fs::path& b) -> bool
+        {
+#ifdef _WIN32
+            return _wcsicmp(a.c_str(), b.c_str()) == 0;
+#else
+            return a == b;
+#endif
+        };
+        auto rootIt = rootNorm.begin();
+        auto candIt = candNorm.begin();
+        while (rootIt != rootNorm.end() && candIt != candNorm.end())
+        {
+            if (rootIt->empty() || *rootIt == ".")
+            {
+                ++rootIt;
+                continue;
+            }
+            if (!segmentsMatch(*rootIt, *candIt))
+            {
+                break;
+            }
+            ++rootIt;
+            ++candIt;
+        }
+        while (rootIt != rootNorm.end() && (rootIt->empty() || *rootIt == "."))
+        {
+            ++rootIt;
+        }
+        if (rootIt == rootNorm.end())
+        {
+            fs::path walk = rootNorm;
+            for (auto it = candIt; it != candNorm.end(); ++it)
+            {
+                if (it->empty() || *it == ".")
+                {
+                    continue;
+                }
+                walk /= *it;
+                if (IsReparseOrSymlink(walk))
+                {
+                    error = "candidate path traverses a symlink or reparse point";
+                    return false;
+                }
+            }
+        }
+
         const fs::path canonicalCandidate = fs::weakly_canonical(requested, filesystemError);
         if (filesystemError || canonicalCandidate.empty())
         {
@@ -156,13 +225,52 @@ namespace SparkEditor
             error = "recovery directory is empty";
             return false;
         }
+        const auto& nativeDir = m_directory.native();
+        if (std::find(nativeDir.begin(), nativeDir.end(), static_cast<fs::path::value_type>(0)) != nativeDir.end())
+        {
+            error = "recovery directory contains an embedded NUL";
+            return false;
+        }
+        if (fs::exists(m_directory, filesystemError) && !fs::is_directory(m_directory, filesystemError))
+        {
+            error = "recovery directory path is not a directory";
+            return false;
+        }
+        filesystemError.clear();
 
         const RecoveryFiles files = RecoveryFilesForProject(m_directory, snapshot.projectIdentity);
+        const RecoveryFiles relativeFiles = RecoveryFilesForProject(fs::path{}, snapshot.projectIdentity);
+        fs::path resolvedPrimary;
+        fs::path resolvedBackup;
+        if (!ResolvePathInsideProject(m_directory, relativeFiles.primary, resolvedPrimary, error) ||
+            !ResolvePathInsideProject(m_directory, relativeFiles.backup, resolvedBackup, error))
+        {
+            error = "recovery target escapes allowed recovery directory: " + error;
+            return false;
+        }
+        if ((fs::exists(files.primary, filesystemError) && fs::is_directory(files.primary, filesystemError)) ||
+            (fs::exists(files.backup, filesystemError) && fs::is_directory(files.backup, filesystemError)))
+        {
+            error = "recovery target file is a directory";
+            return false;
+        }
+        filesystemError.clear();
         if (!fs::create_directories(files.primary.parent_path(), filesystemError) && filesystemError)
         {
             error = "cannot create recovery directory";
             if (filesystemError)
                 error += ": " + filesystemError.message();
+            return false;
+        }
+
+        PinnedRecoveryDirectory pinnedDir;
+        if (!pinnedDir.PinAndVerify(files.primary.parent_path(), m_directory, error))
+        {
+            return false;
+        }
+        if (IsReparseOrSymlink(files.primary) || IsReparseOrSymlink(files.backup))
+        {
+            error = "recovery target file is a symlink or reparse point";
             return false;
         }
 
@@ -203,8 +311,30 @@ namespace SparkEditor
             error = "recovery directory is empty";
             return false;
         }
+        const auto& nativeDir = m_directory.native();
+        if (std::find(nativeDir.begin(), nativeDir.end(), static_cast<fs::path::value_type>(0)) != nativeDir.end())
+        {
+            error = "recovery directory contains an embedded NUL";
+            return false;
+        }
         std::error_code filesystemError;
-        fs::remove_all(m_directory / "recovery-v1", filesystemError);
+        const fs::path namespaceDir = m_directory / "recovery-v1";
+        if (fs::exists(namespaceDir, filesystemError))
+        {
+            if (fs::is_symlink(namespaceDir, filesystemError))
+            {
+                error = "refusing to clear symlinked recovery namespace";
+                return false;
+            }
+            fs::path resolvedNamespace;
+            if (!ResolvePathInsideProject(m_directory, fs::path("recovery-v1"), resolvedNamespace, error))
+            {
+                error = "recovery namespace escapes allowed recovery directory: " + error;
+                return false;
+            }
+        }
+        filesystemError.clear();
+        fs::remove_all(namespaceDir, filesystemError);
         if (filesystemError)
         {
             error = "cannot remove recovery namespace: " + filesystemError.message();
@@ -226,13 +356,22 @@ namespace SparkEditor
             error = "recovery project identity is empty";
             return false;
         }
-        if (projectIdentity.size() > kMaxProjectIdentityBytes)
+        if (projectIdentity.size() > kMaxProjectIdentityBytes || projectIdentity.find('\0') != std::string_view::npos)
         {
-            error = "recovery project identity exceeds the size limit";
+            error = "recovery project identity exceeds the size limit or contains NUL";
             return false;
         }
 
         const RecoveryFiles files = RecoveryFilesForProject(m_directory, projectIdentity);
+        const RecoveryFiles relativeFiles = RecoveryFilesForProject(fs::path{}, projectIdentity);
+        fs::path resolvedPrimary;
+        fs::path resolvedBackup;
+        if (!ResolvePathInsideProject(m_directory, relativeFiles.primary, resolvedPrimary, error) ||
+            !ResolvePathInsideProject(m_directory, relativeFiles.backup, resolvedBackup, error))
+        {
+            error = "recovery record escapes allowed recovery directory: " + error;
+            return false;
+        }
         const std::array<fs::path, 2> paths = {files.primary, files.backup};
         std::vector<fs::path> matchingPaths;
         for (const fs::path& path : paths)
@@ -292,14 +431,25 @@ namespace SparkEditor
             result.error = "recovery project identity is empty";
             return result;
         }
-        if (projectIdentity.size() > kMaxProjectIdentityBytes)
+        if (projectIdentity.size() > kMaxProjectIdentityBytes || projectIdentity.find('\0') != std::string_view::npos)
         {
             result.state = EditorRecoveryLoadState::Invalid;
-            result.error = "recovery project identity exceeds the size limit";
+            result.error = "recovery project identity exceeds the size limit or contains NUL";
             return result;
         }
 
         const RecoveryFiles files = RecoveryFilesForProject(m_directory, projectIdentity);
+        const RecoveryFiles relativeFiles = RecoveryFilesForProject(fs::path{}, projectIdentity);
+        fs::path resolvedPrimary;
+        fs::path resolvedBackup;
+        std::string containError;
+        if (!ResolvePathInsideProject(m_directory, relativeFiles.primary, resolvedPrimary, containError) ||
+            !ResolvePathInsideProject(m_directory, relativeFiles.backup, resolvedBackup, containError))
+        {
+            result.state = EditorRecoveryLoadState::Invalid;
+            result.error = "recovery record escapes allowed recovery directory: " + containError;
+            return result;
+        }
         const ParsedRecoveryFile primaryFile = ReadRecoveryFile(files.primary);
         if (primaryFile.snapshot)
         {

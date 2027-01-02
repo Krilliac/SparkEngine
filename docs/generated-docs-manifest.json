@@ -21,6 +21,7 @@
       "SparkAutomation",
       "GameModules",
       "Templates",
+      "Examples",
       "Tests",
       "tools",
       "cmake"
@@ -103,7 +104,14 @@
         {"path": ".github/badges/tests.json", "tracked": true},
         {"path": ".github/badges/loc.json", "tracked": true},
         {"path": ".github/badges/files.json", "tracked": true},
-        {"path": ".github/badges/loc-breakdown.json", "tracked": true}
+        {"path": ".github/badges/loc-breakdown.json", "tracked": true},
+        {"path": "docs/README.md", "tracked": true},
+        {"path": "docs/tooling/README.md", "tracked": true},
+        {"path": "docs/status/PROJECT_STATUS.md", "tracked": true},
+        {"path": "docs/plans/FEATURE_ROADMAP.md", "tracked": true},
+        {"path": "wiki/platform/System-Requirements.md", "tracked": true},
+        {"path": "wiki/getting-started/FAQ.md", "tracked": true},
+        {"path": "wiki/getting-started/Editor-Walkthrough.md", "tracked": true}
       ]
     },
     {

@@ -9,11 +9,13 @@
 #include "Game/TFOpticsSystem.h"
 
 #include "Game/TFWeaponSystem.h"
+#include "World/TFAssetPaths.h"
+#include "World/TFWorldSetup.h"
 
-#include "Input/InputManager.h"
+#include <Spark/NativeInput.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/JsonUtils.h"
-#include "Utils/LogMacros.h"
+#include <Spark/JsonUtils.h>
+#include <Spark/ModuleLog.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -78,13 +80,21 @@ namespace Terrafront
         bool ParseOpticName(const std::string& name, TFOpticKind& out)
         {
             if (name == "irons")
+            {
                 out = TFOpticKind::Irons;
+            }
             else if (name == "reddot")
+            {
                 out = TFOpticKind::RedDot;
+            }
             else if (name == "x4")
+            {
                 out = TFOpticKind::X4;
+            }
             else
+            {
                 return false;
+            }
             return true;
         }
 
@@ -92,8 +102,12 @@ namespace Terrafront
         {
             int n = 0;
             for (int b = 0; b < 3; ++b)
+            {
                 if (mask & (1u << b))
+                {
                     ++n;
+                }
+            }
             return n;
         }
 
@@ -121,16 +135,47 @@ namespace Terrafront
         }
     }
 
+    void TFOpticsSystem::SetContentRoot(std::string_view contentRootUtf8)
+    {
+        if (contentRootUtf8.empty() || m_contentRootUtf8 == contentRootUtf8)
+        {
+            return;
+        }
+        m_contentRootUtf8.assign(contentRootUtf8);
+    }
+
     void TFOpticsSystem::EnsureTable()
     {
         if (m_tableLoaded)
+        {
             return;
-        m_tableLoaded = true; // one attempt; missing file == all irons (feature off)
+        }
 
-        std::ifstream f(kWeaponsJsonPath, std::ios::binary);
+        if (m_contentRootUtf8.empty())
+        {
+            std::error_code ec;
+            const std::filesystem::path cwd = std::filesystem::current_path(ec);
+            if (!ec)
+            {
+                if (const auto resolvedRoot = ResolveModuleContentRoot(cwd))
+                {
+                    m_contentRootUtf8 = resolvedRoot->utf8Path;
+                }
+            }
+        }
+
+        const std::filesystem::path resolvedWeaponsPath =
+            ResolveContentFilesystemPath(m_contentRootUtf8, kWeaponsJsonPath);
+        if (resolvedWeaponsPath.empty())
+        {
+            Spark::ModuleLog::Warn("[TF] optics: cannot resolve {} (irons only)", kWeaponsJsonPath);
+            return;
+        }
+
+        std::ifstream f(resolvedWeaponsPath, std::ios::binary);
         if (!f.is_open())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] optics: cannot open %s (irons only)", kWeaponsJsonPath);
+            Spark::ModuleLog::Warn("[TF] optics: cannot open {} (irons only)", kWeaponsJsonPath);
             return;
         }
         std::ostringstream ss;
@@ -139,19 +184,26 @@ namespace Terrafront
         const Spark::Json::Value root = Spark::Json::Parse(ss.str());
         if (!root.IsObject() || !root.HasKey("weapons") || !root["weapons"].IsArray())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] optics: %s malformed (irons only)", kWeaponsJsonPath);
+            Spark::ModuleLog::Warn("[TF] optics: {} malformed (irons only)", kWeaponsJsonPath);
             return;
         }
+
+        m_allowed.clear();
+        m_tableLoaded = true;
 
         const Spark::Json::Value& weapons = root["weapons"];
         for (size_t i = 0; i < weapons.Size(); ++i)
         {
             const Spark::Json::Value& w = weapons[i];
             if (!w.IsObject() || !w.HasKey("key") || !w.HasKey("optics") || !w["optics"].IsArray())
+            {
                 continue;
+            }
             const std::string key = w["key"].AsString({});
             if (key.empty())
+            {
                 continue;
+            }
 
             OpticList list{};
             list.mask = 0;
@@ -163,8 +215,8 @@ namespace Terrafront
                 const std::string name = optics[j].AsString({});
                 if (!ParseOpticName(name, kind))
                 {
-                    SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] optics: '%s': unknown optic '%s' (skipped)",
-                                   key.c_str(), name.c_str());
+                    Spark::ModuleLog::Warn("[TF] optics: '{}': unknown optic '{}' (skipped)", key.c_str(),
+                                           name.c_str());
                     continue;
                 }
                 list.mask |= static_cast<uint8_t>(1u << static_cast<uint8_t>(kind));
@@ -175,10 +227,12 @@ namespace Terrafront
                 }
             }
             if (list.mask == 0) // authored-but-empty/bogus list: keep irons
+            {
                 list = OpticList{};
+            }
             m_allowed.emplace(key, list);
         }
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] optics: %zu weapons with sight lists", m_allowed.size());
+        Spark::ModuleLog::Info("[TF] optics: {} weapons with sight lists", m_allowed.size());
     }
 
     uint8_t TFOpticsSystem::AllowedMask(std::string_view weaponKey)
@@ -195,7 +249,9 @@ namespace Terrafront
         const auto it = m_allowed.find(key);
         const uint8_t mask = it != m_allowed.end() ? it->second.mask : OpticList{}.mask;
         if ((mask & (1u << static_cast<uint8_t>(kind))) == 0)
+        {
             return; // not an allowed sight for this weapon
+        }
         m_selected[key] = static_cast<uint8_t>(kind);
     }
 
@@ -211,9 +267,13 @@ namespace Terrafront
     {
         float scale = 1.0f;
         if (m_optic == TFOpticKind::RedDot)
+        {
             scale = kRedDotFovScale;
+        }
         else if (m_optic == TFOpticKind::X4)
+        {
             scale = kX4FovScale;
+        }
         return 1.0f + (scale - 1.0f) * Smooth(m_blend);
     }
 
@@ -222,7 +282,9 @@ namespace Terrafront
         outYawRad = 0.0f;
         outPitchRad = 0.0f;
         if (m_optic != TFOpticKind::X4 || m_blend <= kSwayBlendStart)
+        {
             return;
+        }
         const float gain = Clamp01((m_blend - kSwayBlendStart) / (1.0f - kSwayBlendStart));
         const float t = static_cast<float>(m_clock);
         outYawRad = kSwayAmpRad * gain *
@@ -241,6 +303,17 @@ namespace Terrafront
     void TFOpticsSystem::Update(TFGameContext& ctx, float dt)
     {
         m_clock += dt;
+        if (ctx.contentRootUtf8.empty())
+        {
+            EnsureContextContentRoot(ctx);
+        }
+        const std::string_view activeRoot = (ctx.world && !ctx.world->ContentRoot().empty())
+                                                ? ctx.world->ContentRoot()
+                                                : std::string_view(ctx.contentRootUtf8);
+        if (!activeRoot.empty())
+        {
+            SetContentRoot(activeRoot);
+        }
         EnsureTable();
 
         const WeaponDef* def = ctx.weapons ? ctx.weapons->ActiveWeaponDefLocal() : nullptr;
@@ -257,16 +330,20 @@ namespace Terrafront
 
         OpticList list{};
         if (auto it = m_allowed.find(m_activeKey); it != m_allowed.end())
+        {
             list = it->second;
+        }
 
         uint8_t sel = list.defaultSel;
         if (auto it = m_selected.find(m_activeKey); it != m_selected.end() && (list.mask & (1u << it->second)) != 0)
+        {
             sel = it->second;
+        }
 
         // B cycles the sight while holding the weapon (on-foot only here; the
         // seated Aegis deploy 'B' is unreachable from this call site).
         InputManager* input = ctx.engine ? ctx.engine->GetInput() : nullptr;
-        if (input && AllowedCount(list.mask) > 1 && input->WasKeyPressed('B'))
+        if (input && AllowedCount(list.mask) > 1 && Spark::NativeInput(*input).WasKeyPressed('B'))
         {
             do
             {

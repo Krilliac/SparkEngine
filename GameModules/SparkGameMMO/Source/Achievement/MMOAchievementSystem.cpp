@@ -4,13 +4,14 @@
  */
 
 #include "MMOAchievementSystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
 #endif
 
+#include <algorithm>
 #include <sstream>
 
 namespace MMO
@@ -20,10 +21,10 @@ namespace MMO
     {
         m_context = context;
         RegisterDefaultAchievements();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO achievement system initialized: %zu achievements",
-                       m_achievements.size());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Achievement system initialized (" +
-                                                    std::to_string(m_achievements.size()) + " achievements)");
+        Spark::ModuleLog::Info(m_context, "MMO achievement system initialized: {} achievements", m_achievements.size());
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Achievement system initialized (" +
+                                                                std::to_string(m_achievements.size()) +
+                                                                " achievements)");
         return true;
     }
 
@@ -154,15 +155,6 @@ namespace MMO
                              0});
     }
 
-    void MMOAchievementSystem::RegisterAchievement(const AchievementDef& def)
-    {
-        m_achievements[def.id] = def;
-        for (const auto& crit : def.criteria)
-        {
-            m_statToAch[crit.trackingKey].push_back(def.id);
-        }
-    }
-
     const AchievementDef* MMOAchievementSystem::GetAchievement(uint32_t id) const
     {
         auto it = m_achievements.find(id);
@@ -171,21 +163,15 @@ namespace MMO
 
     void MMOAchievementSystem::InitializePlayerState(AchievementState& state) const
     {
-        state.progress.clear();
-        for (const auto& [id, def] : m_achievements)
-        {
-            AchievementProgress prog;
-            prog.achievementId = id;
-            prog.criteriaProgress.resize(def.criteria.size());
-            state.progress.push_back(prog);
-        }
+        SyncPlayerState(state);
     }
 
     void MMOAchievementSystem::IncrementStat(AchievementState& state, const std::string& statKey, int increment)
     {
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Achievement stat: %s += %d", statKey.c_str(), increment);
-        state.stats[statKey] += increment;
-        int value = state.stats[statKey];
+        Spark::ModuleLog::Debug(m_context, "Achievement stat: {} += {}", statKey, increment);
+        auto& value = state.stats[statKey];
+        value = static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(value) + increment,
+                                                     std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
 
         auto it = m_statToAch.find(statKey);
         if (it == m_statToAch.end())
@@ -219,29 +205,8 @@ namespace MMO
         if (!def)
             return;
 
-        for (auto& prog : state.progress)
-        {
-            if (prog.achievementId != achId || prog.completed)
-                continue;
-
-            bool allDone = true;
-            for (size_t i = 0; i < def->criteria.size() && i < prog.criteriaProgress.size(); ++i)
-            {
-                auto& cp = prog.criteriaProgress[i];
-                auto statIt = state.stats.find(def->criteria[i].trackingKey);
-                if (statIt != state.stats.end())
-                    cp.current = statIt->second;
-
-                if (cp.current >= def->criteria[i].requiredCount)
-                    cp.completed = true;
-                else
-                    allDone = false;
-            }
-
-            if (allDone)
-                CompleteAchievement(state, achId);
-            break;
-        }
+        if (EvaluateAchievementProgress(state, *def))
+            CompleteAchievement(state, achId);
     }
 
     void MMOAchievementSystem::CompleteAchievement(AchievementState& state, uint32_t achId)
@@ -250,30 +215,13 @@ namespace MMO
         if (!def)
             return;
 
-        state.completedIds.insert(achId);
-        state.totalPoints += def->reward.points;
+        if (!state.completedIds.insert(achId).second)
+            return;
+        SyncPlayerState(state);
 
-        for (auto& prog : state.progress)
-        {
-            if (prog.achievementId == achId)
-            {
-                prog.completed = true;
-                break;
-            }
-        }
-
-        if (!def->reward.title.empty())
-        {
-            state.earnedTitles.push_back(def->reward.title);
-            if (state.activeTitle.empty())
-                state.activeTitle = def->reward.title;
-        }
-
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Achievement unlocked: %s (+%d pts)", def->name.c_str(),
-                       def->reward.points);
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO] Achievement unlocked: " + def->name + " (+" + std::to_string(def->reward.points) +
-                        " pts)");
+        Spark::ModuleLog::Info(m_context, "Achievement unlocked: {} (+{} pts)", def->name, def->reward.points);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Achievement unlocked: " + def->name + " (+" +
+                                                                std::to_string(def->reward.points) + " pts)");
     }
 
     void MMOAchievementSystem::ForceComplete(AchievementState& state, uint32_t achId)

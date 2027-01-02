@@ -685,6 +685,7 @@ namespace Spark
 
         // State
         std::atomic<bool> m_initialized{false};
+        mutable std::mutex m_lifecycleMutex;
         std::atomic<bool> m_asyncEnabled{false};
         std::atomic<LogLevel> m_globalLevel{LogLevel::Trace};
         std::atomic<LogLevel> m_stackTraceLevel{LogLevel::Error};     ///< Auto-capture threshold

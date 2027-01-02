@@ -5,6 +5,8 @@
 
 #include "MaterialLoader.h"
 #include "MaterialSystem.h"
+#include "GraphicsEngine.h"
+#include "../Core/EngineContext.h"
 #include "../Utils/DebugHookManager.h"
 #include "../Utils/SparkConsole.h"
 #include "../Utils/LogMacros.h"
@@ -58,6 +60,50 @@ namespace Spark::Graphics
             def.name = fs::path(filePath).stem().string();
         }
 
+        // Texture references are confined to the material file's directory.
+        std::error_code pathError;
+        const auto absoluteFile = fs::absolute(fs::path(filePath), pathError);
+        if (pathError)
+        {
+            return false;
+        }
+        const auto root = fs::weakly_canonical(absoluteFile.parent_path(), pathError);
+        if (pathError)
+        {
+            return false;
+        }
+        for (auto* texture : {&def.albedoTexture, &def.normalTexture, &def.metallicTexture, &def.roughnessTexture,
+                              &def.emissiveTexture, &def.occlusionTexture})
+        {
+            if (texture->empty())
+            {
+                continue;
+            }
+            const fs::path relative(*texture);
+            if (relative.is_absolute() || relative.has_root_name())
+            {
+                return false;
+            }
+            for (const auto& component : relative)
+            {
+                if (component == "..")
+                {
+                    return false;
+                }
+            }
+            const auto resolved = fs::weakly_canonical(root / relative, pathError);
+            const auto withinRoot = resolved.lexically_relative(root);
+            if (pathError || withinRoot.empty() || *withinRoot.begin() == "..")
+            {
+                return false;
+            }
+            *texture = resolved.string();
+        }
+        auto* context = EngineContext::Get();
+        if (def.name.empty() || !context || !context->GetGraphics() || !context->GetGraphics()->GetMaterialSystem())
+        {
+            return false;
+        }
         RegisterMaterial(def);
 
         m_loadedNames.push_back(def.name);
@@ -144,7 +190,18 @@ namespace Spark::Graphics
     {
         // Access the global MaterialSystem to create the material.
         // MaterialSystem is expected to be initialized before loading materials.
-        auto mat = std::make_shared<Material>(def.name);
+        auto* context = EngineContext::Get();
+        auto* graphics = context ? context->GetGraphics() : nullptr;
+        auto* materials = graphics ? graphics->GetMaterialSystem() : nullptr;
+        if (!materials)
+        {
+            return;
+        }
+        auto mat = materials->CreateMaterial(def.name);
+        if (!mat)
+        {
+            return;
+        }
 
         PBRProperties pbr;
         pbr.metallicFactor = std::clamp(def.metallic, 0.0f, 1.0f);

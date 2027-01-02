@@ -24,18 +24,31 @@ player's position and velocity and the level's platform boxes and writes only th
 are authored for level 0, so it does nothing on any other level. `platformer_status` reports the level timer
 (`Level time:`).
 
-## Level 0 toybox kit and music
+## Kestrel Quay
 
-When the engine exposes a world, the module dresses each level with the Blender-authored kit in
-`Assets/Models/Platformer/Kit`. `PlatformerLevelFlow` places a `floating_platform` stretched to every platform
-collider (a scaled `spring_pad` for bouncy ones) and a `goal_flag` on the goal platform, moves the meshes with their
-colliders each fixed step, and hides disappearing platforms while they are not solid. `PlatformerHazardSystem`
-tiles every spike pit with `spike_hazard`, and `PlatformerCollectibleSystem` places a spinning, bobbing `coin` on
-each coin and hides it once collected. The meshes are set dressing only: collision stays with the module's own
-colliders, and rotating platforms keep an unrotated mesh. `PlatformerEngineSystems` registers the five generated
-WAV music cues in `Assets/Audio/Platformer/Music`. Source, provenance, and preview are in
-`Art/Blender/SparkGamePlatformer/`, and `asset-references.json` records every asset path the module source names.
-Placement has not yet been observed in a running engine; the tests run without a world and skip it.
+Run with Shift and A/D. Hold Space for height or release early for a shorter jump. A press just before
+touchdown launches on landing. The small oval below the courier tracks solid ground and disappears over gaps.
+The spring at x = 48 launches automatically. Collect arrow medals to unlock double jump, dash (E) and ground
+pound (Ctrl). R returns to the last checkpoint. Expand **Controls & telemetry** for the movement instruments,
+level controls and subsystem diagnostics.
+
+`PlatformerLevelFlow` places the courier, hip-pivoted boots, landing cue, distant coast and deck trim in
+the same live-world session as the Blender kit. `floating_platform` and `spring_pad` retain their collision
+footprints. Trim follows moving, falling and disappearing platforms. The goal checks feet against the gate's
+height and radius. A separate host camera takes priority over the module's side view.
+
+`PlatformerHazardSystem` places spike tiles, the lava pool, crusher, saw, updraft, launcher, shots and timed
+beam from the simulation. `PlatformerCollectibleSystem` associates each token with its existing progress ID.
+The original kit is in `Assets/Models/Platformer/Kit`. The new low-poly props in `Assets/Models/Platformer/Quay`
+are built with Blender from `Art/Blender/SparkGamePlatformer/Quay/author_platformer_quay.py` and recorded in
+`Art/Blender/SparkGamePlatformer/Quay/provenance.json`. Run Blender 5.2.1 LTS from the repository root with
+`--background --factory-startup -t 2 --python Art/Blender/SparkGamePlatformer/Quay/author_platformer_quay.py -- --out <scratch>`
+to generate editable source, OBJ/MTL files and offline camera studies. The editable scene is also in
+`Art/Blender/SparkGamePlatformer/Quay/Quay.blend`. Add `--export-only` for geometry only.
+The studies approximate the basic material path. Verify the live HUD and framing in SparkEngine.
+
+`PlatformerEngineSystems` registers five generated WAV music cues in `Assets/Audio/Platformer/Music`.
+`asset-references.json` lists the module's asset references.
 
 ## Progress persistence
 
@@ -44,6 +57,17 @@ entry, `SparkGamePlatformer.progress.v1`, encoded by `Source/Core/PlatformerProg
 level's progress (completed, unlocked, stars, best time as exact float bits, best deaths, secret found), the ids of
 collected items plus the coin/gem/star/key counters, the activated checkpoints and the respawn checkpoint, and the
 player's lives and unlocked abilities. The autosave (every 60 s) uses the same path.
+The module detaches its generated props while writing a slot and rebuilds them from simulation afterward.
+The host's entities stay in the snapshot.
+
+**Older graphical saves.** A slot written before Kestrel Quay can restore static scenery and a main camera
+without its original ownership information. The camera can stay fixed while the player moves. The module
+respects host cameras, even one named `Platformer_MainCamera`. Saving that restored world again can carry the
+fixed camera into another slot.
+
+Keep the old slot for its progress. Back up an old autosave before launching, since autosave runs every 60 seconds.
+For a fresh follow camera, start a new session without loading the old world, then use `plat_save quay_fresh`
+with an unused slot name. Continue with `plat_load quay_fresh` in later sessions. A fresh slot starts new progress.
 
 `LoadProgress` decodes the entry and validates it against the live systems inside the `SaveSystem` validator
 callback, before the world restore commits. The decoder rejects another format version, input over 32 KiB,
@@ -61,14 +85,18 @@ and a clean NullRHI lifecycle. It is a local opt-in run; there is no hosted CI l
 
 ## Known limitations
 
-- Level completion is proven in-process at 60 Hz, not a packaged run in hosted CI: the packaged level 0 run above
-  is local and opt-in. Kit placement has not been observed in a running engine.
+- The level 0 packaged run is opt-in. Later levels still use the demo hazard and pickup coordinates.
+  Some optional items are outside the side-scrolling route, including the extra life at z = 5.
+  Save IDs and the existing demo coordinates are unchanged.
 - Localization resources are missing. `PlatformerEngineSystems::SetupLocalization()` loads
   `Data/Localization/platformer_en.json`, `_fr`, `_de`, and `_ja`, and then logs that four languages loaded, but
   none of those files exists anywhere in the repository.
 - The module has no networking.
 
 ## Tests
+
+`Wave16Platformer_*` exercises the production controller, bounded finish trigger, live-world visual ownership,
+marker visibility, pickup restoration and changing hazard bounds with the ImGui-enabled SparkTests target.
 
 `Tests/TestGameModulePlatformerARPG.cpp` (`Platformer_*`) compiles the module's real player-controller,
 checkpoint, and engine-bridge sources into SparkTests and covers checkpoints, player damage and respawn,

@@ -15,17 +15,17 @@
 
 #pragma once
 
-#include "Spark/IEngineContext.h"
-#include "Utils/EventBus.h"
+#include <Spark/EventBus.h>
+#include <Spark/IEngineContext.h>
 
 #include <cstdint>
-#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
-namespace Spark::Animation
+namespace Spark
 {
-    class AnimationStateMachine;
+    struct NativeAnimStateMachine;
 }
 
 // Forward declarations — avoid pulling in heavy headers
@@ -130,11 +130,11 @@ namespace ARPG
         // RAII event handles — auto-unsubscribe on destruction
         std::vector<Spark::SubscriptionHandle> m_eventHandles;
 
-        // Engine DestructionSystem handler for the urn-loot callback (0 = none). The
-        // callback captures `this` and its code lives in this module, so Shutdown removes it.
-        uint64_t m_destructionCallbackId = 0;
-
-        std::unique_ptr<Spark::Animation::AnimationStateMachine> m_heroAnimation;
+        Spark::IDestructionService* m_destruction = nullptr; // Borrowed until Shutdown, game thread only.
+        Spark::AI::AISystem* m_ai = nullptr;
+        std::vector<std::string_view> m_behaviorTrees; // Names are literals in this module.
+        bool m_destructionRegistered = false;
+        Spark::NativeAnimStateMachine* m_heroAnimation = nullptr;
         std::string m_actionCoroutineName;
         uint64_t m_actionGeneration = 0;
         float m_actionTimeRemaining = 0.0f;

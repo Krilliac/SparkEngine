@@ -8,6 +8,7 @@
  */
 
 #include "MultiplayerSystem.h"
+#include <Spark/NativeNetwork.h>
 #include "Core/FPSLog.h"
 
 #include <algorithm>
@@ -83,8 +84,7 @@ namespace SparkFPS
         m_localReport = LocalReport{};
         m_inputBudget.clear();
         // A new session starts a new input sequence; a stale ACK from an earlier session
-        // must not make the first snapshots of this one look old. The default-constructed
-        // predictor's simulator captures the temporary, so it is replaced right below.
+        // must not make the first snapshots of this one look old.
         m_clientPrediction = Spark::ClientPrediction{};
         m_clientPrediction.SetMaxPendingInputs(256);
         m_clientPrediction.SetSmoothCorrection(true, 10.0f);
@@ -116,8 +116,7 @@ namespace SparkFPS
         if (!m_isActive || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
             return;
 
-        auto& network = Spark::Net::NetworkManager::GetInstance();
-        network.Update(deltaTime);
+        Spark::Net::NativeNetwork::Update(deltaTime);
 
         // A handler may have ended the session (the server closed it).
         if (!m_isActive)
@@ -128,14 +127,16 @@ namespace SparkFPS
             // A rejected or timed-out handshake, or a lost session, leaves NetworkManager
             // Disconnected without a Disconnect message. The FPS session ends with its
             // transport (this module does not enable NetworkManager auto-reconnect).
-            if (network.GetConnectionState() == Spark::Net::ConnectionState::Disconnected)
+            if (Spark::Net::NativeNetwork::GetConnectionState() == Spark::Net::ConnectionState::Disconnected)
             {
-                FPS_CONSOLE("[FPSMultiplayer] Connection failed: " + network.GetLastConnectionError(), "ERROR");
+                FPS_CONSOLE("[FPSMultiplayer] Connection failed: " +
+                                Spark::Net::NativeNetwork::GetLastConnectionError(),
+                            "ERROR");
                 Disconnect();
                 return;
             }
 
-            const uint32_t assignedClientId = network.GetLocalClientID();
+            const uint32_t assignedClientId = Spark::Net::NativeNetwork::GetLocalClientID();
             if (assignedClientId != Spark::Net::INVALID_CLIENT && assignedClientId != m_localClientId)
             {
                 m_localClientId = assignedClientId;
@@ -174,15 +175,13 @@ namespace SparkFPS
         if (maxPlayers == 0 || maxPlayers >= kMaxPlayers)
             return false;
 
-        auto& network = Spark::Net::NetworkManager::GetInstance();
-        if (!network.Initialize() || !network.UseDefaultSecurityConfig(Spark::Net::NetworkRole::Server) ||
-            !network.StartServer(port, static_cast<int>(maxPlayers)))
+        if (!Spark::Net::NativeNetwork::StartServer(port, static_cast<int>(maxPlayers)))
             return false;
 
         RegisterNetworkHandlers();
         m_isActive = true;
         m_isServer = true;
-        m_localClientId = network.GetLocalClientID();
+        m_localClientId = Spark::Net::NativeNetwork::GetLocalClientID();
         OnPlayerJoined(m_localClientId);
 
         FPS_CONSOLE("[FPSMultiplayer] Server started on port " + std::to_string(port) + " (max " +
@@ -193,10 +192,9 @@ namespace SparkFPS
 
     void FPSMultiplayerSystem::StopServer()
     {
-        auto& network = Spark::Net::NetworkManager::GetInstance();
         // The NetworkManager outlives this module's image: release every callback into it here.
         UnregisterNetworkHandlers();
-        network.StopServer();
+        Spark::Net::NativeNetwork::StopServer();
         m_isActive = false;
         m_playerStates.clear();
         m_scores.clear();
@@ -211,9 +209,7 @@ namespace SparkFPS
         if (address.empty() || port == 0)
             return false;
 
-        auto& network = Spark::Net::NetworkManager::GetInstance();
-        if (!network.Initialize() || !network.UseDefaultSecurityConfig(Spark::Net::NetworkRole::Client) ||
-            !network.Connect(address, port, "FPSPlayer"))
+        if (!Spark::Net::NativeNetwork::Connect(address, port, "FPSPlayer"))
             return false;
 
         RegisterNetworkHandlers();
@@ -233,16 +229,15 @@ namespace SparkFPS
         if (m_isServer)
             return true;
         return m_localClientId != Spark::Net::INVALID_CLIENT &&
-               Spark::Net::NetworkManager::GetInstance().GetConnectionState() == Spark::Net::ConnectionState::Connected;
+               Spark::Net::NativeNetwork::GetConnectionState() == Spark::Net::ConnectionState::Connected;
     }
 
     void FPSMultiplayerSystem::Disconnect()
     {
-        auto& network = Spark::Net::NetworkManager::GetInstance();
         // See StopServer: no callback may outlive the session. NetworkManager invokes
         // copies, so clearing them from inside one of those callbacks is safe.
         UnregisterNetworkHandlers();
-        network.Disconnect();
+        Spark::Net::NativeNetwork::Disconnect();
         m_isActive = false;
         m_playerStates.clear();
         m_localClientId = Spark::Net::INVALID_CLIENT;

@@ -18,12 +18,12 @@
 #include "Net/TFClientNet.h"
 #include "Net/TFServerSim.h"
 
-#include "Graphics/Mesh.h" // complete type for the m_quad unique_ptr teardown
+#include <Spark/Mesh.h> // complete type for the m_quad unique_ptr teardown
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -49,7 +49,7 @@ namespace Terrafront
         m_ctx = &ctx;
         m_events = &events;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFPingSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFPingSystem initialized");
         return true;
     }
 
@@ -297,11 +297,12 @@ namespace Terrafront
         }
 
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return;
-        for (const auto& [id, info] : nm.GetClients())
+        for (const auto& info : Spark::Net::NativeNetwork::InstanceGetClients(nm))
         {
+            const auto id = info.id;
             if (info.state == Spark::Net::ConnectionState::Connected && visible(id))
                 fn(id);
         }
@@ -318,15 +319,15 @@ namespace Terrafront
             return;
         }
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage net;
         net.type = static_cast<Spark::Net::MessageType>(kTFMsgPingState);
         net.channel = Spark::Net::ChannelType::Reliable;
         net.payload.resize(sizeof(msg));
         std::memcpy(net.payload.data(), &msg, sizeof(msg));
-        nm.SendToClient(target, net);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, target, net);
 #else
         (void)target;
 #endif
@@ -427,31 +428,31 @@ namespace Terrafront
 
     bool TFPingSystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return m_ctx->role == NetRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFPingSystem::EnsureClientHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgPingState),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_PingState))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_PingState msg{};
-                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
-                               ClientHandleState(msg);
-                           });
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgPingState),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_PingState))
+                                                               {
+                                                                   ++m_badPackets;
+                                                                   return;
+                                                               }
+                                                               TF_PingState msg{};
+                                                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
+                                                               ClientHandleState(msg);
+                                                           });
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] ping mirror handler registered");
+        Spark::ModuleLog::Info("[TF] ping mirror handler registered");
     }
 
     void TFPingSystem::ReleaseClientHandlers()
@@ -460,8 +461,8 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsgPingState));
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(kTFMsgPingState));
         m_clientHandlers = false;
     }
 

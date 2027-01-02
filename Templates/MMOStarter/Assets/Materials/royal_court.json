@@ -1,0 +1,11 @@
+{
+  "name": "Royal Court",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/Lumenreach/royal_court.png",
+  "normal": "Assets/Textures/Lumenreach/royal_court_n.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.84
+}

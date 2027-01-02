@@ -7,10 +7,8 @@
 
 #include "GameplayShowcase.h"
 
-#include "Engine/ECS/Components.h"
-#include "Engine/World/TimeOfDaySystem.h"
-#include "Graphics/WeatherSystem.h"
-
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/ITemplateSceneService.h>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -25,48 +23,72 @@ ShowcaseOutcome GameplayShowcase::GetOutcome() const
     outcome.totalWeatherChanges = m_totalWeatherChanges;
     outcome.exhibitPlaced = static_cast<uint32_t>(m_exhibitEntities.size());
     outcome.spawnedCount = static_cast<uint32_t>(m_spawnedEntities.size());
+    outcome.stageTracked = static_cast<uint32_t>(m_stageEntities.size());
 
-    World* world = m_context ? m_context->GetWorld() : nullptr;
+    World* world = GetOwnedWorld();
+    outcome.worldAttached = world != nullptr;
     if (world)
     {
-        if (m_coroutineTarget && world->GetRegistry().valid(static_cast<EntityID>(*m_coroutineTarget)))
+        const auto owner = reinterpret_cast<uintptr_t>(this);
+        float health = 0, maxHealth = 0;
+        bool dead = false;
+        if (ReadCoroutineTargetHealth(health, maxHealth, dead) && std::isfinite(health))
         {
-            if (const auto* health = world->GetComponent<HealthComponent>(static_cast<EntityID>(*m_coroutineTarget)))
-            {
-                outcome.coroutineTargetHealth = static_cast<int>(std::lround(health->health));
-            }
+            outcome.coroutineTargetHealth = static_cast<int>(std::lround(health));
         }
 
         // A prop counts as resolved when its mesh file exists where the asset pipeline opens a relative mesh
         // path: under the working directory, which is the installed bin directory in a packaged run.
-        for (uint32_t entityId : m_exhibitEntities)
+        const auto meshExists = [world](uint32_t entityId)
         {
-            const auto entity = static_cast<EntityID>(entityId);
-            if (!world->GetRegistry().valid(entity))
-            {
-                continue;
-            }
-            const auto* renderer = world->GetComponent<MeshRenderer>(entity);
+            const auto meshPath = Spark::NativeDiagnostics::WorldGetMeshPath(*world, entityId);
             std::error_code error;
-            if (renderer && !renderer->meshPath.empty() &&
-                std::filesystem::is_regular_file(std::filesystem::path(renderer->meshPath), error))
+            const std::u8string path(meshPath.begin(), meshPath.end());
+            return !path.empty() && std::filesystem::is_regular_file(path, error);
+        };
+        for (const uint32_t entityId : m_exhibitEntities)
+        {
+            if (Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, entityId, owner) && meshExists(entityId))
             {
                 ++outcome.exhibitResolved;
             }
         }
+
+        for (const uint32_t entityId : m_stageEntities)
+        {
+            if (!Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, entityId, owner))
+            {
+                continue;
+            }
+            ++outcome.stageAlive;
+            if (meshExists(entityId))
+            {
+                ++outcome.stageResolved;
+            }
+        }
+        outcome.stageCameraOwned = m_stageCamera != UINT32_MAX &&
+                                   Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, m_stageCamera, owner) &&
+                                   Spark::NativeDiagnostics::WorldHasCamera(*world, m_stageCamera);
     }
 
-    if (const auto* weather = m_context ? m_context->GetWeather() : nullptr)
+    if (const auto* scenes = m_context ? m_context->GetTemplateSceneService() : nullptr)
     {
-        outcome.weatherName = Spark::WeatherSystem::GetWeatherTypeName(weather->GetCurrentState().type);
-    }
-
-    if (const auto* timeOfDay = m_context ? m_context->GetTimeOfDay() : nullptr)
-    {
-        outcome.hourHundredths = static_cast<int>(std::lround(timeOfDay->GetTimeOfDay() * 100.0f));
+        outcome.weatherName = std::string(scenes->GetCurrentWeatherName());
+        const float hour = scenes->GetTimeOfDay();
+        if (std::isfinite(hour) && hour >= 0)
+        {
+            outcome.hourHundredths = static_cast<int>(std::lround(hour * 100.0f));
+        }
     }
 
     return outcome;
+}
+
+std::string GameplayShowcase::FormatStageOutcome(const ShowcaseOutcome& outcome)
+{
+    return std::format("SPARK_SHOWCASE_STAGE world={} tracked={} live={} meshes={} camera={}",
+                       outcome.worldAttached ? 1 : 0, outcome.stageTracked, outcome.stageAlive, outcome.stageResolved,
+                       outcome.stageCameraOwned ? 1 : 0);
 }
 
 std::string GameplayShowcase::FormatOutcome(const ShowcaseOutcome& outcome)

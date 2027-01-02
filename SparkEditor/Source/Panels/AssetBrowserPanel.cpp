@@ -7,6 +7,7 @@
 
 #include "AssetBrowserPanel.h"
 #include "AssetBrowserPathUtils.h"
+#include "AssetImportDirectory.h"
 #include "../AssetPipeline/EditorAssetDrag.h"
 
 #include "Graphics/GraphicsEngine.h"
@@ -42,29 +43,6 @@ namespace SparkEditor
             return ec ? std::string{} : PathToUtf8(canonical);
         }
 
-        bool IsContainedPath(const fs::path& root, const fs::path& candidate)
-        {
-            std::error_code ec;
-            const fs::path canonicalRoot = fs::weakly_canonical(root, ec);
-            if (ec)
-                return false;
-
-            const fs::path canonicalCandidate = fs::weakly_canonical(candidate, ec);
-            if (ec)
-                return false;
-
-            const fs::path relative = fs::relative(canonicalCandidate, canonicalRoot, ec);
-            if (ec || relative.is_absolute())
-                return false;
-
-            for (const auto& component : relative)
-            {
-                if (component == "..")
-                    return false;
-            }
-            return true;
-        }
-
         std::vector<fs::path> ChildDirectories(const fs::path& folder)
         {
             std::vector<fs::path> directories;
@@ -75,7 +53,9 @@ namespace SparkEditor
                 std::error_code typeError;
                 const fs::file_status linkStatus = it->symlink_status(typeError);
                 if (!typeError && !fs::is_symlink(linkStatus) && it->is_directory(typeError) && !typeError)
+                {
                     directories.push_back(it->path());
+                }
             }
             std::sort(directories.begin(), directories.end(), [](const fs::path& lhs, const fs::path& rhs)
                       { return PathToUtf8(lhs.filename()) < PathToUtf8(rhs.filename()); });
@@ -94,7 +74,31 @@ namespace SparkEditor
 
     void AssetBrowserPanel::Update(float deltaTime)
     {
-        // Update asset browser logic
+        m_watchDelay -= deltaTime;
+        if (m_watchDelay > 0.0f || m_currentFolder.empty())
+            return;
+        m_watchDelay = 0.75f;
+        std::error_code ec;
+        const auto folder = PathFromUtf8(m_currentFolder);
+        if (fs::last_write_time(folder, ec) != m_folderStamp || ec)
+        {
+            RefreshAssets();
+            return;
+        }
+        if (!m_selectedAsset.empty() && m_preview.path == m_selectedAsset)
+        {
+            const auto stamp = fs::last_write_time(PathFromUtf8(m_selectedAsset), ec);
+            if (ec)
+                RefreshAssets();
+            else if (m_previewStamp != stamp)
+            {
+                m_assetHealth.insert_or_assign(
+                    m_selectedAsset,
+                    AssetBrowserDetail::InspectAssetHealth(PathFromUtf8(m_projectPath), PathFromUtf8(m_selectedAsset)));
+                m_previewStamp = stamp;
+                m_preview = {};
+            }
+        }
     }
 
     void AssetBrowserPanel::Shutdown()
@@ -102,7 +106,7 @@ namespace SparkEditor
         std::cout << "Shutting down Asset Browser panel\n";
     }
 
-    bool AssetBrowserPanel::HandleEvent(const std::string& eventType, void* eventData)
+    bool AssetBrowserPanel::HandleEvent(const std::string&, void*)
     {
         return false;
     }
@@ -110,7 +114,13 @@ namespace SparkEditor
     bool AssetBrowserPanel::OpenAsset(const std::string& filePath)
     {
         std::error_code error;
-        const auto path = std::filesystem::weakly_canonical(PathFromUtf8(filePath), error);
+        const auto candidate = PathFromUtf8(filePath);
+        if (!IsContainedByProject(candidate))
+        {
+            SetOperationResult(false, "Cannot open an asset outside the active project");
+            return false;
+        }
+        const auto path = std::filesystem::weakly_canonical(candidate, error);
         if (error || !IsContainedByProject(path) || !std::filesystem::is_regular_file(path, error) || error)
         {
             SetOperationResult(false, "Cannot open an asset outside the active project or a missing file");
@@ -151,10 +161,18 @@ namespace SparkEditor
 
     void AssetBrowserPanel::ClearProject()
     {
+        m_preview = {};
         m_projectPath.clear();
         m_currentFolder.clear();
         m_assets.clear();
         m_folders.clear();
+        m_assetHealth.clear();
+        m_searchBuffer[0] = '\0';
+        m_importPath[0] = '\0';
+        for (auto& chip : m_typeChips)
+        {
+            chip.active = false;
+        }
         m_selectedAsset.clear();
         m_lastOperationMessage.clear();
         m_lastOperationSucceeded = false;
@@ -163,7 +181,8 @@ namespace SparkEditor
     bool AssetBrowserPanel::NavigateToFolder(const std::string& folderPath)
     {
         std::error_code ec;
-        const std::string canonical = CanonicalDirectoryString(PathFromUtf8(folderPath), ec);
+        const auto candidate = PathFromUtf8(folderPath);
+        const std::string canonical = IsContainedByProject(candidate) ? CanonicalDirectoryString(candidate, ec) : "";
         if (canonical.empty() || !IsContainedByProject(PathFromUtf8(canonical)))
         {
             SetOperationResult(false, "Cannot leave the active project's Assets folder");
@@ -184,24 +203,32 @@ namespace SparkEditor
         std::string rootLabel = std::string(ICON_FA_FOLDER) + "  Assets";
         ImGuiTreeNodeFlags rootFlags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow;
         if (m_currentFolder == m_projectPath && !m_projectPath.empty())
+        {
             rootFlags |= ImGuiTreeNodeFlags_Selected;
+        }
 
         const bool rootOpen = ImGui::TreeNodeEx((rootLabel + "###asset_root").c_str(), rootFlags);
         if (ImGui::IsItemClicked() && HasValidProjectRoot())
+        {
             NavigateToFolder(m_projectPath);
+        }
 
         if (rootOpen)
         {
             if (HasValidProjectRoot())
             {
                 for (const auto& folder : ChildDirectories(PathFromUtf8(m_projectPath)))
+                {
                     RenderFolderNode(folder);
+                }
             }
             ImGui::TreePop();
         }
 
         if (!HasValidProjectRoot())
+        {
             ImGui::TextDisabled("Open a project to browse assets");
+        }
 
         ImGui::EndChild();
     }
@@ -209,7 +236,9 @@ namespace SparkEditor
     void AssetBrowserPanel::RenderFolderNode(const std::filesystem::path& folderPath)
     {
         if (!IsContainedByProject(folderPath))
+        {
             return;
+        }
 
         const auto children = ChildDirectories(folderPath);
         const bool isCurrentFolder = PathFromUtf8(m_currentFolder) == folderPath;
@@ -218,31 +247,44 @@ namespace SparkEditor
 
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
         if (children.empty())
+        {
             flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        }
         if (isCurrentFolder)
+        {
             flags |= ImGuiTreeNodeFlags_Selected;
+        }
 
         const bool open = ImGui::TreeNodeEx(label.c_str(), flags);
         if (ImGui::IsItemClicked())
+        {
             NavigateToFolder(PathToUtf8(folderPath));
+        }
 
         if (open && !children.empty())
         {
             for (const auto& child : children)
+            {
                 RenderFolderNode(child);
+            }
             ImGui::TreePop();
         }
     }
 
     void AssetBrowserPanel::RefreshAssets()
     {
+        m_preview = {};
         m_assets.clear();
         m_folders.clear();
+        m_assetHealth.clear();
 
         try
         {
             if (!HasValidProjectRoot())
+            {
+                m_selectedAsset.clear();
                 return;
+            }
 
             if (!IsContainedByProject(PathFromUtf8(m_currentFolder)) ||
                 !std::filesystem::is_directory(PathFromUtf8(m_currentFolder)))
@@ -251,11 +293,16 @@ namespace SparkEditor
                 m_selectedAsset.clear();
             }
 
+            std::error_code stampError;
+            m_folderStamp = fs::last_write_time(PathFromUtf8(m_currentFolder), stampError);
             for (const auto& entry : std::filesystem::directory_iterator(PathFromUtf8(m_currentFolder)))
             {
-                if (entry.is_regular_file())
+                if (entry.is_regular_file() && IsContainedByProject(entry.path()))
                 {
-                    m_assets.push_back(PathToUtf8(entry.path()));
+                    const auto asset = PathToUtf8(entry.path());
+                    m_assets.push_back(asset);
+                    m_assetHealth.emplace(
+                        asset, AssetBrowserDetail::InspectAssetHealth(PathFromUtf8(m_projectPath), entry.path()));
                 }
                 else if (!entry.is_symlink() && entry.is_directory() && IsContainedByProject(entry.path()))
                 {
@@ -267,136 +314,193 @@ namespace SparkEditor
             { return PathToUtf8(PathFromUtf8(lhs).filename()) < PathToUtf8(PathFromUtf8(rhs).filename()); };
             std::sort(m_assets.begin(), m_assets.end(), byFilename);
             std::sort(m_folders.begin(), m_folders.end(), byFilename);
+            if (!m_assetHealth.contains(m_selectedAsset))
+            {
+                m_selectedAsset.clear();
+            }
         }
         catch (const std::exception& e)
         {
             SetOperationResult(false, std::string("Unable to read asset folder: ") + e.what());
+            m_selectedAsset.clear();
             SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Error refreshing assets: %s", e.what());
         }
     }
 
     bool AssetBrowserPanel::ImportAsset(const std::string& filePath)
     {
-        if (filePath.empty())
+        if (!CopyAsset(filePath, false))
         {
-            SetOperationResult(false, "Import failed: source path is empty");
             return false;
         }
-        std::filesystem::path sourcePath = PathFromUtf8(filePath);
-
-        if (!HasValidProjectRoot())
-        {
-            SetOperationResult(false, "Open a project before importing assets");
-            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Import failed: no canonical project asset root");
-            return false;
-        }
-
-        std::error_code ec;
-        if (!std::filesystem::exists(sourcePath, ec) || ec)
-        {
-            SetOperationResult(false, "Import failed: source file does not exist");
-            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Import failed: file does not exist: %s", filePath.c_str());
-            return false;
-        }
-
-        if (!std::filesystem::is_regular_file(sourcePath, ec) || ec)
-        {
-            SetOperationResult(false, "Import failed: source is not a regular file");
-            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Import failed: not a regular file: %s", filePath.c_str());
-            return false;
-        }
-
-        // Revalidate the destination every time. The current directory may have
-        // been removed or replaced by a symlink since the last UI frame.
-        std::filesystem::path destDir = PathFromUtf8(m_currentFolder);
-        if (!std::filesystem::is_directory(destDir, ec) || ec || !IsContainedByProject(destDir))
-        {
-            SetOperationResult(false, "Import failed: destination is outside the active project");
-            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Import rejected unsafe destination: %s",
-                            PathToUtf8(destDir).c_str());
-            return false;
-        }
-
-        std::filesystem::path destPath = destDir / sourcePath.filename();
-        if (!IsContainedByProject(destPath))
-        {
-            SetOperationResult(false, "Import failed: destination is outside the active project");
-            return false;
-        }
-
-        // Avoid overwriting: append a numeric suffix if a file with the same name exists
-        if (std::filesystem::exists(destPath))
-        {
-            const std::string stem = PathToUtf8(sourcePath.stem());
-            const std::string ext = PathToUtf8(sourcePath.extension());
-            int counter = 1;
-            do
-            {
-                destPath = destDir / PathFromUtf8(stem + "_" + std::to_string(counter) + ext);
-                ++counter;
-            } while (std::filesystem::exists(destPath));
-        }
-
-        if (!IsContainedByProject(destPath))
-        {
-            SetOperationResult(false, "Import failed: destination is outside the active project");
-            return false;
-        }
-
-        try
-        {
-            std::filesystem::copy_file(sourcePath, destPath, std::filesystem::copy_options::none);
-            if (m_graphics)
-            {
-                // std::filesystem::path::string() uses the active Windows code
-                // page and corrupts non-ASCII cache identities. Convert the
-                // native path explicitly to UTF-8 before crossing the graphics
-                // API boundary.
-                const std::string destinationUtf8 = PathToUtf8(destPath);
-                if (!destinationUtf8.empty())
-                    m_graphics->InvalidateBasicTexture(destinationUtf8);
-
-                std::string extension = PathToUtf8(destPath.extension());
-                std::transform(extension.begin(), extension.end(), extension.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                if (extension == ".json")
-                {
-                    const std::filesystem::path projectRoot = PathFromUtf8(m_projectPath).parent_path();
-                    std::error_code relativeError;
-                    const std::filesystem::path projectRelative =
-                        std::filesystem::relative(destPath, projectRoot, relativeError);
-                    if (!relativeError && !projectRelative.empty())
-                    {
-                        // Missing material JSONs are negatively cached. Clear
-                        // that marker as part of the import transaction so the
-                        // first render after import reparses the new file.
-                        const std::string relativeUtf8 = PathToUtf8(projectRelative);
-                        const std::string projectRootUtf8 = PathToUtf8(projectRoot);
-                        if (!relativeUtf8.empty() && !projectRootUtf8.empty())
-                            m_graphics->InvalidateBasicMaterial(relativeUtf8, projectRootUtf8);
-                    }
-                }
-            }
-            SPARK_LOG_INFO(Spark::LogCategory::Editor, "Imported asset: %s -> %s",
-                           PathToUtf8(sourcePath.filename()).c_str(), PathToUtf8(destPath).c_str());
-        }
-        catch (const std::exception& e)
-        {
-            SetOperationResult(false, std::string("Import failed: ") + e.what());
-            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Import failed: %s", e.what());
-            return false;
-        }
-
-        // Refresh the file list so the newly imported asset appears in the grid
-        SetOperationResult(true, std::string("Imported ") + PathToUtf8(destPath.filename()));
         RefreshAssets();
         return true;
+    }
+
+    bool AssetBrowserPanel::ImportDroppedFiles(const std::vector<std::string>& filePaths)
+    {
+        if (filePaths.empty() || !HasValidProjectRoot())
+        {
+            SetOperationResult(false,
+                               filePaths.empty() ? "No files dropped" : "Open a project before importing assets");
+            return false;
+        }
+
+        const auto destination = PathFromUtf8(m_currentFolder);
+        if (!IsContainedByProject(destination) || !AssetBrowserDetail::CompatibleDropNames(destination, filePaths))
+        {
+            SetOperationResult(false,
+                               "Related files would use conflicting names. Drop the set in an empty asset folder.");
+            return false;
+        }
+        std::size_t copied = 0;
+        std::string previewAsset;
+        bool hasMesh = false;
+        std::string firstError;
+        for (const auto& path : filePaths)
+        {
+            if (CopyAsset(path, true))
+            {
+                ++copied;
+                const auto kind = AssetBrowserDetail::ClassifyAssetKind(PathToUtf8(PathFromUtf8(path).extension()));
+                if ((!hasMesh && kind == AssetBrowserDetail::AssetKind::Mesh) ||
+                    (previewAsset.empty() && kind == AssetBrowserDetail::AssetKind::Texture))
+                {
+                    previewAsset = m_selectedAsset;
+                    hasMesh = kind == AssetBrowserDetail::AssetKind::Mesh;
+                }
+            }
+            else if (firstError.empty())
+            {
+                firstError = PathToUtf8(PathFromUtf8(path).filename()) + " - " + m_lastOperationMessage;
+            }
+        }
+        if (copied != 0)
+        {
+            // Prefer a model over its support files. Refresh once after all dropped dependencies.
+            if (!previewAsset.empty())
+            {
+                m_selectedAsset = std::move(previewAsset);
+            }
+            RefreshAssets();
+        }
+        if (!firstError.empty() || filePaths.size() > 1)
+        {
+            std::string message = "Imported " + std::to_string(copied) + " of " + std::to_string(filePaths.size());
+            if (!firstError.empty())
+            {
+                message += ". " + firstError;
+            }
+            SetOperationResult(copied == filePaths.size(), std::move(message));
+        }
+        return copied == filePaths.size();
+    }
+
+    bool AssetBrowserPanel::CopyAsset(const std::string& filePath, bool dropped)
+    {
+        const auto source = PathFromUtf8(filePath);
+        if (source.empty() || (dropped && !source.is_absolute()))
+        {
+            SetOperationResult(false, "Choose a valid source file path");
+            return false;
+        }
+        if (dropped && !AssetBrowserDetail::CanDropAsset(PathToUtf8(source.extension())))
+        {
+            SetOperationResult(false, "Unsupported file type for drop");
+            return false;
+        }
+
+        const auto folder = PathFromUtf8(m_currentFolder);
+        std::error_code ec;
+        if (!IsContainedByProject(folder) || !fs::is_directory(folder, ec) || ec)
+        {
+            SetOperationResult(false, "Choose a folder inside the active project's Assets directory");
+            return false;
+        }
+        if (!fs::is_regular_file(fs::symlink_status(source, ec)) || ec)
+        {
+            SetOperationResult(false, "Choose a regular file, not a folder or link");
+            return false;
+        }
+        if (dropped && (fs::file_size(source, ec) == 0 || ec))
+        {
+            SetOperationResult(false, "The source is empty or unreadable");
+            return false;
+        }
+
+        const auto target = AssetBrowserDetail::NewAssetPath(folder, source.filename());
+        if (target.empty() || !IsContainedByProject(target))
+        {
+            SetOperationResult(false, "No safe destination name available");
+            return false;
+        }
+        const AssetBrowserDetail::AssetImportDirectory destination(PathFromUtf8(m_projectPath), folder);
+        if (!destination.CopyNew(source, target.filename()))
+        {
+            SetOperationResult(false, "Could not copy the file. Check folder permissions and free space.");
+            return false;
+        }
+        OnAssetCreated(target);
+        SetOperationResult(true, "Imported " + PathToUtf8(target.filename()));
+        return true;
+    }
+
+    bool AssetBrowserPanel::CreateMaterialForAsset(const std::string& filePath)
+    {
+        const auto selected = PathFromUtf8(filePath);
+        const auto root = PathFromUtf8(m_projectPath);
+        const auto folder = PathFromUtf8(m_currentFolder);
+        std::error_code ec;
+        if (selected.parent_path() != folder || !IsContainedByProject(selected) ||
+            !fs::is_regular_file(fs::symlink_status(selected, ec)) || ec)
+        {
+            SetOperationResult(false, "Select an asset from the active folder");
+            return false;
+        }
+
+        // Validate map paths again at commit time. A stale preview must never authorize a write.
+        const auto draft = AssetBrowserDetail::MatchMaterial(root, selected, m_assets);
+        if (!draft.Ready())
+        {
+            SetOperationResult(false, draft.problem);
+            return false;
+        }
+        const auto target = AssetBrowserDetail::NewAssetPath(folder, PathFromUtf8(draft.stem + ".json"));
+        std::istringstream json(draft.Json());
+        const AssetBrowserDetail::AssetImportDirectory destination(root, folder);
+        if (target.empty() || !IsContainedByProject(target) || !destination.WriteNew(json, target.filename()))
+        {
+            SetOperationResult(false, "Could not create a new material in this folder");
+            return false;
+        }
+        OnAssetCreated(target);
+        SetOperationResult(true, "Created " + PathToUtf8(target.filename()) + ". Drag it to the material slot.");
+        RefreshAssets();
+        return true;
+    }
+
+    void AssetBrowserPanel::OnAssetCreated(const std::filesystem::path& path)
+    {
+        m_selectedAsset = PathToUtf8(path);
+        // Imported files may have been negatively cached before this operation.
+        if (m_graphics)
+        {
+            m_graphics->InvalidateBasicTexture(m_selectedAsset);
+            if (AssetBrowserDetail::EqualAssetWord(PathToUtf8(path.extension()), ".json"))
+            {
+                const auto projectRoot = PathFromUtf8(m_projectPath).parent_path();
+                m_graphics->InvalidateBasicMaterial(PathToUtf8(path.lexically_relative(projectRoot)),
+                                                    PathToUtf8(projectRoot));
+            }
+        }
     }
 
     bool AssetBrowserPanel::HasValidProjectRoot() const
     {
         if (m_projectPath.empty())
+        {
             return false;
+        }
         std::error_code ec;
         const std::string canonical = CanonicalDirectoryString(PathFromUtf8(m_projectPath), ec);
         return !canonical.empty() && PathFromUtf8(canonical) == PathFromUtf8(m_projectPath);
@@ -404,7 +508,7 @@ namespace SparkEditor
 
     bool AssetBrowserPanel::IsContainedByProject(const std::filesystem::path& candidate) const
     {
-        return HasValidProjectRoot() && IsContainedPath(PathFromUtf8(m_projectPath), candidate);
+        return HasValidProjectRoot() && AssetBrowserDetail::IsConfinedAssetPath(PathFromUtf8(m_projectPath), candidate);
     }
 
     void AssetBrowserPanel::SetOperationResult(bool succeeded, std::string message)

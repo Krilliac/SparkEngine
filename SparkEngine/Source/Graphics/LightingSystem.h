@@ -466,7 +466,9 @@ class LightingSystem
     void UpdateShadowMaps(const XMMATRIX& viewMatrix, const XMMATRIX& projMatrix);
     void CullLights(const XMMATRIX& viewMatrix, const XMMATRIX& projMatrix);
     void CalculateCSMSplits(float nearPlane, float farPlane, CascadedShadowMap& csm);
-    XMMATRIX CalculateLightMatrix(const Light& light, const XMMATRIX& viewMatrix, float nearPlane, float farPlane);
+    // Render-thread, allocation-free value math; borrows light/view and returns a combined matrix.
+    XMMATRIX CalculateLightMatrix(const Light& light, const XMMATRIX& viewMatrix, float nearPlane, float farPlane,
+                                  uint32_t shadowResolution);
 
     // IBL generation
     HRESULT GenerateIrradianceMap(ID3D11ShaderResourceView* environmentMap);

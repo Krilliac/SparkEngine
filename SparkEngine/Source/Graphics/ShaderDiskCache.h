@@ -64,10 +64,13 @@ namespace Spark::Graphics
         /// @brief Number of entries currently on disk.
         size_t GetEntryCount() const;
 
-        /// @brief Total size of cached data on disk (bytes).
+        /// @brief Cached bytecode bytes on disk, excluding per-entry headers.
         size_t GetDiskUsage() const;
 
-        bool IsInitialized() const { return m_initialized; }
+        bool IsInitialized() const { return m_initialized.load(std::memory_order_acquire); }
+
+        /// Pure, thread-safe cache key computation over length-delimited input fields.
+        static uint64_t HashSourceForDisk(const ShaderSource& source, ShaderTarget target);
 
         /**
          * @brief Attach an optional daemon client for cross-process cache sharing.
@@ -90,14 +93,14 @@ namespace Spark::Graphics
         uint64_t GetDaemonMisses() const { return m_daemonMisses.load(std::memory_order_relaxed); }
 
       private:
+        size_t GetEntryCountLocked() const;
         std::filesystem::path GetBlobPath(uint64_t hash, ShaderTarget target, ShaderStage stage) const;
-        static uint64_t HashSourceForDisk(const ShaderSource& source, ShaderTarget target);
         static std::string TargetName(ShaderTarget target);
         static std::string StageName(ShaderStage stage);
 
         std::filesystem::path m_cacheDir;
         mutable std::mutex m_mutex;
-        bool m_initialized = false;
+        std::atomic<bool> m_initialized{false};
 
         Spark::Daemon::ShaderServiceClient* m_daemonClient = nullptr;
         mutable std::atomic<uint64_t> m_daemonHits{0};

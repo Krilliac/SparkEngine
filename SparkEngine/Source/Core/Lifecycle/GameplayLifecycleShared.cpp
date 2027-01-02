@@ -167,6 +167,8 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -208,7 +210,9 @@ namespace Spark::Core::Lifecycle
             // whether the file sink this call opened is still installed (a sink
             // count would accept a lone stderr sink) and reinstall otherwise.
             if (logger.IsInitialized() && logger.GetInstalledLogFilePath() == runtime.engineLogPath)
+            {
                 return runtime.engineLogPath;
+            }
             runtime.logSinksInstalled = false;
             runtime.engineLogPath.clear();
         }
@@ -219,7 +223,9 @@ namespace Spark::Core::Lifecycle
         // caller (Initialize is idempotent, whichever call runs first picks the
         // mode, and the lifecycle uses synchronous logging).
         if (!logger.IsInitialized())
+        {
             logger.Initialize(/*enableAsync=*/false);
+        }
 
         // Logger::InstallDefaultSinks replaces every sink and opens a fresh
         // timestamped file, so it must run exactly once per process: a second
@@ -265,17 +271,25 @@ namespace Spark::Core::Lifecycle
         std::filesystem::path dataDir;
         const std::filesystem::path exeDir = Spark::RuntimePackage::GetExecutableDirectory();
         if (!exeDir.empty() && std::filesystem::exists(exeDir / "Data", ec))
+        {
             dataDir = exeDir / "Data";
+        }
         else
+        {
             dataDir = std::filesystem::current_path(ec) / "Data";
+        }
         if (!std::filesystem::exists(dataDir, ec))
+        {
             return;
+        }
 
         std::vector<std::filesystem::path> archives;
         for (const auto& entry : std::filesystem::directory_iterator(dataDir, ec))
         {
             if (entry.is_regular_file() && entry.path().extension() == ".spk")
+            {
                 archives.push_back(entry.path());
+            }
         }
 
         std::sort(archives.begin(), archives.end());
@@ -450,7 +464,9 @@ namespace Spark::Core::Lifecycle
                     if (auto* ctx = EngineContext::Get())
                     {
                         if (auto* gfx = ctx->GetGraphics())
+                        {
                             gfx->Console_ForceGarbageCollection();
+                        }
                     }
                     SPARK_LOG_WARN(Spark::LogCategory::Graphics, "Memory pressure: forced graphics garbage collection");
                 }
@@ -504,6 +520,86 @@ namespace Spark::Core::Lifecycle
         SPARK_DEBUG_HOOK_SYSTEM(SystemPostInit, "NetworkingLifecycle", 0.0);
     }
 
+    // Game-thread only. The source pool can recycle a voice between any two manager callbacks.
+    Spark::Audio::MusicManager::BackendCallbacks MakeMusicBackend(AudioEngine& audio)
+    {
+        struct Playback
+        {
+            AudioSource* source = nullptr;
+            uint32_t generation = 0;
+        };
+        auto playback = std::make_shared<Playback>();
+        auto stop = [&audio, playback](float)
+        {
+            if (audio.IsSourceLive(playback->source, playback->generation))
+            {
+                audio.StopSound(playback->source);
+            }
+            *playback = {};
+        };
+
+        Spark::Audio::MusicManager::BackendCallbacks callbacks;
+        callbacks.stop = stop;
+        callbacks.play = [&audio, playback, stop](const Spark::Audio::MusicTrack& track, float)
+        {
+            // AudioEngine offers immediate start/stop. Never fade the shared bus to transition a single track.
+            stop(0.0f);
+            if (!audio.IsAvailable())
+            {
+                return;
+            }
+            const std::string key = track.filepath.empty() ? track.name : "music:" + track.filepath;
+            if (!audio.GetSound(key))
+            {
+                if (track.filepath.empty())
+                {
+                    return;
+                }
+                try
+                {
+                    const std::filesystem::path path(std::u8string(track.filepath.begin(), track.filepath.end()));
+                    std::error_code error;
+                    if (!std::filesystem::is_regular_file(path, error) || FAILED(audio.LoadSound(key, path.wstring())))
+                    {
+                        return;
+                    }
+                }
+                catch (const std::system_error&)
+                {
+                    return;
+                }
+            }
+            if (auto* source = audio.PlaySound(key, 1.0f, 1.0f, track.loop, AudioCategory::Music))
+            {
+                *playback = {source, source->Generation};
+            }
+        };
+        callbacks.pause = [&audio, playback](bool paused)
+        {
+            if (audio.IsSourceLive(playback->source, playback->generation) && playback->source->Voice)
+            {
+                if (paused)
+                {
+                    playback->source->Voice->Stop();
+                }
+                else
+                {
+                    playback->source->Voice->Start();
+                }
+            }
+        };
+        callbacks.volume = [&audio](float volume)
+        {
+            // MusicManager publishes every tick, even when the bus did not change.
+            volume = std::clamp(volume, 0.0f, 1.0f);
+            if (audio.GetMusicVolume() != volume)
+            {
+                audio.SetMusicVolume(volume);
+            }
+        };
+        return callbacks;
+    }
+
     static void InitCoreGameplaySystems(EngineContext* ctx)
     {
         SPARK_DEBUG_HOOK_SYSTEM(SystemPreInit, "CoreGameplaySystems", 0.0);
@@ -534,6 +630,7 @@ namespace Spark::Core::Lifecycle
         if (auto* audio = ctx->GetAudio())
         {
             audio->SetMixer(&mixer);
+            Spark::Audio::MusicManager::GetInstance().SetBackendCallbacks(MakeMusicBackend(*audio));
         }
 
         // WeaponSystem is engine-owned (EngineRuntime) so GetWeapons() hands modules
@@ -672,9 +769,93 @@ namespace Spark::Core::Lifecycle
 
         // Runtime prefab registry — data-driven entity templates with
         // component descriptors, spawning, and binary (de)serialization.
-        // Touch the singleton so later RegisterPrefab calls find it in a
-        // constructed state.
-        (void)Spark::ECS::PrefabRegistry::GetInstance();
+        // Bind the live ECS World spawner so PrefabRegistry::SpawnEntity
+        // instantiates real EnTT entities with authored components when a
+        // World is active on EngineContext.
+        Spark::ECS::PrefabRegistry::GetInstance().SetSpawnHandler(
+            [](std::string_view prefabName,
+               const std::vector<Spark::ECS::PrefabComponentData>& components) -> std::optional<uint32_t>
+            {
+                auto* activeCtx = EngineContext::Get();
+                ::World* activeWorld = activeCtx ? activeCtx->GetWorld() : nullptr;
+                if (!activeWorld)
+                {
+                    return std::nullopt;
+                }
+
+                const auto parseFloat = [](const std::unordered_map<std::string, std::string>& props, const char* key,
+                                           float fallback) -> float
+                {
+                    auto it = props.find(key);
+                    if (it == props.end() || it->second.empty())
+                    {
+                        return fallback;
+                    }
+                    char* endPtr = nullptr;
+                    const float val = std::strtof(it->second.c_str(), &endPtr);
+                    return (endPtr != it->second.c_str() && std::isfinite(val)) ? val : fallback;
+                };
+
+                const EntityID entity = activeWorld->CreateEntity(std::string(prefabName));
+                for (const auto& comp : components)
+                {
+                    if (comp.typeName == "Transform")
+                    {
+                        auto& tf = activeWorld->GetRegistry().get_or_emplace<Transform>(entity);
+                        tf.position.x = parseFloat(comp.properties, "posX", tf.position.x);
+                        tf.position.y = parseFloat(comp.properties, "posY", tf.position.y);
+                        tf.position.z = parseFloat(comp.properties, "posZ", tf.position.z);
+                        tf.rotation.x = parseFloat(comp.properties, "rotX", tf.rotation.x);
+                        tf.rotation.y = parseFloat(comp.properties, "rotY", tf.rotation.y);
+                        tf.rotation.z = parseFloat(comp.properties, "rotZ", tf.rotation.z);
+                        tf.scale.x = parseFloat(comp.properties, "scaleX", tf.scale.x);
+                        tf.scale.y = parseFloat(comp.properties, "scaleY", tf.scale.y);
+                        tf.scale.z = parseFloat(comp.properties, "scaleZ", tf.scale.z);
+                    }
+                    else if (comp.typeName == "MeshRenderer")
+                    {
+                        auto& mr = activeWorld->GetRegistry().get_or_emplace<MeshRenderer>(entity);
+                        if (auto it = comp.properties.find("mesh"); it != comp.properties.end())
+                        {
+                            mr.meshPath = it->second;
+                        }
+                        if (auto it = comp.properties.find("material"); it != comp.properties.end())
+                        {
+                            mr.materialPath = it->second;
+                        }
+                    }
+                    else if (comp.typeName == "Health" || comp.typeName == "HealthComponent")
+                    {
+                        auto& hc = activeWorld->GetRegistry().get_or_emplace<HealthComponent>(entity);
+                        hc.maxHealth = std::max(1.0f, parseFloat(comp.properties, "maxHealth", hc.maxHealth));
+                        hc.health = std::clamp(parseFloat(comp.properties, "health", hc.maxHealth), 0.0f, hc.maxHealth);
+                        hc.isDead = (hc.health <= 0.0f);
+                    }
+                    else if (comp.typeName == "Audio" || comp.typeName == "AudioSource" ||
+                             comp.typeName == "AudioSourceComponent")
+                    {
+                        auto& ac = activeWorld->GetRegistry().get_or_emplace<AudioSourceComponent>(entity);
+                        if (auto it = comp.properties.find("clip"); it != comp.properties.end())
+                        {
+                            ac.soundName = it->second;
+                        }
+                        if (auto it = comp.properties.find("soundName"); it != comp.properties.end())
+                        {
+                            ac.soundName = it->second;
+                        }
+                        ac.volume = std::clamp(parseFloat(comp.properties, "volume", ac.volume), 0.0f, 1.0f);
+                    }
+                    else if (comp.typeName == "Tag" || comp.typeName == "TagComponent")
+                    {
+                        auto& tc = activeWorld->GetRegistry().get_or_emplace<TagComponent>(entity);
+                        if (auto it = comp.properties.find("tag"); it != comp.properties.end() && !it->second.empty())
+                        {
+                            tc.AddTag(it->second);
+                        }
+                    }
+                }
+                return static_cast<uint32_t>(entity);
+            });
 
         // Extension point registry for genre-specific quest / dialogue
         // behavior. Game modules (RPG, MMO, etc.) register concrete
@@ -828,6 +1009,7 @@ namespace Spark::Core::Lifecycle
             return;
         }
         ctx->SetScriptEngine(nullptr);
+        AngelScriptEngine::BindWorld(nullptr);
         scriptEngine->Shutdown();
     }
 
@@ -1030,9 +1212,13 @@ namespace Spark::Core::Lifecycle
                                       const XMFLOAT3& position)
     {
         if (tracked.shape != volume.shape)
+        {
             return false;
+        }
         if (tracked.center.x != position.x || tracked.center.y != position.y || tracked.center.z != position.z)
+        {
             return false;
+        }
         if (volume.shape == TriggerVolumeComponent::Shape::AABB)
         {
             return tracked.halfExtents.x == volume.halfExtents.x && tracked.halfExtents.y == volume.halfExtents.y &&
@@ -1047,7 +1233,9 @@ namespace Spark::Core::Lifecycle
     {
         auto& triggers = Spark::World::ProximityTriggerSystem::GetInstance();
         for (const auto& [entity, tracked] : BridgedTriggerVolumes())
+        {
             triggers.RemoveTrigger(tracked.triggerID);
+        }
         BridgedTriggerVolumes().clear();
     }
 
@@ -1069,7 +1257,9 @@ namespace Spark::Core::Lifecycle
                           const TriggerVolumeComponent* volume =
                               reg.valid(entity) ? reg.try_get<TriggerVolumeComponent>(entity) : nullptr;
                           if (volume && volume->runtimeTriggerID == tracked.second.triggerID)
+                          {
                               return false;
+                          }
                           triggers.RemoveTrigger(tracked.second.triggerID);
                           return true;
                       });
@@ -1108,11 +1298,15 @@ namespace Spark::Core::Lifecycle
                 auto onEnter = [bus, volumeEntity, oneShot, onEnterEvent](uint32_t triggerID, uint32_t entityID)
                 {
                     if (bus)
+                    {
                         bus->Publish(Spark::TriggerEnterEvent{entityID, volumeEntity});
+                    }
                     // The authored script event: without this the inspector field
                     // is a knob the editor advertises and nothing reads.
                     if (!onEnterEvent.empty())
+                    {
                         Spark::Gameplay::EventResponseSystem::GetInstance().FireCustomEvent(onEnterEvent, entityID);
+                    }
                     if (oneShot)
                     {
                         Spark::World::ProximityTriggerSystem::GetInstance().EnableTrigger(triggerID, false);
@@ -1127,9 +1321,13 @@ namespace Spark::Core::Lifecycle
                 auto onExit = [bus, volumeEntity, onExitEvent](uint32_t /*triggerID*/, uint32_t entityID)
                 {
                     if (bus)
+                    {
                         bus->Publish(Spark::TriggerExitEvent{entityID, volumeEntity});
+                    }
                     if (!onExitEvent.empty())
+                    {
                         Spark::Gameplay::EventResponseSystem::GetInstance().FireCustomEvent(onExitEvent, entityID);
+                    }
                 };
                 const uint32_t triggerID = (volume.shape == TriggerVolumeComponent::Shape::AABB)
                                                ? triggers.CreateAABBTrigger(transform.position, volume.halfExtents,
@@ -1146,7 +1344,9 @@ namespace Spark::Core::Lifecycle
                 record.radius = volume.radius;
                 record.enabled = volume.enabled;
                 if (!volume.enabled)
+                {
                     triggers.EnableTrigger(triggerID, false);
+                }
                 bridged.emplace(volumeEntity, record);
             }
             else if (tracked->second.oneShotFired)
@@ -1164,7 +1364,9 @@ namespace Spark::Core::Lifecycle
         }
 
         if (triggers.GetTotalTriggerCount() == 0)
+        {
             return;
+        }
 
         // Every positioned entity that is not itself a trigger volume is a candidate.
         // The buffer is reused across frames: this scan runs on the main thread
@@ -1176,7 +1378,9 @@ namespace Spark::Core::Lifecycle
         for (auto entity : view)
         {
             if (reg.any_of<TriggerVolumeComponent>(entity))
+            {
                 continue;
+            }
             positions.push_back({static_cast<uint32_t>(entity), view.get<Transform>(entity).position});
         }
         triggers.Update(positions);
@@ -1186,11 +1390,12 @@ namespace Spark::Core::Lifecycle
     // Replay capture: the engine-side RecordFrame producer
     // ------------------------------------------------------------------------
 
-    static void CaptureReplayFrame(::World& world, float dt)
+    void CaptureReplayFrame(::World& world, Spark::ReplaySystem& replay, float dt)
     {
-        auto& replay = Spark::ReplaySystem::GetInstance();
         if (!replay.IsRecording())
+        {
             return;
+        }
 
         // Reused scratch: this scan walks every Transform entity on the main thread
         // for every recorded frame.
@@ -1211,10 +1416,18 @@ namespace Spark::Core::Lifecycle
                                                                 XMConvertToRadians(transform.rotation.z));
             XMStoreFloat4(&state.rotation, q);
             if (const auto* rb = reg.try_get<RigidBodyComponent>(entity))
+            {
                 state.velocity = rb->linearVelocity;
-            if (const auto* health = reg.try_get<HealthComponent>(entity))
-                state.health = health->health;
-            state.flags = Spark::ReplayFlags::Alive;
+            }
+            const auto* hc = reg.try_get<HealthComponent>(entity);
+            if (hc)
+            {
+                state.health = hc->health;
+            }
+            if (!hc || (!hc->isDead && hc->health > 0.0f))
+            {
+                state.flags |= Spark::ReplayFlags::Alive;
+            }
             states.push_back(state);
         }
         // ReplaySystem owns the capture clock (StartRecording resets it) and
@@ -1249,7 +1462,16 @@ namespace Spark::Core::Lifecycle
             SPARK_DEBUG_HOOK_SYSTEM(SystemPostUpdate, "AIIntegrated", 0.0);
         });
 
-        SPARK_GUARDED_UPDATE("Coroutine", "Core", { Spark::CoroutineScheduler::GetInstance().Update(dt); });
+        SPARK_GUARDED_UPDATE("Coroutine", "Core", {
+            if (auto* scheduler = ctx ? ctx->GetCoroutineScheduler() : nullptr)
+            {
+                scheduler->Update(dt);
+            }
+            else
+            {
+                Spark::CoroutineScheduler::GetInstance().Update(dt);
+            }
+        });
 
         SPARK_GUARDED_UPDATE("MusicManager", "Core", { Spark::Audio::MusicManager::GetInstance().Update(dt); });
 
@@ -1278,7 +1500,8 @@ namespace Spark::Core::Lifecycle
 
         SPARK_GUARDED_UPDATE("ProximityTriggers", "Core", { UpdateProximityTriggers(ctx, *world); });
 
-        SPARK_GUARDED_UPDATE("ReplayCapture", "Core", { CaptureReplayFrame(*world, dt); });
+        SPARK_GUARDED_UPDATE("ReplayCapture", "Core",
+                             { CaptureReplayFrame(*world, Spark::ReplaySystem::GetInstance(), dt); });
 
         SPARK_GUARDED_UPDATE("Destruction", "Core", {
             SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "Destruction", 0.0);
@@ -1401,7 +1624,9 @@ namespace Spark::Core::Lifecycle
     {
         auto* ctx = EngineContext::Get();
         if (!ctx)
+        {
             return;
+        }
 
         ++g_frameCounter;
 #if SPARK_DEBUG_HOOKS_ENABLED
@@ -1437,13 +1662,17 @@ namespace Spark::Core::Lifecycle
                              { Spark::Gameplay::EventResponseSystem::GetInstance().Update(dt); });
         SPARK_GUARDED_UPDATE("InGameConsole", "Core", { Spark::InGameConsole::GetInstance().Update(dt); });
         if (auto* telemetry = ctx->GetTelemetryService())
+        {
             SPARK_GUARDED_UPDATE("Telemetry", "Core", { telemetry->Update(dt); });
+        }
 
         UpdateNonECSSystems(ctx, dt);
 
         auto* world = ctx->GetWorld();
         if (!world)
+        {
             return;
+        }
 
         UpdateECSDependentSystems(ctx, world, dt);
 
@@ -1528,12 +1757,17 @@ namespace Spark::Core::Lifecycle
         if (ctx)
         {
             if (auto* vr = ctx->GetVR())
+            {
                 vr->Shutdown();
+            }
         }
 
         // Drop the ECS phase systems first: they hold non-owning pointers to
         // physics/audio/graphics, which the platform layer tears down next.
         GetPhaseSystemManagerImpl() = Spark::ECS::PhaseSystemManager{};
+
+        Spark::Audio::MusicManager::GetInstance().Stop(0.0f);
+        Spark::Audio::MusicManager::GetInstance().SetBackendCallbacks({});
 
         // Unregister the engine-lifetime services published at init BEFORE the
         // singletons behind them are torn down: between the Shutdown* calls and
@@ -1543,7 +1777,9 @@ namespace Spark::Core::Lifecycle
         if (ctx)
         {
             if (auto* audio = ctx->GetAudio())
+            {
                 audio->SetMixer(nullptr);
+            }
             ctx->SetConditions(nullptr);
             ctx->SetAbilities(nullptr);
             ctx->SetInstances(nullptr);
@@ -1637,7 +1873,9 @@ namespace Spark::Core::Lifecycle
         {
             auto& telemetry = Spark::TelemetrySystem::GetInstance();
             if (telemetry.IsInitialized())
+            {
                 telemetry.Shutdown();
+            }
         }
         // Phase EE Theme 3D additions (released first — they hold no
         // GPU handles so the order relative to render-loop teardown
@@ -1647,6 +1885,7 @@ namespace Spark::Core::Lifecycle
         Spark::AssetMigrationRegistry::GetInstance().Shutdown();
         Spark::Gameplay::EventResponseSystem::GetInstance().Shutdown();
         Spark::Scripting::ScriptHookManager::GetInstance().Clear();
+        Spark::ECS::PrefabRegistry::GetInstance().SetSpawnHandler({});
         Spark::Gameplay::GameplayExtensionRegistry::GetInstance().Clear();
         Spark::AI::NavMeshLinkSystem::GetInstance().Shutdown();
 

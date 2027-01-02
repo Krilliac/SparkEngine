@@ -108,10 +108,15 @@ namespace
         std::string narrow = "unchanged";
         failures += Check(SparkInstaller::ProcessArgFromUtf8("ascii", narrow) && narrow == "ascii",
                           "ProcessArgFromUtf8 changed an ASCII path");
-#ifdef _WIN32
         narrow = "unchanged";
         failures += Check(!SparkInstaller::ProcessArgFromUtf8("Zo\xEB", narrow) && narrow == "unchanged",
                           "ProcessArgFromUtf8 accepted ill-formed UTF-8");
+        failures += Check(!SparkInstaller::ProcessArgFromUtf8(std::string("a\0b", 3), narrow) && narrow == "unchanged",
+                          "ProcessArgFromUtf8 accepted an embedded NUL");
+#ifdef _WIN32
+        const std::wstring invalidWide(1, static_cast<wchar_t>(0xD800));
+        failures += Check(SparkInstaller::Utf8FromWide(invalidWide).empty(),
+                          "Utf8FromWide silently replaced an unpaired surrogate");
 #endif
         return failures;
     }
@@ -511,6 +516,81 @@ namespace
         return failures;
     }
 
+    int RunMalformedUtf8StateRejectedTest()
+    {
+        auto document = StateDocument("1", "");
+        document.replace(document.find("Working"), 7, "bad\xC0\xAF");
+        int failures = ExpectDocument("malformed UTF-8 state", document, false);
+        document = StateDocument("1", "");
+        document.replace(document.find("/opt/spark"), 10, "bad\xC0\xAF");
+        failures += ExpectDocument("malformed UTF-8 recorded destination", document, false);
+        const auto root = MakeTestRoot();
+        std::error_code error;
+        std::filesystem::create_directories(root, error);
+        failures += Check(!error, "could not create malformed UTF-8 test root");
+        if (error)
+        {
+            return failures;
+        }
+        auto state = StateWithCommit("baseline");
+        failures += Check(state.Save(root.string()), "could not save baseline state");
+        state.ref = "bad\xC0\xAF";
+        failures += Check(!state.Save(root.string()), "malformed UTF-8 state was written");
+        const auto destinationWithNul = root.string() + std::string("\0ignored", 8);
+        failures += Check(!StateWithCommit("replacement").Save(destinationWithNul),
+                          "destination with embedded NUL was accepted");
+        SparkInstaller::InstallState loaded;
+        failures += Check(SparkInstaller::InstallState::Load(root.string(), loaded) && loaded.commit == "baseline",
+                          "rejected malformed state replaced the baseline");
+        std::filesystem::remove_all(root, error);
+        return failures;
+    }
+
+    int RunMarkerLinksCannotModifyExternalFilesTest()
+    {
+        const auto root = MakeTestRoot();
+        std::error_code error;
+        std::filesystem::create_directories(root, error);
+        int failures = Check(!error, "could not create marker-link test root");
+        if (error)
+        {
+            return failures;
+        }
+        const auto external = root / "external-data";
+        failures += Check(WriteMarkerText(external, "preserve me"), "could not create external data fixture");
+        const auto temporary = root / (SparkInstaller::InstallState::FileName() + ".tmp");
+        std::filesystem::create_symlink(external, temporary, error);
+        if (error)
+        {
+            std::cout << "SKIP: marker symlink cases (" << error.message() << ")\n";
+            std::filesystem::remove_all(root, error);
+            return failures;
+        }
+        failures += Check(!StateWithCommit("replacement").Save(root.string()), "save followed a staging-file symlink");
+        std::filesystem::remove(temporary, error);
+        const auto pending = root / SparkInstaller::InstallState::PendingFileName();
+        std::filesystem::create_symlink(external, pending, error);
+        failures += Check(!error, "could not create pending marker symlink");
+        failures += Check(!SparkInstaller::InstallState::WritePendingMarker(root.string(), "Working", "replacement"),
+                          "pending marker write followed a symlink");
+        std::ifstream data(external, std::ios::binary);
+        std::string contents;
+        std::getline(data, contents);
+        failures += Check(contents == "preserve me", "marker write modified the symlink target");
+        data.close();
+        std::filesystem::remove(pending, error);
+        failures += Check(StateWithCommit("baseline").Save(root.string()), "could not create valid marker fixture");
+        const auto marker = root / SparkInstaller::InstallState::FileName();
+        const auto linkedMarker = root / "linked-state";
+        std::filesystem::rename(marker, linkedMarker, error);
+        std::filesystem::create_symlink(linkedMarker, marker, error);
+        failures += Check(!error, "could not link the state marker fixture");
+        SparkInstaller::InstallState loaded;
+        failures += Check(!SparkInstaller::InstallState::Load(root.string(), loaded), "state load followed a symlink");
+        std::filesystem::remove_all(root, error);
+        return failures;
+    }
+
     // The pending marker moved under InstallState so its bounded, strict reader is
     // tested directly: a write reads back unchanged, and oversize, duplicate,
     // unknown or incomplete markers fail closed without touching the outputs.
@@ -559,6 +639,7 @@ namespace
         failures += expectRejected("duplicate commit", "ref=stable-v1\ncommit=aaaa\ncommit=bbbb\n");
         failures += expectRejected("unknown line", "ref=stable-v1\ncommit=aaaa\nextra=1\n");
         failures += expectRejected("missing commit", "ref=stable-v1\n");
+        failures += expectRejected("truncated commit", "ref=stable-v1\ncommit=abcd");
         failures += expectRejected("embedded NUL", std::string("ref=stable-v1\ncommit=aa") + '\0' + "aa\n");
 
         std::filesystem::remove_all(root, error);
@@ -578,6 +659,8 @@ int main()
         RunSchemaOverflowRejectedTest(),
         RunStateSizeAndEncodingBoundTest(),
         RunDuplicateKeyRejectedTest(),
+        RunMalformedUtf8StateRejectedTest(),
+        RunMarkerLinksCannotModifyExternalFilesTest(),
         RunPendingMarkerRoundTripAndBoundTest(),
         RunUtf8DestinationTest(),
         RunPathUtf8HelperTest(),

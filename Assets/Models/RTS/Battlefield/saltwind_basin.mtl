@@ -1,0 +1,113 @@
+# Saltwind Basin | SparkGameRTS | tools/art/author_saltwind_basin.py
+newmtl juniper
+Kd 0.1174 0.2258 0.225
+d 1
+illum 1
+newmtl reed
+Kd 0.1574 0.2852 0.27
+d 1
+illum 1
+newmtl pine
+Kd 0.1889 0.3209 0.2797
+d 1
+illum 1
+newmtl willow
+Kd 0.2433 0.3654 0.2861
+d 1
+illum 1
+newmtl lichen
+Kd 0.2834 0.3981 0.2732
+d 1
+illum 1
+newmtl sage
+Kd 0.3235 0.4219 0.2861
+d 1
+illum 1
+newmtl grass
+Kd 0.3693 0.4456 0.27
+d 1
+illum 1
+newmtl straw
+Kd 0.4351 0.4724 0.2925
+d 1
+illum 1
+newmtl loess
+Kd 0.5067 0.4545 0.3118
+d 1
+illum 1
+newmtl alkali
+Kd 0.5152 0.4843 0.3375
+d 1
+illum 1
+newmtl chalk
+Kd 0.5582 0.5288 0.4018
+d 1
+illum 1
+newmtl caliche
+Kd 0.624 0.6179 0.4693
+d 1
+illum 1
+newmtl mud
+Kd 0.4208 0.3714 0.2764
+d 1
+illum 1
+newmtl sand
+Kd 0.561 0.4902 0.3664
+d 1
+illum 1
+newmtl clay
+Kd 0.4866 0.3981 0.2925
+d 1
+illum 1
+newmtl rut
+Kd 0.3464 0.2971 0.2186
+d 1
+illum 1
+newmtl shale
+Kd 0.2004 0.2555 0.2829
+d 1
+illum 1
+newmtl slate
+Kd 0.2891 0.3417 0.3697
+d 1
+illum 1
+newmtl flint
+Kd 0.4093 0.4545 0.4372
+d 1
+illum 1
+newmtl pitch
+Kd 0.1088 0.1515 0.1768
+d 1
+illum 1
+newmtl rim
+Kd 0.1488 0.2139 0.2411
+d 1
+illum 1
+newmtl dock
+Kd 0.2118 0.2704 0.2957
+d 1
+illum 1
+newmtl hatch
+Kd 0.2519 0.309 0.3375
+d 1
+illum 1
+newmtl rail
+Kd 0.3406 0.41 0.4211
+d 1
+illum 1
+newmtl salt
+Kd 0.604 0.615 0.5529
+d 1
+illum 1
+newmtl amber
+Kd 0.6555 0.508 0.2572
+d 1
+illum 1
+newmtl signal
+Kd 0.332 0.612 0.6236
+d 1
+illum 1
+newmtl rust
+Kd 0.5439 0.3119 0.2636
+d 1
+illum 1

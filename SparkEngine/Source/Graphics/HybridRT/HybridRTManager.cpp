@@ -45,9 +45,11 @@ namespace Spark::Graphics
 
     bool HybridRTManager::Initialize(RHI::IRHIDevice* device, uint32_t width, uint32_t height)
     {
-        if (!device)
+        if (!device || width == 0 || height == 0)
+        {
             return false;
-
+        }
+        Shutdown();
         m_device = device;
         m_width = width;
         m_height = height;
@@ -65,10 +67,10 @@ namespace Spark::Graphics
             return true;
         }
 
-        // Create intermediate RT output textures (half-res by default for Medium quality)
+        // The compositor uses full-resolution integer loads for all inputs.
         auto qualityParams = GetQualityParams(m_quality);
-        uint32_t rtWidth = static_cast<uint32_t>(static_cast<float>(width) * qualityParams.resolutionScale);
-        uint32_t rtHeight = static_cast<uint32_t>(static_cast<float>(height) * qualityParams.resolutionScale);
+        uint32_t rtWidth = width;
+        uint32_t rtHeight = height;
         rtWidth = std::max(rtWidth, 1u);
         rtHeight = std::max(rtHeight, 1u);
 
@@ -118,6 +120,12 @@ namespace Spark::Graphics
             }
         }
 
+        if (!m_rtReflections || !m_rtGI || !m_rtShadows || !m_compositor ||
+            (!m_sdfScene && m_activeBackend != RHI::RayTracingBackend::HardwareDXR))
+        {
+            Shutdown();
+            return false;
+        }
         m_pendingPrimitives.reserve(SDFSceneManager::kMaxPrimitives);
 
 #ifdef SPARK_METAL_SUPPORT
@@ -145,11 +153,17 @@ namespace Spark::Graphics
     {
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "HybridRTManager shutting down");
         if (m_sdfScene)
+        {
             m_sdfScene->Shutdown();
+        }
         if (m_compositor)
+        {
             m_compositor->Shutdown();
+        }
         if (m_probes)
+        {
             m_probes->Shutdown();
+        }
 
         m_sdfScene.reset();
         m_compositor.reset();
@@ -157,7 +171,9 @@ namespace Spark::Graphics
 
 #ifdef SPARK_METAL_SUPPORT
         if (m_metalRT)
+        {
             m_metalRT->Shutdown();
+        }
         m_metalRT.reset();
         m_metalRTMeshes.clear();
         m_metalRTTLASDirty = false;
@@ -166,21 +182,44 @@ namespace Spark::Graphics
         m_rtReflections.reset();
         m_rtGI.reset();
         m_rtShadows.reset();
+        m_compositeOutput.reset();
         m_device = nullptr;
         m_initialized = false;
+        std::vector<SDFPrimitive>().swap(m_pendingPrimitives);
+        m_frameIndex = 0;
+        m_width = 0;
+        m_height = 0;
+        m_activeBackend = RHI::RayTracingBackend::Disabled;
     }
 
     void HybridRTManager::Resize(uint32_t width, uint32_t height)
     {
         if (!m_initialized || (width == m_width && height == m_height))
+        {
             return;
+        }
 
         m_width = width;
         m_height = height;
 
-        auto qualityParams = GetQualityParams(m_quality);
-        uint32_t rtW = std::max(1u, static_cast<uint32_t>(static_cast<float>(width) * qualityParams.resolutionScale));
-        uint32_t rtH = std::max(1u, static_cast<uint32_t>(static_cast<float>(height) * qualityParams.resolutionScale));
+        if (width == 0 || height == 0)
+        {
+            m_rtReflections.reset();
+            m_rtGI.reset();
+            m_rtShadows.reset();
+            m_compositeOutput.reset();
+            if (m_sdfScene)
+            {
+                m_sdfScene->Resize(0, 0);
+            }
+            if (m_compositor)
+            {
+                m_compositor->Resize(0, 0);
+            }
+            return;
+        }
+        uint32_t rtW = std::max(1u, width);
+        uint32_t rtH = std::max(1u, height);
 
         // Recreate RT textures at new resolution
         if (m_device)
@@ -202,14 +241,18 @@ namespace Spark::Graphics
         }
 
         if (m_sdfScene)
+        {
             m_sdfScene->Resize(rtW, rtH);
+        }
         if (m_compositor)
+        {
             m_compositor->Resize(width, height);
+        }
     }
 
     void HybridRTManager::SubmitSDFPrimitive(const SDFPrimitive& primitive)
     {
-        if (m_pendingPrimitives.size() < SDFSceneManager::kMaxPrimitives)
+        if (m_pendingPrimitives.size() < SDFSceneManager::kMaxPrimitives && IsValidSDFPrimitive(primitive))
         {
             m_pendingPrimitives.push_back(primitive);
         }
@@ -222,7 +265,7 @@ namespace Spark::Graphics
 
     void HybridRTManager::FlushScene()
     {
-        if (m_sdfScene && !m_pendingPrimitives.empty())
+        if (m_sdfScene)
         {
             m_sdfScene->UpdateScene(m_pendingPrimitives);
         }
@@ -232,7 +275,9 @@ namespace Spark::Graphics
     {
 #ifdef SPARK_METAL_SUPPORT
         if (!m_metalRT || !m_metalRT->IsAvailable())
+        {
             return;
+        }
 
         Spark::RHI::Metal::BLASGeometry geom{};
         geom.name = mesh.name;
@@ -268,7 +313,9 @@ namespace Spark::Graphics
     {
         const auto& data = asset.GetMeshData();
         if (data.vertices.empty() || data.indices.size() < 3)
+        {
             return;
+        }
 
         // Flatten row-major 3x4 from an XMMATRIX's first 3 rows. `XMStoreFloat4x4`
         // stores row-major so `m[row][col]` lays out exactly the way the Metal
@@ -286,7 +333,9 @@ namespace Spark::Graphics
         for (int row = 0; row < 3; ++row)
         {
             for (int col = 0; col < 4; ++col)
+            {
                 desc.transform[row * 4 + col] = m.m[row][col];
+            }
         }
         desc.isOpaque = true;
         desc.allowDynamicUpdate = allowDynamicUpdate;
@@ -300,7 +349,9 @@ namespace Spark::Graphics
         if (m_metalRT)
         {
             for (auto& m : m_metalRTMeshes)
+            {
                 m_metalRT->DestroyBLAS(m.blasIndex);
+            }
             // Rebuild an empty TLAS so the compute passes see no instances.
             m_metalRT->BuildTLAS({});
             // Drop materials along with the geometry so the kernels
@@ -316,21 +367,21 @@ namespace Spark::Graphics
     void HybridRTManager::SetMetalMaterials(const std::vector<RHI::Metal::MaterialParams>& materials)
     {
         if (m_metalRT)
+        {
             m_metalRT->SetMaterials(materials);
+        }
     }
 #endif
 
     void HybridRTManager::SetQuality(RHI::RayTracingQuality quality)
     {
         if (quality == m_quality)
+        {
             return;
+        }
         m_quality = quality;
 
-        // Resize intermediate textures for new quality level
-        if (m_initialized)
-        {
-            Resize(m_width, m_height);
-        }
+        // Trace distance and step count change on the next frame. Output dimensions stay fixed.
     }
 
     void HybridRTManager::SetBackendOverride(RHI::RayTracingBackend backend)
@@ -346,7 +397,9 @@ namespace Spark::Graphics
     RHI::RayTracingBackend HybridRTManager::DetectBestBackend() const
     {
         if (!m_device)
+        {
             return RHI::RayTracingBackend::Disabled;
+        }
 
         const auto& caps = m_device->GetCapabilities();
 
@@ -354,14 +407,20 @@ namespace Spark::Graphics
         if (caps.rayTracing.supportsHardwareRT)
         {
             if (caps.backend == RHI::GraphicsBackend::D3D12)
+            {
                 return RHI::RayTracingBackend::HardwareDXR;
+            }
             if (caps.backend == RHI::GraphicsBackend::Vulkan)
+            {
                 return RHI::RayTracingBackend::HardwareVKRT;
+            }
         }
 
         // Software fallback via compute — requires CS 5.0
         if (caps.computeShaderSupport)
+        {
             return RHI::RayTracingBackend::Software_SDFGI;
+        }
 
         return RHI::RayTracingBackend::Disabled;
     }
@@ -374,28 +433,40 @@ namespace Spark::Graphics
         ss << "Quality: " << RayTracingQualityToString(m_quality) << "\n";
 
         if (m_overrideBackend != RHI::RayTracingBackend::Disabled)
+        {
             ss << "Override: " << RayTracingBackendToString(m_overrideBackend) << "\n";
+        }
 
         auto qp = GetQualityParams(m_quality);
-        ss << "Resolution scale: " << qp.resolutionScale << "x\n";
+        ss << "Resolution scale: 1x (full-resolution compositor inputs)\n";
         ss << "Max steps: " << qp.maxSteps << "\n";
         ss << "Max bounces: " << qp.maxBounces << "\n";
         ss << "Max distance: " << qp.maxDistance << "\n";
         ss << "Probes: " << (m_probes ? "active" : "disabled") << "\n";
 
         if (m_sdfScene)
+        {
             ss << "SDF primitives: " << m_sdfScene->GetPrimitiveCount() << " / " << m_sdfScene->GetMaxPrimitives()
                << "\n";
+        }
 
         ss << "Enabled effects: ";
         if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::Reflections))
+        {
             ss << "Reflections ";
+        }
         if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::GlobalIllumination))
+        {
             ss << "GI ";
+        }
         if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::Shadows))
+        {
             ss << "Shadows ";
+        }
         if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::AmbientOcclusion))
+        {
             ss << "AO ";
+        }
         ss << "\n";
 
 #ifdef SPARK_METAL_SUPPORT

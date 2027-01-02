@@ -80,21 +80,32 @@ namespace SparkEditor::Utils
     bool BrowseForFolder(std::string& outPath, const char* title)
     {
 #ifdef _WIN32
-        BROWSEINFOA bi = {};
-        bi.lpszTitle = title;
+        const auto wideTitle = std::filesystem::u8path(title ? title : "Select Folder").wstring();
+        BROWSEINFOW bi = {};
+        bi.lpszTitle = wideTitle.c_str();
         bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
 
-        LPITEMIDLIST pidl = SHBrowseForFolderA(&bi);
+        LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
         if (pidl)
         {
-            char path[MAX_PATH];
-            if (SHGetPathFromIDListA(pidl, path))
+            wchar_t path[MAX_PATH]{};
+            const bool valid = SHGetPathFromIDListW(pidl, path) != FALSE;
+            CoTaskMemFree(pidl);
+            if (valid)
             {
-                outPath = path;
-                CoTaskMemFree(pidl);
+                // Reject malformed UTF-16 instead of silently substituting a different folder name.
+                const int bytes =
+                    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1, nullptr, 0, nullptr, nullptr);
+                if (bytes <= 1)
+                    return false;
+                std::string utf8(static_cast<size_t>(bytes), '\0');
+                if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1, utf8.data(), bytes, nullptr,
+                                        nullptr) != bytes)
+                    return false;
+                utf8.pop_back();
+                outPath.swap(utf8);
                 return true;
             }
-            CoTaskMemFree(pidl);
         }
         return false;
 #else

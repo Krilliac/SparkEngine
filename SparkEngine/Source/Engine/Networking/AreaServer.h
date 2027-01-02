@@ -40,6 +40,7 @@
 #include <functional>
 #include <mutex>
 #include <queue>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -193,6 +194,20 @@ namespace Spark::Net
         using CrossAreaHandler = std::function<void(AreaID sourceArea, const NetworkMessage&)>;
         void RegisterCrossAreaHandler(MessageType type, CrossAreaHandler handler);
 
+        /// Transport ingress for an authenticated, already admitted client. Thread-safe, no allocation.
+        /// Call for every inbound message, including heartbeat packets. Unknown clients are rejected.
+        bool ReceiveClientMessage(const NetworkMessage& msg);
+        [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> GetLastHeartbeatTime(ClientID id) const;
+
+        /// Bind an owned callback invoked on the tick thread with the destination area and message.
+        /// Calls run without the queue mutex, so reentrant sends are safe. Detach before destroying its captures.
+        void SetCrossAreaSender(CrossAreaHandler sender);
+
+        /// Atomically consume queued remote deliveries when the coordinator owns transport pumping.
+        /// Returns owned messages. Thread-safe and allocates up to kMaxCrossAreaQueue entries.
+        std::vector<std::pair<AreaID, NetworkMessage>> DrainCrossAreaMessages();
+        static constexpr size_t kMaxCrossAreaQueue = 4096;
+
         // -- Queries --
 
         /// Register a client as present in this area
@@ -219,6 +234,7 @@ namespace Spark::Net
       private:
         void TickLoop();
         void ProcessClientMessages(float deltaTime);
+        void ProcessCrossAreaMessages();
         void UpdateSimulation(float deltaTime);
         void CheckEntityBoundaries();
 
@@ -247,6 +263,7 @@ namespace Spark::Net
 
         // Cross-area messaging
         std::unordered_map<uint16_t, CrossAreaHandler> m_crossAreaHandlers;
+        CrossAreaHandler m_crossAreaSender;
         std::queue<std::pair<AreaID, NetworkMessage>> m_crossAreaMessageQueue;
         mutable std::mutex m_crossAreaMutex;
 
@@ -257,7 +274,7 @@ namespace Spark::Net
         struct ClientRecord
         {
             ClientID clientId = INVALID_CLIENT;
-            float lastHeartbeatTime = 0.0f;
+            std::chrono::steady_clock::time_point lastHeartbeatTime;
         };
         std::unordered_map<ClientID, ClientRecord> m_connectedClients;
         mutable std::mutex m_clientMutex;

@@ -121,6 +121,8 @@ void GraphicsEngine::ApplyQualityPreset(QualityPreset preset)
     switch (preset)
     {
     case QualityPreset::Low:
+        m_settings.anisotropyLevel = 1;
+        m_settings.shadows = false;
         m_settings.maxTextureSize = 512;
         m_settings.shadowMapSize = 512;
         m_settings.msaaSamples = 1;
@@ -129,6 +131,8 @@ void GraphicsEngine::ApplyQualityPreset(QualityPreset preset)
         m_settings.taa = false;
         break;
     case QualityPreset::Medium:
+        m_settings.anisotropyLevel = 4;
+        m_settings.shadows = true;
         m_settings.maxTextureSize = 1024;
         m_settings.shadowMapSize = 1024;
         m_settings.msaaSamples = 2;
@@ -137,6 +141,8 @@ void GraphicsEngine::ApplyQualityPreset(QualityPreset preset)
         m_settings.taa = false;
         break;
     case QualityPreset::High:
+        m_settings.anisotropyLevel = 8;
+        m_settings.shadows = true;
         m_settings.maxTextureSize = 2048;
         m_settings.shadowMapSize = 2048;
         m_settings.msaaSamples = 4;
@@ -145,6 +151,8 @@ void GraphicsEngine::ApplyQualityPreset(QualityPreset preset)
         m_settings.taa = false;
         break;
     case QualityPreset::Ultra:
+        m_settings.anisotropyLevel = 16;
+        m_settings.shadows = true;
         m_settings.maxTextureSize = 4096;
         m_settings.shadowMapSize = 4096;
         m_settings.msaaSamples = 8;
@@ -187,27 +195,38 @@ void GraphicsEngine::SetQualityPreset(QualityPreset preset)
     switch (preset)
     {
     case QualityPreset::Low:
+        m_settings.anisotropyLevel = 1;
+        m_settings.shadows = false;
         m_settings.maxTextureSize = 512;
         m_settings.shadowMapSize = 512;
         m_settings.msaaSamples = 1;
         m_settings.bloom = false;
         m_settings.ssao = false;
+        m_settings.taa = false;
         break;
     case QualityPreset::Medium:
+        m_settings.anisotropyLevel = 4;
+        m_settings.shadows = true;
         m_settings.maxTextureSize = 1024;
         m_settings.shadowMapSize = 1024;
         m_settings.msaaSamples = 2;
         m_settings.bloom = true;
         m_settings.ssao = false;
+        m_settings.taa = false;
         break;
     case QualityPreset::High:
+        m_settings.anisotropyLevel = 8;
+        m_settings.shadows = true;
         m_settings.maxTextureSize = 2048;
         m_settings.shadowMapSize = 2048;
         m_settings.msaaSamples = 4;
         m_settings.bloom = true;
         m_settings.ssao = true;
+        m_settings.taa = false;
         break;
     case QualityPreset::Ultra:
+        m_settings.anisotropyLevel = 16;
+        m_settings.shadows = true;
         m_settings.maxTextureSize = 4096;
         m_settings.shadowMapSize = 4096;
         m_settings.msaaSamples = 8;

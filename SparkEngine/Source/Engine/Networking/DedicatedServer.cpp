@@ -10,6 +10,7 @@
 
 #include "DedicatedServer.h"
 #include "NetworkBindPolicy.h"
+#include "UDPTransport.h"
 #include "../Security/MemoryIntegrity.h"
 
 #ifdef ENABLE_NETWORKING
@@ -25,10 +26,13 @@
 #include "../../Utils/Validate.h"
 
 #include <algorithm>
+#include <climits>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <utility>
 
@@ -58,7 +62,9 @@ namespace Spark::Net
         : m_lanSocketFactory(std::move(lanSocketFactory)), m_networkRuntime(&networkRuntime)
     {
         if (!m_lanSocketFactory)
+        {
             m_lanSocketFactory = []() { return ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); };
+        }
     }
 
     DedicatedServer::~DedicatedServer()
@@ -77,16 +83,30 @@ namespace Spark::Net
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
         if (m_running.load(std::memory_order_acquire))
+        {
             return false;
+        }
 
         m_config = config;
 
         {
             std::lock_guard<std::mutex> lock(m_stateMutex);
             m_stats = ServerStats{};
+            m_currentRound = 1;
+            m_matchInProgress = false;
+            m_matchTimeRemaining = 0.0f;
+            m_stateSyncTimer = 0.0f;
+            m_hasLastTickStart = false;
         }
-        m_currentRound = 1;
-        m_matchInProgress = false;
+
+        if (!std::isfinite(m_config.tickRate) || m_config.tickRate < 1.0f)
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Network,
+                            "Refusing dedicated-server startup: tickRate %.3f must be finite and >= 1.0 Hz",
+                            m_config.tickRate);
+            Log("ERROR: Refusing dedicated-server startup: invalid tickRate");
+            return false;
+        }
 
         if (!m_config.endpointPolicy.IsValid())
         {
@@ -125,18 +145,20 @@ namespace Spark::Net
         RegisterNetworkHandlers();
 
         // Set initial map
-        if (!m_config.mapRotation.empty())
-        {
-            m_currentMapIndex = 0;
-            m_currentMap = m_config.mapRotation[0];
-        }
-        else
-        {
-            m_currentMap = "default";
-        }
         {
             std::lock_guard<std::mutex> lock(m_stateMutex);
+            if (!m_config.mapRotation.empty())
+            {
+                m_currentMapIndex = 0;
+                m_currentMap = m_config.mapRotation[0];
+            }
+            else
+            {
+                m_currentMapIndex = 0;
+                m_currentMap = "default";
+            }
             m_stats.currentMap = m_currentMap;
+            m_stats.currentMapIndex = m_currentMapIndex;
         }
 
         m_startTime = std::chrono::steady_clock::now();
@@ -152,7 +174,9 @@ namespace Spark::Net
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
         if (!InitializeOnly(config))
+        {
             return false;
+        }
 
         // Start LAN broadcast if enabled
         if (m_config.enableLanBroadcast)
@@ -167,7 +191,9 @@ namespace Spark::Net
         m_tickThread = std::thread(&DedicatedServer::TickLoop, this);
 
         if (m_callbacks.onServerStarted)
+        {
             m_callbacks.onServerStarted();
+        }
 
         SPARK_LOG_INFO(Spark::LogCategory::Network, "Server started — tick rate: %d Hz, LAN broadcast: %s",
                        static_cast<int>(m_config.tickRate), m_config.enableLanBroadcast ? "ON" : "OFF");
@@ -179,7 +205,9 @@ namespace Spark::Net
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
         if (!m_running.load(std::memory_order_acquire))
+        {
             return;
+        }
 
         const ServerStats stoppingStats = GetStats();
         SPARK_LOG_INFO(Spark::LogCategory::Network, "Server shutting down (uptime: %.0fs, total connections: %u)",
@@ -192,7 +220,9 @@ namespace Spark::Net
 
         // Join tick thread
         if (m_tickThread.joinable())
+        {
             m_tickThread.join();
+        }
 
         // Stop LAN broadcast
         StopLanBroadcast();
@@ -211,14 +241,18 @@ namespace Spark::Net
 
         // Join LAN broadcast thread
         if (m_lanBroadcastThread.joinable())
+        {
             m_lanBroadcastThread.join();
+        }
 
         ClearNetworkHandlers();
         m_networkRuntime->StopServer();
         m_networkRuntime->Shutdown();
 
         if (m_callbacks.onServerStopped)
+        {
             m_callbacks.onServerStopped();
+        }
 
         const ServerStats stoppedStats = GetStats();
         Log("Server stopped. Uptime: " + std::to_string(static_cast<int>(stoppedStats.uptimeSeconds)) + "s");
@@ -226,8 +260,10 @@ namespace Spark::Net
 
     void DedicatedServer::Tick(float deltaTime)
     {
-        if (!m_running.load(std::memory_order_acquire))
+        if (!m_running.load(std::memory_order_acquire) || !std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
             return;
+        }
 
         auto tickStart = std::chrono::steady_clock::now();
 
@@ -244,14 +280,45 @@ namespace Spark::Net
         // Update stats under the same mutex used by LAN broadcast snapshots.
         {
             std::lock_guard<std::mutex> lock(m_stateMutex);
+            float periodSec = 0.0f;
+            if (m_hasLastTickStart)
+            {
+                const float wallPeriodSec = std::chrono::duration<float>(tickStart - m_lastTickStart).count();
+                // Measure full tick-to-tick frame period (including sleep), while still honoring
+                // explicit synthetic deltaTime when Tick() is driven in a tight external loop.
+                periodSec = (deltaTime > 0.0f && std::isfinite(deltaTime)) ? (std::max)(wallPeriodSec, deltaTime)
+                                                                           : wallPeriodSec;
+            }
+            else if (deltaTime > 0.0f && std::isfinite(deltaTime))
+            {
+                periodSec = deltaTime;
+            }
+            m_lastTickStart = tickStart;
+            m_hasLastTickStart = true;
+
             m_stats.totalTicksProcessed++;
             m_stats.uptimeSeconds = std::chrono::duration<float>(now - m_startTime).count();
             if (tickMs > m_stats.peakTickMs)
+            {
                 m_stats.peakTickMs = tickMs;
+            }
 
             const float alpha = 0.05f;
             m_stats.averageTickMs = m_stats.averageTickMs * (1.0f - alpha) + tickMs * alpha;
-            m_stats.currentTickRate = (tickMs > 0.0f) ? (1000.0f / tickMs) : m_config.tickRate;
+            if (periodSec > 0.0f && std::isfinite(periodSec))
+            {
+                constexpr double maxRate = (std::numeric_limits<float>::max)();
+                const float instantRate = static_cast<float>((std::min)(1.0 / periodSec, maxRate));
+                const float rateAlpha = 0.2f;
+                m_stats.currentTickRate =
+                    (m_stats.totalTicksProcessed <= 1)
+                        ? instantRate
+                        : (m_stats.currentTickRate * (1.0f - rateAlpha) + instantRate * rateAlpha);
+            }
+            else
+            {
+                m_stats.currentTickRate = m_config.tickRate;
+            }
             m_stats.totalBytesIn = netStats.bytesReceived;
             m_stats.totalBytesOut = netStats.bytesSent;
             m_stats.currentPlayers = playerCount;
@@ -270,11 +337,14 @@ namespace Spark::Net
     {
         const auto tickInterval = std::chrono::duration<double>(1.0 / m_config.tickRate);
         auto previousTime = std::chrono::steady_clock::now();
+        bool firstTick = true;
 
         while (m_running.load(std::memory_order_acquire))
         {
             auto currentTime = std::chrono::steady_clock::now();
-            float deltaTime = std::chrono::duration<float>(currentTime - previousTime).count();
+            const float deltaTime = firstTick ? static_cast<float>(tickInterval.count())
+                                              : std::chrono::duration<float>(currentTime - previousTime).count();
+            firstTick = false;
             previousTime = currentTime;
 
             Tick(deltaTime);
@@ -306,14 +376,17 @@ namespace Spark::Net
             MessageType::Connect,
             [this](const NetworkMessage& msg)
             {
+                const auto clients = m_networkRuntime->GetClients();
+                const auto clientIt = clients.find(msg.senderID);
+                const std::string peerAddress = (clientIt != clients.end()) ? clientIt->second.address : std::string();
+                const std::string peerName = (clientIt != clients.end()) ? clientIt->second.name : std::string();
+
+                if (IsBanned(msg.senderID, peerAddress, peerName))
                 {
-                    std::lock_guard<std::mutex> lock(m_banMutex);
-                    if (Spark::ContainerUtils::Contains(m_bannedClients, msg.senderID))
-                    {
-                        SPARK_LOG_WARN(Spark::LogCategory::Network, "Rejected banned client %u", msg.senderID);
-                        m_networkRuntime->KickClient(msg.senderID, "You are banned from this server");
-                        return;
-                    }
+                    SPARK_LOG_WARN(Spark::LogCategory::Network, "Rejected banned client %u (addr='%s')", msg.senderID,
+                                   peerAddress.c_str());
+                    m_networkRuntime->KickClient(msg.senderID, "You are banned from this server");
+                    return;
                 }
 
                 SPARK_LOG_INFO(Spark::LogCategory::Network, "Client %u connected", msg.senderID);
@@ -323,15 +396,15 @@ namespace Spark::Net
                     std::lock_guard<std::mutex> lock(m_stateMutex);
                     m_stats.totalConnectionsServed++;
                     if (playerCount > m_stats.peakPlayers)
+                    {
                         m_stats.peakPlayers = playerCount;
+                    }
                     m_stats.currentPlayers = playerCount;
                 }
 
                 if (m_callbacks.onClientConnected)
                 {
-                    const auto& clients = m_networkRuntime->GetClients();
-                    auto it = clients.find(msg.senderID);
-                    std::string name = (it != clients.end()) ? it->second.name : "Unknown";
+                    const std::string name = (clientIt != clients.end()) ? clientIt->second.name : "Unknown";
                     m_callbacks.onClientConnected(msg.senderID, name);
                 }
 
@@ -355,35 +428,43 @@ namespace Spark::Net
                                               Log("Client " + std::to_string(msg.senderID) + " disconnected");
                                           });
 
-        m_networkRuntime->RegisterHandler(MessageType::ChatMessage,
-                                          [this](const NetworkMessage& msg)
-                                          {
-                                              if (msg.payload.empty())
-                                                  return;
+        m_networkRuntime->RegisterHandler(
+            MessageType::ChatMessage,
+            [this](const NetworkMessage& msg)
+            {
+                if (msg.payload.empty())
+                {
+                    return;
+                }
+                if (m_callbacks.onAuthorizeChat && !m_callbacks.onAuthorizeChat(msg.senderID))
+                {
+                    return;
+                }
 
-                                              NetBuffer buf;
-                                              buf.WriteBytes(msg.payload.data(), msg.payload.size());
-                                              std::string chatText = buf.ReadString();
+                NetBuffer buf;
+                buf.WriteBytes(msg.payload.data(), msg.payload.size());
+                std::string chatText = buf.ReadString();
 
-                                              // Chat is never an administration transport. In particular, a
-                                              // leading slash must never reach privileged commands. ExecuteRcon is
-                                              // a trusted in-process API only: remote administration is
-                                              // permanently unavailable in stable-v1 (OD-05).
-                                              NetworkMessage broadcast;
-                                              broadcast.type = MessageType::ChatMessage;
-                                              broadcast.channel = ChannelType::Reliable;
-                                              broadcast.payload = msg.payload;
-                                              m_networkRuntime->SendToAllExcept(msg.senderID, broadcast);
+                // Chat is never an administration transport. In particular, a
+                // leading slash must never reach privileged commands. ExecuteRcon is
+                // a trusted in-process API only: remote administration is
+                // permanently unavailable in stable-v1 (OD-05).
+                NetworkMessage broadcast;
+                broadcast.type = MessageType::ChatMessage;
+                broadcast.channel = ChannelType::Reliable;
+                broadcast.payload = msg.payload;
+                m_networkRuntime->SendToAllExcept(msg.senderID, broadcast);
 
-                                              if (m_callbacks.onChatMessage)
-                                                  m_callbacks.onChatMessage(chatText);
-                                              // The server log also carries the administration audit trail.
-                                              // Remote text is escaped into one bounded field so a client
-                                              // cannot end its record and forge an audit line.
-                                              Log("Chat: client=" + std::to_string(msg.senderID) +
-                                                  " bytes=" + std::to_string(chatText.size()) + " text=\"" +
-                                                  EscapeRemoteTextForLog(chatText) + "\"");
-                                          });
+                if (m_callbacks.onChatMessage)
+                {
+                    m_callbacks.onChatMessage(chatText);
+                }
+                // The server log also carries the administration audit trail.
+                // Remote text is escaped into one bounded field so a client
+                // cannot end its record and forge an audit line.
+                Log("Chat: client=" + std::to_string(msg.senderID) + " bytes=" + std::to_string(chatText.size()) +
+                    " text=\"" + EscapeRemoteTextForLog(chatText) + "\"");
+            });
     }
 
     void DedicatedServer::ClearNetworkHandlers()
@@ -397,13 +478,18 @@ namespace Spark::Net
 
     void DedicatedServer::StartMatch()
     {
-        m_matchInProgress = true;
-        m_matchTimeRemaining = m_config.timeLimitMinutes * 60.0f;
-        m_currentRound = 1;
+        std::string currentMap;
+        float matchTimeRemaining = 0.0f;
         {
             std::lock_guard<std::mutex> lock(m_stateMutex);
+            m_matchInProgress = true;
+            m_matchTimeRemaining = m_config.timeLimitMinutes * 60.0f;
+            m_currentRound = 1;
+            m_stateSyncTimer = 0.0f;
             m_stats.matchTimeRemaining = m_matchTimeRemaining;
             m_stats.currentRound = m_currentRound;
+            currentMap = m_currentMap;
+            matchTimeRemaining = m_matchTimeRemaining;
         }
 
         // Broadcast match start to all clients
@@ -411,54 +497,64 @@ namespace Spark::Net
         msg.type = MessageType::MatchStart;
         msg.channel = ChannelType::Reliable;
         NetBuffer buf;
-        buf.WriteString(m_currentMap);
+        buf.WriteString(currentMap);
         buf.WriteUint8(static_cast<uint8_t>(m_config.gameMode));
-        buf.WriteFloat(m_matchTimeRemaining);
+        buf.WriteFloat(matchTimeRemaining);
         buf.WriteUint32(static_cast<uint32_t>(m_config.scoreLimit));
         msg.payload = buf.GetData();
         m_networkRuntime->SendToAll(msg);
 
         SPARK_LOG_INFO(Spark::LogCategory::Network, "Match started on map '%s' (mode: %d, time limit: %.0fs)",
-                       m_currentMap.c_str(), static_cast<int>(m_config.gameMode), m_matchTimeRemaining);
-        Log("Match started on map '" + m_currentMap + "'");
+                       currentMap.c_str(), static_cast<int>(m_config.gameMode), matchTimeRemaining);
+        Log("Match started on map '" + currentMap + "'");
     }
 
     void DedicatedServer::EndMatch()
     {
-        if (!m_matchInProgress)
-            return;
-
-        m_matchInProgress = false;
+        std::string currentMap;
+        int endedRound = 1;
+        bool advanceRound = false;
+        {
+            std::lock_guard<std::mutex> lock(m_stateMutex);
+            if (!m_matchInProgress)
+            {
+                return;
+            }
+            m_matchInProgress = false;
+            currentMap = m_currentMap;
+            endedRound = m_currentRound;
+            advanceRound = (m_currentRound < m_config.roundCount);
+            if (advanceRound)
+            {
+                m_currentRound++;
+                m_stats.currentRound = m_currentRound;
+            }
+        }
 
         // Broadcast match end
         NetworkMessage msg;
         msg.type = MessageType::MatchEnd;
         msg.channel = ChannelType::Reliable;
         NetBuffer buf;
-        buf.WriteString(m_currentMap);
-        buf.WriteUint32(static_cast<uint32_t>(m_currentRound));
+        buf.WriteString(currentMap);
+        buf.WriteUint32(static_cast<uint32_t>(endedRound));
         msg.payload = buf.GetData();
         m_networkRuntime->SendToAll(msg);
 
-        Log("Match ended on map '" + m_currentMap + "'");
+        Log("Match ended on map '" + currentMap + "'");
 
         // Advance round or map
-        if (m_currentRound < m_config.roundCount)
+        if (advanceRound)
         {
-            m_currentRound++;
-            {
-                std::lock_guard<std::mutex> lock(m_stateMutex);
-                m_stats.currentRound = m_currentRound;
-            }
             StartMatch();
         }
         else
         {
             // Rotate to next map
             RotateToNextMap();
-            m_currentRound = 1;
             {
                 std::lock_guard<std::mutex> lock(m_stateMutex);
+                m_currentRound = 1;
                 m_stats.currentRound = m_currentRound;
             }
             StartMatch();
@@ -467,35 +563,54 @@ namespace Spark::Net
 
     void DedicatedServer::UpdateMatchState(float deltaTime)
     {
-        if (!m_matchInProgress)
-            return;
+        bool matchExpired = false;
+        bool shouldSync = false;
+        float matchTimeRemaining = 0.0f;
+        int currentRound = 1;
+        uint32_t currentPlayers = 0;
 
-        m_matchTimeRemaining -= deltaTime;
         {
             std::lock_guard<std::mutex> lock(m_stateMutex);
+            if (!m_matchInProgress)
+            {
+                return;
+            }
+
+            m_matchTimeRemaining -= deltaTime;
+            if (m_matchTimeRemaining <= 0.0f)
+            {
+                m_matchTimeRemaining = 0.0f;
+                matchExpired = true;
+            }
             m_stats.matchTimeRemaining = m_matchTimeRemaining;
+
+            m_stateSyncTimer += deltaTime;
+            if (m_stateSyncTimer >= 5.0f)
+            {
+                m_stateSyncTimer = 0.0f;
+                shouldSync = true;
+                matchTimeRemaining = m_matchTimeRemaining;
+                currentRound = m_currentRound;
+                currentPlayers = m_stats.currentPlayers;
+            }
         }
 
-        if (m_matchTimeRemaining <= 0.0f)
+        if (matchExpired)
         {
-            m_matchTimeRemaining = 0.0f;
             EndMatch();
+            return;
         }
 
         // Periodically sync game state to clients
-        static float syncTimer = 0.0f;
-        syncTimer += deltaTime;
-        if (syncTimer >= 5.0f)
+        if (shouldSync)
         {
-            syncTimer = 0.0f;
             NetworkMessage msg;
             msg.type = MessageType::GameStateSync;
             msg.channel = ChannelType::Unreliable;
             NetBuffer buf;
-            buf.WriteFloat(m_matchTimeRemaining);
-            buf.WriteUint32(static_cast<uint32_t>(m_currentRound));
-            const ServerStats stats = GetStats();
-            buf.WriteUint32(stats.currentPlayers);
+            buf.WriteFloat(matchTimeRemaining);
+            buf.WriteUint32(static_cast<uint32_t>(currentRound));
+            buf.WriteUint32(currentPlayers);
             msg.payload = buf.GetData();
             m_networkRuntime->SendToAll(msg);
         }
@@ -508,8 +623,10 @@ namespace Spark::Net
     void DedicatedServer::ChangeMap(const std::string& mapName)
     {
         SPARK_VALIDATE_NOT_EMPTY(Spark::LogCategory::Network, mapName);
-        if (m_matchInProgress)
+        if (IsMatchInProgress())
+        {
             EndMatch();
+        }
 
         {
             std::lock_guard<std::mutex> lock(m_stateMutex);
@@ -522,13 +639,16 @@ namespace Spark::Net
                 if (m_config.mapRotation[i] == mapName)
                 {
                     m_currentMapIndex = static_cast<int>(i);
+                    m_stats.currentMapIndex = m_currentMapIndex;
                     break;
                 }
             }
         }
 
         if (m_callbacks.onMapChanged)
+        {
             m_callbacks.onMapChanged(mapName);
+        }
 
         SPARK_LOG_INFO(Spark::LogCategory::Network, "Map changed to '%s'", mapName.c_str());
         Log("Map changed to '" + mapName + "'");
@@ -541,7 +661,9 @@ namespace Spark::Net
         {
             std::lock_guard<std::mutex> lock(m_stateMutex);
             if (m_config.mapRotation.empty())
+            {
                 return;
+            }
 
             if (m_config.randomizeMapOrder)
             {
@@ -561,7 +683,9 @@ namespace Spark::Net
         }
 
         if (m_callbacks.onMapChanged)
+        {
             m_callbacks.onMapChanged(nextMap);
+        }
 
         Log("Map rotated to '" + nextMap + "'");
     }
@@ -584,12 +708,95 @@ namespace Spark::Net
 
     void DedicatedServer::BanPlayer(ClientID id, const std::string& reason)
     {
+        std::string peerAddress;
+        std::string peerIdentity;
+        {
+            const auto clients = m_networkRuntime->GetClients();
+            const auto it = clients.find(id);
+            if (it != clients.end())
+            {
+                peerAddress = it->second.address;
+                peerIdentity = it->second.name;
+            }
+        }
         {
             std::lock_guard<std::mutex> lock(m_banMutex);
-            m_bannedClients.push_back(id);
+            if (!Spark::ContainerUtils::Contains(m_bannedClients, id))
+            {
+                m_bannedClients.push_back(id);
+            }
+            if (!peerAddress.empty())
+            {
+                m_bannedAddresses.insert(peerAddress);
+            }
+            if (!peerIdentity.empty())
+            {
+                m_bannedIdentities.insert(peerIdentity);
+            }
         }
         KickPlayer(id, "Banned: " + reason);
         Log("Banned client " + std::to_string(id) + ": " + reason);
+    }
+
+    void DedicatedServer::BanAddress(const std::string& address, const std::string& reason)
+    {
+        if (address.empty())
+        {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_banMutex);
+            m_bannedAddresses.insert(address);
+        }
+        // Kick any currently connected clients matching this IP address.
+        const auto clients = m_networkRuntime->GetClients();
+        for (const auto& [id, info] : clients)
+        {
+            if (info.address == address)
+            {
+                KickPlayer(id, "Banned: " + reason);
+            }
+        }
+        Log("Banned address " + address + ": " + reason);
+    }
+
+    void DedicatedServer::BanIdentity(const std::string& identity, const std::string& reason)
+    {
+        if (identity.empty())
+        {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_banMutex);
+            m_bannedIdentities.insert(identity);
+        }
+        const auto clients = m_networkRuntime->GetClients();
+        for (const auto& [id, info] : clients)
+        {
+            if (info.name == identity)
+            {
+                KickPlayer(id, "Banned: " + reason);
+            }
+        }
+        Log("Banned identity " + EscapeRemoteTextForLog(identity) + ": " + reason);
+    }
+
+    bool DedicatedServer::IsBanned(ClientID id, const std::string& address, const std::string& identity) const
+    {
+        std::lock_guard<std::mutex> lock(m_banMutex);
+        if (id != INVALID_CLIENT && Spark::ContainerUtils::Contains(m_bannedClients, id))
+        {
+            return true;
+        }
+        if (!address.empty() && m_bannedAddresses.contains(address))
+        {
+            return true;
+        }
+        if (!identity.empty() && m_bannedIdentities.contains(identity))
+        {
+            return true;
+        }
+        return false;
     }
 
     std::vector<ClientInfo> DedicatedServer::GetConnectedClients() const
@@ -675,7 +882,9 @@ namespace Spark::Net
             // callback cannot erase the record of a dispatched command.
             Log("RCON: command=" + auditName + " disposition=dispatched");
             if (m_callbacks.onRconCommand)
+            {
                 m_callbacks.onRconCommand(commandLine, response);
+            }
             return response;
         }
 
@@ -707,7 +916,9 @@ namespace Spark::Net
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.empty())
+                                {
                                     return std::string("Usage: kick <clientID> [reason]");
+                                }
                                 try
                                 {
                                     ClientID id = static_cast<ClientID>(std::stoul(args[0]));
@@ -725,7 +936,9 @@ namespace Spark::Net
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.empty())
+                                {
                                     return std::string("Usage: ban <clientID> [reason]");
+                                }
                                 try
                                 {
                                     ClientID id = static_cast<ClientID>(std::stoul(args[0]));
@@ -743,7 +956,9 @@ namespace Spark::Net
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.empty())
-                                    return std::format("Current map: {}", m_currentMap);
+                                {
+                                    return std::format("Current map: {}", GetCurrentMap());
+                                }
                                 ChangeMap(args[0]);
                                 return std::format("Changing map to {}", args[0]);
                             });
@@ -752,12 +967,16 @@ namespace Spark::Net
                             [this](const std::vector<std::string>& args)
                             {
                                 if (args.empty())
+                                {
                                     return std::string("Usage: say <message>");
+                                }
                                 std::string text;
                                 for (size_t i = 0; i < args.size(); ++i)
                                 {
                                     if (i > 0)
+                                    {
                                         text += " ";
+                                    }
                                     text += args[i];
                                 }
                                 NetworkMessage msg;
@@ -795,7 +1014,7 @@ namespace Spark::Net
                             {
                                 RotateToNextMap();
                                 StartMatch();
-                                return std::format("Rotated to map: {}", m_currentMap);
+                                return std::format("Rotated to map: {}", GetCurrentMap());
                             });
 
         // Shutdown is intentionally not a command handler. ExecuteRcon may run
@@ -847,14 +1066,20 @@ namespace Spark::Net
         // The captured ServerConfig is the sole authority for advertisement.
         // A direct method call must not widen a disabled server policy.
         if (!m_config.enableLanBroadcast || !m_config.endpointPolicy.IsValid())
+        {
             return;
+        }
         if (m_lanBroadcastActive.load(std::memory_order_acquire))
+        {
             return;
+        }
 
         // A worker that failed during socket setup has exited but remains
         // joinable until reclaimed. Join it before replacing the thread object.
         if (m_lanBroadcastThread.joinable())
+        {
             m_lanBroadcastThread.join();
+        }
 
         m_lanBroadcastActive.store(true, std::memory_order_release);
 
@@ -872,7 +1097,9 @@ namespace Spark::Net
                     // Create a UDP socket for broadcasting.
                     const SOCKET broadcastSocket = m_lanSocketFactory();
                     if (broadcastSocket == INVALID_SOCKET)
+                    {
                         return;
+                    }
 
                     sockaddr_in localAddress{};
                     localAddress.sin_family = AF_INET;
@@ -965,7 +1192,9 @@ namespace Spark::Net
         std::lock_guard<std::mutex> lifecycleLock(m_lanBroadcastLifecycleMutex);
         m_lanBroadcastActive.store(false, std::memory_order_release);
         if (m_lanBroadcastThread.joinable())
+        {
             m_lanBroadcastThread.join();
+        }
     }
 
     std::vector<ServerBroadcastInfo> DedicatedServer::DiscoverLanServers(uint16_t broadcastPort, int timeoutMs,
@@ -973,11 +1202,27 @@ namespace Spark::Net
     {
         std::vector<ServerBroadcastInfo> servers;
         if (!endpointPolicy.IsValid())
+        {
             return servers;
+        }
+        if (timeoutMs < 0)
+        {
+            timeoutMs = 0;
+        }
+
+#ifdef SPARK_PLATFORM_WINDOWS
+        WinsockScope winsock;
+        if (!winsock.Ok())
+        {
+            return servers;
+        }
+#endif
 
         SOCKET listenSocket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (listenSocket == INVALID_SOCKET)
+        {
             return servers;
+        }
 
         // Allow address reuse
         int reuseAddr = 1;
@@ -1025,26 +1270,51 @@ namespace Spark::Net
             {
                 if (senderAddr.sin_family != AF_INET ||
                     !endpointPolicy.AllowsPeerAddress(ntohl(senderAddr.sin_addr.s_addr)))
+                {
                     continue;
+                }
 
                 NetBuffer buf;
                 buf.WriteBytes(recvBuf, static_cast<size_t>(received));
 
                 uint32_t magic = buf.ReadUint32();
                 if (magic != 0x5350524B) // "SPRK"
+                {
                     continue;
+                }
 
                 ServerBroadcastInfo info;
                 info.serverName = buf.ReadString();
                 info.mapName = buf.ReadString();
-                info.gameMode = static_cast<GameModeType>(buf.ReadUint8());
+                const uint8_t rawGameMode = buf.ReadUint8();
                 info.port = buf.ReadUint16();
-                info.currentPlayers = static_cast<int>(buf.ReadUint32());
-                info.maxPlayers = static_cast<int>(buf.ReadUint32());
+                const uint32_t rawCurrentPlayers = buf.ReadUint32();
+                const uint32_t rawMaxPlayers = buf.ReadUint32();
 
-                if (!buf.HasError())
+                const auto isPrintableBounded = [](const std::string& s)
                 {
-                    servers.push_back(info);
+                    if (s.size() > 128)
+                    {
+                        return false;
+                    }
+                    for (unsigned char c : s)
+                    {
+                        if (c < 0x20 || c >= 0x7F)
+                        {
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+
+                if (!buf.HasError() && rawGameMode <= static_cast<uint8_t>(GameModeType::Custom) &&
+                    rawMaxPlayers <= static_cast<uint32_t>(MAX_SERVER_CLIENTS) && rawCurrentPlayers <= rawMaxPlayers &&
+                    isPrintableBounded(info.serverName) && isPrintableBounded(info.mapName))
+                {
+                    info.gameMode = static_cast<GameModeType>(rawGameMode);
+                    info.currentPlayers = static_cast<int>(rawCurrentPlayers);
+                    info.maxPlayers = static_cast<int>(rawMaxPlayers);
+                    servers.push_back(std::move(info));
                 }
             }
             else
@@ -1067,7 +1337,19 @@ namespace Spark::Net
 
     std::string DedicatedServer::Console_GetStatus() const
     {
-        const ServerStats stats = GetStats();
+        ServerStats stats;
+        std::string currentMap;
+        bool matchInProgress = false;
+        float matchTimeRemaining = 0.0f;
+        int currentRound = 1;
+        {
+            std::lock_guard<std::mutex> lock(m_stateMutex);
+            stats = m_stats;
+            currentMap = m_currentMap;
+            matchInProgress = m_matchInProgress;
+            matchTimeRemaining = m_matchTimeRemaining;
+            currentRound = m_currentRound;
+        }
         std::ostringstream oss;
         oss << "=== Dedicated Server Status ===\n";
         oss << "Name:       " << m_config.serverName << "\n";
@@ -1076,15 +1358,15 @@ namespace Spark::Net
         oss << "Bind:       " << FormatIPv4Address(m_config.endpointPolicy.BindAddress()) << "\n";
         oss << "Players:    " << stats.currentPlayers << "/" << m_config.maxClients << " (peak: " << stats.peakPlayers
             << ")\n";
-        oss << "Map:        " << m_currentMap << "\n";
+        oss << "Map:        " << currentMap << "\n";
         oss << "Game Mode:  " << static_cast<int>(m_config.gameMode) << "\n";
-        oss << "Match:      " << (m_matchInProgress ? "In Progress" : "Not Active") << "\n";
-        if (m_matchInProgress)
+        oss << "Match:      " << (matchInProgress ? "In Progress" : "Not Active") << "\n";
+        if (matchInProgress)
         {
-            int mins = static_cast<int>(m_matchTimeRemaining) / 60;
-            int secs = static_cast<int>(m_matchTimeRemaining) % 60;
+            int mins = static_cast<int>(matchTimeRemaining) / 60;
+            int secs = static_cast<int>(matchTimeRemaining) % 60;
             oss << "Time Left:  " << mins << ":" << std::setw(2) << std::setfill('0') << secs << "\n";
-            oss << "Round:      " << m_currentRound << "/" << m_config.roundCount << "\n";
+            oss << "Round:      " << currentRound << "/" << m_config.roundCount << "\n";
         }
         oss << "Tick Rate:  " << std::fixed << std::setprecision(1) << stats.currentTickRate << " Hz\n";
         oss << "Avg Tick:   " << std::fixed << std::setprecision(2) << stats.averageTickMs << " ms\n";
@@ -1140,7 +1422,9 @@ namespace Spark::Net
         }
 
         if (text.size() > copied)
+        {
             escaped += "...[truncated]";
+        }
         return escaped;
     }
 
@@ -1173,7 +1457,9 @@ namespace Spark::Net
         }
 
         if (m_callbacks.onLogMessage)
+        {
             m_callbacks.onLogMessage(formatted);
+        }
     }
 
 } // namespace Spark::Net

@@ -6,6 +6,32 @@
 
 **Platform/backend scope:** Windows 11 x64, MSVC v143, D3D11 and NullRHI.
 
+## Windows build prerequisites
+
+The Windows release job puts Git for Windows' `bin` directory ahead of the WSL
+launcher for Python fixtures that invoke Bash. It leaves Git's `usr/bin` off
+the front of PATH so its utilities cannot displace the MSVC linker.
+
+The Windows `Publish Builds` job enters the Visual Studio 2022 x64 developer
+environment and exports its environment changes before configuring either
+release channel. Installed SDK examples use Ninja, so their compiler checks
+need `rc.exe`, `mt.exe`, and the SDK include and library paths even when the
+engine itself uses the Visual Studio generator. `setup-msbuild` alone supplies
+the MSBuild command.
+
+Before running CTest, each configured validation tree identifies its Python
+interpreter through the `ReleaseApproval_Record` test registration. The job
+installs the hash-pinned `.github/ci-python-requirements.txt` wheels into that
+interpreter and checks that it can import PyYAML. The stable channel uses the
+separate `windows-release` validation tree. Both nightly configurations use
+their own configured test registration. A dependency installation failure stops
+the job before its tests start.
+
+The Shipping compiler, toolset, and Windows SDK must still match
+`cmake/WindowsShippingToolchain.json`. Exporting the developer environment does
+not qualify a different compiler patch. A runner compiler update requires
+deliberate toolchain qualification or restoring the pinned build tools.
+
 ## Candidate qualification
 
 Publication uses `python3 tools/site-data/validate.py --require-candidate-ready`.
@@ -588,3 +614,7 @@ and [`download_counter_ledger.py`](../../.github/scripts/download_counter_ledger
 Release tag contract helpers (REL-100) added 2026-09-26 from
 [`stable_release_tag.py`](../../.github/scripts/stable_release_tag.py) and
 [`nightly_release_tag.py`](../../.github/scripts/nightly_release_tag.py).
+Windows build prerequisites updated 2026-12-26 from
+[`release.yml`](../../.github/workflows/release.yml) and the release workflow
+wiring regressions in
+[`test_release_build_provenance.py`](../../Tests/Tools/test_release_build_provenance.py).

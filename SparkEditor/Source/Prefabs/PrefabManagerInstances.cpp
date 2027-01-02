@@ -4,6 +4,7 @@
  */
 
 #include "PrefabManager.h"
+#include "PrefabValidation.h"
 #include "Utils/LogMacros.h"
 
 #include <algorithm>
@@ -13,8 +14,38 @@
 namespace SparkEditor
 {
 
+    bool PrefabManager::HasValidParentChain(const SceneFile& scene, ObjectID entityId)
+    {
+        return HasValidPrefabParentChain(
+            entityId, scene.objects.size(),
+            [&](uint64_t id) -> std::optional<uint64_t>
+            {
+                std::optional<uint64_t> parent;
+                for (const auto& object : scene.objects)
+                {
+                    if (object.id == id)
+                    {
+                        if (parent)
+                        {
+                            return std::nullopt;
+                        }
+                        parent = object.transform.parentID;
+                    }
+                }
+                return parent;
+            },
+            INVALID_OBJECT_ID);
+    }
+
     void PrefabManager::RegisterInstance(uint64_t entityId, const std::string& prefabName)
     {
+        if (entityId == 0 || !GetPrefab(prefabName) ||
+            (m_scene && !HasValidParentChain(*m_scene, static_cast<ObjectID>(entityId))) ||
+            std::any_of(m_instances.begin(), m_instances.end(),
+                        [entityId](const auto& entry) { return entry.entityId == entityId; }))
+        {
+            return;
+        }
         PrefabInstance instance;
         instance.entityId = entityId;
         instance.sourcePrefabName = prefabName;
@@ -43,8 +74,10 @@ namespace SparkEditor
 
     bool PrefabManager::ApplyTemplateTransform(const PrefabAsset& prefab, const PrefabInstance& instance)
     {
-        if (!m_scene)
+        if (!m_scene || !HasValidParentChain(*m_scene, static_cast<ObjectID>(instance.entityId)))
+        {
             return false;
+        }
 
         auto objIt = std::find_if(m_scene->objects.begin(), m_scene->objects.end(),
                                   [&](const SceneObject& obj) { return obj.id == instance.entityId; });
@@ -91,7 +124,8 @@ namespace SparkEditor
             const auto templateIt = transform->properties.find(propertyName);
             if (templateIt == transform->properties.end())
                 return false;
-            if (const auto* typed = std::get_if<T>(&templateIt->second))
+            if (const auto* typed = std::get_if<T>(&templateIt->second);
+                typed && IsFinitePrefabProperty(templateIt->second))
             {
                 destination = *typed;
                 return true;
@@ -143,6 +177,10 @@ namespace SparkEditor
     bool PrefabManager::SetInstanceOverride(uint64_t entityId, const std::string& componentType,
                                             const std::string& propertyName, const PrefabPropertyValue& value)
     {
+        if (componentType.empty() || propertyName.empty() || !IsFinitePrefabProperty(value))
+        {
+            return false;
+        }
         auto instanceIt = std::find_if(m_instances.begin(), m_instances.end(),
                                        [entityId](const PrefabInstance& inst) { return inst.entityId == entityId; });
         if (instanceIt == m_instances.end())
@@ -201,16 +239,54 @@ namespace SparkEditor
             return false;
 
         auto& overrides = instanceIt->overrides;
-        const auto removed =
-            std::remove_if(overrides.begin(), overrides.end(), [&](const PrefabOverride& o)
-                           { return o.componentType == componentType && o.propertyName == propertyName; });
-        if (removed == overrides.end())
+        const auto it =
+            std::find_if(overrides.begin(), overrides.end(), [&](const PrefabOverride& item)
+                         { return item.componentType == componentType && item.propertyName == propertyName; });
+        if (it == overrides.end())
+        {
             return false;
-        overrides.erase(removed, overrides.end());
-
-        const PrefabAsset* prefab = GetPrefab(instanceIt->sourcePrefabName);
-        if (prefab)
-            ApplyTemplateTransform(*prefab, *instanceIt);
+        }
+        // Applying the entire template here would also reset unrelated scene edits.
+        if (m_scene && componentType == "Transform")
+        {
+            const auto* prefab = GetPrefab(instanceIt->sourcePrefabName);
+            const auto* transform = prefab ? prefab->GetComponent("Transform") : nullptr;
+            const auto id = static_cast<ObjectID>(entityId);
+            if (!transform || !HasValidParentChain(*m_scene, id))
+            {
+                return false;
+            }
+            const auto source = transform->properties.find(propertyName);
+            if (source == transform->properties.end() || !IsFinitePrefabProperty(source->second))
+            {
+                return false;
+            }
+            auto* object = m_scene->FindObject(id);
+            if (!object)
+            {
+                return false;
+            }
+            const auto* vector = std::get_if<XMFLOAT3>(&source->second);
+            const auto* quaternion = std::get_if<XMFLOAT4>(&source->second);
+            if (propertyName == "position" && vector)
+            {
+                object->transform.position = *vector;
+            }
+            else if (propertyName == "rotation" && quaternion &&
+                     (quaternion->x != 0.f || quaternion->y != 0.f || quaternion->z != 0.f || quaternion->w != 0.f))
+            {
+                object->transform.rotation = *quaternion;
+            }
+            else if (propertyName == "scale" && vector)
+            {
+                object->transform.scale = *vector;
+            }
+            else
+            {
+                return false;
+            }
+        }
+        overrides.erase(it);
         return true;
     }
 

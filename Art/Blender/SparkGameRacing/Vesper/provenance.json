@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "blender_version": "5.2.1 LTS",
+  "module": "SparkGameRacing",
+  "author_script": {
+    "path": "tools/blender/author_vesper.py",
+    "sha256": "375cdef7c5c3c738039688f328ffc9f9bfbd5666d3c3db4bed363d3890f31c76"
+  },
+  "blend": {
+    "path": "Art/Blender/SparkGameRacing/Vesper/Vesper13.blend",
+    "sha256": "880e75fc52ec93f16596a26d4b07a03f241bc56347dc283b4cbaa00c5890ab80"
+  },
+  "license": {
+    "name": "Spark Open License 1.0",
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45"
+  },
+  "export_convention": "ECS local coordinates, Y up, +Z forward. Metres after entity transform.",
+  "assets": [
+    {
+      "name": "vesper_body",
+      "obj_path": "Assets/Models/Racing/Vesper/vesper_body.obj",
+      "mtl_path": "Assets/Models/Racing/Vesper/vesper_body.mtl",
+      "obj_sha256": "642bd771d47132b197786be4090a26eba768c09f3172253b6d2d68311271a202",
+      "mtl_sha256": "83b02be252f638e290505c823a2d462776abf591a15eb821f03584faaa4301ab",
+      "triangle_count": 21384,
+      "entity_scale_xyz": [
+        1.85,
+        0.52,
+        4.2
+      ],
+      "entity_pivot_xyz": [
+        0,
+        0.42,
+        0
+      ],
+      "assembled_bounds_m": {
+        "min": [
+          -0.97,
+          0.0,
+          -2.087
+        ],
+        "max": [
+          0.97,
+          1.193556,
+          2.1
+        ]
+      }
+    },
+    {
+      "name": "vesper_cabin",
+      "obj_path": "Assets/Models/Racing/Vesper/vesper_cabin.obj",
+      "mtl_path": "Assets/Models/Racing/Vesper/vesper_cabin.mtl",
+      "obj_sha256": "e45d397b88f6a24fbce842954a9f58111e925aacc78d79141faf46ac749491bf",
+      "mtl_sha256": "a4f7ab1edefa40ac66a967d0079da398e7bf9470a3ac85fdc82e177ca9787636",
+      "triangle_count": 1118,
+      "entity_scale_xyz": [
+        1.38,
+        0.4,
+        1.95
+      ],
+      "entity_pivot_xyz": [
+        0,
+        0.84,
+        -0.25
+      ],
+      "assembled_bounds_m": {
+        "min": [
+          -0.903,
+          0.2555,
+          -2.0295
+        ],
+        "max": [
+          0.903,
+          1.125,
+          2.062
+        ]
+      }
+    }
+  ]
+}

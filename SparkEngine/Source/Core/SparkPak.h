@@ -97,7 +97,7 @@ namespace Spark
         uint64_t h = kOffsetBasis;
         for (char c : str)
         {
-            h ^= static_cast<uint64_t>(c);
+            h ^= static_cast<uint64_t>(static_cast<uint8_t>(c));
             h *= kPrime;
         }
         return h;
@@ -127,6 +127,9 @@ namespace Spark
         /// @brief Open an archive file and read its TOC.
         /// @return true on success.
         bool Open(const std::string& filePath);
+
+        /// @brief Adopt an already-verified open binary C stream (closed by SparkPakReader) and read its TOC.
+        bool Open(FILE* ownedFile, const std::string& displayPath);
 
         /// @brief Close the archive and release resources.
         void Close();

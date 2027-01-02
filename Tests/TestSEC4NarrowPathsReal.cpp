@@ -23,6 +23,7 @@
 #include "TestFramework.h"
 
 #include "Core/AssetValidator.h"
+#include "Core/EngineContext.h"
 #include "Core/SparkPak.h"
 #include "Core/SparkPakWriter.h"
 #include "Engine/Build/GamePackager.h"
@@ -30,7 +31,9 @@
 #include "Engine/Modding/VirtualFileSystem.h"
 #include "Engine/SaveSystem/SaveSystem.h"
 #include "Engine/Scripting/ScriptHotReload.h"
+#include "Graphics/GraphicsEngine.h"
 #include "Graphics/MaterialLoader.h"
+#include "Graphics/MaterialSystem.h"
 #include "SceneManager/SceneManager.h"
 #include "Utils/FileUtils.h"
 
@@ -373,15 +376,42 @@ TEST(SEC4NarrowPath_MaterialScanSkipsOnlyUnopenableMaterial)
     {
         SKIP_TEST("temp directory has no narrow spelling");
     }
-    // Only the non-ANSI material is left, so the result says whether it loaded.
-    std::error_code ec;
-    sfs::remove(fixture.root / "plain.sparkmat", ec);
-
+    // Successful loads register a material. A missing engine context would make even
+    // the ASCII control fail, hiding a broken scan on a non-UTF-8 Windows host.
+    GraphicsEngine graphics;
+#ifndef _WIN32
+    ASSERT_TRUE(SUCCEEDED(graphics.Initialize(nullptr)));
+#endif
+    auto* materials = graphics.GetMaterialSystem();
+    ASSERT_TRUE(materials != nullptr);
+    EngineContext context;
+    context.SetGraphics(&graphics);
     auto& loader = Spark::Graphics::MaterialLoader::GetInstance();
+    struct RestoreContext
+    {
+        EngineContext* previous;
+        ~RestoreContext()
+        {
+            Spark::Graphics::MaterialLoader::GetInstance().Shutdown();
+            EngineContext::SetInjected(previous);
+        }
+    } restore{EngineContext::Get() == EngineContext::GetOwned().get() ? nullptr : EngineContext::Get()};
+    EngineContext::SetInjected(&context);
+    const auto plain = fixture.root / "plain.sparkmat";
+    WriteFile(plain, "name = SEC4PlainMaterial\nroughness = 0.25\n");
+    ASSERT_TRUE(loader.LoadMaterial(fixture.narrowRoot + "/plain.sparkmat"));
+    const auto control = materials->GetMaterial("SEC4PlainMaterial");
+    ASSERT_TRUE(control != nullptr);
+    EXPECT_EQ(control->GetName(), std::string("SEC4PlainMaterial"));
+    loader.Shutdown();
+    ASSERT_TRUE(sfs::remove(plain));
+
     bool anyLoaded = false;
     EXPECT_NO_THROW(anyLoaded = loader.LoadMaterialsFromDirectory(fixture.narrowRoot));
     EXPECT_EQ(anyLoaded, SnowIsNarrowSpellable());
-    loader.Shutdown();
+    EXPECT_EQ(loader.GetLoadedCount(), SnowIsNarrowSpellable() ? size_t{1} : size_t{0});
+    const auto snow = materials->GetMaterial("SEC4NarrowMaterial");
+    EXPECT_EQ(snow && snow->GetName() == "SEC4NarrowMaterial", SnowIsNarrowSpellable());
 }
 
 TEST(SEC4NarrowPath_SceneListingCarriesNonAnsiNamesAsUtf8)

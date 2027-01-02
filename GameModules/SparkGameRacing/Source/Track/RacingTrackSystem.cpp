@@ -4,10 +4,11 @@
  */
 
 #include "RacingTrackSystem.h"
-#include "Engine/ECS/Components.h"
 #include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -20,6 +21,7 @@ namespace Racing
 
     RacingTrackSystem::~RacingTrackSystem()
     {
+        RemoveTrackKit();
         RemoveTrackColliders();
     }
 
@@ -47,7 +49,11 @@ namespace Racing
     void RacingTrackSystem::Update(float deltaTime)
     {
         (void)deltaTime;
-        // Track is static; nothing to update per frame
+        auto* world = m_context && !m_context->IsHeadless() ? m_context->GetWorld() : nullptr;
+        if (m_initialized && (world != m_kitWorld || (m_kitAlive && !*m_kitAlive)))
+        {
+            PlaceTrackKit();
+        }
     }
 
     void RacingTrackSystem::Shutdown()
@@ -271,9 +277,111 @@ namespace Racing
     {
         RemoveTrackKit();
         auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world || m_currentTrack.waypoints.empty())
+        if (!world || m_context->IsHeadless() || m_currentTrack.waypoints.empty())
         {
             return;
+        }
+        m_kitWorld = world;
+        m_kitAlive = std::make_shared<bool>(true);
+        const auto lifetime = Spark::NativeDiagnostics::WorldCreateLifetimeToken(m_kitAlive);
+
+        using Point = std::array<float, 3>;
+        auto addMesh = [&](const char* name, const char* path, Point position, Point rotation, Point scale,
+                           Spark::TemplateColorRgba tint = {1, 1, 1, 1}, float emissive = 0.0f, bool castShadows = true,
+                           const char* material = "")
+        {
+            const uint32_t entity = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
+            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, entity, reinterpret_cast<uintptr_t>(this),
+                                                            lifetime);
+            Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position.data(), rotation.data(), scale.data());
+            const float rgba[] = {tint.r, tint.g, tint.b, tint.a};
+            Spark::NativeDiagnostics::WorldSetMeshProperties(*world, entity, path, material, rgba, emissive, true,
+                                                             castShadows);
+            m_kitEntities.push_back(entity);
+        };
+
+        // Lush grass run-off terrain plane beneath the entire circuit layout.
+        addMesh("Track_GrassTerrain", "__spark_primitive_ground__.obj", {0.0f, -0.14f, 0.0f}, {},
+                {900.0f, 1.0f, 900.0f}, {0.20f, 0.39f, 0.19f, 1.0f});
+
+        // Sunreach is drawn on top of the original road and kerbs. Only the skyline and distant
+        // forest follow the layout centre. The painted grid, hazards and landmarks are in world metres.
+        const bool mountain = m_currentTrack.layout == TrackLayout::PointToPoint;
+        const bool crossing = m_currentTrack.layout == TrackLayout::Figure8;
+        const Point centre = mountain ? Point{175, 0, 200} : Point{};
+        constexpr Point unit{1, 1, 1};
+        constexpr Spark::TemplateColorRgba white{1, 1, 1, 1};
+#if defined(_WIN32)
+        constexpr const char* panorama = "Assets/Textures/Racing/Sunreach/daybreak.png";
+#else
+        // The portable Basic path has no D3D texture override. Keep the OBJ's coloured sky bands and sun.
+        constexpr const char* panorama = "";
+#endif
+        addMesh("Track_SunreachSky", "Assets/Models/Racing/Sunreach/daybreak.obj", centre, {}, unit, white, 0.64f,
+                false, panorama);
+        addMesh("Track_SunreachRidge", "Assets/Models/Racing/Sunreach/ridge.obj", centre, {}, unit, white, 0.43f,
+                false);
+        addMesh("Track_SunreachForest", "Assets/Models/Racing/Sunreach/woodlands.obj", centre, {},
+                mountain ? Point{1.22f, 1, 1.22f} : unit, white, 0.14f, false);
+
+        const char* paint = mountain   ? "Assets/Models/Racing/Sunreach/pass.obj"
+                            : crossing ? "Assets/Models/Racing/Sunreach/crossover.obj"
+                                       : "Assets/Models/Racing/Sunreach/sunset.obj";
+        const char* landmarks = mountain   ? "Assets/Models/Racing/Sunreach/switchback.obj"
+                                : crossing ? "Assets/Models/Racing/Sunreach/festival.obj"
+                                           : "Assets/Models/Racing/Sunreach/summit.obj";
+        addMesh("Track_SunreachPaint", paint, {}, {}, unit, white, 0.04f, false);
+        addMesh("Track_SunreachLandmarks", landmarks, {}, {}, unit, white, 0.14f, false);
+
+        // Continuous 3D asphalt road-ribbon segments and alternating red/white outer kerb strips.
+        const uint32_t segmentCount = GetSegmentCount();
+        for (uint32_t seg = 0; seg < segmentCount; ++seg)
+        {
+            const TrackWaypoint& from = m_currentTrack.waypoints[seg];
+            const TrackWaypoint& to = GetWaypoint(seg + 1);
+            const float dx = to.x - from.x;
+            const float dy = to.y - from.y;
+            const float dz = to.z - from.z;
+            const float horizLen = std::hypot(dx, dz);
+            if (horizLen <= 1.0e-3f)
+            {
+                continue;
+            }
+            const float segLen3D = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const float yawRad = std::atan2(dx, dz);
+            const float yawDeg = yawRad * 57.2957795f;
+            const float pitchDeg = -std::atan2(dy, horizLen) * 57.2957795f;
+            const float roadWidth = 0.5f * (from.width + to.width);
+            const float midX = 0.5f * (from.x + to.x);
+            const float midY = 0.5f * (from.y + to.y);
+            const float midZ = 0.5f * (from.z + to.z);
+
+            addMesh("Track_AsphaltSegment", "__spark_primitive_Cube.obj", {midX, midY - 0.05f, midZ},
+                    {pitchDeg, yawDeg, 0.0f}, {roadWidth, 0.12f, segLen3D + 2.5f}, {0.19f, 0.20f, 0.22f, 1.0f});
+
+            constexpr float kKerbWidth = 0.85f;
+            const float kerbLateral = 0.5f * roadWidth + 0.5f * kKerbWidth;
+            const float rightX = std::cos(yawRad);
+            const float rightZ = -std::sin(yawRad);
+            const float halfSegLen = 0.5f * segLen3D + 0.35f;
+
+            for (uint32_t half = 0; half < 2; ++half)
+            {
+                const float t0 = (static_cast<float>(half) + 0.5f) * 0.5f;
+                const float centerX = from.x + dx * t0;
+                const float centerY = from.y + dy * t0 - 0.03f;
+                const float centerZ = from.z + dz * t0;
+                const bool redKerb = ((seg * 2u + half) % 2u) == 0u;
+                const Spark::TemplateColorRgba kerbTint = redKerb ? Spark::TemplateColorRgba{0.86f, 0.22f, 0.18f, 1.0f}
+                                                                  : Spark::TemplateColorRgba{0.95f, 0.95f, 0.93f, 1.0f};
+
+                for (const float side : {-1.0f, 1.0f})
+                {
+                    addMesh(side < 0.0f ? "Track_Kerb_Left" : "Track_Kerb_Right", "__spark_primitive_Cube.obj",
+                            {centerX + rightX * (side * kerbLateral), centerY, centerZ + rightZ * (side * kerbLateral)},
+                            {pitchDeg, yawDeg, 0.0f}, {kKerbWidth, 0.16f, halfSegLen}, kerbTint);
+                }
+            }
         }
 
         // Meters, pivot at the ground-contact centre, front facing +Z (source Art/Blender/SparkGameRacing/
@@ -291,12 +399,8 @@ namespace Racing
             const float yaw = std::atan2(to.x - from.x, to.z - from.z) + yawOffset; // driving heading, 0 = +Z
             const float groundY = from.y + (to.y - from.y) * projection.t;
 
-            EntityID entity = world->CreateEntity(name);
-            const DirectX::XMFLOAT3 position{x + localX * std::cos(yaw), groundY, z - localX * std::sin(yaw)};
-            world->AddComponent<Transform>(entity, Transform{position, {0.0f, yaw * 57.2957795f, 0.0f}, {1, 1, 1}});
-            MeshRenderer& renderer = world->AddComponent<MeshRenderer>(entity);
-            renderer.meshPath = meshPath;
-            m_kitEntities.push_back(static_cast<uint32_t>(entity));
+            addMesh(name, meshPath, {x + localX * std::cos(yaw), groundY, z - localX * std::sin(yaw)},
+                    {0.0f, yaw * 57.2957795f, 0.0f}, {1, 1, 1});
         };
 
         for (const Checkpoint& cp : m_currentTrack.checkpoints)
@@ -308,6 +412,67 @@ namespace Racing
                       kFaceTraffic);
                 place("Track_TyreStack_Right", "Assets/Models/Racing/Kit/tyre_stack.obj", cp.x, cp.z, 8.2f,
                       kFaceTraffic);
+                const TrackProjection projection = ProjectOntoTrack(cp.x, cp.z);
+                const TrackWaypoint& start = m_currentTrack.waypoints[projection.segment];
+                const TrackWaypoint& next = GetWaypoint(projection.segment + 1);
+                const float heading = std::atan2(next.x - start.x, next.z - start.z);
+                const float rightX = std::cos(heading);
+                const float rightZ = -std::sin(heading);
+                const float forwardX = std::sin(heading);
+                const float forwardZ = std::cos(heading);
+                const float ground = start.y + (next.y - start.y) * projection.t;
+                // Keep the timing bridge on the graded finish straight. On the point-to-point track
+                // the approach ends at the finish line, so dress the incoming side of the gate.
+                const float run = m_currentTrack.layout == TrackLayout::PointToPoint ? -1.0f : 1.0f;
+                const float grade =
+                    (next.y - start.y) / (std::max)(0.01f, std::hypot(next.x - start.x, next.z - start.z));
+                const auto offset = [&](float across, float along, float lift = 0.0f) -> Point
+                {
+                    return {cp.x + across * rightX + run * along * forwardX, ground + run * along * grade + lift,
+                            cp.z + across * rightZ + run * along * forwardZ};
+                };
+                const float degrees = heading * 57.2957795f;
+                // The lettering faces local -Z, on the gantry's unpainted panel above its lamps.
+                addMesh("Track_SunreachWordmark", "Assets/Models/Racing/Sunreach/sunreach.obj", {cp.x, ground, cp.z},
+                        {0, degrees, 0}, unit, white, 0.28f, false);
+                addMesh("Track_TimingBridge", "Assets/Models/Racing/Kit/racing_start_finish_timing_gantry.obj",
+                        offset(0, 24), {0, degrees + 180, 0}, {1.12f, 1, 1}, {0.46f, 0.84f, 1, 1}, 0.16f);
+                addMesh("Track_ServiceBay", "Assets/Models/Racing/Kit/racing_pit_lane_service_bay.obj", offset(-12, 16),
+                        {0, degrees + 90, 0}, {1, 1, 1}, {0.88f, 0.94f, 1, 1});
+                addMesh("Track_Prototype", "Assets/Models/Racing/Kit/racing_aero_prototype_car.obj",
+                        offset(-11.5f, 16, 0.18f), {0, degrees + 154, 0}, {1, 1, 1}, {1, 0.41f, 0.15f, 1});
+                addMesh("Track_SplitTimeTower", "Assets/Models/Racing/Kit/racing_split_time_tower.obj", offset(14, 28),
+                        {0, degrees + 180, 0}, {1, 1, 1});
+                // Track-owned presentation, created only at track load and removed through RemoveTrackKit.
+                for (const float side : {-1.0f, 1.0f})
+                {
+                    addMesh("Track_Grandstand", "Assets/Models/Racing/Kit/grandstand.obj",
+                            {cp.x + side * 18.0f * rightX + 5.0f * forwardX, ground,
+                             cp.z + side * 18.0f * rightZ + 5.0f * forwardZ},
+                            {0.0f, heading * 57.2957795f + side * 90.0f, 0.0f}, {1.0f, 1.0f, 1.0f});
+                    for (int row = 0; row < 5; ++row)
+                    {
+                        const float along = static_cast<float>(row) * 1.2f - 2.4f;
+                        addMesh("Track_ApexTyreWall", "Assets/Models/Racing/Kit/tyre_stack.obj",
+                                {cp.x + side * 9.0f * rightX + along * forwardX, ground,
+                                 cp.z + side * 9.0f * rightZ + along * forwardZ},
+                                {0.0f, heading * 57.2957795f, 0.0f}, {1, 1, 1});
+                    }
+                }
+                addMesh("Track_PitApron", "__spark_primitive_Cube.obj",
+                        {cp.x + 11.8f * rightX + 15.4f * forwardX, ground - 0.065f,
+                         cp.z + 11.8f * rightZ + 15.4f * forwardZ},
+                        {0, heading * 57.2957795f, 0}, {5.6f, 0.12f, 20}, {0.29f, 0.33f, 0.38f, 1});
+                constexpr std::array<Spark::TemplateColorRgba, 3> pitLiveries{
+                    {{0.94f, 0.23f, 0.18f, 1}, {0.15f, 0.72f, 0.98f, 1}, {0.98f, 0.76f, 0.15f, 1}}};
+                for (size_t car = 0; car < pitLiveries.size(); ++car)
+                {
+                    const float along = 10.0f + static_cast<float>(car) * 5.4f;
+                    addMesh(
+                        "Track_PitDisplayCar", "Assets/Models/Racing/Kit/race_car.obj",
+                        {cp.x + 11.8f * rightX + along * forwardX, ground, cp.z + 11.8f * rightZ + along * forwardZ},
+                        {0.0f, heading * 57.2957795f, 0.0f}, {1, 1, 1}, pitLiveries[car]);
+                }
             }
             else
             {
@@ -336,27 +501,45 @@ namespace Racing
         }
 
         Spark::ModuleLog::Info(m_context, "Racing track '{}': placed {} kit props from Assets/Models/Racing/Kit",
-                               m_currentTrack.name.c_str(), m_kitEntities.size());
+                               m_currentTrack.name.c_str(), GetLiveKitPropCount());
         Spark::ModuleLog::Info(m_context, "{}",
-                               "[Racing Track] Placed " + std::to_string(m_kitEntities.size()) +
+                               "[Racing Track] Placed " + std::to_string(GetLiveKitPropCount()) +
                                    " kit props from Assets/Models/Racing/Kit");
     }
 
     void RacingTrackSystem::RemoveTrackKit()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world)
+        // The owner probes expire with the old world, even if the context has already switched.
+        if (m_kitWorld && m_kitAlive && *m_kitAlive)
         {
             for (uint32_t entityId : m_kitEntities)
             {
-                auto entity = static_cast<EntityID>(entityId);
-                if (world->GetRegistry().valid(entity))
-                {
-                    world->DestroyEntity(entity);
-                }
+                Spark::NativeDiagnostics::WorldDestroyOwnedByNonce(*m_kitWorld, entityId,
+                                                                   reinterpret_cast<uintptr_t>(this));
             }
         }
+        m_kitWorld = nullptr;
+        m_kitAlive.reset();
         m_kitEntities.clear();
+    }
+
+    std::size_t RacingTrackSystem::GetLiveKitPropCount() const
+    {
+        if (!m_context || m_context->GetWorld() != m_kitWorld || !m_kitWorld || !m_kitAlive || !*m_kitAlive)
+        {
+            return 0;
+        }
+        const auto owner = reinterpret_cast<uintptr_t>(this);
+        std::size_t count = 0;
+        for (const auto entity : m_kitEntities)
+        {
+            if (Spark::NativeDiagnostics::WorldIsOwnedByNonce(*m_kitWorld, entity, owner) &&
+                Spark::NativeDiagnostics::WorldHasMesh(*m_kitWorld, entity))
+            {
+                ++count;
+            }
+        }
+        return count;
     }
 
     std::string RacingTrackSystem::GetTrackListString() const
@@ -562,6 +745,7 @@ namespace Racing
         ImGui::Text("Checkpoints: %zu", m_currentTrack.checkpoints.size());
         ImGui::Text("Hazards: %zu", m_currentTrack.hazards.size());
         ImGui::Text("Laps: %u", m_currentTrack.totalLaps);
+        ImGui::Text("Live stage meshes: %zu", GetLiveKitPropCount());
 
         ImGui::Separator();
 

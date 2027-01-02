@@ -1,4 +1,4 @@
-# Blender 5.2.0 LTS
+# Blender 5.2.1 LTS
 # www.blender.org
 mtllib necrotic_combat_pillar_lod1.mtl
 g arpg_pillar_lod1_base_Cylinder.066
@@ -896,7 +896,7 @@ f 143/155/195 129/199/195 131/244/195
 f 143/155/195 131/244/195 135/243/195
 f 144/45/194 129/3/194 143/42/194
 f 144/45/194 130/9/194 129/3/194
-g arpg_pillar_lod1_orb_Sphere.019
+g arpg_pillar_lod1_orb_Sphere.037
 v 0.000000 2.390000 0.000000
 v 0.000000 2.010000 0.000000
 v -0.055840 2.364545 0.076857

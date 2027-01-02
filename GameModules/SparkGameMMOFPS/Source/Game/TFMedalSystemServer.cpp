@@ -12,10 +12,11 @@
 #include "Game/TFProgressionSystem.h"
 #include "Game/TFSquadSystem.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <algorithm>
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <cstring>
@@ -205,8 +206,7 @@ namespace Terrafront
         ++m_medalsAwarded;
 
         const TFMedalDef& def = TFMedalDefOf(static_cast<uint8_t>(medal));
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] medal '%s' -> player %u (x%u)", def.key, player,
-                       rec.medalCounts[idx]);
+        Spark::ModuleLog::Info("[TF] medal '{}' -> player {} (x{})", def.key, player, rec.medalCounts[idx]);
 
         // XP through the real progression hook (directives precedent) — this
         // also pushes the standard TF_XPEvent to the owning client.
@@ -260,11 +260,12 @@ namespace Terrafront
         ++m_rowsSent;
 
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server)
         {
-            for (const auto& [id, info] : nm.GetClients())
+            for (const auto& info : Spark::Net::NativeNetwork::InstanceGetClients(nm))
             {
+                const auto id = info.id;
                 if (info.state == Spark::Net::ConnectionState::Connected)
                     SendWire(id, kTFMsgScoreUpdate, &st, sizeof(st));
             }
@@ -278,27 +279,29 @@ namespace Terrafront
 
     void TFMedalSystem::SendWire(PlayerId target, uint16_t msgId, const void* payload, size_t size)
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(size);
         std::memcpy(msg.payload.data(), payload, size);
-        nm.SendToClient(target, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, target, msg);
     }
 
     void TFMedalSystem::PollJoinsLeaves()
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return;
 
         // Late-joiner burst: a fresh client gets every known row once
         // (TFAbilitySystem / TFDeployableSystem GetClients() diff-poll pattern).
-        for (const auto& [id, info] : nm.GetClients())
+        const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(nm);
+        for (const auto& info : clients)
         {
+            const auto id = info.id;
             if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
                 continue;
             m_knownClients.insert(id);
@@ -323,9 +326,9 @@ namespace Terrafront
         // host's own kTFLocalHostPlayer id is never a socket client, so its row
         // survives for the whole session (correct: it never recycles).
         std::erase_if(m_knownClients,
-                      [this, &nm](PlayerId id)
+                      [this, &clients](PlayerId id)
                       {
-                          if (nm.GetClients().contains(id))
+                          if (std::ranges::find(clients, id, &Spark::Net::NativeClientInfo::id) != clients.end())
                               return false;
                           ClearPlayer(id);
                           return true;

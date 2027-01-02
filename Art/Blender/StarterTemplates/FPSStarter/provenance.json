@@ -1,0 +1,216 @@
+{
+  "schema_version": 1,
+  "template": "FPSStarter",
+  "title": "Breakwater 07",
+  "blender_version": "5.2.1 LTS",
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0"
+  },
+  "author_script": {
+    "path": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py",
+    "sha256": "05f3f1f2ff4254fac5e742d57ba64c15628f2d439150f38d348f3020452bb9ea"
+  },
+  "blend": {
+    "path": "Art/Blender/StarterTemplates/FPSStarter/breakwater.blend",
+    "sha256": "8c14fe908697127506da9bba2a6a5e839d852c415094dfab4192558fdb6b465c"
+  },
+  "source_files": [
+    {
+      "path": "Art/Blender/StarterTemplates/author_io.py",
+      "sha256": "2207664af19b9acf8bedd86b0a75cf77861fd5fa00cd0f0dfc434fb6e660ef80"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/FPSStarter/surface_revision.py",
+      "sha256": "b2935393b108d90ea110caac5037b13462680542e5a530900bce00ad7f0e114d"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/reexport.py",
+      "sha256": "c28da51f901e04f9783f5e1a786130bbc79de6db2f386f23b36bf7c9fad41ec1"
+    }
+  ],
+  "inputs": [
+    {
+      "path": "Templates/FPSStarter/Scenes/Arena.sparkscene",
+      "sha256": "6621c69205beb3fa47840804d3d99b1e2353eb26c395f750a5d3c7ea9f9d1700",
+      "line_endings": "LF"
+    },
+    {
+      "path": "Assets/Models/FPS/Kit/fps_armory_supply_gantry.mtl",
+      "sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0"
+    },
+    {
+      "path": "Assets/Models/FPS/Kit/fps_armory_supply_gantry.obj",
+      "sha256": "0b1e7fb62e6059a01a191f7a0d147b815569be2085cc48b9b146d428d9a2fe15"
+    },
+    {
+      "path": "Assets/Models/FPS/Kit/fps_tactical_command_bunker.mtl",
+      "sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0"
+    },
+    {
+      "path": "Assets/Models/FPS/Kit/fps_tactical_command_bunker.obj",
+      "sha256": "ede9e2b1841fa26ba3e6120cbc6414b89fcfefb22454fc8c1fe921de1ac27bfa"
+    },
+    {
+      "path": "Assets/Models/FPS/Kit/radar_terminal.obj",
+      "sha256": "06cd9b1764bfddf2ce06d927313122733eebc9fa41c41082ff6a58a5f8fb602b"
+    },
+    {
+      "path": "Assets/Models/FPS/Kit/weapon_rack.obj",
+      "sha256": "2ee1c171a484c3f982f0f4e4e9c3e5bee36a06d97580d9b56c4b62babf8f40b7"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/training_rifle.obj",
+      "sha256": "e4f60a967412762e3e7f261013fe822020bc524c16b49f06934033813a592228"
+    }
+  ],
+  "material_tools": {
+    "python": "3.12.10",
+    "numpy": "2.5.2",
+    "pillow": "12.3.0"
+  },
+  "export_convention": "Y up and +Z forward in Spark. Wavefront triangulation and adjacent material libraries.",
+  "assets": [
+    {
+      "path": "Templates/FPSStarter/Assets/Materials/drydock.json",
+      "sha256": "6e30222079ca0ce9f770487be97307862ea7b8918299267b0444d688655ab4cc",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/surface_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Materials/scoring_case.json",
+      "sha256": "3fc34f22ed4b8bde75531486cc30a441dbe14592c8a468b581d7fd959f3524ed",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/surface_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Materials/strait.json",
+      "sha256": "cc7528389c6fba5ca906ce05ea0935b5d1638a654e9b8991e0c637f4f1674823",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/surface_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/breakwater.mtl",
+      "sha256": "7a57fc83d114c75339c4f58ce68be7b1ecbf4a31be85e5ec9a6613848e0a6f35",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/breakwater.obj",
+      "sha256": "9a856a1e962e05887d55eee86e26d5ea3629801522ba42e103abdcbb2a86a4ad",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/cover_barrier.mtl",
+      "sha256": "86f97fbf09948e9bc328f214a435ca247a2df3000547c267f01dc0d35937e0b5",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/cover_barrier.obj",
+      "sha256": "5da5ed5e4695079a96ed8ee34748d92808d81890283773a0da10da0dc2f07599",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/harbour_sky.mtl",
+      "sha256": "b62fbda1af86f70a6fb24586b7c9e641d79590c75d87408a3fea8d05c4c2b868",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/harbour_sky.obj",
+      "sha256": "999d171fe0dcfd20ff51e7149f67ee92e6caff201df1274b15b157d75ca4ebe5",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/headlands.mtl",
+      "sha256": "637d0e84d1e909f94f69b10184a2db36a659f661a907b5343e23a8b38229a502",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/headlands.obj",
+      "sha256": "fca2b5cfee412296c5d61799844b014a9ee48b8cb0d2a1d25e8882faa88353c0",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/lane_marker.mtl",
+      "sha256": "828d5c3f6d502968ed165250afadd9f05cdabf80742e62bd6c9cf4a280f8ddcc",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/lane_marker.obj",
+      "sha256": "5200dfd7a2c71acc0a6445d811ee126e8ce0a7ecb4b24c2bf3ff3aad972929b4",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/radar_terminal.mtl",
+      "sha256": "14c8ed38ca8987a2dd1e48856ef97011059ab9fbcfed94de8faa1f4fedc12783",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/radar_terminal.obj",
+      "sha256": "980f54e878d44ee779956c2702fb6cd59644fba45b129fa0a49872120b8b66a5",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/scoring_case.mtl",
+      "sha256": "eaa49bbada82894fd1e3f3168d695b9a3885078f66e8d9938552de153392f3cb",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/scoring_case.obj",
+      "sha256": "8b3c034feffe6868792dc8439aef0878ac44b1b6b73535765a9e75f4f093c027",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/weapon_rack.mtl",
+      "sha256": "c84f8559969cb872cc1beeee1b8b2fcfb9ed83fe845eafbeee8bffc3423a729f",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Breakwater/weapon_rack.obj",
+      "sha256": "97588a6f20dea5602427dde5a946c85ce6ed6285106c02faf8797c9d542aea88",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Kit/fps_armory_supply_gantry.mtl",
+      "sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0",
+      "copy_from": "Assets/Models/FPS/Kit/fps_armory_supply_gantry.mtl"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Kit/fps_armory_supply_gantry.obj",
+      "sha256": "0b1e7fb62e6059a01a191f7a0d147b815569be2085cc48b9b146d428d9a2fe15",
+      "copy_from": "Assets/Models/FPS/Kit/fps_armory_supply_gantry.obj"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Kit/fps_tactical_command_bunker.mtl",
+      "sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0",
+      "copy_from": "Assets/Models/FPS/Kit/fps_tactical_command_bunker.mtl"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Models/Kit/fps_tactical_command_bunker.obj",
+      "sha256": "ede9e2b1841fa26ba3e6120cbc6414b89fcfefb22454fc8c1fe921de1ac27bfa",
+      "copy_from": "Assets/Models/FPS/Kit/fps_tactical_command_bunker.obj"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Textures/Breakwater/drydock.png",
+      "sha256": "f0481ec7e631aa283d6b75ea153a1326f4bc641d5374217538cf362b6f03e4fd",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/surface_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Textures/Breakwater/drydock_n.png",
+      "sha256": "3e63f4956a5185092d194b91c78e644f04175a4479460aa7feb56afd65a3af14",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/surface_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Textures/Breakwater/signal.png",
+      "sha256": "7d8457bdc3a5faaa7c99b47f8d5d8585ab00b84f1712f1b1135aa40485dbbad1",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/surface_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Textures/Breakwater/signal_n.png",
+      "sha256": "bf3d6b0dfa018ee0298bbd0e37dd16ae7d53f864d98385ff92a54e3688d19f49",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/surface_revision.py"
+    },
+    {
+      "path": "Templates/FPSStarter/Assets/Textures/Breakwater/strait.png",
+      "sha256": "3ace9c2e5b70a6748ee98818cfc8cd1b99d248342e0b3b0bb05430d123550f89",
+      "generator": "Art/Blender/StarterTemplates/FPSStarter/surface_revision.py"
+    }
+  ]
+}

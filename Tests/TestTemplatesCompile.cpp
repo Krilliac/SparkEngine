@@ -24,11 +24,13 @@
 
 #include "TestFramework.h"
 #include "Core/EngineContext.h"
+#include "Game/TemplateRuntime.h"
 #include "Graphics/GraphicsEngine.h"
 
 // Bring in every shipped template header.
 #include "../Templates/EmptyProject/Source/GameModule.h"
 #include "../Templates/Blank3D/Source/GameModule.h"
+#include "../Templates/Cinematic/Source/GameModule.h"
 #include "../Templates/FPSStarter/Source/GameModule.h"
 #include "../Templates/MMOStarter/Source/GameModule.h"
 #include "../Templates/MultiplayerArena/Source/GameModule.h"
@@ -137,6 +139,17 @@ namespace
         return false;
     }
 } // namespace
+
+TEST(Templates_Cinematic_ReportsPackageIdentityAndHostContract)
+{
+    CinematicModule mod;
+    const auto info = mod.GetModuleInfo();
+    EXPECT_TRUE(info.name != nullptr && std::string(info.name) == "Cinematic");
+    EXPECT_TRUE(info.version != nullptr && std::string(info.version) == "0.1.0");
+    EXPECT_EQ(info.sdkVersion, static_cast<uint32_t>(SPARK_SDK_VERSION));
+    EXPECT_EQ(info.loadOrder, 1000);
+    EXPECT_FALSE(mod.SupportsHotReload());
+}
 
 TEST(Templates_EmptyProject_ConstructsAndReportsInfo)
 {

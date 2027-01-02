@@ -12,7 +12,8 @@ truth: `VisualScriptGraphs_CheckedInGraphsRegenerateShippedScripts` (`Tests/Test
 compiles each one with `VisualScriptCompiler` and fails unless the result matches the shipped `.as` byte for byte. To
 change gameplay, edit a graph and regenerate: run that test with `SPARK_VSCRIPT_OUTPUT_DIR=<dir>`, copy the `.as` it
 writes over `Assets/Scripts/Generated` (and the canonical `.vscript` over `Assets/Graphs`), then update the SHA-256
-values in `Assets/manifest.json`. Only the generated `.as` files and the cue audio (below) are staged into builds.
+values in `Assets/manifest.json`. Build trees stage the module's Assets directory.
+The scripts and sound cues drive the game. Graph files supply optional inspector metadata.
 
 ## Play
 
@@ -88,15 +89,25 @@ or has no shipped WAV.
 each collected coin's `coin_pickup` cue and `collect_burst` clip, the GameManager's `victory_fanfare` cue, and that a
 patrolling enemy's `walk` clip keeps advancing under `AnimationUpdateSystem`.
 
-## Blueprint-lab kit
+## Copperline
 
-After a successful spawn, `DemoWorld::PlaceKitProps` dresses the demo with the Blender-authored kit in
-`Assets/Models/VisualScript/Kit`: a `pressure_plate` under the player spawn with a `lever` beside it, and a
-`sliding_door` behind the coin row flanked by two `signal_lamp`s. The five `VSKit_*` entities carry only a transform
-and a mesh, no script, so the eleven-script-entity contract is unchanged; `GetKitProps()` lists them, and
-`DestroyEntities()` removes them on restart, rollback and unload. They are set dressing: the lever, plate and door do
-not drive gameplay, and nobody has reviewed them in a running engine yet. Source, provenance, and preview are in
-`Art/Blender/SparkGameVisualScript/`, and `asset-references.json` records every asset path the module source names.
+Collect the five gold coins between the circuit traces. Their floor rings turn cyan when the pickup scripts
+hide them. Red patrols can damage the courier. The green case restores health. The opening camera holds still
+along the coin route and pans when the courier heads into the outer lanes. A host main camera takes priority.
+
+The Copperline window shows score and health. Pause and restart work from the main panel. Open **Visual
+scripts** to inspect graph connections, entry events and script instances or reload generated scripts.
+**Live entities** shows positions, clip names and execution state. Missing or invalid graph metadata displays
+as unavailable. Generation and script validation remain independent of the topology display.
+
+The original blueprint-lab controls include a pressure plate, lever, door and two lamps. Source and provenance
+are in `Art/Blender/SparkGameVisualScript/`. A graphical host adds the logic relays, arch, floor, machinery and
+pickup indicators. These props have no scripts or collisions. The eleven gameplay entities keep their authored
+transforms, animation requests and script bindings. Restart, rollback and unload release the owned scene.
+
+Reproduce the original foundry meshes with `python tools/art/author_copperline.py <empty-directory>`
+using Python 3.11 or newer. The generated OBJ and MTL files belong under `Assets/Models/VisualScript/Copperline/`.
+`asset-references.json` records the module's shared mesh paths.
 
 ## AngelScript build contract
 

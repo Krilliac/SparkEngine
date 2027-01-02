@@ -49,8 +49,9 @@
 #include "SceneManager/ReflectedSceneSerializer.h"
 #include "Utils/Process.h"
 
+#include <Spark/StringUtils.h>
+
 #include <algorithm>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -61,6 +62,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <vector>
@@ -193,7 +195,7 @@ namespace
         }
 
         /// Step 4: the packaged scene-preview host, launched the way LaunchScene does.
-        HostRun RunPackagedScene() const
+        HostRun RunPackagedScene(const std::string& logPrefix = {}) const
         {
             HostRun run;
             Spark::Process::Builder builder(
@@ -220,8 +222,8 @@ namespace
             {
                 if (m_realFPS)
                 {
-                    std::ofstream(m_root / "runtime.log", std::ios::binary) << result.output;
-                    std::ofstream(m_root / "exit-code.txt", std::ios::binary) << result.exitCode << '\n';
+                    std::ofstream(m_root / (logPrefix + "runtime.log"), std::ios::binary) << result.output;
+                    std::ofstream(m_root / (logPrefix + "exit-code.txt"), std::ios::binary) << result.exitCode << '\n';
                 }
                 return result;
             };
@@ -360,6 +362,31 @@ namespace
             ASSERT_EQ(History().UndoCount(), static_cast<size_t>(1));
             EXPECT_STR_CONTAINS(History().GetUndoDescription(), "Assign Mesh Asset");
 
+            if (m_realFPS)
+            {
+                for (int i = 0; i < 2; ++i)
+                {
+                    const auto before = editorDocument.Capture();
+                    ASSERT_TRUE(editorDocument.CreateEntity("FPS Spawn Point"));
+                    const auto id = editorDocument.GetSelectedEntity();
+                    const auto unedited = editorDocument.Capture();
+                    auto* transform = world.GetComponent<Transform>(id);
+                    auto* point = world.GetComponent<SpawnPointComponent>(id);
+                    ASSERT_TRUE(transform && point);
+                    transform->position = {8.0f + i, 11.0f, -13.0f};
+                    transform->rotation = {0.0f, i == 0 ? -45.0f : 90.0f, 0.0f};
+                    point->priority = i + 1;
+                    ASSERT_TRUE(editorDocument.RecordApplied(unedited, "Place FPS spawn"));
+                    const auto placed = editorDocument.Capture();
+                    ASSERT_TRUE(History().Undo());
+                    ASSERT_TRUE(History().Undo());
+                    ASSERT_EQ(editorDocument.Capture(), before);
+                    ASSERT_TRUE(History().Redo());
+                    ASSERT_TRUE(History().Redo());
+                    ASSERT_EQ(editorDocument.Capture(), placed);
+                }
+            }
+
             std::string error;
             ASSERT_TRUE(Spark::SaveWorld(world, Utf8(m_project / "Scenes" / "Default.sparkscene"), &error));
             ASSERT_TRUE(projects.RecordOpenedScene("Scenes/Default.sparkscene"));
@@ -369,7 +396,7 @@ namespace
                 ::World reopened;
                 std::string resolved;
                 ASSERT_TRUE(projects.LoadProjectScene("Scenes/Default.sparkscene", reopened, resolved));
-                ASSERT_EQ(reopened.GetEntityCount(), static_cast<size_t>(2));
+                ASSERT_EQ(reopened.GetEntityCount(), static_cast<size_t>(4));
                 ASSERT_TRUE(Spark::SaveWorld(reopened, Utf8(m_root / "reopened.sparkscene"), &error));
                 ASSERT_EQ(ReadText(m_root / "reopened.sparkscene"),
                           ReadText(m_project / "Scenes" / "Default.sparkscene"));
@@ -494,11 +521,24 @@ TEST(EditorFPSLineage_AuthoredSceneLoadedByInstalledFPS)
 {
     CookPackageScenario scenario("positive", true);
     scenario.AuthorCookAndPackage();
+    // A scene, manifest and explicit -game alone cannot distinguish a damaged standalone game.
+    // Restore the native launcher and run exactly the same installed host and arguments again.
+    ASSERT_FALSE(fs::exists(scenario.Package() / "SparkStandalone.json"));
+    const auto launcher = scenario.Package() / "LaunchGame.cmd";
+    const auto hidden = scenario.Package() / "LaunchGame.disabled";
+    fs::rename(launcher, hidden);
+    const HostRun incomplete = scenario.RunPackagedScene("incomplete-");
+    fs::rename(hidden, launcher);
+    EXPECT_TRUE(incomplete.exitCode > 0);
+    EXPECT_STR_CONTAINS(incomplete.output, "Invalid standalone export or conflicting launch arguments.");
+    EXPECT_EQ(CountOccurrences(incomplete.output, "SPARK_FPS_STARTUP "), static_cast<size_t>(0));
+
     const HostRun run = scenario.RunPackagedScene();
     EXPECT_EQ(run.exitCode, 0);
     EXPECT_EQ(CountOccurrences(run.output, "SPARK_SCENE_LOADED "), static_cast<size_t>(0));
     EXPECT_EQ(CountOccurrences(run.output, "SPARK_FPS_STARTUP "), static_cast<size_t>(1));
-    EXPECT_STR_CONTAINS(run.output, "SPARK_FPS_STARTUP scene=Startup.sparkscene nodes=2 rendering=1\n");
+    EXPECT_STR_CONTAINS(run.output, "SPARK_FPS_STARTUP scene=Startup.sparkscene nodes=4 rendering=1\n");
+    EXPECT_STR_CONTAINS(run.output, "SPARK_FPS_STARTUP_SPAWN count=2 priority=2 position=9,11,-13 rotation=0,90,0\n");
     EXPECT_STR_CONTAINS(run.output, "type=model position=3,2,5 rotation=0,0,0 scale=1,1,1\n");
     EXPECT_STR_CONTAINS(run.output, "type=Camera position=7,11,-13 rotation=0,0,0 scale=1,1,1\n");
     EXPECT_EQ(CountOccurrences(run.output, "SPARK_FPS_STARTUP_CAMERA "), static_cast<size_t>(1));
@@ -508,13 +548,12 @@ TEST(EditorFPSLineage_AuthoredSceneLoadedByInstalledFPS)
     const char* begin = run.output.data() + cameraAt + cameraPrefix.size();
     const char* end = std::find(begin, run.output.data() + run.output.size(), ' ');
     ASSERT_NE(end, run.output.data() + run.output.size());
-    float fov = 0;
-    const auto parsed = std::from_chars(begin, end, fov);
-    EXPECT_TRUE(parsed.ec == std::errc{} && parsed.ptr == end && end != begin);
-    EXPECT_TRUE(std::isfinite(fov));
+    const auto fov = Spark::StringUtils::ParseFloatingExact<float>(std::string_view(begin, end));
+    ASSERT_TRUE(fov.has_value());
+    EXPECT_TRUE(std::isfinite(*fov));
     // Match the runtime proof's 1e-6 relative tolerance after the camera's
     // float degrees/radians round trip. The authored document stays exact.
-    EXPECT_NEAR(fov, 70.0f, 7e-5f);
+    EXPECT_NEAR(*fov, 70.0f, 7e-5f);
     EXPECT_STR_CONTAINS(run.output, "SPARK_FPS_STARTUP_PLAYER position=7,11,-13\n");
     // The installed wrapper additionally validates the full WARP/FPS lifecycle and
     // committed authored scene state from the preserved runtime.log.

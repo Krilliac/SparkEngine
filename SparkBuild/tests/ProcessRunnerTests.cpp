@@ -113,15 +113,13 @@ namespace
 
     std::string BuildRunnerCommand(const std::filesystem::path& executable, const std::filesystem::path& pidFile)
     {
-        // ProcessRunner prefixes `cmd /c`; the extra outer quotes preserve a
-        // quoted executable path through cmd.exe's first/last-quote rules.
-        return "\"" + QuoteNativeArgument(executable.string()) + " --spawn-descendant " +
-               QuoteNativeArgument(pidFile.string()) + "\"";
+        return QuoteNativeArgument(executable.string()) + " --spawn-descendant " +
+               QuoteNativeArgument(pidFile.string());
     }
 
     std::string BuildSuccessCommand(const std::filesystem::path& executable)
     {
-        return "\"" + QuoteNativeArgument(executable.string()) + " --exit-success\"";
+        return QuoteNativeArgument(executable.string()) + " --exit-success";
     }
 
 
@@ -157,8 +155,7 @@ namespace
 
 #endif
 
-    // RunSync parses argv directly; the shell wrappers used by RunAsync
-    // fixtures would turn the entire command into one executable name here.
+    // RunSync and RunAsync both parse argv directly.
     std::string BuildBinaryOutputCommand(const std::filesystem::path& executable)
     {
         std::string command = "\"";
@@ -670,11 +667,11 @@ namespace
 
 #ifdef SPARK_PLATFORM_WINDOWS
         {
-            // RunAsync goes through cmd.exe, which searches its working directory first by default.
+            // An untrusted bare tool is refused before a worker thread starts.
             std::mutex completionMutex;
             std::condition_variable completionCondition;
             bool completed = false;
-            bool succeeded = true;
+            bool succeeded = false;
             SparkBuild::ProcessRunner runner;
             const bool launched = runner.RunAsync(
                 command, plantDirectory.string(), [](const std::string&) {},
@@ -685,11 +682,8 @@ namespace
                     succeeded = success && exitCode == 0;
                     completionCondition.notify_all();
                 });
-            check(launched, "RunAsync rejected the planted-tool launch");
-            std::unique_lock<std::mutex> lock(completionMutex);
-            check(completionCondition.wait_for(lock, 8s, [&] { return completed; }),
-                  "planted-tool RunAsync did not complete");
-            check(!succeeded, "RunAsync (cmd.exe) executed a tool planted in its working directory");
+            check(!launched && !completed && !succeeded,
+                  "RunAsync accepted a tool planted in its working directory");
         }
 #endif
 
@@ -712,11 +706,44 @@ namespace
         fs::remove_all(plantDirectory, error);
         return failures == 0 ? 0 : 1;
     }
+    int RunSyncArgumentTest(const std::filesystem::path& executable)
+    {
+        std::string command = BuildBinaryOutputCommand(executable);
+        const std::string option = "--emit-binary-output";
+        const size_t position = command.find(option);
+        if (position == std::string::npos)
+            return 1;
+        command.replace(position, option.size(), "--check-empty-arguments");
+        command += " \"\" \"a b\" \"\"";
+        SparkBuild::ProcessRunner runner;
+        std::string output;
+        if (runner.RunSync(command, {}, output) != 0)
+        {
+            std::cerr << "FAIL: RunSync dropped an empty argument\n";
+            return 1;
+        }
+        output = "old output";
+        if (runner.RunSync("\"unterminated", {}, output) == 0 || !output.empty())
+        {
+            std::cerr << "FAIL: malformed command succeeded or retained stale output\n";
+            return 1;
+        }
+        command.push_back('\0');
+        command += "ignored";
+        if (runner.RunSync(command, {}, output) == 0 || runner.RunAsync(command, {}, {}, {}))
+        {
+            std::cerr << "FAIL: embedded NUL command was accepted\n";
+            return 1;
+        }
+        return 0;
+    }
 } // namespace
 
 int main(int argc, char** argv)
 {
     const std::filesystem::path executable = std::filesystem::absolute(argv[0]);
+    if (argc == 5 && std::string(argv[1]) == "--check-empty-arguments")
+        return std::string(argv[2]).empty() && std::string(argv[3]) == "a b" && std::string(argv[4]).empty() ? 0 : 1;
     if (argc == 3 && std::string(argv[1]) == "--sentinel")
     {
         return SentinelMain(argv[2]);
@@ -742,8 +769,9 @@ int main(int argc, char** argv)
     const int destructionResult = RunCompletionOwnedDestructionTest(executable);
     const int binaryOutputResult = RunSyncBinaryOutputTest(executable);
     const int plantedToolResult = RunPlantedToolSearchTest(executable);
+    const int argumentResult = RunSyncArgumentTest(executable);
     return cancellationResult == 0 && reentryResult == 0 && destructionResult == 0 && binaryOutputResult == 0 &&
-                   plantedToolResult == 0
+                   plantedToolResult == 0 && argumentResult == 0
                ? 0
                : 1;
 }

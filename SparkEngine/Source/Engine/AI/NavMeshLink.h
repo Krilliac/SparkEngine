@@ -125,6 +125,9 @@ namespace Spark::AI
 
         uint32_t GetLinkCount() const { return static_cast<uint32_t>(m_links.size()); }
 
+        /** @brief Read-only view of all registered off-mesh links for NavMeshQuery pathfinding. */
+        const std::unordered_map<uint32_t, NavLink>& GetLinks() const { return m_links; }
+
       private:
         NavMeshLinkSystem() = default;
         std::unordered_map<uint32_t, NavLink> m_links;

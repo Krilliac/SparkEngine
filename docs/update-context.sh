@@ -65,7 +65,12 @@ fi
 collect_metrics() {
     log_info "Scanning codebase..."
 
-    eval "$("${PYTHON[@]}" "$PROJECT_ROOT/docs/codebase-metrics.py" --shell)"
+    metrics=$("${PYTHON[@]}" "$PROJECT_ROOT/docs/codebase-metrics.py" --shell) || exit 1
+    if [[ -z "$metrics" ]]; then
+        echo "Missing repository metrics" >&2
+        exit 1
+    fi
+    eval "$metrics"
     TEST_CASES="$TEST_DEFINITIONS"
     TOTAL_FILES="$FILE_COUNT"
     PANEL_COUNT=$(find "$EDITOR_SRC/Panels" -name '*Panel.h' 2>/dev/null | wc -l | tr -d " ")

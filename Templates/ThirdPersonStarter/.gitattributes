@@ -1,0 +1,2 @@
+# Match the template digest on every platform.
+Assets/Materials/*.json text eol=lf

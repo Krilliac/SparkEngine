@@ -25,8 +25,9 @@ namespace Spark::Ui
     } // namespace Sdk
 
     /// @brief Create (or update) the Spark UI state of @p ctx and apply its style immediately.
-    /// @details Sets io.ConfigDpiScaleFonts = false, style.FontScaleDpi = dpi scale and
-    ///          style.FontScaleMain = effective scale / dpi scale.
+    /// @details Sets io.ConfigDpiScaleFonts = false, style.FontScaleDpi to the DPI factor clamped to
+    ///          the supported UI scale range, and style.FontScaleMain = effective scale / FontScaleDpi.
+    ///          The requested factors remain available through DpiScale() and UserScale().
     void Install(ImGuiContext* ctx, const Tokens& tokens, float dpiScale, float userScale, bool reduceMotion);
 
     /// @brief Store a scale change; it is applied by the next BeginFrameScale(), never mid-frame.
@@ -43,7 +44,8 @@ namespace Spark::Ui
     void RequestUserScale(float userScale);
 
     /// @brief Apply a pending scale change and pending tokens. Call before ImGui::NewFrame().
-    /// @return True when anything pending was applied (the style was rebuilt).
+    /// @return True when anything pending was applied (the style was rebuilt). Calls during an ImGui
+    ///         frame return false and leave pending changes queued for the next frame boundary.
     bool BeginFrameScale();
 
     /// @brief Switch tokens (theme change) and re-apply the style at the current scale; the font
@@ -82,6 +84,12 @@ namespace Spark::Ui
 
     /// @brief Set the reduce-motion preference of the current context.
     void SetReduceMotion(bool reduceMotion);
+
+    /// @brief Add severity words and/or distinct patterns to status text, chips and badges in this context.
+    ///        Both are off by default. Neutral tags retain their compact layout.
+    void SetStatusCues(bool labels, bool patterns);
+    bool StatusLabels();
+    bool StatusPatterns();
 
     /// @brief Role colour packed for draw lists; includes style.Alpha and @p alphaMul.
     ImU32 Col(Role r, float alphaMul = 1.0f);

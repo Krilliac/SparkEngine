@@ -1,4 +1,4 @@
-#include "SparkAssetPipelineCore/AssetCooker.h"
+#include "SparkAssetPipelineCore/CookArguments.h"
 
 #include <algorithm>
 #include <array>
@@ -6,9 +6,12 @@
 #include <chrono>
 #include <climits>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <unordered_set>
 #include <cwctype>
 #include <fstream>
+#include <locale>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -18,8 +21,12 @@
 #include <vector>
 
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <Windows.h>
 #else
 #include <cerrno>
@@ -192,19 +199,85 @@ namespace Spark::AssetPipeline
             return true;
         }
 
-        bool IsLinkLike(const std::filesystem::path& path)
+        std::filesystem::path ContainedRelativePath(const std::filesystem::path& child,
+                                                    const std::filesystem::path& parent)
         {
-            std::error_code ec;
-            const auto status = std::filesystem::symlink_status(path, ec);
-            if (!ec && std::filesystem::is_symlink(status))
+            if (!IsContained(child, parent))
             {
-                return true;
+                return {};
+            }
+            auto normalizedChild = child.lexically_normal();
+            auto normalizedParent = parent.lexically_normal();
+            if (!normalizedParent.has_filename() && normalizedParent != normalizedParent.root_path())
+            {
+                normalizedParent = normalizedParent.parent_path();
+            }
+            if (normalizedParent == "." && !normalizedChild.has_root_path())
+            {
+                return normalizedChild;
             }
 #if defined(_WIN32)
-            const DWORD attributes = ::GetFileAttributesW(path.c_str());
-            return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            // Peel the case-insensitively matched prefix from the original spelling.
+            // Relativizing the original paths would reintroduce escaping '..' components.
+            auto component = normalizedChild.begin();
+            for (const auto& prefix : normalizedParent)
+            {
+                if (component == normalizedChild.end() || ComparisonForm(*component) != ComparisonForm(prefix))
+                {
+                    return {};
+                }
+                ++component;
+            }
+            std::filesystem::path relative;
+            for (; component != normalizedChild.end(); ++component)
+            {
+                relative /= *component;
+            }
+            return relative.empty() ? std::filesystem::path(".") : relative;
 #else
-            return false;
+            return normalizedChild.lexically_relative(normalizedParent);
+#endif
+        }
+
+#if defined(_WIN32)
+        // Cloud placeholders have reparse data too, but do not redirect path resolution.
+        constexpr bool RedirectsName(DWORD tag)
+        {
+            return tag == IO_REPARSE_TAG_SYMLINK || tag == IO_REPARSE_TAG_MOUNT_POINT || IsReparseTagNameSurrogate(tag);
+        }
+        static_assert(RedirectsName(IO_REPARSE_TAG_MOUNT_POINT) && RedirectsName(IO_REPARSE_TAG_SYMLINK));
+#ifdef IO_REPARSE_TAG_CLOUD
+        static_assert(!RedirectsName(IO_REPARSE_TAG_CLOUD));
+#endif
+
+        bool HasRedirectionOrTagError(HANDLE handle)
+        {
+            FILE_ATTRIBUTE_TAG_INFO tagInfo{};
+            return !::GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tagInfo, sizeof(tagInfo)) ||
+                   ((tagInfo.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && RedirectsName(tagInfo.ReparseTag));
+        }
+#endif
+
+        bool IsLinkLike(const std::filesystem::path& path)
+        {
+#if defined(_WIN32)
+            const DWORD attributes = ::GetFileAttributesW(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            {
+                return false;
+            }
+            WIN32_FIND_DATAW data{};
+            const auto entry = path.has_filename() ? path : path.parent_path();
+            const HANDLE search = ::FindFirstFileW(entry.c_str(), &data);
+            if (search == INVALID_HANDLE_VALUE)
+            {
+                return true; // Cannot establish that the reparse point is safe.
+            }
+            ::FindClose(search);
+            return RedirectsName(data.dwReserved0);
+#else
+            std::error_code ec;
+            return std::filesystem::is_symlink(std::filesystem::symlink_status(path, ec)) && !ec;
 #endif
         }
 
@@ -236,6 +309,12 @@ namespace Spark::AssetPipeline
             }
         }
 
+        // C++20 path constructors consume char8_t input directly as UTF-8.
+        std::filesystem::path PathFromUtf8(std::string_view text)
+        {
+            return {std::u8string(text.begin(), text.end())};
+        }
+
 #if defined(_WIN32)
         /// Owns one Win32 handle (the pattern of SparkEngine's Engine/Modding/HeldHandles.h).
         class ScopedHandle
@@ -251,12 +330,53 @@ namespace Spark::AssetPipeline
             }
             ScopedHandle(const ScopedHandle&) = delete;
             ScopedHandle& operator=(const ScopedHandle&) = delete;
+            ScopedHandle(ScopedHandle&& other) noexcept : m_handle(std::exchange(other.m_handle, nullptr)) {}
 
             [[nodiscard]] HANDLE Get() const { return m_handle; }
             [[nodiscard]] bool IsValid() const { return m_handle != nullptr && m_handle != INVALID_HANDLE_VALUE; }
 
           private:
             HANDLE m_handle;
+        };
+
+        bool IsRealDirectory(HANDLE handle)
+        {
+            BY_HANDLE_FILE_INFORMATION info{};
+            return ::GetFileInformationByHandle(handle, &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                   !HasRedirectionOrTagError(handle);
+        }
+
+        // Open top down, without delete sharing. Keep each ancestor stable until cleanup
+        // finishes, leaving the children of the final parent free to exchange names.
+        class PinnedDirectoryChain
+        {
+          public:
+            bool Pin(const std::filesystem::path& parent, std::string& error)
+            {
+                std::filesystem::path current;
+                for (const auto& component : parent)
+                {
+                    current /= component;
+                    if (component.empty() || current == parent.root_name() ||
+                        (current == parent.root_path() && current != parent))
+                    {
+                        continue;
+                    }
+                    ScopedHandle directory(::CreateFileW(
+                        current.c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                    if (!directory.IsValid() || !IsRealDirectory(directory.Get()))
+                    {
+                        error = "failed to pin real cook directory '" + PathText(current) + "'";
+                        return false;
+                    }
+                    m_handles.push_back(std::move(directory));
+                }
+                return true;
+            }
+
+          private:
+            std::vector<ScopedHandle> m_handles;
         };
 
         /// NT-namespace final path of an open handle, or empty when it cannot be queried.
@@ -372,7 +492,7 @@ namespace Spark::AssetPipeline
                                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
                 const std::wstring rootFinal = root.IsValid() ? FinalPathOf(root.Get()) : std::wstring();
-                if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || rootFinal.empty() ||
+                if (HasRedirectionOrTagError(input.Get()) || rootFinal.empty() ||
                     !IsDescendantFinalPath(FinalPathOf(input.Get()), rootFinal))
                 {
                     error = changed;
@@ -424,6 +544,11 @@ namespace Spark::AssetPipeline
                 if (!::GetFileInformationByHandle(input.Get(), &after) || !sameMetadata(info, after))
                 {
                     error = changed;
+                    copied = false;
+                }
+                if (copied && !::FlushFileBuffers(output.Get()))
+                {
+                    error = "failed to finish '" + PathText(destination) + "'";
                     copied = false;
                 }
             }
@@ -543,6 +668,10 @@ namespace Spark::AssetPipeline
             {
                 return fail("failed to set the mode of '" + PathText(destination) + "'");
             }
+            if (::fsync(output.Get()) != 0)
+            {
+                return fail("failed to flush '" + PathText(destination) + "'");
+            }
             if (!output.Close())
             {
                 error = "failed to finish '" + PathText(destination) + "': " + std::strerror(errno);
@@ -557,8 +686,8 @@ namespace Spark::AssetPipeline
                                   std::string& error, std::string_view label)
         {
             const auto normalizedRoot = outputRoot.lexically_normal();
-            const auto relative = target.lexically_normal().lexically_relative(normalizedRoot);
-            if (!IsContained(target, outputRoot))
+            const auto relative = ContainedRelativePath(target, normalizedRoot);
+            if (IsLinkLike(outputRoot) || !IsContained(target, outputRoot))
             {
                 error = std::string(label) + " escapes the output root";
                 return false;
@@ -590,7 +719,7 @@ namespace Spark::AssetPipeline
         bool AtomicReplace(const std::filesystem::path& stage, const std::filesystem::path& destination,
                            std::string& error)
         {
-            if (IsUnsafeOutputLink(destination))
+            if (IsUnsafeOutputLink(stage) || IsUnsafeOutputLink(destination))
             {
                 error = "refusing to replace linked output '" + PathText(destination) + "'";
                 return false;
@@ -754,14 +883,6 @@ namespace Spark::AssetPipeline
 
             bool Acquire(const std::filesystem::path& outputRoot, std::string& error)
             {
-                std::error_code ec;
-                std::filesystem::create_directories(outputRoot.parent_path(), ec);
-                if (ec)
-                {
-                    error = "failed to create output parent for cook lock: " + ec.message();
-                    return false;
-                }
-
                 auto lockPath = outputRoot;
                 lockPath += ".spark-cook.lock";
                 if (IsLinkLike(lockPath))
@@ -781,8 +902,8 @@ namespace Spark::AssetPipeline
                 }
                 BY_HANDLE_FILE_INFORMATION information{};
                 if (!::GetFileInformationByHandle(m_handle, &information) ||
-                    (information.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 ||
-                    information.nNumberOfLinks != 1)
+                    (information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
+                    HasRedirectionOrTagError(m_handle) || information.nNumberOfLinks != 1)
                 {
                     error = "cook lock is not a private regular file";
                     return false;
@@ -808,16 +929,16 @@ namespace Spark::AssetPipeline
                     error = "failed to open cook lock: " + std::string(std::strerror(errno));
                     return false;
                 }
-                if (::fchmod(m_fd, S_IRUSR | S_IWUSR) != 0)
-                {
-                    error = "failed to restrict cook lock permissions: " + std::string(std::strerror(errno));
-                    return false;
-                }
                 struct stat information = {};
                 if (::fstat(m_fd, &information) != 0 || !S_ISREG(information.st_mode) || information.st_nlink != 1 ||
                     information.st_uid != ::geteuid())
                 {
                     error = "cook lock is not an owner-local regular file";
+                    return false;
+                }
+                if (::fchmod(m_fd, S_IRUSR | S_IWUSR) != 0)
+                {
+                    error = "failed to restrict cook lock permissions: " + std::string(std::strerror(errno));
                     return false;
                 }
                 while (::flock(m_fd, LOCK_EX) != 0)
@@ -864,6 +985,55 @@ namespace Spark::AssetPipeline
             bool m_active = true;
         };
 
+        // Arm cleanup only after exclusive creation. A collision must never remove
+        // another cook's file. Streams are closed before this guard is destroyed.
+        class StagedFile
+        {
+          public:
+            // An asset basename can already be at the filesystem's component limit.
+            explicit StagedFile(const std::filesystem::path& destination)
+                : m_path(MakeStagePath(destination.parent_path() / "cook"))
+            {
+                m_path += ".tmp";
+            }
+            StagedFile(const StagedFile&) = delete;
+            StagedFile& operator=(const StagedFile&) = delete;
+            ~StagedFile()
+            {
+                if (m_owned)
+                {
+                    std::error_code ignored{};
+                    std::filesystem::remove(m_path, ignored);
+                }
+            }
+            const std::filesystem::path& Path() const { return m_path; }
+            void MarkCreated() { m_owned = true; }
+            bool Open(std::ofstream& stream, std::string& error)
+            {
+                stream.open(m_path, std::ios::binary | std::ios::noreplace);
+                if (!stream)
+                {
+                    error = "failed to create temporary file: " + PathText(m_path);
+                    return false;
+                }
+                MarkCreated();
+                return true;
+            }
+            bool Publish(const std::filesystem::path& destination, std::string& error)
+            {
+                if (!AtomicReplace(m_path, destination, error))
+                {
+                    return false;
+                }
+                m_owned = false;
+                return true;
+            }
+
+          private:
+            std::filesystem::path m_path;
+            bool m_owned = false;
+        };
+
         bool CreateGenerationDirectory(const std::filesystem::path& outputRoot, std::filesystem::path& generation,
                                        std::string& error)
         {
@@ -886,13 +1056,136 @@ namespace Spark::AssetPipeline
         }
 
         bool ComputeFileSha256Opened(const std::filesystem::path& path, const std::filesystem::path& containmentRoot,
-                                     std::string& digest, std::string& error, bool& missing);
+                                     std::string& digest, std::string& error, bool& missing,
+                                     std::vector<uint8_t>* snapshot = nullptr);
+
+        // The same checked handle supplies the digest and the processor input. No second
+        // open by source name after validation. Raw pass-through keeps streaming large files.
+        bool ProduceFile(const std::filesystem::path& source, const std::filesystem::path& root, StagedFile& stage,
+                         const CookOptions& options, CookRecord& record, std::string& error,
+                         const std::string& expected = {})
+        {
+            const auto& destination = stage.Path();
+            std::string ext = PathText(source.extension());
+            for (char& ch : ext)
+            {
+                if (ch >= 'A' && ch <= 'Z')
+                {
+                    ch = static_cast<char>(ch + 32);
+                }
+            }
+            const bool texture =
+                ext == ".png" || ext == ".bmp" || ext == ".tga" || ext == ".hdr" || ext == ".rgba" || ext == ".raw";
+            const bool mesh = ext == ".obj" || ext == ".gltf" || ext == ".glb";
+            constexpr std::string_view shaders[] = {".hlsl", ".glsl",  ".vert",  ".frag",  ".comp", ".vs",
+                                                    ".ps",   ".cs",    ".gs",    ".geom",  ".tesc", ".tese",
+                                                    ".rgen", ".rmiss", ".rchit", ".rahit", ".rint", ".rcall"};
+            const bool shader = std::find(std::begin(shaders), std::end(shaders), ext) != std::end(shaders);
+            bool missing = false;
+            std::string variant;
+            if (options.profile == CookProfile::RawPassthrough || !(texture || mesh || shader))
+            {
+                if (!CopySourceAsset(source, root, destination, error))
+                {
+                    return false;
+                }
+                std::error_code ec;
+                stage.MarkCreated();
+                record.size = std::filesystem::file_size(destination, ec);
+                if (ec ||
+                    !ComputeFileSha256Opened(destination, destination.parent_path(), record.sha256, error, missing) ||
+                    (!expected.empty() && expected != record.sha256))
+                {
+                    if (ec)
+                    {
+                        error = "failed to inspect staged asset: " + ec.message();
+                    }
+                    else if (error.empty())
+                    {
+                        error = "staged asset SHA-256 does not match the requested digest";
+                    }
+                    return false;
+                }
+                record.sourceSha256 = record.sha256;
+            }
+            else
+            {
+                std::vector<uint8_t> input, output;
+                if (!ComputeFileSha256Opened(source, root, record.sourceSha256, error, missing, &input))
+                {
+                    return false;
+                }
+                if (!expected.empty() && expected != record.sourceSha256)
+                {
+                    error = "source asset SHA-256 does not match the requested digest";
+                    return false;
+                }
+                if (texture)
+                {
+                    record.processorName = "TextureCookProcessor";
+                    record.processorVersion = TextureCookProcessor::Version;
+                    variant = ext + std::to_string(static_cast<unsigned>(options.textureFormat));
+                    if (!TextureCookProcessor::Cook(input, record.path, options.textureFormat, output, error))
+                    {
+                        return false;
+                    }
+                }
+                else if (mesh)
+                {
+                    record.processorName = "MeshOptimizeProcessor";
+                    record.processorVersion = MeshOptimizeProcessor::Version;
+                    variant = ext;
+                    if (!MeshOptimizeProcessor::Cook(input, record.path, output, error))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    record.processorName = "ShaderCookProcessor";
+                    record.processorVersion = ShaderCookProcessor::Version;
+                    auto settings = options.shader;
+                    if (settings.backend == "auto" && options.targetPlatform == TargetPlatform::Windows &&
+                        (ext == ".hlsl" || ext == ".vs" || ext == ".ps" || ext == ".cs" || ext == ".gs"))
+                    {
+                        settings.backend = "d3d12";
+                    }
+                    // The optional caller digest above still authenticates the original file bytes.
+                    if (!ShaderCookProcessor::Cook(input, record.path, settings, output, error, &record.sourceSha256))
+                    {
+                        return false;
+                    }
+                    variant = ShaderCookProcessor::VariantKey(record.path, settings);
+                }
+                if (!ComputeSha256(output, record.sha256))
+                {
+                    return false;
+                }
+                record.size = output.size();
+                std::ofstream stream{};
+                if (!stage.Open(stream, error))
+                {
+                    return false;
+                }
+                stream.write(reinterpret_cast<const char*>(output.data()), static_cast<std::streamsize>(output.size()));
+                stream.flush();
+                stream.close();
+                if (!stream)
+                {
+                    error = "failed to write processed asset";
+                    return false;
+                }
+            }
+            record.cacheKey = ComputeCacheKey(record.sourceSha256, options.profile, options.targetPlatform,
+                                              record.processorVersion, record.processorName + variant);
+            return true;
+        }
 
         bool CopyGenerationFile(const std::filesystem::path& source, const std::filesystem::path& sourceRoot,
                                 const std::filesystem::path& generationOutput,
                                 const std::filesystem::path& previousOutput,
-                                const std::filesystem::path& previousOutputRoot, bool& updated,
-                                std::string& actualSha256, std::uintmax_t& actualSize, std::string& error)
+                                const std::filesystem::path& previousOutputRoot, const CookOptions& options,
+                                CookRecord& record, std::string& error)
         {
             std::error_code ec;
             std::filesystem::create_directories(generationOutput.parent_path(), ec);
@@ -901,45 +1194,198 @@ namespace Spark::AssetPipeline
                 error = "failed to create generation output directory: " + ec.message();
                 return false;
             }
-            if (!CopySourceAsset(source, sourceRoot, generationOutput, error))
+            StagedFile stage(generationOutput);
+            if (!ProduceFile(source, sourceRoot, stage, options, record, error) ||
+                !stage.Publish(generationOutput, error))
             {
                 return false;
             }
-            actualSize = std::filesystem::file_size(generationOutput, ec);
-            bool generationMissing = false;
-            if (ec || !ComputeFileSha256Opened(generationOutput, generationOutput.parent_path(), actualSha256, error,
-                                               generationMissing))
+            record.updated = true;
+            if (!ValidateOutputTarget(previousOutput, previousOutputRoot, error, "previous cooked output"))
             {
-                if (ec)
-                {
-                    error = "failed to inspect generated asset: " + ec.message();
-                }
                 return false;
+            }
+            std::string previousSha256{};
+            bool missing = false;
+            if (!ComputeFileSha256Opened(previousOutput, previousOutputRoot, previousSha256, error, missing) &&
+                !missing)
+            {
+                return false;
+            }
+            if (!missing)
+            {
+                record.updated = previousSha256 != record.sha256;
+            }
+            else
+            {
+                error.clear();
+            }
+            return true;
+        }
+
+        uint64_t PathHash(std::string_view path)
+        {
+            uint64_t value = 14695981039346656037ULL;
+            for (unsigned char c : path)
+            {
+                value = (value ^ c) * 1099511628211ULL;
+            }
+            return value;
+        }
+
+        uint32_t Crc32(std::span<const uint8_t> bytes)
+        {
+            static constexpr auto table = []()
+            {
+                std::array<uint32_t, 256> entries{};
+                for (unsigned i = 0; i < entries.size(); ++i)
+                {
+                    uint32_t value = i;
+                    for (int bit = 0; bit < 8; ++bit)
+                    {
+                        value = (value >> 1) ^ ((value & 1) ? 0xedb88320u : 0);
+                    }
+                    entries[i] = value;
+                }
+                return entries;
+            }();
+            uint32_t crc = 0xffffffff;
+            for (uint8_t b : bytes)
+            {
+                crc = table[(crc ^ b) & 255] ^ (crc >> 8);
+            }
+            return ~crc;
+        }
+
+        // SPK1 stored entries and uncompressed TOC (SparkPakReader). Keep the CRC
+        // in the sidecar so the on-disk TOC remains readable by version 1 clients.
+        bool WriteRegistry(const std::filesystem::path& generation, const CookRequest& request,
+                           const std::vector<CookRecord>& records, std::string& error)
+        {
+            const bool pack = request.options.packSpkArchive;
+            if (!pack && request.options.profile == CookProfile::RawPassthrough)
+            {
+                return true;
+            }
+            uint64_t tocSize = 0;
+            uint64_t offset = 32;
+            std::unordered_set<uint64_t> hashes;
+            if (pack)
+            {
+                if (records.empty() || records.size() > 2000000)
+                {
+                    error = "SparkPak requires 1 to 2,000,000 assets";
+                    return false;
+                }
+                for (const auto& r : records)
+                {
+                    tocSize += 27 + r.path.size();
+                    offset += r.size;
+                    if (r.size > 256ULL * 1024 * 1024 || r.path.size() > 65535 || tocSize > 64ULL * 1024 * 1024 ||
+                        std::any_of(r.path.begin(), r.path.end(),
+                                    [](unsigned char c) { return c == ':' || c < 32 || c == 127; }) ||
+                        !hashes.insert(PathHash(r.path)).second)
+                    {
+                        error = "invalid, oversized or colliding SparkPak entry: " + r.path;
+                        return false;
+                    }
+                }
+            }
+            if (request.dryRun)
+            {
+                return true;
             }
 
-            updated = true;
-            std::string validationError;
-            const bool safePrevious =
-                ValidateOutputTarget(previousOutput, previousOutputRoot, validationError, "previous cooked output");
-            if (safePrevious)
+            const auto registryPath = generation / "asset_registry.json";
+            const auto archivePath = generation / "assets.spk";
+            StagedFile registryStage(registryPath);
+            StagedFile archiveStage(archivePath);
+            std::ofstream registry{};
+            if (!registryStage.Open(registry, error))
             {
-                std::string previousSha256;
-                bool missing = false;
-                if (!ComputeFileSha256Opened(previousOutput, previousOutputRoot, previousSha256, error, missing) &&
-                    !missing)
+                return false;
+            }
+            registry.imbue(std::locale::classic());
+            std::ofstream archive;
+            auto field = [&](uint64_t value, unsigned bytes)
+            {
+                for (unsigned i = 0; i < bytes; ++i)
+                {
+                    archive.put(static_cast<char>(value >> (8 * i)));
+                }
+            };
+            if (pack)
+            {
+                if (!archiveStage.Open(archive, error))
                 {
                     return false;
                 }
-                if (!missing)
-                {
-                    updated = previousSha256 != actualSha256;
-                }
-                else
-                {
-                    error.clear();
-                }
+                archive.write("SPK1", 4);
+                field(1, 4);
+                field(records.size(), 4);
+                field(0, 4);
+                field(offset, 8);
+                field(tocSize, 4);
+                field(tocSize, 4);
             }
-            return true;
+            registry << "{\n  \"schema_version\": 1,\n  \"assets\": [\n";
+            for (const auto& r : records)
+            {
+                if (&r != &records.front())
+                {
+                    registry << ",\n";
+                }
+                registry << R"(    {"path": ")" << EscapeJson(r.path) << R"(", "source_sha256": ")" << r.sourceSha256
+                         << R"(", "processor_name": ")" << r.processorName << R"(", "processor_version": )"
+                         << r.processorVersion << R"(, "cache_key": ")" << r.cacheKey << R"(", "cooked_sha256": ")"
+                         << r.sha256 << R"(", "cooked_size": )" << r.size;
+                if (pack)
+                {
+                    std::vector<uint8_t> data;
+                    bool missing = false;
+                    std::string hash;
+                    if (!ComputeFileSha256Opened(generation / PathFromUtf8(r.path), generation, hash, error, missing,
+                                                 &data) ||
+                        hash != r.sha256 || data.size() != r.size)
+                    {
+                        error = "cooked asset changed before packing: " + r.path;
+                        return false;
+                    }
+                    registry << R"(, "crc32": )" << Crc32(data);
+                    if (!data.empty())
+                    {
+                        archive.write(reinterpret_cast<const char*>(data.data()),
+                                      static_cast<std::streamsize>(data.size()));
+                    }
+                }
+                registry << "}";
+            }
+            registry << "\n  ]\n}\n";
+            registry.flush();
+            registry.close();
+            if (pack)
+            {
+                offset = 32;
+                for (const auto& r : records)
+                {
+                    field(PathHash(r.path), 8);
+                    field(offset, 8);
+                    field(r.size, 4);
+                    field(r.size, 4);
+                    field(0, 1);
+                    field(r.path.size(), 2);
+                    archive.write(r.path.data(), static_cast<std::streamsize>(r.path.size()));
+                    offset += r.size;
+                }
+                archive.flush();
+                archive.close();
+            }
+            if (!registry || (pack && !archive))
+            {
+                error = "failed to write asset registry or SparkPak";
+                return false;
+            }
+            return (!pack || archiveStage.Publish(archivePath, error)) && registryStage.Publish(registryPath, error);
         }
 
         bool WriteManifest(const std::filesystem::path& manifest, const std::vector<CookRecord>& records,
@@ -952,10 +1398,11 @@ namespace Spark::AssetPipeline
                 error = "failed to create cook manifest directory: " + ec.message();
                 return false;
             }
-            std::ofstream stream(manifest, std::ios::binary | std::ios::trunc);
-            if (!stream)
+            StagedFile stage(manifest);
+            std::ofstream stream{};
+            stream.imbue(std::locale::classic());
+            if (!stage.Open(stream, error))
             {
-                error = "failed to create cook manifest";
                 return false;
             }
             stream << "{\n  \"schemaVersion\": 1,\n  \"manifestSha256\": \"" << manifestSha256
@@ -968,12 +1415,13 @@ namespace Spark::AssetPipeline
             }
             stream << "  ]\n}\n";
             stream.flush();
+            stream.close();
             if (!stream)
             {
                 error = "failed to write cook manifest";
                 return false;
             }
-            return true;
+            return stage.Publish(manifest, error);
         }
 
         bool PublishGeneration(const std::filesystem::path& generation, const std::filesystem::path& outputRoot,
@@ -1011,6 +1459,18 @@ namespace Spark::AssetPipeline
                     error = "failed to allocate a unique cook rollback directory";
                     return false;
                 }
+#if defined(_WIN32)
+                // Inspect the entry itself immediately before replacement. Unlike its
+                // parent, it must be renameable while this handle is open.
+                const ScopedHandle existing(::CreateFileW(
+                    outputRoot.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                if (!existing.IsValid() || !IsRealDirectory(existing.Get()))
+                {
+                    error = "cook output must be a real directory";
+                    return false;
+                }
+#endif
                 std::filesystem::rename(outputRoot, backup, ec);
                 if (ec)
                 {
@@ -1049,6 +1509,7 @@ namespace Spark::AssetPipeline
         std::string HashRecords(const std::vector<CookRecord>& records)
         {
             std::ostringstream body;
+            body.imbue(std::locale::classic());
             for (const auto& record : records)
             {
                 body << record.path << '\0' << record.sha256 << '\0' << record.size << '\n';
@@ -1061,14 +1522,17 @@ namespace Spark::AssetPipeline
 
         bool StageAndCookFile(const std::filesystem::path& source, const std::filesystem::path& sourceRoot,
                               const std::filesystem::path& output, const std::string& expectedSha256, bool dryRun,
-                              bool& updated, std::string& actualSha256, std::uintmax_t& actualSize, std::string& error)
+                              CookRecord& record, const CookOptions& options, std::string& error)
         {
-            updated = true;
+            record.updated = true;
             std::error_code ec;
-            std::filesystem::path stage;
+            std::filesystem::path stagingTarget = output;
+#if defined(_WIN32)
+            PinnedDirectoryChain pinnedParents;
+#endif
             if (dryRun)
             {
-                stage = std::filesystem::temp_directory_path(ec) / MakeStagePath(output.filename());
+                stagingTarget = std::filesystem::temp_directory_path(ec) / output.filename();
                 if (ec)
                 {
                     error = "failed to resolve temporary staging directory: " + ec.message();
@@ -1086,36 +1550,19 @@ namespace Spark::AssetPipeline
                         error = "failed to create output directory: " + ec.message();
                         return false;
                     }
+#if defined(_WIN32)
+                    if (!pinnedParents.Pin(outputParent, error))
+                    {
+                        return false;
+                    }
+#endif
                 }
-                stage = MakeStagePath(output);
             }
+            StagedFile stage(stagingTarget);
 
-            if (!CopySourceAsset(source, sourceRoot, stage, error))
+            if (!ProduceFile(source, sourceRoot, stage, options, record, error, expectedSha256))
             {
                 error = "failed to stage '" + PathText(source) + "': " + error;
-                return false;
-            }
-            const auto removeStage = [&]
-            {
-                std::error_code ignored;
-                std::filesystem::remove(stage, ignored);
-            };
-
-            actualSize = std::filesystem::file_size(stage, ec);
-            bool stagedMissing = false;
-            if (ec || !ComputeFileSha256Opened(stage, stage.parent_path(), actualSha256, error, stagedMissing))
-            {
-                if (ec)
-                {
-                    error = "failed to inspect staged asset: " + ec.message();
-                }
-                removeStage();
-                return false;
-            }
-            if (!expectedSha256.empty() && actualSha256 != expectedSha256)
-            {
-                error = "staged asset SHA-256 does not match the requested digest";
-                removeStage();
                 return false;
             }
 
@@ -1123,41 +1570,44 @@ namespace Spark::AssetPipeline
             bool outputMissing = false;
             if (ComputeFileSha256Opened(output, output.parent_path(), current, error, outputMissing))
             {
-                if (current == actualSha256)
+                if (current == record.sha256)
                 {
-                    updated = false;
-                    removeStage();
+                    record.updated = false;
                     return true;
                 }
             }
             else if (!outputMissing)
             {
-                removeStage();
                 return false;
             }
             else
             {
                 error.clear();
             }
-            if (dryRun)
-            {
-                removeStage();
-                return true;
-            }
-            if (!AtomicReplace(stage, output, error))
-            {
-                removeStage();
-                return false;
-            }
-            return true;
+            return dryRun || stage.Publish(output, error);
         }
 
         bool ComputeFileSha256Opened(const std::filesystem::path& path, const std::filesystem::path& containmentRoot,
-                                     std::string& digest, std::string& error, bool& missing)
+                                     std::string& digest, std::string& error, bool& missing,
+                                     std::vector<uint8_t>* snapshot)
         {
             missing = false;
             Sha256 sha;
             std::vector<uint8_t> buffer(static_cast<size_t>(64 * 1024));
+            const auto consume = [&](size_t count)
+            {
+                if (snapshot)
+                {
+                    if (count > 256ULL * 1024 * 1024 - snapshot->size())
+                    {
+                        error = "asset exceeds 256 MiB processing limit";
+                        return false;
+                    }
+                    snapshot->insert(snapshot->end(), buffer.data(), buffer.data() + count);
+                }
+                sha.Update(buffer.data(), count);
+                return true;
+            };
 #if defined(_WIN32)
             const DWORD openFlags =
                 FILE_FLAG_SEQUENTIAL_SCAN | (containmentRoot.empty() ? 0 : FILE_FLAG_OPEN_REPARSE_POINT);
@@ -1184,7 +1634,7 @@ namespace Spark::AssetPipeline
                 const ScopedHandle root(::CreateFileW(containmentRoot.c_str(), FILE_READ_ATTRIBUTES,
                                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
-                if (!root.IsValid() || (before.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+                if (!root.IsValid() || HasRedirectionOrTagError(input.Get()) ||
                     !IsDescendantFinalPath(FinalPathOf(input.Get()), FinalPathOf(root.Get())))
                 {
                     error = "source asset escapes its containment root: '" + PathText(path) + "'";
@@ -1203,7 +1653,8 @@ namespace Spark::AssetPipeline
                 {
                     break;
                 }
-                sha.Update(buffer.data(), got);
+                if (!consume(got))
+                    return false;
             }
             BY_HANDLE_FILE_INFORMATION after{};
             if (!::GetFileInformationByHandle(input.Get(), &after) ||
@@ -1257,7 +1708,10 @@ namespace Spark::AssetPipeline
                 {
                     break;
                 }
-                sha.Update(buffer.data(), static_cast<size_t>(got));
+                if (!consume(static_cast<size_t>(got)))
+                {
+                    return false;
+                }
             }
             struct stat after = {};
             if (::fstat(input.Get(), &after) != 0 || after.st_dev != before.st_dev || after.st_ino != before.st_ino ||
@@ -1285,30 +1739,229 @@ namespace Spark::AssetPipeline
         }
     } // namespace
 
+    bool IsSafeCookPath(const std::filesystem::path& path, CookPathKind kind)
+    {
+        namespace fs = std::filesystem;
+        if (path.empty() || path.native().find(fs::path::value_type{}) != fs::path::string_type::npos)
+        {
+            return false;
+        }
+        // Absolute manifests may spell an in-root path as "dir/../file".
+        // CookAssets checks the normalized result against the output root.
+        for (const auto& component : path.relative_path())
+        {
+            if (component == ".." && (kind != CookPathKind::Manifest || !path.is_absolute()))
+            {
+                return false;
+            }
+#if defined(_WIN32)
+            if (component != "." && component != ".." && !component.empty() &&
+                (component.native().find(L':') != std::wstring::npos || component.native().back() == L'.' ||
+                 component.native().back() == L' '))
+            {
+                return false;
+            }
+#endif
+        }
+        std::error_code ec{};
+        auto absolute = fs::absolute(path, ec).lexically_normal();
+        if (ec)
+        {
+            return false;
+        }
+        if (!absolute.has_filename() && absolute != absolute.root_path())
+        {
+            absolute = absolute.parent_path();
+        }
+
+        // Trust only a host root strictly above the requested entry. Compare with
+        // the parent so a link at the requested path can never be skipped.
+        fs::path current = absolute.root_path();
+        const auto considerAnchor = [&](fs::path candidate)
+        {
+            if (!candidate.is_absolute())
+            {
+                return;
+            }
+            candidate = candidate.lexically_normal();
+            if (!candidate.has_filename())
+            {
+                candidate = candidate.parent_path();
+            }
+            if (IsContained(absolute.parent_path(), candidate) && IsContained(candidate, current))
+            {
+                current = std::move(candidate);
+            }
+        };
+        considerAnchor(fs::temp_directory_path(ec));
+        considerAnchor(fs::current_path(ec));
+#if defined(_WIN32)
+        const DWORD size = ::GetEnvironmentVariableW(L"USERPROFILE", nullptr, 0);
+        if (size != 0)
+        {
+            std::wstring home(size, L'\0');
+            const DWORD length = ::GetEnvironmentVariableW(L"USERPROFILE", home.data(), size);
+            if (length != 0 && length < size)
+            {
+                home.resize(length);
+                considerAnchor(home);
+            }
+        }
+#else
+        if (const auto* home = std::getenv("HOME"))
+        {
+            considerAnchor(home);
+        }
+#endif
+        const auto remaining = ContainedRelativePath(absolute, current);
+        if (remaining.empty())
+        {
+            return false;
+        }
+        for (const auto& component : remaining)
+        {
+            current /= component;
+#if !defined(_WIN32)
+            if (current != absolute &&
+                (current == "/var" || current == "/tmp" || current == "/home" || current == "/private"))
+            {
+                continue;
+            }
+#endif
+            const auto status = fs::symlink_status(current, ec);
+            if (ec == std::errc::no_such_file_or_directory)
+            {
+                break;
+            }
+            if (ec)
+            {
+                return false;
+            }
+            if (fs::is_symlink(status) || IsLinkLike(current))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool ComputeSha256(std::span<const uint8_t> data, std::string& digest)
+    {
+        Sha256 sha;
+        sha.Update(data.data(), data.size());
+        digest = sha.Finalize();
+        return true;
+    }
+
+    std::string ComputeCacheKey(std::string_view sourceSha256, CookProfile profile, TargetPlatform platform,
+                                uint32_t processorVersion, std::string_view variant)
+    {
+        std::string bytes = "spark-cook-v1/";
+        bytes += sourceSha256;
+        bytes.push_back('\0');
+        bytes.push_back(static_cast<char>(profile));
+        bytes.push_back(static_cast<char>(platform));
+        bytes += std::to_string(processorVersion);
+        bytes.push_back('\0');
+        bytes += variant;
+        Sha256 sha;
+        sha.Update(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
+        return sha.Finalize();
+    }
+
     bool ComputeFileSha256(const std::filesystem::path& path, std::string& digest, std::string& error)
     {
         bool missing = false;
         return ComputeFileSha256Opened(path, {}, digest, error, missing);
     }
 
-    bool CookFile(const std::filesystem::path& source, const std::filesystem::path& output,
-                  const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error)
+    static bool CookFileWithRoot(const std::filesystem::path& source, const std::filesystem::path& output,
+                                 const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error,
+                                 const std::filesystem::path& sourceRoot, const CookOptions& options = {})
     {
-        if (IsUnsafeOutputLink(output))
+        updated = false;
+        error.clear();
+        if (!IsSafeCookPath(source) || !IsSafeCookPath(output))
+        {
+            error = "source and output files must be specified and unlinked";
+            return false;
+        }
+        std::error_code ec;
+        auto absoluteOutput = std::filesystem::absolute(output, ec).lexically_normal();
+        if (ec)
+        {
+            error = "failed to resolve output file: " + ec.message();
+            return false;
+        }
+        if (IsUnsafeOutputLink(absoluteOutput))
         {
             error = "refusing to replace linked output '" + PathText(output) + "'";
             return false;
         }
-        std::string actualSha256;
-        std::uintmax_t actualSize = 0;
-        // A single file named by the caller has no source tree to stay inside; it is still read
-        // through the handle (regular files only, never blocking on a FIFO).
-        return StageAndCookFile(source, {}, output, expectedSha256, dryRun, updated, actualSha256, actualSize, error);
+#if !defined(_WIN32)
+        // On Windows keep the original components for the no-follow pin walk.
+        const auto outputParent = std::filesystem::weakly_canonical(absoluteOutput.parent_path(), ec);
+        if (ec)
+        {
+            error = "failed to resolve output directory: " + ec.message();
+            return false;
+        }
+        absoluteOutput = outputParent / absoluteOutput.filename();
+#endif
+        if (std::filesystem::equivalent(source, absoluteOutput, ec))
+        {
+            error = "refusing to overwrite the source file";
+            return false;
+        }
+        CookRecord record;
+        record.path = PathText(source.filename());
+        const bool succeeded =
+            StageAndCookFile(source, sourceRoot, absoluteOutput, expectedSha256, dryRun, record, options, error);
+        updated = succeeded && record.updated;
+        return succeeded;
+    }
+
+    bool CookFile(const std::filesystem::path& source, const std::filesystem::path& output,
+                  const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error,
+                  const CookOptions& options)
+    {
+        return CookFileWithRoot(source, output, expectedSha256, dryRun, updated, error, {}, options);
+    }
+
+    bool CookFile(const std::filesystem::path& source, const std::filesystem::path& output,
+                  const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error)
+    {
+        return CookFileWithRoot(source, output, expectedSha256, dryRun, updated, error, {});
+    }
+
+    bool CookFileInRoot(const std::filesystem::path& sourceRoot, const std::filesystem::path& source,
+                        const std::filesystem::path& output, bool& updated, std::string& error)
+    {
+        updated = false;
+        std::error_code ec;
+        if (!IsSafeCookPath(sourceRoot))
+        {
+            error = "unsafe snapshot source root";
+            return false;
+        }
+        const auto root = std::filesystem::canonical(sourceRoot, ec);
+        if (sourceRoot.empty() || ec || IsLinkLike(sourceRoot) || !std::filesystem::is_directory(root, ec) || ec)
+        {
+            error = "snapshot source root must be a real directory";
+            return false;
+        }
+        return CookFileWithRoot(source, output, {}, false, updated, error, root);
     }
 
     CookResult CookAssets(const CookRequest& request)
     {
         CookResult result;
+        if (!IsSafeCookPath(request.sourceRoot) || !IsSafeCookPath(request.outputRoot, CookPathKind::OutputRoot) ||
+            (!request.manifestPath.empty() && !IsSafeCookPath(request.manifestPath, CookPathKind::Manifest)))
+        {
+            result.error = "unsafe or missing source, output or manifest path";
+            return result;
+        }
         std::error_code ec;
         const auto sourceStatus = std::filesystem::symlink_status(request.sourceRoot, ec);
         if (ec || std::filesystem::is_symlink(sourceStatus) || IsLinkLike(request.sourceRoot))
@@ -1317,7 +1970,7 @@ namespace Spark::AssetPipeline
             return result;
         }
         const auto source = std::filesystem::weakly_canonical(request.sourceRoot, ec);
-        if (ec || !std::filesystem::is_directory(source))
+        if (ec || !std::filesystem::is_directory(source, ec) || ec)
         {
             result.error = "source root is not a readable directory";
             return result;
@@ -1329,11 +1982,15 @@ namespace Spark::AssetPipeline
             return result;
         }
         ec.clear();
-        const auto outputLexical = std::filesystem::absolute(request.outputRoot, ec).lexically_normal();
+        auto outputLexical = std::filesystem::absolute(request.outputRoot, ec).lexically_normal();
         if (ec)
         {
             result.error = "failed to resolve output root";
             return result;
+        }
+        if (!outputLexical.has_filename())
+        {
+            outputLexical = outputLexical.parent_path();
         }
         const auto output = std::filesystem::weakly_canonical(outputLexical, ec);
         if (ec)
@@ -1352,6 +2009,26 @@ namespace Spark::AssetPipeline
             return result;
         }
 
+        std::filesystem::create_directories(outputLexical.parent_path(), ec);
+        if (ec)
+        {
+            result.error = "failed to create output parent for cook lock: " + ec.message();
+            return result;
+        }
+#if defined(_WIN32)
+        // Pin the original spelling: canonicalization would hide a substituted junction.
+        PinnedDirectoryChain pinnedParents;
+        if (!pinnedParents.Pin(outputLexical.parent_path(), result.error))
+        {
+            return result;
+        }
+        const auto pinnedOutput = std::filesystem::weakly_canonical(outputLexical, ec);
+        if (ec || IsLinkLike(outputLexical) || ComparisonForm(pinnedOutput) != ComparisonForm(output))
+        {
+            result.error = "cook output changed while pinning its parent";
+            return result;
+        }
+#endif
         CookOutputLock outputLock;
         if (!outputLock.Acquire(output, result.error))
         {
@@ -1403,7 +2080,7 @@ namespace Spark::AssetPipeline
         {
             try
             {
-                const std::u8string utf8 = path.lexically_relative(root).generic_u8string();
+                const std::u8string utf8 = ContainedRelativePath(path, root).generic_u8string();
                 portable.assign(reinterpret_cast<const char*>(utf8.data()), utf8.size());
             }
             catch (const std::system_error& exception)
@@ -1420,7 +2097,19 @@ namespace Spark::AssetPipeline
                 result.error = "asset path is not representable as portable UTF-8: " + PathText(path);
                 return false;
             }
-            return !portable.empty();
+#if !defined(_WIN32)
+            if (portable.find('\\') != std::string::npos)
+            {
+                result.error = "asset path contains an ambiguous backslash separator: " + PathText(path);
+                return false;
+            }
+#endif
+            if (portable.empty())
+            {
+                result.error = "failed to form a relative path for '" + PathText(path) + "'";
+                return false;
+            }
+            return true;
         };
 
         std::vector<SourceEntry> files;
@@ -1462,6 +2151,50 @@ namespace Spark::AssetPipeline
         std::sort(files.begin(), files.end(), [](const SourceEntry& left, const SourceEntry& right)
                   { return left.portablePath < right.portablePath; });
 
+        // Validate the complete layout before copying, including dry-runs. A manifest may
+        // neither replace an asset nor occupy a directory needed by an asset (or vice versa).
+        const auto manifestRelative = ContainedRelativePath(manifest, output);
+        std::string manifestRecordPath;
+        if (!makePortableRelative(manifest, output, manifestRecordPath))
+        {
+            return result;
+        }
+        if (manifestRelative == ".")
+        {
+            result.error = "cook manifest must name a file below the output root";
+            return result;
+        }
+        for (const auto& file : files)
+        {
+            const auto assetRelative = PathFromUtf8(file.portablePath);
+            if (IsContained(assetRelative, manifestRelative) || IsContained(manifestRelative, assetRelative))
+            {
+                result.error = "cook manifest conflicts with a cooked asset";
+                return result;
+            }
+        }
+
+        if (request.options.profile != CookProfile::RawPassthrough || request.options.packSpkArchive)
+        {
+            for (const std::filesystem::path reserved : {"asset_registry.json", "assets.spk"})
+            {
+                if (reserved == "assets.spk" && !request.options.packSpkArchive)
+                {
+                    continue;
+                }
+                if (!ValidateOutputTarget(output / reserved, output, result.error, "cook metadata"))
+                {
+                    return result;
+                }
+                if (IsContained(manifestRelative, reserved) ||
+                    std::any_of(files.begin(), files.end(), [&](const SourceEntry& file)
+                                { return IsContained(PathFromUtf8(file.portablePath), reserved); }))
+                {
+                    result.error = "reserved cook metadata path conflict: " + PathText(reserved);
+                    return result;
+                }
+            }
+        }
         std::filesystem::path generation;
         std::unique_ptr<ScopedDirectoryCleanup> generationCleanup;
         if (!request.dryRun)
@@ -1476,13 +2209,13 @@ namespace Spark::AssetPipeline
         {
             CookRecord record;
             record.path = file.portablePath;
-            const auto relativePath = std::filesystem::u8path(record.path);
+            const auto relativePath = PathFromUtf8(record.path);
             const auto previousDestination = output / relativePath;
             if (request.dryRun)
             {
                 if (!ValidateOutputTarget(previousDestination, output, result.error, "cooked output") ||
-                    !StageAndCookFile(file.path, source, previousDestination, {}, true, record.updated, record.sha256,
-                                      record.size, result.error))
+                    !StageAndCookFile(file.path, source, previousDestination, {}, true, record, request.options,
+                                      result.error))
                 {
                     return result;
                 }
@@ -1490,9 +2223,9 @@ namespace Spark::AssetPipeline
             else
             {
                 const auto generationDestination = generation / relativePath;
-                if (!IsContained(generationDestination.lexically_normal(), generation) ||
+                if (!ValidateOutputTarget(generationDestination, generation, result.error, "generation asset") ||
                     !CopyGenerationFile(file.path, source, generationDestination, previousDestination, output,
-                                        record.updated, record.sha256, record.size, result.error))
+                                        request.options, record, result.error))
                 {
                     if (result.error.empty())
                     {
@@ -1508,25 +2241,22 @@ namespace Spark::AssetPipeline
                 request.onProgress(result.records.back(), result.records.size(), files.size());
             }
         }
+        // Progress callbacks may have changed the layout after the initial checks.
+        if (!request.dryRun && (!IsSafeCookPath(generation) || !IsSafeCookPath(output) ||
+                                !ValidateOutputTarget(manifest, output, result.error, "cook manifest")))
+        {
+            result.error = "unsafe cook destination before publication";
+            return result;
+        }
+        if (!WriteRegistry(generation, request, result.records, result.error))
+        {
+            return result;
+        }
         result.manifestSha256 = HashRecords(result.records);
         if (!request.dryRun)
         {
-            const auto manifestRelative = manifest.lexically_relative(output);
             const auto generationManifest = (generation / manifestRelative).lexically_normal();
-            std::string manifestRecordPath;
-            if (!makePortableRelative(manifest, output, manifestRecordPath))
-            {
-                return result;
-            }
-            const bool conflictsWithAsset =
-                std::any_of(result.records.begin(), result.records.end(),
-                            [&](const CookRecord& record) { return record.path == manifestRecordPath; });
-            if (conflictsWithAsset)
-            {
-                result.error = "cook manifest conflicts with a cooked asset";
-                return result;
-            }
-            if (!IsContained(generationManifest, generation) ||
+            if (!ValidateOutputTarget(generationManifest, generation, result.error, "generation manifest") ||
                 !WriteManifest(generationManifest, result.records, result.manifestSha256, result.error))
             {
                 if (result.error.empty())
@@ -1546,5 +2276,10 @@ namespace Spark::AssetPipeline
     bool IsPathContained(const std::filesystem::path& child, const std::filesystem::path& parent)
     {
         return IsContained(child, parent);
+    }
+
+    std::filesystem::path RelativePathWithin(const std::filesystem::path& child, const std::filesystem::path& parent)
+    {
+        return ContainedRelativePath(child, parent);
     }
 } // namespace Spark::AssetPipeline

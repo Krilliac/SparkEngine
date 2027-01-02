@@ -47,7 +47,9 @@
       "Tests/TestTFRedeployRules.cpp",
       "Tests/TestTFSecondaryMotion.cpp",
       "Tests/TestTFServerValidation.cpp",
-      "Tests/TestTFSocialStore.cpp"
+      "Tests/TestTFSocialStore.cpp",
+      "Tests/TestWave17Mmofps.cpp",
+      "Tests/TestWave9ShippedGamesPolish.cpp"
     ],
     "prefixes": [
       {
@@ -129,6 +131,10 @@
       {
         "prefix": "TFLanBeacon_",
         "count": 3
+      },
+      {
+        "prefix": "Wave17MMOFPS_",
+        "count": 7
       }
     ]
   },

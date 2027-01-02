@@ -10,14 +10,19 @@ RWTexture2D<float> OutputAO : register(u0);
 Texture2D<float> GBufferDepth : register(t1);
 Texture2D<float4> GBufferNormals : register(t2);
 
-cbuffer AOConstants : register(b0)
+cbuffer RTConstants : register(b0)
 {
     float4x4 InvViewProj;
     float3 CameraPosition;
-    float AORadius;
-    float AOPower;
+    float MaxDistance;
+    int MaxBounces;
     int SamplesPerPixel;
-    float2 _Padding;
+    float RoughnessThreshold;
+    float AOPower;
+    float3 LightDirection;
+    float SoftShadowRadius;
+    float LightIntensity;
+    float3 _Padding;
 };
 
 struct AOPayload
@@ -53,20 +58,35 @@ void AORayGen()
     float2 uv = (float2(launchIndex) + 0.5) / float2(launchDim);
 
     float depth = GBufferDepth[launchIndex];
-    if (depth >= 1.0)
+    if (!(depth >= 0.0 && depth < 1.0))
     {
         OutputAO[launchIndex] = 1.0;
         return;
     }
 
-    float3 normal = normalize(GBufferNormals[launchIndex].xyz * 2.0 - 1.0);
+    float3 normal = GBufferNormals[launchIndex].xyz * 2.0 - 1.0;
     float4 clipPos = float4(uv * 2.0 - 1.0, depth, 1.0);
     clipPos.y = -clipPos.y;
     float4 worldPos = mul(InvViewProj, clipPos);
+    // Invalid reprojection cannot define a ray origin. Leave visibility unoccluded.
+    if (!all(isfinite(worldPos)) || abs(worldPos.w) < 1e-6 ||
+        !all(isfinite(normal)) || dot(normal, normal) < 1e-8)
+    {
+        OutputAO[launchIndex] = 1.0;
+        return;
+    }
     worldPos /= worldPos.w;
+    // A finite numerator can still overflow when divided by a small, valid w.
+    if (!all(isfinite(worldPos.xyz)))
+    {
+        OutputAO[launchIndex] = 1.0;
+        return;
+    }
+    normal = normalize(normal);
+    int samples = clamp(SamplesPerPixel, 1, 64);
 
     float totalOcclusion = 0.0;
-    for (int s = 0; s < SamplesPerPixel; s++)
+    for (int s = 0; s < samples; s++)
     {
         float r1 = Random(launchIndex, s * 2);
         float r2 = Random(launchIndex, s * 2 + 1);
@@ -76,18 +96,19 @@ void AORayGen()
         ray.Origin = worldPos.xyz + normal * 0.01;
         ray.Direction = dir;
         ray.TMin = 0.001;
-        ray.TMax = AORadius;
+        ray.TMax = isfinite(MaxDistance) ? clamp(MaxDistance, 0.002, 1e6) : 1.0;
 
         AOPayload payload;
         payload.occlusion = 0.0;
 
-        TraceRay(Scene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
+        TraceRay(Scene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH,
                  0xFF, 0, 0, 0, ray, payload);
 
         totalOcclusion += payload.occlusion;
     }
 
-    float ao = 1.0 - pow(totalOcclusion / float(SamplesPerPixel), AOPower);
+    float power = isfinite(AOPower) ? clamp(AOPower, 0.01, 100.0) : 1.0;
+    float ao = 1.0 - pow(saturate(totalOcclusion / float(samples)), power);
     OutputAO[launchIndex] = ao;
 }
 

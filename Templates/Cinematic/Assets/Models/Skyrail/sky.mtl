@@ -1,0 +1,7 @@
+# Skyrail Express | daybreak fallback
+newmtl Sr_Daybreak
+Kd 0.6 0.78 0.93
+Ks 0 0 0
+Ns 1
+d 1
+illum 2

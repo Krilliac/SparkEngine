@@ -18,12 +18,11 @@
 #include "NPC/RPGNPCSystem.h"
 #include <Spark/ModuleLog.h>
 #include <Spark/IConsole.h>
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
-#include "Engine/ECS/Components/AIComponents.h"
-
+#include <Spark/ITemplateSceneService.h>
+#include <Spark/NativeDiagnostics.h>
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
+#include <cmath>
 
 #include <algorithm>
 #include <array>
@@ -82,7 +81,7 @@ SparkGameRPGModule::SparkGameRPGModule() = default;
 
 SparkGameRPGModule::~SparkGameRPGModule()
 {
-    if (m_initialized)
+    if (m_context)
         OnUnload();
 }
 
@@ -99,7 +98,14 @@ Spark::ModuleInfo SparkGameRPGModule::GetModuleInfo() const
 bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
+
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
 
     m_context = context;
 
@@ -111,6 +117,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_worldSetup->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize world setup");
+        OnUnload();
         return false;
     }
 
@@ -119,6 +126,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_characterSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize character system");
+        OnUnload();
         return false;
     }
 
@@ -127,6 +135,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_combatSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize combat system");
+        OnUnload();
         return false;
     }
 
@@ -135,6 +144,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_gameplayBridge->Initialize(context, m_characterSystem.get()))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize gameplay bridge");
+        OnUnload();
         return false;
     }
 
@@ -143,6 +153,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_inventorySystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize inventory system");
+        OnUnload();
         return false;
     }
 
@@ -151,6 +162,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_npcSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize NPC system");
+        OnUnload();
         return false;
     }
 
@@ -158,6 +170,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_npcSystem->BuildAreaNavigation(m_worldSetup->GetAreas()))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to build NPC area navigation");
+        OnUnload();
         return false;
     }
 
@@ -173,45 +186,25 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
                                    m_npcSystem.get(), m_worldSetup.get()))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize playable demo session");
+        OnUnload();
         return false;
     }
+
+    m_worldSetup->SyncShowcaseScene(*m_demoSession, *m_npcSystem);
 
     RegisterConsoleCommands();
 
     // Register RPG-specific state validation rules
-    Spark::IStateValidation* stateRules = m_context->GetStateValidation();
-    const bool stateRulesRegistered =
-        stateRules != nullptr &&
-        stateRules->AddRule("RPG.DeadAIPatrolling", "RPG", Spark::StateViolationSeverity::Error,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<HealthComponent, AIComponent>())
-                                {
-                                    auto* h = w.GetComponent<HealthComponent>(entity);
-                                    auto* ai = w.GetComponent<AIComponent>(entity);
-                                    if (h && ai && h->isDead && ai->state == AIComponent::State::Patrolling)
-                                    {
-                                        out.push_back({"RPG.DeadAIPatrolling", static_cast<uint32_t>(entity),
-                                                       "Dead NPC is still patrolling",
-                                                       Spark::StateViolationSeverity::Error});
-                                    }
-                                }
-                            }) &&
-        stateRules->AddRule("RPG.NegativeHealth", "RPG", Spark::StateViolationSeverity::Warning,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<HealthComponent>())
-                                {
-                                    auto* h = w.GetComponent<HealthComponent>(entity);
-                                    if (h && h->health < 0.0f)
-                                    {
-                                        out.push_back({"RPG.NegativeHealth", static_cast<uint32_t>(entity),
-                                                       "health=" + std::to_string(h->health) + " is negative",
-                                                       Spark::StateViolationSeverity::Warning});
-                                    }
-                                }
-                            });
-    if (!stateRulesRegistered)
+    auto* scene = m_context->GetTemplateSceneService();
+    const bool patrolRule =
+        scene && scene->AddBuiltinStateRule("RPG.DeadAIPatrolling", "RPG",
+                                            static_cast<uint8_t>(Spark::StateViolationSeverity::Error),
+                                            Spark::BuiltinStateRuleKind::DeadAIStillPatrolling);
+    const bool healthRule =
+        scene && scene->AddBuiltinStateRule("RPG.NegativeHealth", "RPG",
+                                            static_cast<uint8_t>(Spark::StateViolationSeverity::Warning),
+                                            Spark::BuiltinStateRuleKind::HealthNegative);
+    if (!patrolRule || !healthRule)
     {
         Spark::ModuleLog::Warn(m_context, "[RPG] Host refused the RPG state-validation rules");
     }
@@ -230,12 +223,12 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
 
 void SparkGameRPGModule::OnUnload()
 {
-    if (!m_initialized)
+    // OnLoad may have published a policy and callbacks before a later failure.
+    if (!m_context)
         return;
 
-    // Validation callbacks are std::functions implemented in this DLL. Drop
-    // them before the module image is unmapped during hot unload/reload.
-    if (Spark::IStateValidation* stateRules = m_context ? m_context->GetStateValidation() : nullptr)
+    // Release the host rules registered for this module.
+    if (Spark::IStateValidation* stateRules = m_context->GetStateValidation())
     {
         stateRules->RemoveRulesByCategory("RPG");
     }
@@ -244,6 +237,11 @@ void SparkGameRPGModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "RPG module shutting down");
 
     UnregisterConsoleCommands();
+
+    if (m_worldSetup)
+    {
+        m_worldSetup->ClearShowcaseScene();
+    }
 
     // Shutdown in reverse initialization order; the autopilot only drives the session.
     m_questAutopilot.reset();
@@ -292,38 +290,52 @@ void SparkGameRPGModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "[RPG] Spark RPG module unloaded");
     m_context = nullptr;
     m_initialized = false;
+    m_paused = false;
 }
 
 void SparkGameRPGModule::OnUpdate(float deltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
         return;
+    }
 
-    m_worldSetup->Update(deltaTime);
-    m_combatSystem->Update(deltaTime);
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+
+    m_worldSetup->Update(clampedDelta);
+    m_combatSystem->Update(clampedDelta);
     // After the combat update, so an attack this frame sees this frame's cooldown progress.
     if (m_questAutopilot)
     {
         m_questAutopilot->Step(*m_demoSession);
     }
-    m_npcSystem->Update(deltaTime);
+    m_npcSystem->Update(clampedDelta);
+    m_worldSetup->SyncShowcaseScene(*m_demoSession, *m_npcSystem);
 }
 
 void SparkGameRPGModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    (void)fixedDeltaTime;
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
+        return;
+    }
 }
 
 void SparkGameRPGModule::OnRender()
 {
     if (!m_initialized)
+    {
         return;
+    }
 }
 
 void SparkGameRPGModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
 }
 
 void SparkGameRPGModule::OnPause()
@@ -341,13 +353,7 @@ void SparkGameRPGModule::OnImGui()
     if (!m_initialized)
         return;
 
-    m_worldSetup->RenderDebugUI();
-    m_demoSession->RenderDebugUI();
-    m_characterSystem->RenderDebugUI();
-    m_combatSystem->RenderDebugUI();
-    m_gameplayBridge->RenderDebugUI();
-    m_inventorySystem->RenderDebugUI();
-    m_npcSystem->RenderDebugUI();
+    m_demoSession->RenderDebugUI(m_gameplayBridge.get());
 }
 
 void SparkGameRPGModule::RegisterConsoleCommands()
@@ -461,8 +467,9 @@ void SparkGameRPGModule::RegisterConsoleCommands()
                             return "Autoplay off";
                         }
                         uint32_t questId = 0;
+                        Spark::NativeQuestDefinition definition;
                         if (!ParseUint(args[0], questId) ||
-                            !Spark::Gameplay::QuestSystem::GetInstance().GetQuestDef(questId))
+                            !Spark::NativeDiagnostics::QuestGetDefinition(questId, definition))
                         {
                             return usage;
                         }
@@ -482,8 +489,8 @@ void SparkGameRPGModule::RegisterConsoleCommands()
     registerCommand("rpg_classes", [this](const std::vector<std::string>&) -> std::string
                     { return m_characterSystem->GetClassListString(); });
 
-    registerCommand("rpg_quests", [this](const std::vector<std::string>&) -> std::string
-                    { return Spark::Gameplay::QuestSystem::GetInstance().Console_GetStatus(); });
+    registerCommand("rpg_quests", [](const std::vector<std::string>&) -> std::string
+                    { return Spark::NativeDiagnostics::QuestGetConsoleStatus(); });
 
     registerCommand("rpg_npcs",
                     [this](const std::vector<std::string>&) -> std::string { return m_npcSystem->GetNPCListString(); });
@@ -521,23 +528,50 @@ void SparkGameRPGModule::RegisterConsoleCommands()
                     [this](const std::vector<std::string>& args) -> std::string
                     {
                         if (!m_engineSystems)
+                        {
                             return "Engine systems not initialized";
+                        }
                         std::string slot = args.empty() ? "slot1" : args[0];
-                        return m_engineSystems->SaveGame(slot, m_demoSession->SerializeState());
+                        if (m_worldSetup)
+                        {
+                            m_worldSetup->ClearShowcaseScene();
+                        }
+                        const std::string result = m_engineSystems->SaveGame(slot, m_demoSession->SerializeState());
+                        if (m_worldSetup && m_demoSession)
+                        {
+                            m_worldSetup->SyncShowcaseScene(*m_demoSession, *m_npcSystem);
+                        }
+                        return result;
                     });
 
     registerCommand("rpg_load",
                     [this](const std::vector<std::string>& args) -> std::string
                     {
                         if (!m_engineSystems)
+                        {
                             return "Engine systems not initialized";
+                        }
                         std::string slot = args.empty() ? "slot1" : args[0];
+                        if (m_worldSetup)
+                        {
+                            m_worldSetup->ClearShowcaseScene();
+                        }
                         std::string demoState;
                         const std::string result =
                             m_engineSystems->LoadGame(slot, demoState, [this](const std::string& candidate)
                                                       { return m_demoSession->CanRestoreState(candidate); });
                         if (!demoState.empty() && !m_demoSession->RestoreState(demoState))
+                        {
+                            if (m_worldSetup && m_demoSession)
+                            {
+                                m_worldSetup->SyncShowcaseScene(*m_demoSession, *m_npcSystem);
+                            }
                             return "RPG demo restore failed after validated world load: " + slot;
+                        }
+                        if (m_worldSetup && m_demoSession)
+                        {
+                            m_worldSetup->SyncShowcaseScene(*m_demoSession, *m_npcSystem);
+                        }
                         return result;
                     });
 
@@ -547,7 +581,7 @@ void SparkGameRPGModule::RegisterConsoleCommands()
                         if (!m_engineSystems)
                             return "Engine systems not initialized";
                         if (args.empty())
-                            return "Usage: rpg_weather <clear|cloudy|rain|snow|fog|storm>";
+                            return "Usage: rpg_weather <clear|rain|snow|fog|storm>";
                         return m_engineSystems->SetWeather(args[0]);
                     });
 

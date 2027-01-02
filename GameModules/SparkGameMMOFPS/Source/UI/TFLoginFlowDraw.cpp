@@ -20,7 +20,7 @@
 #include "Game/TFLanDiscovery.h" // kTFLanBeaconPort, TFLanServerEntry
 #include "UI/TFLoginLayout.h"
 #include "UI/TFUiCommon.h"
-#include "Utils/SecureMemory.h"
+#include <Spark/SecureMemory.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -37,15 +37,11 @@ namespace Terrafront
 
     namespace
     {
-        constexpr ImU32 kTitleInk = IM_COL32(235, 235, 235, 235);
-        constexpr ImU32 kSubtitleInk = IM_COL32(170, 174, 180, 210);
-        constexpr ImU32 kLabelInk = IM_COL32(150, 154, 160, 200);
-        constexpr ImU32 kErrorInk = IM_COL32(235, 110, 105, 235);
 
         /// Field label in the HUD face at an explicit (already scaled) size, top-left at @p pos.
         void AddLabel(ImDrawList* dl, float fontSize, ImVec2 pos, const char* text)
         {
-            dl->AddText(Spark::Ui::Sdk::HudFont(), fontSize, pos, kLabelInk, text);
+            dl->AddText(Spark::Ui::Sdk::HudFont(), fontSize, pos, TFUi::Ink(TFUi::Role::Text, 219), text);
         }
     } // namespace
 
@@ -67,22 +63,70 @@ namespace Terrafront
         }
 
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(6, 8, 12, 235));
-
-        const TFLoginLayout::PanelRect panel =
-            TFLoginLayout::ComputePanel(vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y, TFUi::UiScale());
+        const bool signIn = m_state == TFFlowState::Login || m_state == TFFlowState::Register;
+        const auto layout =
+            TFLoginLayout::ComputeOnboarding(vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y, TFUi::UiScale(), signIn);
+        const auto& panel = layout.panel;
         const ImVec2 panelMin(panel.x, panel.y);
         const ImVec2 panelMax(panel.x + panel.w, panel.y + panel.h);
+        if (layout.docked)
+        {
+            const ImU32 shade = TFUi::Ink(TFUi::Role::SurfaceOverlay, 188);
+            const ImU32 clear = TFUi::Ink(TFUi::Role::SurfaceOverlay, 0);
+            const ImVec2 end(panelMax.x + TFUi::Px(48.0f), vp->Pos.y + vp->Size.y);
+            dl->AddRectFilledMultiColor(vp->Pos, end, shade, clear, clear, shade);
+        }
+        else
+        {
+            dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
+                              TFUi::Ink(TFUi::Role::SurfaceOverlay, signIn ? 128 : 190));
+        }
         const float rounding = TFUi::Px(6.0f);
-        dl->AddRectFilled(panelMin, panelMax, IM_COL32(16, 19, 25, 235), rounding);
-        dl->AddRect(panelMin, panelMax, IM_COL32(120, 124, 130, 150), rounding, 0, std::max(1.0f, TFUi::Px(2.0f)));
+        dl->AddRectFilled(panelMin, panelMax, TFUi::Ink(TFUi::Role::SurfaceOverlay, 248), rounding);
+        dl->AddRect(panelMin, panelMax, TFUi::Ink(TFUi::Role::TextSecondary, 110), rounding);
+        if (layout.docked)
+        {
+            const float inset = TFUi::Px(TFLoginLayout::Metric::kSideMargin);
+            const float lineY = panel.y + TFUi::Px(34.0f);
+            const float weight = (std::max)(1.0f, TFUi::Px(2.0f));
+            const ImU32 accent = TFUi::Ink(TFUi::Role::Accent);
+            // Twin chevrons echo the markings on the ferry doors and apron.
+            for (const float x : {panel.x + inset + TFUi::Px(11.0f), panelMax.x - inset - TFUi::Px(11.0f)})
+            {
+                for (const float dy : {-4.0f, 4.0f})
+                {
+                    const ImVec2 tip(x, lineY + TFUi::Px(dy + 3.0f));
+                    dl->AddLine(ImVec2(x - TFUi::Px(10.0f), lineY + TFUi::Px(dy - 2.0f)), tip, accent, weight);
+                    dl->AddLine(tip, ImVec2(x + TFUi::Px(10.0f), lineY + TFUi::Px(dy - 2.0f)), accent, weight);
+                }
+            }
+        }
 
         switch (m_state)
         {
         case TFFlowState::Login:
         case TFFlowState::Register:
-            RenderLoginScreen(panel.x, panel.y, panel.w, panel.h);
+        {
+            const auto canvas = TFLoginLayout::ComputeSignInCanvas(panel, TFUi::UiScale(), ImGui::GetFrameHeight(),
+                                                                   ImGui::GetStyle().ScrollbarSize);
+            if (!canvas.scroll)
+            {
+                RenderLoginScreen(panel.x, panel.y, panel.w, panel.h);
+            }
+            else
+            {
+                ImGui::SetCursorScreenPos(panelMin);
+                ImGui::SetNextWindowContentSize(ImVec2(canvas.width, canvas.height));
+                if (ImGui::BeginChild("##tf_compact", ImVec2(panel.w, panel.h), ImGuiChildFlags_None,
+                                      ImGuiWindowFlags_HorizontalScrollbar))
+                {
+                    const ImVec2 origin = ImGui::GetCursorScreenPos();
+                    RenderLoginScreen(origin.x, origin.y, canvas.width, panel.h);
+                }
+                ImGui::EndChild();
+            }
             break;
+        }
         case TFFlowState::CharSelect:
             RenderCharacterSelectScreen(panel.x, panel.y, panel.w, panel.h);
             break;
@@ -107,9 +151,10 @@ namespace Terrafront
         const TFLoginLayout::SignInForm form =
             TFLoginLayout::ComputeSignInForm({panelX, panelY, panelW, panelH}, UiScale(), ImGui::GetFrameHeight());
 
-        AddTextCentered(dl, form.titleSize, ImVec2(form.centerX, form.titleCenterY), kTitleInk,
+        AddTextCentered(dl, form.titleSize, ImVec2(form.centerX, form.titleCenterY), TFUi::Ink(TFUi::Role::Text, 235),
                         registering ? "CREATE ACCOUNT" : "TERRAFRONT");
-        AddTextCentered(dl, form.subtitleSize, ImVec2(form.centerX, form.subtitleCenterY), kSubtitleInk,
+        AddTextCentered(dl, form.subtitleSize, ImVec2(form.centerX, form.subtitleCenterY),
+                        TFUi::Ink(TFUi::Role::TextSecondary, 210),
                         registering ? "Choose a callsign and passphrase." : "Sign in to deploy.");
 
         AddLabel(dl, form.labelSize, ImVec2(form.fieldX, form.callsignLabelY), "CALLSIGN");
@@ -123,13 +168,18 @@ namespace Terrafront
         ImGui::InputText("##tf_pass", m_password, sizeof(m_password), ImGuiInputTextFlags_Password);
 
         if (!m_error.empty())
-            AddTextCentered(dl, form.errorSize, ImVec2(form.centerX, form.errorCenterY), kErrorInk, m_error.c_str());
+            AddTextCentered(dl, form.errorSize, ImVec2(form.centerX, form.errorCenterY),
+                            TFUi::Ink(TFUi::Role::Error, 235), m_error.c_str());
 
         const bool blocked = m_pending != PendingOp::None;
         const ImVec2 buttonSize(form.buttonW, form.buttonH);
 
         ImGui::SetCursorScreenPos(ImVec2(form.fieldX, form.buttonY));
         ImGui::BeginDisabled(blocked);
+        ImGui::PushStyleColor(ImGuiCol_Button, Ink(Role::Accent, 225));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Ink(Role::Accent));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, Ink(Role::Accent, 196));
+        ImGui::PushStyleColor(ImGuiCol_Text, Ink(Role::TextOnAccent));
         if (ImGui::Button(registering ? "Register##tf_submit" : "Login##tf_submit", buttonSize))
         {
             if (registering)
@@ -137,6 +187,7 @@ namespace Terrafront
             else
                 SendLogin();
         }
+        ImGui::PopStyleColor(4);
         ImGui::EndDisabled();
 
         ImGui::SameLine(0.0f, form.buttonGap);
@@ -212,7 +263,8 @@ namespace Terrafront
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float centerX = panelX + panelW * 0.5f;
 
-        AddTextCentered(dl, Px(26.0f), ImVec2(centerX, panelY + Px(38.0f)), kTitleInk, "SELECT CHARACTER");
+        AddTextCentered(dl, Px(26.0f), ImVec2(centerX, panelY + Px(38.0f)), TFUi::Ink(TFUi::Role::Text, 235),
+                        "SELECT CHARACTER");
 
         const float pad = Px(20.0f);
         const float footY = panelY + panelH - Px(64.0f);
@@ -248,13 +300,14 @@ namespace Terrafront
         if (m_chars.empty())
         {
             const ImVec2 origin = ImGui::GetCursorScreenPos();
-            AddTextCentered(listDl, Px(15.0f), ImVec2(centerX, origin.y + Px(24.0f)), kSubtitleInk,
-                            "No characters yet. Create one to deploy.");
+            AddTextCentered(listDl, Px(15.0f), ImVec2(centerX, origin.y + Px(24.0f)),
+                            TFUi::Ink(TFUi::Role::TextSecondary, 210), "No characters yet. Create one to deploy.");
         }
         ImGui::EndChild();
 
         if (!m_error.empty())
-            AddTextCentered(dl, Px(14.0f), ImVec2(centerX, errorCenterY), kErrorInk, m_error.c_str());
+            AddTextCentered(dl, Px(14.0f), ImVec2(centerX, errorCenterY), TFUi::Ink(TFUi::Role::Error, 235),
+                            m_error.c_str());
 
         const bool hasSel = m_selectedIdx >= 0 && m_selectedIdx < static_cast<int>(m_chars.size());
         const bool blocked = m_pending != PendingOp::None;
@@ -296,7 +349,8 @@ namespace Terrafront
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float centerX = panelX + panelW * 0.5f;
 
-        AddTextCentered(dl, Px(26.0f), ImVec2(centerX, panelY + Px(38.0f)), kTitleInk, "NEW CHARACTER");
+        AddTextCentered(dl, Px(26.0f), ImVec2(centerX, panelY + Px(38.0f)), TFUi::Ink(TFUi::Role::Text, 235),
+                        "NEW CHARACTER");
 
         // NAME label over its input, then the faction cards, laid out top-down.
         const float fieldW = panelW - Px(120.0f);
@@ -358,7 +412,8 @@ namespace Terrafront
         }
 
         if (!m_error.empty())
-            AddTextCentered(dl, Px(14.0f), ImVec2(centerX, errorCenterY), kErrorInk, m_error.c_str());
+            AddTextCentered(dl, Px(14.0f), ImVec2(centerX, errorCenterY), TFUi::Ink(TFUi::Role::Error, 235),
+                            m_error.c_str());
 
         const bool blocked = m_pending != PendingOp::None;
         const float buttonRowH = Px(40.0f);
@@ -385,12 +440,13 @@ namespace Terrafront
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 center(panelX + panelW * 0.5f, panelY + panelH * 0.45f);
 
-        AddTextCentered(dl, Px(24.0f), center, kTitleInk, "Entering the Cindral Wastes...");
+        AddTextCentered(dl, Px(24.0f), center, TFUi::Ink(TFUi::Role::Text, 235), "Entering the Cindral Wastes...");
 
         char dots[8];
         const int n = 1 + (static_cast<int>(m_enterTimer * 2.0f) % 3);
         std::snprintf(dots, sizeof(dots), "%.*s", n, "...");
-        AddTextCentered(dl, Px(16.0f), ImVec2(center.x, center.y + Px(34.0f)), kSubtitleInk, dots);
+        AddTextCentered(dl, Px(16.0f), ImVec2(center.x, center.y + Px(34.0f)),
+                        TFUi::Ink(TFUi::Role::TextSecondary, 210), dots);
     }
 
     void TFLoginFlow::RenderDebugUI()
@@ -406,7 +462,7 @@ namespace Terrafront
             ImGui::Text("chars   : %zu", m_chars.size());
             ImGui::Text("pending : %s", m_pending == PendingOp::None ? "-" : "awaiting reply");
             if (!m_error.empty())
-                ImGui::TextColored(ImVec4(0.9f, 0.4f, 0.4f, 1.0f), "error   : %s", m_error.c_str());
+                ImGui::TextColored(TFUi::Tint(TFUi::Role::Error), "error   : %s", m_error.c_str());
             // W11 server-browser lane.
             ImGui::Text("lan     : beacon %s  scan %s  servers %zu", m_lan.IsBeaconActive() ? "on" : "off",
                         m_lan.IsScanning() ? "on" : (m_lan.IsScanAvailable() ? "off" : "unavailable"),

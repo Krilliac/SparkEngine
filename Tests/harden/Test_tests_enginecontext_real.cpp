@@ -14,8 +14,7 @@
 
 namespace
 {
-    // Distinct, complete tag types used as fake subsystems. Each gets its own
-    // GetTypeId<T>() marker, exactly like a real subsystem class.
+    // Distinct tag types exercise the same registry as engine subsystems.
     struct SysA
     {
         int value = 0;

@@ -86,6 +86,8 @@ include(\"${SPARK_SOURCE_DIR}/cmake/SparkWindowsVersionInfo.cmake\")
 set(SPARK_ENGINE_VERSION 7.8.9)
 add_library(SparkGameVersionFixture SHARED IMPORTED)
 spark_generate_windows_version_resource(SparkGameVersionFixture \"${_spark_dll_fixture}/module.rc\")
+add_library(SparkRuntime SHARED IMPORTED)
+spark_generate_windows_version_resource(SparkRuntime \"${_spark_dll_fixture}/runtime.rc\")
 ")
 execute_process(COMMAND "${CMAKE_COMMAND}" -G Ninja
     -S "${_spark_dll_fixture}" -B "${_spark_dll_fixture}/build"
@@ -105,6 +107,18 @@ foreach(_spark_expected IN ITEMS
 endforeach()
 message(STATUS "Validated first-party DLL VERSIONINFO resource")
 
+file(READ "${_spark_dll_fixture}/runtime.rc" _spark_runtime_resource)
+foreach(_spark_expected IN ITEMS
+        "FILETYPE VFT_DLL"
+        "VALUE \"OriginalFilename\", \"SparkRuntime.dll\""
+        "VALUE \"FileDescription\", \"SparkRuntime - SparkEngine shared runtime\"")
+    string(FIND "${_spark_runtime_resource}" "${_spark_expected}" _spark_match)
+    if(_spark_match EQUAL -1)
+        message(FATAL_ERROR "Runtime resource is missing '${_spark_expected}'")
+    endif()
+endforeach()
+message(STATUS "Validated shared runtime VERSIONINFO resource")
+
 # Exercise the production attachment helper, not only its resource generator.
 # Only selected discovered modules are shipped, and a repeated helper call must
 # not attach a second resource to the same target.
@@ -119,12 +133,14 @@ set(WIN32 TRUE)
 set(SPARK_ENGINE_VERSION 7.8.9)
 add_library(SparkGameVersionFixture SHARED module.cpp)
 add_library(SparkGameUnselectedFixture SHARED module.cpp)
+add_library(SparkRuntime SHARED module.cpp)
 set(_SPARK_GAME_MODULE_NAMES SparkGameVersionFixture)
 spark_attach_shipped_windows_version_info()
 spark_attach_shipped_windows_version_info()
 get_target_property(_attached SparkGameVersionFixture SPARK_WINDOWS_VERSIONINFO_ATTACHED)
 get_target_property(_unselected SparkGameUnselectedFixture SPARK_WINDOWS_VERSIONINFO_ATTACHED)
-if(NOT _attached OR _unselected)
+get_target_property(_runtime_attached SparkRuntime SPARK_WINDOWS_VERSIONINFO_ATTACHED)
+if(NOT _attached OR _unselected OR NOT _runtime_attached)
     message(FATAL_ERROR \"Selected module version attachment is incorrect\")
 endif()
 get_target_property(_sources SparkGameVersionFixture SOURCES)
@@ -135,6 +151,14 @@ if(NOT _count EQUAL 1)
 endif()
 list(GET _sources 0 _resource)
 configure_file(\"\${_resource}\" \"${_spark_attachment_fixture}/attached-module.rc\" COPYONLY)
+get_target_property(_runtime_sources SparkRuntime SOURCES)
+list(FILTER _runtime_sources INCLUDE REGEX \"VersionInfo[.]rc$\")
+list(LENGTH _runtime_sources _runtime_count)
+if(NOT _runtime_count EQUAL 1)
+    message(FATAL_ERROR \"Expected exactly one attached runtime resource\")
+endif()
+list(GET _runtime_sources 0 _runtime_resource)
+configure_file(\"\${_runtime_resource}\" \"${_spark_attachment_fixture}/attached-runtime.rc\" COPYONLY)
 ")
 execute_process(COMMAND "${CMAKE_COMMAND}" -G Ninja
     -S "${_spark_attachment_fixture}" -B "${_spark_attachment_fixture}/build"
@@ -147,5 +171,9 @@ endif()
 file(READ "${_spark_attachment_fixture}/attached-module.rc" _spark_attached_resource)
 if(NOT _spark_attached_resource STREQUAL _spark_dll_resource)
     message(FATAL_ERROR "Attached module resource differs from the validated DLL resource")
+endif()
+file(READ "${_spark_attachment_fixture}/attached-runtime.rc" _spark_attached_runtime_resource)
+if(NOT _spark_attached_runtime_resource STREQUAL _spark_runtime_resource)
+    message(FATAL_ERROR "Attached runtime resource differs from the validated DLL resource")
 endif()
 message(STATUS "Validated selected module VERSIONINFO attachment and idempotence")

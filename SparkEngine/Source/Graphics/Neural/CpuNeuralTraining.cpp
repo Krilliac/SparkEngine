@@ -9,9 +9,22 @@
 #include <cmath>
 #include <cstring>
 #include <random>
+#include <limits>
 
 namespace Spark::Graphics::Neural
 {
+
+    namespace
+    {
+        // Pure config validation, used before any training or optimizer mutation.
+        bool ValidAdamConfig(const AdamConfig& cfg)
+        {
+            return std::isfinite(cfg.learningRate) && cfg.learningRate >= 0.0f && std::isfinite(cfg.beta1) &&
+                   cfg.beta1 >= 0.0f && cfg.beta1 < 1.0f && std::isfinite(cfg.beta2) && cfg.beta2 >= 0.0f &&
+                   cfg.beta2 < 1.0f && std::isfinite(cfg.epsilon) && cfg.epsilon > 0.0f &&
+                   std::isfinite(cfg.weightDecay) && cfg.weightDecay >= 0.0f;
+        }
+    } // namespace
 
     // =========================================================================
     // Activation + derivative helpers
@@ -60,6 +73,17 @@ namespace Spark::Graphics::Neural
 
     float ComputeLoss(LossType loss, const float* predicted, const float* target, uint32_t size, float* outGradient)
     {
+        if (!predicted || !target || size == 0 || static_cast<uint32_t>(loss) > static_cast<uint32_t>(LossType::Huber))
+        {
+            return std::numeric_limits<float>::infinity();
+        }
+        for (uint32_t i = 0; i < size; ++i)
+        {
+            if (!std::isfinite(predicted[i]) || !std::isfinite(target[i]))
+            {
+                return std::numeric_limits<float>::infinity();
+            }
+        }
         float total = 0.0f;
         switch (loss)
         {
@@ -125,6 +149,12 @@ namespace Spark::Graphics::Neural
 
     void Trainer::Initialize(const NetworkDesc& desc)
     {
+        Reset();
+        if (!desc.IsValid())
+        {
+            return;
+        }
+        m_layers = desc.layers;
         m_totalParams = desc.GetTotalParameters();
         m_gradients.assign(m_totalParams, 0.0f);
         m_adamM.assign(m_totalParams, 0.0f);
@@ -149,6 +179,7 @@ namespace Spark::Graphics::Neural
         m_adamV.clear();
         m_momentum.clear();
         m_layerWeightOffsets.clear();
+        m_layers.clear();
         m_adamStep = 0;
         m_totalParams = 0;
     }
@@ -172,6 +203,11 @@ namespace Spark::Graphics::Neural
 
     void Trainer::InitializeWeightsXavier(const NetworkDesc& desc, std::vector<float>& weights, uint32_t seed)
     {
+        weights.clear();
+        if (!desc.IsValid())
+        {
+            return;
+        }
         weights.assign(desc.GetTotalParameters(), 0.0f);
         std::mt19937 rng(seed);
         uint32_t offset = 0;
@@ -197,10 +233,30 @@ namespace Spark::Graphics::Neural
                                       const float* target, LossType loss, float* outInputGradient)
     {
         const uint32_t layerCount = static_cast<uint32_t>(desc.layers.size());
-        if (layerCount == 0 || m_totalParams == 0)
+        if (!weights || !input || !target || !desc.IsValid() || m_totalParams == 0 ||
+            desc.GetTotalParameters() != m_totalParams || desc.layers.size() != m_layers.size())
         {
-            return 0.0f;
+            return std::numeric_limits<float>::infinity();
         }
+        for (size_t i = 0; i < m_layers.size(); ++i)
+        {
+            if (desc.layers[i].inputSize != m_layers[i].inputSize ||
+                desc.layers[i].outputSize != m_layers[i].outputSize)
+            {
+                return std::numeric_limits<float>::infinity();
+            }
+        }
+        if (!std::all_of(weights, weights + m_totalParams, [](float value) { return std::isfinite(value); }) ||
+            !std::all_of(input, input + desc.GetInputSize(), [](float value) { return std::isfinite(value); }) ||
+            !std::all_of(target, target + desc.GetOutputSize(), [](float value) { return std::isfinite(value); }))
+        {
+            return std::numeric_limits<float>::infinity();
+        }
+        // Scratch is thread-owned and reused. Commit gradients only after the entire sample is finite.
+        thread_local std::vector<float> pendingGradients;
+        thread_local std::vector<float> pendingInputGradient;
+        pendingGradients = m_gradients;
+        pendingInputGradient.clear();
 
         // Per-layer outputs (post-activation) and input snapshots. Using thread_local
         // buffers keeps the steady state alloc-free; EvaluateSingle in CpuNeuralInference
@@ -230,6 +286,10 @@ namespace Spark::Graphics::Neural
                 {
                     sum += row[i] * layerIn[i];
                 }
+                if (!std::isfinite(sum))
+                {
+                    return std::numeric_limits<float>::infinity();
+                }
                 layerOutputs[l][j] = ActivationForward(sum, layer.activation);
             }
             layerIn = layerOutputs[l].data();
@@ -241,6 +301,10 @@ namespace Spark::Graphics::Neural
         delta.resize(outSize);
         const float* predicted = layerOutputs[layerCount - 1].data();
         float lossVal = ComputeLoss(loss, predicted, target, outSize, delta.data());
+        if (!std::isfinite(lossVal))
+        {
+            return std::numeric_limits<float>::infinity();
+        }
 
         // ---- Backward ----
         for (int32_t l = static_cast<int32_t>(layerCount) - 1; l >= 0; --l)
@@ -259,7 +323,7 @@ namespace Spark::Graphics::Neural
             // Accumulate weight + bias gradients: dW[j,i] += delta[j] * input[i]
             const uint32_t wOff = m_layerWeightOffsets[static_cast<size_t>(l)];
             const float* lInput = layerInputPtrs[static_cast<size_t>(l)];
-            float* gW = m_gradients.data() + wOff;
+            float* gW = pendingGradients.data() + wOff;
             float* gB = gW + inSize * outSz;
             for (uint32_t j = 0; j < outSz; ++j)
             {
@@ -291,7 +355,7 @@ namespace Spark::Graphics::Neural
                 {
                     if (outInputGradient)
                     {
-                        std::memcpy(outInputGradient, prevDelta.data(), inSize * sizeof(float));
+                        pendingInputGradient = prevDelta;
                     }
                 }
                 else
@@ -301,6 +365,17 @@ namespace Spark::Graphics::Neural
             }
         }
 
+        const auto finite = [](float value) { return std::isfinite(value); };
+        if (!std::all_of(pendingGradients.begin(), pendingGradients.end(), finite) ||
+            !std::all_of(pendingInputGradient.begin(), pendingInputGradient.end(), finite))
+        {
+            return std::numeric_limits<float>::infinity();
+        }
+        m_gradients.swap(pendingGradients);
+        if (outInputGradient)
+        {
+            std::copy(pendingInputGradient.begin(), pendingInputGradient.end(), outInputGradient);
+        }
         return lossVal;
     }
 
@@ -310,59 +385,70 @@ namespace Spark::Graphics::Neural
 
     void Trainer::StepSGD(std::vector<float>& weights, const SGDConfig& cfg, float gradientScale)
     {
-        if (weights.size() < m_totalParams)
+        if (weights.size() != m_totalParams || !std::isfinite(cfg.learningRate) || cfg.learningRate < 0.0f ||
+            !std::isfinite(cfg.momentum) || cfg.momentum < 0.0f || cfg.momentum >= 1.0f ||
+            !std::isfinite(cfg.weightDecay) || cfg.weightDecay < 0.0f || !std::isfinite(gradientScale))
         {
             return;
         }
-        const float lr = cfg.learningRate;
-        const float mom = cfg.momentum;
-        const float wd = cfg.weightDecay;
+        const auto candidate = [&](uint32_t i, float& momentum)
+        {
+            float gradient = m_gradients[i] * gradientScale + cfg.weightDecay * weights[i];
+            momentum = cfg.momentum > 0.0f ? cfg.momentum * m_momentum[i] + gradient : m_momentum[i];
+            return weights[i] - cfg.learningRate * (cfg.momentum > 0.0f ? momentum : gradient);
+        };
+        // Two passes preserve live weights and optimizer state without allocating in the hot loop.
         for (uint32_t i = 0; i < m_totalParams; ++i)
         {
-            float g = m_gradients[i] * gradientScale + wd * weights[i];
-            if (mom > 0.0f)
+            float momentum = 0.0f;
+            if (!std::isfinite(candidate(i, momentum)) || !std::isfinite(momentum))
             {
-                m_momentum[i] = mom * m_momentum[i] + g;
-                g = m_momentum[i];
+                return;
             }
-            weights[i] -= lr * g;
+        }
+        for (uint32_t i = 0; i < m_totalParams; ++i)
+        {
+            float momentum = 0.0f;
+            weights[i] = candidate(i, momentum);
+            m_momentum[i] = momentum;
         }
     }
 
     void Trainer::StepAdam(std::vector<float>& weights, const AdamConfig& cfg, float gradientScale)
     {
-        if (weights.size() < m_totalParams)
+        if (weights.size() != m_totalParams || m_totalParams == 0 || m_adamStep == UINT32_MAX ||
+            !ValidAdamConfig(cfg) || !std::isfinite(gradientScale))
         {
             return;
         }
-        ++m_adamStep;
-        const float b1 = cfg.beta1;
-        const float b2 = cfg.beta2;
-        const float eps = cfg.epsilon;
-        const float lr = cfg.learningRate;
-        const float wd = cfg.weightDecay;
-
-        // Bias-correction terms.
-        const float b1Pow = 1.0f - std::pow(b1, static_cast<float>(m_adamStep));
-        const float b2Pow = 1.0f - std::pow(b2, static_cast<float>(m_adamStep));
-
+        const float b1Pow = 1.0f - std::pow(cfg.beta1, static_cast<float>(m_adamStep + 1));
+        const float b2Pow = 1.0f - std::pow(cfg.beta2, static_cast<float>(m_adamStep + 1));
+        const auto candidate = [&](uint32_t i, float& first, float& second)
+        {
+            const float gradient = m_gradients[i] * gradientScale;
+            first = cfg.beta1 * m_adamM[i] + (1.0f - cfg.beta1) * gradient;
+            second = cfg.beta2 * m_adamV[i] + (1.0f - cfg.beta2) * gradient * gradient;
+            const float update = cfg.learningRate * (first / b1Pow) / (std::sqrt(second / b2Pow) + cfg.epsilon) +
+                                 cfg.learningRate * cfg.weightDecay * weights[i];
+            return weights[i] - update;
+        };
         for (uint32_t i = 0; i < m_totalParams; ++i)
         {
-            float g = m_gradients[i] * gradientScale;
-            m_adamM[i] = b1 * m_adamM[i] + (1.0f - b1) * g;
-            m_adamV[i] = b2 * m_adamV[i] + (1.0f - b2) * g * g;
-
-            float mHat = m_adamM[i] / b1Pow;
-            float vHat = m_adamV[i] / b2Pow;
-
-            float update = lr * mHat / (std::sqrt(vHat) + eps);
-            if (wd > 0.0f)
+            float first = 0.0f, second = 0.0f;
+            if (!std::isfinite(candidate(i, first, second)) || !std::isfinite(first) || !std::isfinite(second) ||
+                second < 0.0f)
             {
-                // Decoupled weight decay (AdamW).
-                update += lr * wd * weights[i];
+                return;
             }
-            weights[i] -= update;
         }
+        for (uint32_t i = 0; i < m_totalParams; ++i)
+        {
+            float first = 0.0f, second = 0.0f;
+            weights[i] = candidate(i, first, second);
+            m_adamM[i] = first;
+            m_adamV[i] = second;
+        }
+        ++m_adamStep;
     }
 
     // =========================================================================
@@ -376,13 +462,27 @@ namespace Spark::Graphics::Neural
         {
             return 0.0f;
         }
+        if (!inputs || !targets || !desc.IsValid() || !ValidAdamConfig(cfg) || weights.size() != m_totalParams ||
+            static_cast<uint64_t>(numSamples) * desc.GetInputSize() >
+                std::numeric_limits<size_t>::max() / sizeof(float) ||
+            static_cast<uint64_t>(numSamples) * desc.GetOutputSize() >
+                std::numeric_limits<size_t>::max() / sizeof(float))
+        {
+            return std::numeric_limits<float>::infinity();
+        }
         const uint32_t inSize = desc.GetInputSize();
         const uint32_t outSize = desc.GetOutputSize();
         float total = 0.0f;
         for (uint32_t s = 0; s < numSamples; ++s)
         {
             ZeroGradients();
-            total += AccumulateGradient(weights.data(), desc, inputs + s * inSize, targets + s * outSize, loss);
+            const float sampleLoss = AccumulateGradient(weights.data(), desc, inputs + static_cast<size_t>(s) * inSize,
+                                                        targets + static_cast<size_t>(s) * outSize, loss);
+            if (!std::isfinite(sampleLoss) || !std::isfinite(total + sampleLoss))
+            {
+                return std::numeric_limits<float>::infinity();
+            }
+            total += sampleLoss;
             StepAdam(weights, cfg, 1.0f);
         }
         return total / static_cast<float>(numSamples);
@@ -391,9 +491,16 @@ namespace Spark::Graphics::Neural
     float Trainer::TrainSample(std::vector<float>& weights, const NetworkDesc& desc, const float* input,
                                const float* target, LossType loss, const AdamConfig& cfg)
     {
+        if (weights.size() != m_totalParams || !ValidAdamConfig(cfg))
+        {
+            return std::numeric_limits<float>::infinity();
+        }
         ZeroGradients();
         float l = AccumulateGradient(weights.data(), desc, input, target, loss);
-        StepAdam(weights, cfg, 1.0f);
+        if (std::isfinite(l))
+        {
+            StepAdam(weights, cfg, 1.0f);
+        }
         return l;
     }
 
@@ -436,29 +543,47 @@ namespace Spark::Graphics::Neural
     float Trainer::GradientCheck(const NetworkDesc& desc, const std::vector<float>& weights, const float* input,
                                  const float* target, LossType loss, float epsilon)
     {
+        if (!desc.IsValid() || weights.size() != desc.GetTotalParameters() || !input || !target ||
+            !std::isfinite(epsilon) || epsilon <= 0.0f)
+        {
+            return std::numeric_limits<float>::infinity();
+        }
         Trainer t;
         t.Initialize(desc);
-        t.AccumulateGradient(weights.data(), desc, input, target, loss);
+        if (!std::isfinite(t.AccumulateGradient(weights.data(), desc, input, target, loss)))
+        {
+            return std::numeric_limits<float>::infinity();
+        }
         const auto& analytical = t.GetGradients();
 
         std::vector<float> perturbed = weights;
         float maxRelErr = 0.0f;
         for (uint32_t i = 0; i < t.m_totalParams; ++i)
         {
-            float orig = perturbed[i];
-            perturbed[i] = orig + epsilon;
-            float lossPlus = EvaluateLoss(desc, perturbed, input, target, loss);
-            perturbed[i] = orig - epsilon;
-            float lossMinus = EvaluateLoss(desc, perturbed, input, target, loss);
-            perturbed[i] = orig;
-
-            float numerical = (lossPlus - lossMinus) / (2.0f * epsilon);
-            float denom = std::max(1e-6f, std::fabs(numerical) + std::fabs(analytical[i]));
-            float relErr = std::fabs(numerical - analytical[i]) / denom;
-            if (relErr > maxRelErr)
+            const float orig = perturbed[i];
+            const float plus = orig + epsilon;
+            const float minus = orig - epsilon;
+            if (!std::isfinite(plus) || !std::isfinite(minus) || plus == minus)
             {
-                maxRelErr = relErr;
+                return std::numeric_limits<float>::infinity();
             }
+            perturbed[i] = plus;
+            const double lossPlus = EvaluateLoss(desc, perturbed, input, target, loss);
+            perturbed[i] = minus;
+            const double lossMinus = EvaluateLoss(desc, perturbed, input, target, loss);
+            perturbed[i] = orig;
+            if (!std::isfinite(lossPlus) || !std::isfinite(lossMinus))
+            {
+                return std::numeric_limits<float>::infinity();
+            }
+            const double numerical = (lossPlus - lossMinus) / (static_cast<double>(plus) - minus);
+            const double denom = std::max(1e-6, std::abs(numerical) + std::abs(analytical[i]));
+            const double relErr = std::abs(numerical - analytical[i]) / denom;
+            if (!std::isfinite(numerical) || !std::isfinite(relErr))
+            {
+                return std::numeric_limits<float>::infinity();
+            }
+            maxRelErr = std::max(maxRelErr, static_cast<float>(relErr));
         }
         return maxRelErr;
     }

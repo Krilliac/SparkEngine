@@ -10,21 +10,22 @@
  *        TFClientNetHandlers split).
  */
 #include "Net/TFServerSim.h"
+#include "Net/TFClientMsgRouting.h"
 #include "Net/TFServerSimConstants.h"
 
 #include "Game/TFPlayerSystem.h"
 #include "Game/TFServerValidation.h" // W13 anti-cheat lane: movement/fire-origin sanity (see file header)
 #include "Game/TFSquadSystem.h"
 
-#include "Engine/ECS/Components.h"
+#include <Spark/NativeDiagnostics.h>
 #include "Spark/IEngineContext.h"
-#include "Physics/PhysicsSystem.h" // TF vehicle physics: single per-process step
-#include "Utils/LogMacros.h"
+#include <Spark/NativePhysics.h> // TF vehicle physics: single per-process step
+#include <Spark/ModuleLog.h>
 #include "Utils/TFPerfCounters.h" // TF-W13 server-perf lane
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
-#include "Utils/EventBus.h"
+#include <Spark/NativeNetwork.h>
+#include <Spark/EventBus.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -40,7 +41,9 @@ namespace Terrafront
     TFServerSim::~TFServerSim()
     {
         if (!m_initialized)
+        {
             return;
+        }
         try
         {
             Shutdown();
@@ -77,7 +80,7 @@ namespace Terrafront
             }
         }
 #endif
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFServerSim initialized");
+        Spark::ModuleLog::Info("[TF] TFServerSim initialized");
         return true;
     }
 
@@ -87,9 +90,9 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         // A destination authority must have its database bound before any player logs in, or it cannot accept a
         // handoff. Opening does file I/O and logs on failure, so a failed attempt is retried at most every 5 s.
-        auto& network = Spark::Net::NetworkManager::GetInstance();
+        auto& network = Spark::Net::NativeNetwork::GlobalManager();
         if (m_initialized && m_ctx && m_ctx->IsAuthority() && m_ctx->db && !m_ctx->db->IsOpen() &&
-            network.IsInitialized() && network.GetRole() == Spark::Net::NetworkRole::Server)
+            Spark::Net::NativeNetwork::InstanceGetRole(network) == Spark::Net::NativeNetworkRole::Server)
         {
             m_dbOpenRetrySeconds -= deltaTime;
             if (m_dbOpenRetrySeconds <= 0.0f)
@@ -104,18 +107,26 @@ namespace Terrafront
     void TFServerSim::FixedUpdate(float fixedDeltaTime)
     {
         if (!m_initialized || !m_ctx)
+        {
             return;
+        }
 
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        const bool serverUp =
-            nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server && m_ctx->IsAuthority();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        const bool serverUp = Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server &&
+                              m_ctx->IsAuthority();
         if (serverUp && !m_handlersRegistered)
+        {
             RegisterNetHandlers();
+        }
         else if (!serverUp && m_handlersRegistered)
+        {
             PrepareNetworkStop();
+        }
         if (serverUp)
+        {
             PollClientJoinsLeaves();
+        }
 #endif
 
         if (m_ctx->IsAuthority())
@@ -123,18 +134,17 @@ namespace Terrafront
             TickAuthoritative(fixedDeltaTime);
 
             // TF vehicle physics: the SINGLE per-process Jolt step (module-driven
-            // stepping contract, Physics/PhysicsSystem.h). Runs after movement so
+            // stepping contract, Spark/NativePhysics.h). Runs after movement so
             // TFVehicleSystem::FixedUpdate — next in Main.cpp fixed-update order —
             // reads back a fresh hull pose and queues forces for the next step.
-            // StepFixed no-ops (returns 0) when Jolt is unavailable. NEVER add a
+            // StepFixed no-ops when Jolt is unavailable. NEVER add a
             // second Update()/StepFixed() caller in this process (double-stepping).
             if (m_ctx->engine)
             {
                 if (auto* physics = m_ctx->engine->GetPhysics())
                 {
                     TFPerfCounters::ScopedTimer perfPhysics(TFPerfCounters::Phase::PhysicsStep);
-                    physics->SetTimeStep(fixedDeltaTime);
-                    physics->StepFixed(1, 1.0f);
+                    Spark::NativePhysics(*physics).StepFixed(fixedDeltaTime);
                 }
             }
         }
@@ -152,7 +162,9 @@ namespace Terrafront
     void TFServerSim::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
 #ifdef ENABLE_NETWORKING
         if (m_handoff)
         {
@@ -185,10 +197,15 @@ namespace Terrafront
     {
         auto mv = m_move.find(player);
         if (mv == m_move.end())
+        {
             return; // no alive pawn — nothing to move
+        }
 
-        if (input.seq != 0 && input.seq <= mv->second.lastSeq)
-            return; // stale / duplicate
+        const uint32_t lastAccepted = mv->second.lastEnqueuedSeq != 0 ? mv->second.lastEnqueuedSeq : mv->second.lastSeq;
+        if (!IsNewerInputSequence(input.seq, lastAccepted))
+        {
+            return; // zero / stale / duplicate
+        }
 
         // W13 anti-cheat lane: input-rate budget -- TickMovement's
         // kMaxInputsPerTick replay only bounds how much backlog is DRAINED
@@ -196,11 +213,16 @@ namespace Terrafront
         // here so a client flooding TF_ClientInput packets can't sustain a
         // permanent backlog (see TFServerValidation.h file header).
         if (!TFServerValidation::Get().AllowInput(player, m_serverTime))
+        {
             return;
+        }
 
+        mv->second.lastEnqueuedSeq = input.seq;
         auto& q = m_inputs[player];
         if (q.size() >= kMaxQueuedInputs)
+        {
             q.pop_front(); // drop oldest under flood; never grow unbounded
+        }
         q.push_back(input);
     }
 
@@ -213,9 +235,11 @@ namespace Terrafront
     void TFServerSim::SetPlayerFaction(PlayerId player, FactionId faction)
     {
         if (faction != FactionId::MRA && faction != FactionId::AUC && faction != FactionId::HLX)
+        {
             return;
+        }
         m_factions[player] = faction;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] Player %u joined %s", player, FactionName(faction));
+        Spark::ModuleLog::Info("[TF] Player {} joined {}", player, FactionName(faction));
     }
 
     uint64_t TFServerSim::ActiveCharacterOf(PlayerId player) const
@@ -228,7 +252,9 @@ namespace Terrafront
     {
         auto it = m_move.find(player);
         if (it == m_move.end())
+        {
             return;
+        }
         MoveState& ms = it->second;
         // W13 anti-cheat lane: this is an explicit server-authoritative
         // reposition (redeploy / tf_tp), not a validated walk — whitelist the
@@ -251,25 +277,33 @@ namespace Terrafront
     bool TFServerSim::IsRelevantTo(PlayerId observer, PlayerId subject) const
     {
         if (observer == subject)
+        {
             return true;
+        }
 
         if (m_ctx->squads)
         {
             const SquadId a = m_ctx->squads->SquadOf(observer);
             const SquadId b = m_ctx->squads->SquadOf(subject);
             if (a != kInvalidSquad && a == b)
+            {
                 return true; // squadmates always relevant regardless of distance
+            }
         }
 
         if (!m_ctx->players)
+        {
             return true; // fail open: no pawn registry to distance-check against
+        }
 
         PawnInfo observerPawn{};
         PawnInfo subjectPawn{};
         const bool haveObserver = m_ctx->players->GetPawnByPlayer(observer, observerPawn);
         const bool haveSubject = m_ctx->players->GetPawnByPlayer(subject, subjectPawn);
         if (!haveObserver || !haveSubject)
+        {
             return true; // fail open: e.g. subject not yet registered — let the Create through
+        }
 
         const float dx = observerPawn.pos[0] - subjectPawn.pos[0];
         const float dy = observerPawn.pos[1] - subjectPawn.pos[1];
@@ -323,7 +357,9 @@ namespace Terrafront
     void TFServerSim::OnPlayerSpawned(const EvPlayerSpawned& ev)
     {
         if (!m_ctx->IsAuthority())
+        {
             return;
+        }
 
         MoveState ms;
         ms.pawn = ev.pawn;
@@ -332,16 +368,10 @@ namespace Terrafront
         World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
         if (world)
         {
-            const auto e = static_cast<EntityID>(ev.pawn);
-            if (world->GetRegistry().valid(e))
+            float rotation[3], scale[3];
+            if (Spark::NativeDiagnostics::WorldGetTransform(*world, ev.pawn, ms.pos, rotation, scale))
             {
-                if (const Transform* t = world->GetComponent<Transform>(e))
-                {
-                    ms.pos[0] = t->position.x;
-                    ms.pos[1] = t->position.y;
-                    ms.pos[2] = t->position.z;
-                    ms.yaw = t->rotation.y / kRadToDeg;
-                }
+                ms.yaw = rotation[1] / kRadToDeg;
             }
         }
 
@@ -353,7 +383,9 @@ namespace Terrafront
     void TFServerSim::OnPlayerKilled(const EvPlayerKilled& ev)
     {
         if (!m_ctx->IsAuthority())
+        {
             return;
+        }
         m_deathTime[ev.victim] = m_serverTime;
         m_move.erase(ev.victim);
         m_inputs.erase(ev.victim);

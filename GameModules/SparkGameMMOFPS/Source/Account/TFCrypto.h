@@ -2,8 +2,7 @@
  * @file TFCrypto.h
  * @brief libsodium-backed SHA-256 / HMAC-SHA256 with PBKDF2 for TERRAFRONT accounts.
  *
- * The module and SparkTests both link libsodium. PBKDF2 retains the password
- * storage format and cost while the SHA-256 and HMAC primitives come from libsodium.
+ * The host provides the primitives through the public NativeDiagnostics bridge.
  *
  * All functions are pure/stateless from the caller's perspective. Correctness
  * is pinned by known-answer tests in Tests/TestTFOnboarding.cpp (FIPS 180-2

@@ -28,6 +28,78 @@ check before use. Use the public service interfaces in the SDK for logging,
 console commands, state validation, networking, and telemetry. The context is
 borrowed and does not transfer ownership to the module.
 
+### SDK 13 template scenes
+
+`GetTemplateSceneService()` returns a borrowed `Spark::ITemplateSceneService*`
+or null. Use it on the game thread. Call `OpenSession(moduleName)` and pass
+the returned nonzero ID to `LoadSceneFromCandidates` with an array of UTF-8
+project-relative `.sparkscene` paths. The service tries candidates in order,
+requires a camera with a transform and appends the staged entities to the
+host world. It rejects rooted paths and parent traversal. An active session
+cannot be loaded again. Use a new session to replace a scene.
+
+`FindEntity` returns `InvalidTemplateEntity` (0xFFFFFFFF) on failure. Check
+the required named components before rendering. `GetTransform` and
+`SetTransform` exchange local position, Euler degrees and scale. Both
+`SetTransform` and `PlaceHudSprite` invalidate cached mesh transforms.
+`CreateHudSprite` takes normalized UVs and RGBA tint. Forward resize and
+render callbacks to `ResizeViewport` and `RenderSession`. `IsKeyDown` returns
+false without an input device.
+
+Call `CloseSession` on every failure and during unload, before the host
+detaches its world. The host releases that session's mesh cache and
+entities. IDs from a closed session must be discarded.
+
+### SDK 12 game-thread services
+
+Include the corresponding `Spark/I…Service.h` header before using a getter.
+These optional services can be unavailable during startup or teardown.
+
+| Getter | Public interface | Use |
+| --- | --- | --- |
+| `GetSaveService()` | `Spark::ISaveService` | Save and load with the current world and synchronous custom-state validation |
+| `GetMusicService()` | `Spark::Audio::IMusicService` | Register tracks and control intensity and bus volumes |
+| `GetDialogueService()` | `Spark::IDialogueService` | Register copied dialogue nodes and start conversations |
+| `GetDestructionService()` | `Spark::IDestructionService` | Register fracture patterns and trigger destruction |
+| `GetReplayService()` | `Spark::IReplayService` | Control replay recording and playback |
+| `GetSequenceService()` | `Spark::Cinematic::ISequenceService` | Register named tracks, play, stop and seek |
+
+Native modules can wrap existing host references with `Spark::NativeGraphics`,
+`Spark::NativeInput` and `Spark::NativePhysics`. The views borrow their host
+objects. Reacquire texture and asset views after a device reset. Consume
+physics overlap results before the world changes. Remove network handlers
+before unloading. The SDK headers for these calls have the same names as
+their classes, including `Spark/NativeNetwork.h` for `Spark::Net::NativeNetwork`.
+
+## Event channels and live module replacement
+
+The resident runtime prepares the shared event types in `Spark/EventSystem.h`
+before module initialization. The first creator of an event channel owns the
+RTTI key and the code that destroys its storage. Keep all subscription handles
+in the module that owns their callbacks and release them in `OnUnload`.
+
+For additional event types shared by unloadable plugins, call
+`bus.PrepareChannels<MyEvent>()` from code that stays loaded for the whole bus
+lifetime, before the first plugin subscribes. A type defined only in an
+unloadable DLL belongs on a bus owned and destroyed by that DLL. `ClearAll()`
+destroys the channels themselves, so prepare the shared channels again before
+new subscriptions if a bus is reused. Module code must wait for any active
+publish calls to finish before unloading.
+
+EnTT keeps its component pools after the last entity is removed. For modules
+that use the host world directly, the runtime creates the built-in pools used
+by the sample games before calling `OnLoad`. Keep custom pools that depend on
+module code in a module-owned world, or create them from resident code that
+outlives the registry. A replacement starts before the previous instance shuts
+down. Release only your own panels, callbacks and scheduled work, including
+when startup fails.
+
+To time a development reload, set `SPARK_MODULE_RELOAD_TRACE=1` and run
+`module_reload` in the player console. The log shows the entered stage,
+previous stage duration and total elapsed time in milliseconds. Stateful
+modules may require a full restart. A failed replacement must leave the
+currently running module usable.
+
 ## Weather commands (`Spark/IWeatherService.h`)
 
 `GetWeatherService()` returns a borrowed optional `IWeatherService`. Call
@@ -78,7 +150,7 @@ module binary ABI: the block has its own magic, version and size check, and
 the C++ factory is called. The host checks the magic, descriptor format, SDK
 and runtime ABI versions, compiler family and version, C++ language level,
 runtime library, iterator debug level, and pointer size. The descriptor is
-64 bytes for descriptor version 1 and `SPARK_SDK_VERSION` 11.
+64 bytes for descriptor version 1 and `SPARK_SDK_VERSION` 12.
 
 `Spark::CheckModuleCompatibility()` returns the status. For a diagnostic,
 `Spark::GetModuleCompatibilityMismatch()` identifies the sidecar field and

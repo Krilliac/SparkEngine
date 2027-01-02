@@ -1,0 +1,2 @@
+# Keep the Wavefront models tracked under the general compiler object rule.
+!Assets/Models/Mistral/*.obj

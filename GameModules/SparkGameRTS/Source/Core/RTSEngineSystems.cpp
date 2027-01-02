@@ -5,13 +5,12 @@
 
 #include "RTSEngineSystems.h"
 #include "RTSPersistence.h"
-#include "Engine/Events/EventSystem.h"
-#include "Audio/MusicManager.h"
-#include "Graphics/WeatherSystem.h"
-#include "Engine/Destruction/DestructionSystem.h"
-#include "Engine/SaveSystem/SaveSystem.h"
-#include "Engine/World/TimeOfDaySystem.h"
-#include "Spark/ModuleLog.h"
+#include "Demo/RTSDemoPresentation.h"
+#include <Spark/EventSystem.h>
+#include <Spark/IDestructionService.h>
+#include <Spark/IMusicService.h>
+#include <Spark/ISaveService.h>
+#include <Spark/ModuleLog.h>
 
 #include <unordered_map>
 
@@ -26,9 +25,13 @@ namespace RTS
                                       RTSSkirmishSimulation* simulation)
     {
         if (!context)
+        {
             return false;
+        }
 
         m_context = context;
+        m_inCombat = false;
+        m_autosaveTimer = 0.0f;
         m_systems = systems;
         m_simulation = simulation;
 
@@ -47,15 +50,17 @@ namespace RTS
         return true;
     }
 
-    void RTSEngineSystems::Update(float deltaTime)
+    void RTSEngineSystems::Update(float deltaTime, RTSDemoPresentation* presentation)
     {
         // Tick autosave timer
         m_autosaveTimer += deltaTime;
         if (m_autosaveTimer >= AutosaveInterval)
         {
             m_autosaveTimer = 0.0f;
-            if (!SaveMatch("rts_autosave"))
+            if (!SaveMatch("rts_autosave", presentation))
+            {
                 Spark::ModuleLog::Warn(m_context, "[RTS] Autosave failed");
+            }
         }
     }
 
@@ -85,7 +90,9 @@ namespace RTS
     {
         auto* eventBus = m_context->GetEventBus();
         if (!eventBus)
+        {
             return;
+        }
 
         // Unit killed -> resource refund + score update
         m_eventHandles.push_back(eventBus->Subscribe<Spark::EntityKilledEvent>(
@@ -97,9 +104,11 @@ namespace RTS
                 if (!m_inCombat)
                 {
                     m_inCombat = true;
-                    auto* music = m_context->GetMusic();
+                    auto* music = m_context->GetMusicService();
                     if (music)
+                    {
                         music->SetCombatIntensity(Spark::Audio::CombatIntensity::Combat);
+                    }
                 }
             }));
 
@@ -121,9 +130,11 @@ namespace RTS
 
     void RTSEngineSystems::SetupAudio()
     {
-        auto* music = m_context->GetMusic();
+        auto* music = m_context->GetMusicService();
         if (!music)
+        {
             return;
+        }
 
         // Register faction themes
         Spark::Audio::MusicTrack faction1Theme;
@@ -180,40 +191,16 @@ namespace RTS
 
     void RTSEngineSystems::SetupWeather()
     {
-        auto* weather = m_context->GetWeather();
-        if (weather)
+        if (auto* weather = m_context->GetWeatherService())
         {
-            // Start with clear weather; game events trigger changes
-            weather->SetWeather(Spark::WeatherType::Clear, 0.0f, 0.0f);
-
-            // Register callback: weather affects unit stats
-            weather->SetOnWeatherChanged(
-                [context = m_context](Spark::WeatherType oldType, Spark::WeatherType newType)
-                {
-                    (void)oldType;
-                    // Rain slows ground units by reducing move speed
-                    if (newType == Spark::WeatherType::Rain || newType == Spark::WeatherType::Storm)
-                    {
-                        Spark::ModuleLog::Info(context, "[RTS] Weather: ground units slowed by precipitation");
-                    }
-                    // Fog reduces vision range further on top of fog-of-war
-                    if (newType == Spark::WeatherType::Fog)
-                    {
-                        Spark::ModuleLog::Info(context, "[RTS] Weather: fog reducing unit vision ranges");
-                    }
-                });
+            weather->SetWeather(Spark::WeatherPreset::Clear, 0.0f, 0.0f);
+        }
+        if (auto* scene = m_context->GetTemplateSceneService())
+        {
+            scene->SetTimeOfDay(10.0f);
         }
 
-        // Day/night cycle: night reduces all unit vision ranges by 30%
-        auto* timeOfDay = m_context->GetTimeOfDay();
-        if (timeOfDay)
-        {
-            timeOfDay->SetTimeOfDay(10.0f); // Start at 10 AM
-            timeOfDay->SetTimeScale(30.0f); // 1 real second = 30 game seconds
-        }
-
-        Spark::ModuleLog::Info(m_context,
-                               "[RTS] Weather/TimeOfDay: clear sky, 10:00 start, night vision penalty active");
+        Spark::ModuleLog::Info(m_context, "[RTS] Weather/TimeOfDay: clear sky, 10:00 start");
     }
 
     // =========================================================================
@@ -222,9 +209,11 @@ namespace RTS
 
     void RTSEngineSystems::SetupDestruction()
     {
-        auto* destruction = m_context->GetDestruction();
+        auto* destruction = m_context->GetDestructionService();
         if (!destruction)
+        {
             return;
+        }
 
         // Barracks collapse pattern
         Spark::FracturePattern barracksPattern;
@@ -263,17 +252,11 @@ namespace RTS
 
     void RTSEngineSystems::SetupSaveSystem()
     {
-        auto* saveSystem = m_context->GetSaveSystem();
-        if (!saveSystem)
-            return;
-
-        // Initialize with RTS-specific save directory
-        saveSystem->Initialize("Saves/RTS");
-
-        // Configure autosave: 5 rotating slots for RTS matches
-        saveSystem->SetMaxAutoSaves(5);
-
-        Spark::ModuleLog::Info(m_context, "[RTS] SaveSystem: initialized (Saves/RTS, 5 autosave slots)");
+        auto* scene = m_context->GetTemplateSceneService();
+        if (scene && scene->ConfigureSaveSystem("Saves/RTS", 5))
+        {
+            Spark::ModuleLog::Info(m_context, "[RTS] SaveSystem: initialized (Saves/RTS, 5 autosave slots)");
+        }
     }
 
     // =========================================================================
@@ -293,7 +276,7 @@ namespace RTS
     // Console command helpers
     // =========================================================================
 
-    bool RTSEngineSystems::SaveMatch(const std::string& slotName) const
+    bool RTSEngineSystems::SaveMatch(const std::string& slotName, RTSDemoPresentation* presentation) const
     {
         if (!IsValidSlotName(slotName))
         {
@@ -301,7 +284,7 @@ namespace RTS
             return false;
         }
 
-        auto* saveSystem = m_context ? m_context->GetSaveSystem() : nullptr;
+        auto* saveSystem = m_context ? m_context->GetSaveService() : nullptr;
         if (!saveSystem)
         {
             Spark::ModuleLog::Error(m_context, "[RTS] SaveSystem not available");
@@ -330,7 +313,18 @@ namespace RTS
 
         const std::unordered_map<std::string, std::string> customState = {
             {std::string(RTSPersistence::StateKey), encoded}};
-        if (!saveSystem->Save(slotName, *world, meta, customState))
+        // Named ECS entities are serialized even without components. The battlefield is derived
+        // from the simulation, so keep it out of the snapshot and rebuild it even on write failure.
+        if (presentation)
+        {
+            presentation->RemoveKitProps();
+        }
+        const bool saved = saveSystem->Save(slotName, *world, meta, customState);
+        if (presentation)
+        {
+            presentation->SyncKitProps();
+        }
+        if (!saved)
         {
             Spark::ModuleLog::Error(m_context, "[RTS] Failed to write save slot: {}", slotName);
             return false;
@@ -340,7 +334,7 @@ namespace RTS
         return true;
     }
 
-    bool RTSEngineSystems::LoadMatch(const std::string& slotName) const
+    bool RTSEngineSystems::LoadMatch(const std::string& slotName, RTSDemoPresentation* presentation) const
     {
         if (!IsValidSlotName(slotName))
         {
@@ -348,7 +342,7 @@ namespace RTS
             return false;
         }
 
-        auto* saveSystem = m_context ? m_context->GetSaveSystem() : nullptr;
+        auto* saveSystem = m_context ? m_context->GetSaveService() : nullptr;
         if (!saveSystem)
         {
             Spark::ModuleLog::Error(m_context, "[RTS] SaveSystem not available");
@@ -368,15 +362,17 @@ namespace RTS
             return false;
         }
 
-        // Decode the RTS state before the SaveSystem commits the ECS world, so a retired, damaged, or truncated
-        // slot leaves both the world and the running match untouched.
+        // Validate before committing gameplay or persistent world state. Transient presentation
+        // handles are rebuilt even on rejection because a successful load can reuse entity IDs.
         RTSPersistenceSnapshot snapshot;
         std::string error;
         const auto decodeMatchState = [&](const std::unordered_map<std::string, std::string>& state)
         {
             const auto encoded = state.find(std::string(RTSPersistence::StateKey));
             if (encoded != state.end())
+            {
                 return RTSPersistence::Deserialize(encoded->second, snapshot, error);
+            }
             error = state.contains(std::string(RTSPersistence::LegacyStateKeyV1))
                         ? "slot uses the retired v1 format, which cannot resume a match"
                         : "slot has no RTS match state";
@@ -384,8 +380,17 @@ namespace RTS
         };
 
         std::unordered_map<std::string, std::string> customState;
-        if (!saveSystem->Load(slotName, *world, customState, decodeMatchState) ||
-            !RTSPersistence::Apply(snapshot, m_systems, *m_simulation, error))
+        if (presentation)
+        {
+            presentation->RemoveKitProps();
+        }
+        const bool loaded = saveSystem->Load(slotName, *world, customState, decodeMatchState) &&
+                            RTSPersistence::Apply(snapshot, m_systems, *m_simulation, error);
+        if (presentation)
+        {
+            presentation->SyncKitProps();
+        }
+        if (!loaded)
         {
             Spark::ModuleLog::Error(m_context, "[RTS] Failed to load slot '{}': {}", slotName,
                                     error.empty() ? std::string("unreadable save") : error);
@@ -407,42 +412,57 @@ namespace RTS
         return RTSPersistence::IsValidSlotName(slotName);
     }
 
-    void RTSEngineSystems::SetWeather(const std::string& weatherName) const
+    bool RTSEngineSystems::SetWeather(const std::string& weatherName) const
     {
-        auto* weather = m_context ? m_context->GetWeather() : nullptr;
+        auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
         if (!weather)
         {
             Spark::ModuleLog::Error(m_context, "[RTS] WeatherSystem not available");
-            return;
+            return false;
         }
 
-        Spark::WeatherType type = Spark::WeatherType::Clear;
+        Spark::WeatherPreset type = Spark::WeatherPreset::Clear;
         if (weatherName == "rain")
-            type = Spark::WeatherType::Rain;
+        {
+            type = Spark::WeatherPreset::Rain;
+        }
         else if (weatherName == "fog")
-            type = Spark::WeatherType::Fog;
+        {
+            type = Spark::WeatherPreset::Fog;
+        }
         else if (weatherName == "storm")
-            type = Spark::WeatherType::Storm;
+        {
+            type = Spark::WeatherPreset::Storm;
+        }
         else if (weatherName == "snow")
-            type = Spark::WeatherType::Snow;
-        else if (weatherName == "cloudy")
-            type = Spark::WeatherType::Cloudy;
+        {
+            type = Spark::WeatherPreset::Snow;
+        }
+        else if (weatherName != "clear")
+        {
+            Spark::ModuleLog::Warn(m_context, "[RTS] Unknown or unsupported weather preset: {}", weatherName);
+            return false;
+        }
 
-        weather->SetWeather(type, -1.0f, 5.0f);
-        Spark::ModuleLog::Info(m_context, "[RTS] Weather set to: {}", weatherName);
+        if (weather->SetWeather(type, -1.0f, 5.0f))
+        {
+            Spark::ModuleLog::Info(m_context, "[RTS] Weather set to: {}", weatherName);
+            return true;
+        }
+        return false;
     }
 
-    void RTSEngineSystems::SetTimeOfDay(float hour) const
+    bool RTSEngineSystems::SetTimeOfDay(float hour) const
     {
-        auto* timeOfDay = m_context ? m_context->GetTimeOfDay() : nullptr;
-        if (!timeOfDay)
+        auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr;
+        if (!scene || !scene->SetTimeOfDay(hour))
         {
-            Spark::ModuleLog::Error(m_context, "[RTS] TimeOfDaySystem not available");
-            return;
+            Spark::ModuleLog::Error(m_context, "[RTS] TimeOfDaySystem unavailable or hour invalid");
+            return false;
         }
 
-        timeOfDay->SetTimeOfDay(hour);
         Spark::ModuleLog::Info(m_context, "[RTS] Time of day set to: {}", hour);
+        return true;
     }
 
 } // namespace RTS

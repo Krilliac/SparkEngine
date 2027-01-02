@@ -7,7 +7,7 @@
 #include "Data/TFDataTables.h"
 #include "Persistence/TFJsonStrict.h"
 #include "Persistence/TFSavePaths.h"
-#include "Utils/JsonUtils.h"
+#include <Spark/JsonUtils.h>
 
 #include <cmath>
 #include <cstdint>
@@ -23,6 +23,48 @@
 
 namespace Terrafront::WorldSave
 {
+    // The lock file lives beside the save. A first-ever load must prepare that directory before
+    // taking the same lifetime lease used by migrations, checkpoints and shutdown.
+    inline bool AcquireWriterLease(SavePaths::ExclusiveFileLock& lease, const std::filesystem::path& path,
+                                   std::string& detail)
+    {
+        detail.clear();
+        if (path.empty())
+        {
+            detail = "empty destination";
+            return false;
+        }
+        if (lease.IsLocked())
+        {
+            if (lease.LockedTarget() == path)
+            {
+                return true;
+            }
+            detail = "writer lease already held for a different file";
+            return false;
+        }
+
+        std::error_code ec;
+        const auto parent = path.parent_path();
+        if (!parent.empty())
+        {
+            std::filesystem::create_directories(parent, ec);
+        }
+        if (ec)
+        {
+            detail = "cannot create save directory: " + ec.message();
+            return false;
+        }
+        if (lease.TryLock(path, ec))
+        {
+            return true;
+        }
+
+        detail = SavePaths::ExclusiveFileLock::IsContention(ec) ? "owned by another authority"
+                                                                : "cannot acquire writer lease: " + ec.message();
+        return false;
+    }
+
     enum class ReadStatus
     {
         Missing,

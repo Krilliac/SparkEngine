@@ -2,19 +2,18 @@
  * @file TFAccountSystem.cpp
  * @brief TERRAFRONT account register/login core logic (W5 onboarding, Task 2; NET-100 SCRAM verifiers).
  *
- * Kept minimal-dependency (TFDatabase.h + stdlib) so it links standalone
- * into SparkTests without pulling in TFGameContext or the engine module
- * scaffolding.
+ * Uses the host SDK for cryptography and entropy in both the game and SparkTests.
  */
 #include "Account/TFAccountSystem.h"
-#include "Utils/ScopeGuard.h"
-#include "Utils/SecureMemory.h"
-#include "Utils/SecureRandom.h"
+#include <Spark/ScopeGuard.h>
+#include <Spark/SecureMemory.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <sstream>
+#include <stdexcept>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -205,27 +204,37 @@ namespace Terrafront
 
     std::string TFAccountSystem::GenerateSalt(RandomFillFn fill)
     {
-        // Salts come from the OS CSPRNG (Spark::SecureRandom), never a seeded
-        // PRNG: a Mersenne Twister state is recoverable from observed output,
-        // which would make future salts predictable. A failed fill yields an
-        // empty string so callers fail closed instead of storing a weak salt.
-        if (!fill)
-        {
-            fill = &Spark::SecureRandom::Fill;
-        }
+        // Preserve the fallible testing seam and the empty-on-failure contract.
         std::vector<uint8_t> saltBytes(kSaltBytes);
-        if (!fill(saltBytes.data(), saltBytes.size()))
+        if (fill)
         {
-            return {};
+            if (!fill(saltBytes.data(), saltBytes.size()))
+            {
+                return {};
+            }
+        }
+        else
+        {
+            try
+            {
+                Spark::NativeDiagnostics::SecureRandomFill(saltBytes.data(), saltBytes.size());
+            }
+            catch (const std::runtime_error&)
+            {
+                return {};
+            }
         }
         return Crypto::ToHex(saltBytes);
     }
 
     std::string TFAccountSystem::RandomHex(size_t bytes) const
     {
-        const RandomFillFn fill = m_randomFill ? m_randomFill : &Spark::SecureRandom::Fill;
+        if (!m_randomFill)
+        {
+            return Spark::NativeDiagnostics::SecureRandomHexToken(bytes);
+        }
         std::vector<uint8_t> random(bytes);
-        if (!fill(random.data(), random.size()))
+        if (!m_randomFill(random.data(), random.size()))
         {
             return {};
         }

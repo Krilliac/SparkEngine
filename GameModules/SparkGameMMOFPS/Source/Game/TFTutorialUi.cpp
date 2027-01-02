@@ -11,7 +11,7 @@
 #include "World/TFSanctuaryZone.h"
 #include "World/TFWorldSetup.h"
 
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/SparkEngineCamera.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include "UI/TFUiCommon.h"
@@ -181,6 +181,10 @@ namespace Terrafront
 
         const float w = vp->Size.x;
         const float h = vp->Size.y;
+        if (w <= 0.0f || h <= 0.0f)
+        {
+            return;
+        }
         const float tanHalfY = std::tan(kFovY * 0.5f);
         const float aspect = w / h;
         const auto project = [&](const float p[3], ImVec2& out) -> bool

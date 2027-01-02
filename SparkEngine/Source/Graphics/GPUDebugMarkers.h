@@ -225,6 +225,7 @@ namespace Spark::Graphics
 
             m_lastCaptureStatus = L"Capture API unavailable (RenderDoc/PIX not attached).";
 #else
+            (void)preferredTool;
             m_lastCaptureStatus = L"Capture is disabled in non-dev builds.";
 #endif
             return false;

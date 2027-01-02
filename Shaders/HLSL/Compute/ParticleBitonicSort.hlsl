@@ -1,123 +1,86 @@
-/**
- * @file ParticleBitonicSort.hlsl
- * @brief GPU bitonic merge sort for particle depth ordering
- *
- * Sorts alive particle indices by camera distance for correct
- * alpha-blended transparency rendering (back-to-front).
- *
- * Two-pass approach:
- * - Pass 1 (CSBitonicSort): Local sort within each thread group (shared memory)
- * - Pass 2 (CSBitonicMerge): Global merge passes across groups
- */
-
+/** Global bitonic sort. Dispatch one pass per (level, descendMask). */
 cbuffer SortConstants : register(b0)
 {
-    uint level;         // current bitonic level
-    uint descendMask;   // current sub-level mask
-    uint aliveCount;    // total alive particles
+    uint level;
+    uint descendMask;
+    uint elementCount;
     uint pad0;
+    float4 viewDepth;
 };
 
-// Sort keys (camera distance, negated for back-to-front)
-RWStructuredBuffer<float> sortKeys : register(u0);
-
-// Particle indices (reordered alongside keys)
-RWStructuredBuffer<uint> aliveList : register(u1);
-
-groupshared float sharedKeys[1024];
-groupshared uint  sharedVals[1024];
-
-// ---- Pass 1: Local bitonic sort within a thread group (up to 1024 elements) ----
-
-[numthreads(512, 1, 1)]
-void CSBitonicSort(uint3 groupId : SV_GroupID,
-                   uint3 threadId : SV_GroupThreadID,
-                   uint3 dispatchId : SV_DispatchThreadID)
+// Same 64-byte layout as GPUParticleData. Only the position is used here.
+struct Particle
 {
-    uint localIdx = threadId.x;
-    uint globalBase = groupId.x * 1024;
+    float4 positionAge;
+    float4 velocityLifetime;
+    float4 color;
+    float4 sizeRotationAndFlags;
+};
+StructuredBuffer<Particle> particles : register(t0);
+RWStructuredBuffer<float> sortKeys : register(u0);
+RWStructuredBuffer<uint> aliveList : register(u1);
+RWBuffer<uint> indirectArgs : register(u2);
 
-    // Load two elements per thread into shared memory
-    uint idx0 = globalBase + localIdx * 2;
-    uint idx1 = idx0 + 1;
-
-    sharedKeys[localIdx * 2]     = (idx0 < aliveCount) ? sortKeys[idx0] : 3.402823466e+38;
-    sharedKeys[localIdx * 2 + 1] = (idx1 < aliveCount) ? sortKeys[idx1] : 3.402823466e+38;
-    sharedVals[localIdx * 2]     = (idx0 < aliveCount) ? aliveList[idx0] : 0;
-    sharedVals[localIdx * 2 + 1] = (idx1 < aliveCount) ? aliveList[idx1] : 0;
-
-    GroupMemoryBarrierWithGroupSync();
-
-    // Bitonic sort in shared memory
-    for (uint k = 2; k <= 1024; k <<= 1)
+void GenerateKey(uint index)
+{
+    if (index >= elementCount)
+        return;
+    if (index < min(elementCount, indirectArgs[1]))
     {
-        for (uint j = k >> 1; j > 0; j >>= 1)
-        {
-            uint swapIdx = localIdx ^ j;
-            if (swapIdx > localIdx)
-            {
-                // Determine sort direction
-                bool ascending = ((localIdx & k) == 0);
-
-                if ((sharedKeys[localIdx] > sharedKeys[swapIdx]) == ascending)
-                {
-                    // Swap keys
-                    float tmpKey = sharedKeys[localIdx];
-                    sharedKeys[localIdx] = sharedKeys[swapIdx];
-                    sharedKeys[swapIdx] = tmpKey;
-
-                    // Swap indices
-                    uint tmpVal = sharedVals[localIdx];
-                    sharedVals[localIdx] = sharedVals[swapIdx];
-                    sharedVals[swapIdx] = tmpVal;
-                }
-            }
-            GroupMemoryBarrierWithGroupSync();
-        }
+        float3 position = particles[aliveList[index]].positionAge.xyz;
+        sortKeys[index] = -dot(float4(position, 1.0), viewDepth);
     }
-
-    // Write back to global memory
-    if (idx0 < aliveCount)
+    else
     {
-        sortKeys[idx0]  = sharedKeys[localIdx * 2];
-        aliveList[idx0] = sharedVals[localIdx * 2];
-    }
-    if (idx1 < aliveCount)
-    {
-        sortKeys[idx1]  = sharedKeys[localIdx * 2 + 1];
-        aliveList[idx1] = sharedVals[localIdx * 2 + 1];
+        sortKeys[index] = 3.402823466e+38;
+        aliveList[index] = 0;
     }
 }
 
-// ---- Pass 2: Global bitonic merge across groups ----
+void SortPair(uint pairIndex)
+{
+    if (level == 0)
+    {
+        // One 512-thread group generates all 1024 keys.
+        GenerateKey(pairIndex * 2);
+        GenerateKey(pairIndex * 2 + 1);
+        return;
+    }
+    if (descendMask == 0 || pairIndex >= elementCount / 2)
+        return;
+    // Insert a zero bit at descendMask. Every thread owns a unique pair,
+    // including pairs in the upper half of a 1024-element block.
+    uint low = ((pairIndex & ~(descendMask - 1)) << 1) | (pairIndex & (descendMask - 1));
+    uint high = low | descendMask;
+    if (high >= elementCount)
+        return;
+    float keyA = sortKeys[low];
+    float keyB = sortKeys[high];
+    uint valueA = aliveList[low];
+    uint valueB = aliveList[high];
+    bool ascending = (low & level) == 0;
+    bool exchange = ascending ? keyA > keyB : keyA < keyB;
+    sortKeys[low] = exchange ? keyB : keyA;
+    sortKeys[high] = exchange ? keyA : keyB;
+    aliveList[low] = exchange ? valueB : valueA;
+    aliveList[high] = exchange ? valueA : valueB;
+}
 
-[numthreads(256, 1, 1)]
+[numthreads(512, 1, 1)]
+void CSBitonicSort(uint3 dispatchId : SV_DispatchThreadID)
+{
+    SortPair(dispatchId.x);
+}
+
+[numthreads(512, 1, 1)]
 void CSBitonicMerge(uint3 dispatchId : SV_DispatchThreadID)
 {
-    uint index = dispatchId.x;
-    if (index >= aliveCount)
-        return;
+    SortPair(dispatchId.x);
+}
 
-    uint swapIdx = index ^ descendMask;
-    if (swapIdx <= index || swapIdx >= aliveCount)
-        return;
-
-    // Determine sort direction based on current level
-    bool ascending = ((index & level) == 0);
-
-    float keyA = sortKeys[index];
-    float keyB = sortKeys[swapIdx];
-
-    if ((keyA > keyB) == ascending)
-    {
-        // Swap keys
-        sortKeys[index]   = keyB;
-        sortKeys[swapIdx] = keyA;
-
-        // Swap indices
-        uint valA = aliveList[index];
-        uint valB = aliveList[swapIdx];
-        aliveList[index]   = valB;
-        aliveList[swapIdx] = valA;
-    }
+// Preserve the previous offline shader entry point.
+[numthreads(512, 1, 1)]
+void BitonicSortCS(uint3 dispatchId : SV_DispatchThreadID)
+{
+    SortPair(dispatchId.x);
 }

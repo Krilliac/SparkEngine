@@ -1,0 +1,89 @@
+# Copperline | SparkGameVisualScript | tools/art/author_copperline.py
+newmtl ash
+Kd 0.46275 0.16471 0.22745
+d 1
+illum 1
+newmtl black
+Kd 0.08235 0.10196 0.14118
+d 1
+illum 1
+newmtl blaze
+Kd 0.96863 0.27059 0.20392
+d 1
+illum 1
+newmtl carbon
+Kd 0.04314 0.08235 0.12941
+d 1
+illum 1
+newmtl copper
+Kd 0.6 0.31373 0.20784
+d 1
+illum 1
+newmtl cyan
+Kd 0.38824 0.98824 0.96863
+d 1
+illum 1
+newmtl maple
+Kd 0.72549 0.41569 0.20784
+d 1
+illum 1
+newmtl mint
+Kd 0.12941 0.91765 0.63922
+d 1
+illum 1
+newmtl ocean
+Kd 0.03137 0.34118 0.52549
+d 1
+illum 1
+newmtl rail
+Kd 0.14902 0.19608 0.26275
+d 1
+illum 1
+newmtl rim
+Kd 0.50196 0.60784 0.67059
+d 1
+illum 1
+newmtl saffron
+Kd 0.98824 0.57255 0.28235
+d 1
+illum 1
+newmtl snow
+Kd 0.8902 0.98431 0.99216
+d 1
+illum 1
+newmtl steel
+Kd 0.3098 0.40784 0.51765
+d 1
+illum 1
+newmtl terra
+Kd 0.74118 0.32941 0.15294
+d 1
+illum 1
+newmtl tile0
+Kd 0.10588 0.18824 0.26667
+d 1
+illum 1
+newmtl tile1
+Kd 0.12549 0.22353 0.29412
+d 1
+illum 1
+newmtl tile2
+Kd 0.12157 0.22353 0.3098
+d 1
+illum 1
+newmtl tile3
+Kd 0.14118 0.22745 0.29804
+d 1
+illum 1
+newmtl tile4
+Kd 0.17647 0.23922 0.32941
+d 1
+illum 1
+newmtl volt
+Kd 0.09804 0.77647 0.87451
+d 1
+illum 1
+newmtl yolk
+Kd 0.97647 0.8549 0.40784
+d 1
+illum 1

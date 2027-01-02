@@ -528,7 +528,35 @@ class SymbolProductionContractTests(unittest.TestCase):
 
 
 class ShippedImageListTests(unittest.TestCase):
-    def test_symbol_list_names_every_installed_image(self) -> None:
+    runtime_file = REPO_ROOT / "cmake" / "SparkWindowsRuntime.cmake"
+
+    def setUp(self) -> None:
+        self.root = ROOT_CMAKE.read_text(encoding="utf-8")
+        self.runtime = self.runtime_file.read_text(encoding="utf-8")
+
+    def _runtime_images(self) -> set[str]:
+        # Resolve both the initial value and conditional additions. An
+        # INTERFACE target exports usage requirements and creates no image.
+        (initial,) = [call.split()[1:] for call in _cmake_calls(self.runtime, "set")
+                      if call.split()[:1] == ["_runtime_export_targets"]]
+        targets = set(initial)
+        for call in _cmake_calls(self.runtime, "list"):
+            if call.split()[:2] == ["APPEND", "_runtime_export_targets"]:
+                targets.update(call.split()[2:])
+        self.assertIn("SparkRuntime", targets)
+        self.assertIn(["SparkPublicSDK", "INTERFACE"], [c.split() for c in _cmake_calls(self.root, "add_library")])
+        return targets - {"SparkPublicSDK"}
+
+    def _starter_images(self) -> set[str]:
+        (names,) = [call.split()[3:] for call in _cmake_calls(self.root, "foreach")
+                    if call.split()[:3] == ["_starter", "IN", "ITEMS"]]
+        sources = {path.parents[1].name for path in (REPO_ROOT / "Templates").glob("*/Source/GameModule.cpp")}
+        self.assertTrue(sources, "no starter module sources found")
+        self.assertEqual(sorted(names), sorted(sources))
+        self.assertIn(["_target", "SparkStarter_${_starter}"], [c.split() for c in _cmake_calls(self.root, "set")])
+        return {"SparkStarter_" + name for name in names}
+
+    def _assert_image_coverage(self) -> None:
         installed: set[str] = set()
         first_party = [
             ROOT_CMAKE,
@@ -536,15 +564,26 @@ class ShippedImageListTests(unittest.TestCase):
             *sorted(REPO_ROOT.glob("GameModules/**/CMakeLists.txt")),
             *sorted(REPO_ROOT.glob("cmake/**/*.cmake")),
         ]
+        overrides = {ROOT_CMAKE: self.root, self.runtime_file: self.runtime}
+        starters = self._starter_images()
         for cmake_file in first_party:
-            for call in _cmake_calls(cmake_file.read_text(encoding="utf-8"), "install"):
+            text = overrides[cmake_file] if cmake_file in overrides else cmake_file.read_text(encoding="utf-8")
+            for call in _cmake_calls(text, "install"):
                 tokens = call.split()
                 if not tokens or tokens[0] != "TARGETS" or not {"RUNTIME", "LIBRARY"} & set(tokens):
                     continue
                 for token in tokens[1:]:
                     if token in INSTALL_KEYWORDS:
                         break
-                    installed.add(token)
+                    if token == "${_target}":
+                        self.assertEqual(cmake_file, ROOT_CMAKE)
+                        self.assertIn("bin/Starters", tokens)
+                        installed.update(starters)
+                    elif token == "${_runtime_export_targets}":
+                        self.assertEqual(cmake_file, self.runtime_file)
+                        installed.update(self._runtime_images())
+                    else:
+                        installed.add(token)
         # SparkEngineLib and its static dependencies install as SDK archives.
         installed.discard("${_SPARK_INSTALL_TARGETS}")
         # The per-module install loop iterates _SPARK_GAME_MODULE_NAMES.
@@ -553,13 +592,34 @@ class ShippedImageListTests(unittest.TestCase):
             installed.add("${_SPARK_GAME_MODULE_NAMES}")
 
         (listing,) = [
-            call for call in _cmake_calls(ROOT_CMAKE.read_text(encoding="utf-8"), "set")
+            call for call in _cmake_calls(self.root, "set")
             if call.split()[0] == "SPARK_SHIPPED_IMAGE_TARGETS"
         ]  # fmt: skip
         shipped = set(listing.split()[1:])
+        if "${_SPARK_STARTER_TARGETS}" in shipped:
+            self.assertIn(["APPEND", "_SPARK_STARTER_TARGETS", "${_target}"],
+                          [call.split() for call in _cmake_calls(self.root, "list")])
+            shipped.remove("${_SPARK_STARTER_TARGETS}")
+            shipped.update(starters)
         self.assertIn("SparkEngine", installed, "install(TARGETS) parsing found nothing")
+        self.assertTrue(starters <= installed, "starter install rule is missing")
+        self.assertIn("SparkRuntime", installed, "Windows runtime install rule is missing")
         self.assertEqual(sorted(installed - shipped), [], "installed images without private symbols")
         self.assertEqual(sorted(shipped - installed), [], "symbol list names targets that are not installed")
+
+    def test_symbol_list_names_every_installed_image(self) -> None:
+        self._assert_image_coverage()
+
+    def test_missing_starter_symbols_are_rejected(self) -> None:
+        self.root = self.root.replace("${_SPARK_STARTER_TARGETS}", "")
+        with self.assertRaisesRegex(AssertionError, "installed images without private symbols"):
+            self._assert_image_coverage()
+
+    def test_extra_runtime_image_requires_symbols(self) -> None:
+        self.runtime = self.runtime.replace("APPEND _runtime_export_targets SparkPublicSDK",
+                                            "APPEND _runtime_export_targets SparkPublicSDK ExtraImage")
+        with self.assertRaisesRegex(AssertionError, "installed images without private symbols"):
+            self._assert_image_coverage()
 
 
 if __name__ == "__main__":

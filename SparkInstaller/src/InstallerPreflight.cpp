@@ -19,6 +19,7 @@
 #endif
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -136,16 +137,26 @@ namespace SparkInstaller::Preflight
                 detail = "probe path already exists: " + PathToUtf8(probe);
                 return false;
             }
+#ifdef _WIN32
+            const HANDLE file =
+                ::CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
             {
-                std::ofstream out(probe, std::ios::binary | std::ios::trunc);
-                if (!out)
-                {
-                    detail = "cannot create files in " + PathToUtf8(directory);
-                    return false;
-                }
+                detail = "cannot exclusively create a probe in " + PathToUtf8(directory);
+                return false;
             }
+            const bool closed = ::CloseHandle(file) != 0;
+#else
+            const int file = ::open(probe.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+            if (file < 0)
+            {
+                detail = "cannot exclusively create a probe in " + PathToUtf8(directory);
+                return false;
+            }
+            const bool closed = ::close(file) == 0;
+#endif
             std::error_code error;
-            if (!fs::remove(probe, error) || error)
+            if (!fs::remove(probe, error) || error || !closed)
             {
                 detail = "cannot remove preflight probe " + PathToUtf8(probe);
                 return false;
@@ -242,7 +253,9 @@ namespace SparkInstaller::Preflight
         {
             const fs::path marker = destination / InstallState::FileName();
             InstallState ignored;
-            if (fs::is_regular_file(fs::symlink_status(marker, error)) && !InstallState::Load(ctx.destination, ignored))
+            const auto markerStatus = fs::symlink_status(marker, error);
+            if ((error && error != std::errc::no_such_file_or_directory) ||
+                (fs::exists(markerStatus) && !InstallState::Load(ctx.destination, ignored)))
             {
                 failures.push_back({"corrupt-install-marker",
                                     PathToUtf8(marker) + " exists but cannot be parsed; repair or remove it before "

@@ -28,7 +28,8 @@
       "Tests/TestFPSGameplayIntegration.cpp",
       "Tests/TestGameModeReal.cpp",
       "Tests/TestFPSMultiplayer.cpp",
-      "Tests/TestFPSWeatherPort.cpp"
+      "Tests/TestFPSWeatherPort.cpp",
+      "Tests/TestWave18FpsViews.cpp"
     ],
     "prefixes": [
       {
@@ -85,6 +86,13 @@
       {
         "prefix": "FPSWeatherIntegration_",
         "count": 2
+      },
+      {
+        "prefix": "Wave18FpsViews_",
+        "count": {
+          "windows": 5,
+          "other": 4
+        }
       }
     ]
   },

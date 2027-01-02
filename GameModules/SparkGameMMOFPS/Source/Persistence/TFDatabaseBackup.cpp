@@ -14,8 +14,8 @@
 #include "Account/TFCrypto.h"
 #include "Persistence/TFSavePaths.h"
 
-#include "Utils/JsonUtils.h"
-#include "Utils/LogMacros.h"
+#include <Spark/JsonUtils.h>
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <chrono>
@@ -193,8 +193,8 @@ namespace Terrafront
         std::error_code ec;
         if (!lock.Lock(dbPath, kBackupLockTimeout, ec))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] backup of %s refused: lock not acquired (%s)",
-                            SavePaths::Utf8ForLog(dbPath).c_str(), ec.message().c_str());
+            Spark::ModuleLog::Error("[TF] backup of {} refused: lock not acquired ({})",
+                                    SavePaths::Utf8ForLog(dbPath).c_str(), ec.message().c_str());
             return TFBackupStatus::Locked;
         }
         if (!PathExists(dbPath))
@@ -230,8 +230,8 @@ namespace Terrafront
         }
         if (!SavePaths::WriteDurableReplace(backupPath, bytes, ec))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] backup %s could not be written (%s)",
-                            SavePaths::Utf8ForLog(backupPath).c_str(), ec.message().c_str());
+            Spark::ModuleLog::Error("[TF] backup {} could not be written ({})",
+                                    SavePaths::Utf8ForLog(backupPath).c_str(), ec.message().c_str());
             return TFBackupStatus::WriteFailed;
         }
         std::error_code removeEc;
@@ -239,8 +239,8 @@ namespace Terrafront
         {
             // A backup without its digest can never be restored; do not leave it looking usable.
             fs::remove(backupPath, removeEc);
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] backup digest %s could not be written (%s)",
-                            SavePaths::Utf8ForLog(digestPath).c_str(), ec.message().c_str());
+            Spark::ModuleLog::Error("[TF] backup digest {} could not be written ({})",
+                                    SavePaths::Utf8ForLog(digestPath).c_str(), ec.message().c_str());
             return TFBackupStatus::WriteFailed;
         }
 
@@ -251,8 +251,8 @@ namespace Terrafront
         {
             fs::remove(backupPath, removeEc);
             fs::remove(digestPath, removeEc);
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] backup %s failed read-back verification; removed",
-                            SavePaths::Utf8ForLog(backupPath).c_str());
+            Spark::ModuleLog::Error("[TF] backup {} failed read-back verification; removed",
+                                    SavePaths::Utf8ForLog(backupPath).c_str());
             return TFBackupStatus::VerifyFailed;
         }
 
@@ -260,9 +260,9 @@ namespace Terrafront
         info.schemaVersion = SchemaVersionOf(bytes);
         info.sizeBytes = bytes.size();
         info.sha256 = digest;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] backup %s of %s: revision %llu, schema v%u, sha256 %s",
-                       SavePaths::Utf8ForLog(backupPath).c_str(), SavePaths::Utf8ForLog(dbPath).c_str(),
-                       static_cast<unsigned long long>(info.revision), info.schemaVersion, digest.c_str());
+        Spark::ModuleLog::Info("[TF] backup {} of {}: revision {}, schema v{}, sha256 {}",
+                               SavePaths::Utf8ForLog(backupPath).c_str(), SavePaths::Utf8ForLog(dbPath).c_str(),
+                               static_cast<unsigned long long>(info.revision), info.schemaVersion, digest.c_str());
         return TFBackupStatus::Ok;
     }
 
@@ -284,8 +284,9 @@ namespace Terrafront
         const std::string digest = DigestHex(bytes);
         if (digest != expectedDigest)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] restore refused: %s does not match its digest %s",
-                            SavePaths::Utf8ForLog(backupPath).c_str(), SavePaths::Utf8ForLog(digestPath).c_str());
+            Spark::ModuleLog::Error("[TF] restore refused: {} does not match its digest {}",
+                                    SavePaths::Utf8ForLog(backupPath).c_str(),
+                                    SavePaths::Utf8ForLog(digestPath).c_str());
             return TFBackupStatus::DigestMismatch;
         }
         TFDatabase backup;
@@ -312,8 +313,8 @@ namespace Terrafront
         SavePaths::ExclusiveFileLock lock;
         if (!lock.Lock(dbPath, kBackupLockTimeout, ec))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] restore of %s refused: lock not acquired (%s)",
-                            SavePaths::Utf8ForLog(dbPath).c_str(), ec.message().c_str());
+            Spark::ModuleLog::Error("[TF] restore of {} refused: lock not acquired ({})",
+                                    SavePaths::Utf8ForLog(dbPath).c_str(), ec.message().c_str());
             return TFBackupStatus::Locked;
         }
 
@@ -333,9 +334,8 @@ namespace Terrafront
             info.displacedPrimary = DisplacedPrimaryPath(dbPath);
             if (!SavePaths::WriteDurableReplace(info.displacedPrimary, primaryBytes, ec))
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                "[TF] restore of %s refused: the current primary could not be preserved (%s)",
-                                SavePaths::Utf8ForLog(dbPath).c_str(), ec.message().c_str());
+                Spark::ModuleLog::Error("[TF] restore of {} refused: the current primary could not be preserved ({})",
+                                        SavePaths::Utf8ForLog(dbPath).c_str(), ec.message().c_str());
                 info.displacedPrimary.clear();
                 return TFBackupStatus::WriteFailed;
             }
@@ -353,8 +353,8 @@ namespace Terrafront
         restored.revision = newRevision;
         if (!target.SaveToDisk(restored))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] restore of %s from %s failed to write; primary unchanged",
-                            SavePaths::Utf8ForLog(dbPath).c_str(), SavePaths::Utf8ForLog(backupPath).c_str());
+            Spark::ModuleLog::Error("[TF] restore of {} from {} failed to write; primary unchanged",
+                                    SavePaths::Utf8ForLog(dbPath).c_str(), SavePaths::Utf8ForLog(backupPath).c_str());
             return TFBackupStatus::WriteFailed;
         }
 
@@ -363,8 +363,8 @@ namespace Terrafront
         if (!ReadBytes(dbPath, written) || target.ParseSnapshot(written, check) != LoadResult::Loaded ||
             check.revision != newRevision)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] restored %s failed read-back verification",
-                            SavePaths::Utf8ForLog(dbPath).c_str());
+            Spark::ModuleLog::Error("[TF] restored {} failed read-back verification",
+                                    SavePaths::Utf8ForLog(dbPath).c_str());
             return TFBackupStatus::VerifyFailed;
         }
 
@@ -373,19 +373,19 @@ namespace Terrafront
         info.schemaVersion = SchemaVersionOf(bytes);
         info.sizeBytes = bytes.size();
         info.sha256 = digest;
-        SPARK_LOG_WARN(Spark::LogCategory::Game,
-                       "[TF] %s restored from %s (backup revision stamped %llu, schema v%u); previous primary kept "
-                       "as %s",
-                       SavePaths::Utf8ForLog(dbPath).c_str(), SavePaths::Utf8ForLog(backupPath).c_str(),
-                       static_cast<unsigned long long>(newRevision), info.schemaVersion,
-                       info.displacedPrimary.empty() ? "(none)" : SavePaths::Utf8ForLog(info.displacedPrimary).c_str());
+        Spark::ModuleLog::Warn(
+            "[TF] {} restored from {} (backup revision stamped {}, schema v{}); previous primary kept "
+            "as {}",
+            SavePaths::Utf8ForLog(dbPath).c_str(), SavePaths::Utf8ForLog(backupPath).c_str(),
+            static_cast<unsigned long long>(newRevision), info.schemaVersion,
+            info.displacedPrimary.empty() ? "(none)" : SavePaths::Utf8ForLog(info.displacedPrimary).c_str());
         if (!info.supersedesPrimaryRevision)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] %s: the replaced primary's revision was unknown (missing or unreadable), so later "
-                           "commits may reuse revisions from the lost history; restart every authority on this "
-                           "database before serving",
-                           SavePaths::Utf8ForLog(dbPath).c_str());
+            Spark::ModuleLog::Warn(
+                "[TF] {}: the replaced primary's revision was unknown (missing or unreadable), so later "
+                "commits may reuse revisions from the lost history; restart every authority on this "
+                "database before serving",
+                SavePaths::Utf8ForLog(dbPath).c_str());
         }
         return TFBackupStatus::Ok;
     }

@@ -5,17 +5,15 @@
 
 #include "MMOPlayerSystem.h"
 #include "Session/MMOSessionGate.h"
-#include "Utils/ContainerUtils.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
-#include "Input/InputManager.h"
+#include <Spark/ContainerUtils.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeInput.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #include "MMOEntityEventCodec.h"
 #endif
-
-#include "Engine/World/SpatialGrid.h"
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -23,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <sstream>
 
 namespace MMO
@@ -49,7 +48,7 @@ namespace MMO
 #ifdef ENABLE_NETWORKING
         if (auto* network = context->GetNetwork())
         {
-            networkActive = network->GetRole() != Spark::Net::NetworkRole::None;
+            networkActive = Spark::Net::NativeNetwork::InstanceGetRole(*network) != Spark::Net::NativeNetworkRole::None;
         }
 #endif
         if (!context->IsHeadless() && !networkActive)
@@ -59,9 +58,8 @@ namespace MMO
 
         m_initialized = true;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO player system initialized");
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO Player] Player system initialized");
+        Spark::ModuleLog::Info(m_context, "MMO player system initialized");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO Player] Player system initialized");
         return true;
     }
 
@@ -78,55 +76,55 @@ namespace MMO
 
         // EntitySpawn uses NetworkManager's canonical payload:
         // networkId, ownerId, entityType, position, rotation.
-        netMgr->RegisterHandler(Spark::Net::MessageType::EntitySpawn,
-                                [this](const Spark::Net::NetworkMessage& netMsg)
-                                {
-                                    const std::optional<EntitySpawnEvent> spawn = DecodeEntitySpawn(netMsg.payload);
-                                    if (!spawn || spawn->entityType != "MMOPlayer" ||
-                                        spawn->clientId == m_localClientId)
-                                    {
-                                        return;
-                                    }
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            *netMgr, Spark::Net::MessageType::EntitySpawn,
+            [this](const Spark::Net::NetworkMessage& netMsg)
+            {
+                const std::optional<EntitySpawnEvent> spawn = DecodeEntitySpawn(netMsg.payload);
+                if (!spawn || spawn->entityType != "MMOPlayer" || spawn->clientId == m_localClientId)
+                {
+                    return;
+                }
 
-                                    const uint32_t clientId = spawn->clientId;
-                                    if (!Spark::ContainerUtils::Contains(m_players, clientId))
-                                    {
-                                        MMOPlayer player{};
-                                        player.clientId = clientId;
-                                        player.networkId = spawn->networkId;
-                                        player.name = "Player_" + std::to_string(clientId);
-                                        player.currentAreaId = 0;
-                                        player.posX = player.targetPosX = spawn->position.x;
-                                        player.posY = player.targetPosY = spawn->position.y;
-                                        player.posZ = player.targetPosZ = spawn->position.z;
-                                        m_players[clientId] = player;
+                const uint32_t clientId = spawn->clientId;
+                if (!Spark::ContainerUtils::Contains(m_players, clientId))
+                {
+                    MMOPlayer player{};
+                    player.clientId = clientId;
+                    player.networkId = spawn->networkId;
+                    player.name = "Player_" + std::to_string(clientId);
+                    player.currentAreaId = 0;
+                    player.posX = player.targetPosX = spawn->position.x;
+                    player.posY = player.targetPosY = spawn->position.y;
+                    player.posZ = player.targetPosZ = spawn->position.z;
+                    m_players[clientId] = player;
 
-                                        auto& console = Spark::SimpleConsole::GetInstance();
-                                        console.LogInfo("[MMO Player] Spawned remote player: " + player.name);
-                                    }
-                                });
+                    Spark::NativeDiagnostics::ConsoleLogInfo(m_context,
+                                                             "[MMO Player] Spawned remote player: " + player.name);
+                }
+            });
 
         // EntityDestroy carries a network entity ID, not a client ID.
-        netMgr->RegisterHandler(Spark::Net::MessageType::EntityDestroy,
-                                [this](const Spark::Net::NetworkMessage& netMsg)
-                                {
-                                    const std::optional<uint32_t> networkId = DecodeEntityDestroy(netMsg.payload);
-                                    if (!networkId)
-                                    {
-                                        return;
-                                    }
-                                    if (auto* player = FindPlayerByNetworkId(*networkId))
-                                    {
-                                        RemovePlayer(player->clientId);
-                                    }
-                                });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(*netMgr, Spark::Net::MessageType::EntityDestroy,
+                                                           [this](const Spark::Net::NetworkMessage& netMsg)
+                                                           {
+                                                               const std::optional<uint32_t> networkId =
+                                                                   DecodeEntityDestroy(netMsg.payload);
+                                                               if (!networkId)
+                                                               {
+                                                                   return;
+                                                               }
+                                                               if (auto* player = FindPlayerByNetworkId(*networkId))
+                                                               {
+                                                                   RemovePlayer(player->clientId);
+                                                               }
+                                                           });
 
         // Do not replace NetworkManager's EntityStateUpdate handler here. It owns
         // canonical deserialization and delta acknowledgements; UpdateInterpolation
         // reads the resulting replicated entity snapshots instead.
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO Player] Network handlers registered");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO Player] Network handlers registered");
 #endif
     }
 
@@ -137,10 +135,10 @@ namespace MMO
 
 #ifdef ENABLE_NETWORKING
         auto* netMgr = m_context ? m_context->GetNetwork() : nullptr;
-        if (netMgr && netMgr->GetRole() == Spark::Net::NetworkRole::Client &&
-            netMgr->GetLocalClientID() != Spark::Net::INVALID_CLIENT)
+        if (netMgr && Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) == Spark::Net::NativeNetworkRole::Client &&
+            Spark::Net::NativeNetwork::InstanceGetLocalClientID(*netMgr) != Spark::Net::INVALID_CLIENT)
         {
-            m_localClientId = netMgr->GetLocalClientID();
+            m_localClientId = Spark::Net::NativeNetwork::InstanceGetLocalClientID(*netMgr);
         }
 #endif
 
@@ -174,28 +172,29 @@ namespace MMO
         player.targetPosY = player.posY;
         player.targetPosZ = player.posZ;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Local player spawned: %s in area %u", name.c_str(), areaId);
+        Spark::ModuleLog::Info(m_context, "Local player spawned: {} in area {}", name, areaId);
         m_players[m_localClientId] = player;
 
 #ifdef ENABLE_NETWORKING
         // Register with NetworkManager for replication via the injected engine context
         if (netMgr)
         {
-            Spark::Net::ReplicatedEntity repEntity;
-            repEntity.networkID = 0;
-            repEntity.ownerID = m_localClientId;
-            repEntity.entityType = "MMOPlayer";
-            repEntity.position = {player.posX, player.posY, player.posZ};
-            repEntity.areaId = areaId;
-            networkId = netMgr->RegisterReplicatedEntity(repEntity);
+            const DirectX::XMFLOAT3 initialPos{player.posX, player.posY, player.posZ};
+            networkId = Spark::Net::NativeNetwork::InstanceRegisterReplicatedEntity(*netMgr, m_localClientId,
+                                                                                    "MMOPlayer", initialPos);
+            if (networkId != 0)
+            {
+                Spark::Net::NativeNetwork::InstanceUpdateReplicatedEntity(*netMgr, networkId, &initialPos, nullptr,
+                                                                          nullptr, &areaId);
+            }
             m_players[m_localClientId].networkId = networkId;
         }
 #endif
 
         m_localStateDirty = true;
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO Player] Spawned local player '" + name + "' in area " + std::to_string(areaId));
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO Player] Spawned local player '" + name +
+                                                                "' in area " + std::to_string(areaId));
         return networkId;
     }
 
@@ -206,15 +205,15 @@ namespace MMO
         {
 #ifdef ENABLE_NETWORKING
             if (auto* netMgr = m_context ? m_context->GetNetwork() : nullptr;
-                netMgr && netMgr->GetRole() == Spark::Net::NetworkRole::Server && it->second.networkId != 0)
+                netMgr &&
+                Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) == Spark::Net::NativeNetworkRole::Server &&
+                it->second.networkId != 0)
             {
-                netMgr->UnregisterReplicatedEntity(it->second.networkId);
+                Spark::Net::NativeNetwork::InstanceUnregisterReplicatedEntity(*netMgr, it->second.networkId);
             }
 #endif
-            SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Player removed: %s (client %u)", it->second.name.c_str(),
-                            clientId);
-            auto& console = Spark::SimpleConsole::GetInstance();
-            console.LogInfo("[MMO Player] Removed player: " + it->second.name);
+            Spark::ModuleLog::Debug(m_context, "Player removed: {} (client {})", it->second.name, clientId);
+            Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO Player] Removed player: " + it->second.name);
             m_players.erase(it);
         }
     }
@@ -284,7 +283,8 @@ namespace MMO
 
 #ifdef ENABLE_NETWORKING
         auto* netMgr = m_context ? m_context->GetNetwork() : nullptr;
-        if (m_sessionGate && netMgr && netMgr->GetRole() == Spark::Net::NetworkRole::Client)
+        if (m_sessionGate && netMgr &&
+            Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) == Spark::Net::NativeNetworkRole::Client)
         {
             SessionGateWire::Packet packet;
             packet.operation = SessionGateWire::Operation::Move;
@@ -320,10 +320,11 @@ namespace MMO
             return;
         }
 
+        const Spark::NativeInput nativeInput(*input);
         MMOPlayerInput movement;
-        movement.moveX = (input->IsKeyDown('D') ? 1.0f : 0.0f) - (input->IsKeyDown('A') ? 1.0f : 0.0f);
-        movement.moveZ = (input->IsKeyDown('W') ? 1.0f : 0.0f) - (input->IsKeyDown('S') ? 1.0f : 0.0f);
-        movement.sprint = input->IsKeyDown(0x10); // Cross-platform virtual-key value for Shift.
+        movement.moveX = (nativeInput.IsKeyDown('D') ? 1.0f : 0.0f) - (nativeInput.IsKeyDown('A') ? 1.0f : 0.0f);
+        movement.moveZ = (nativeInput.IsKeyDown('W') ? 1.0f : 0.0f) - (nativeInput.IsKeyDown('S') ? 1.0f : 0.0f);
+        movement.sprint = nativeInput.IsKeyDown(0x10); // Cross-platform virtual-key value for Shift.
         ApplyLocalInput(movement, deltaTime);
     }
 
@@ -416,39 +417,62 @@ namespace MMO
             return;
         }
 
-        if (m_sessionGate && netMgr->GetRole() == Spark::Net::NetworkRole::Client)
+        if (m_sessionGate &&
+            Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) == Spark::Net::NativeNetworkRole::Client)
         {
             return;
         }
 
-        if (netMgr->GetRole() != Spark::Net::NetworkRole::Client)
+        if (Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) != Spark::Net::NativeNetworkRole::Client)
         {
             // Host/standalone: this process owns the replicated entity directly.
-            Spark::Net::ReplicatedEntityUpdate update;
-            update.position = DirectX::XMFLOAT3{local->posX, local->posY, local->posZ};
-            update.velocity = DirectX::XMFLOAT3{local->velocityX, local->velocityY, local->velocityZ};
-            update.areaId = local->currentAreaId;
-            update.needsFullSync = true;
-            (void)netMgr->UpdateReplicatedEntity(local->networkId, update);
+            const DirectX::XMFLOAT3 pos{local->posX, local->posY, local->posZ};
+            const DirectX::XMFLOAT3 vel{local->velocityX, local->velocityY, local->velocityZ};
+            const uint32_t areaId = local->currentAreaId;
+            Spark::Net::NativeNetwork::InstanceUpdateReplicatedEntity(*netMgr, local->networkId, &pos, nullptr, &vel,
+                                                                      &areaId);
         }
-        else if (netMgr->GetConnectionState() == Spark::Net::ConnectionState::Connected)
+        else if (Spark::Net::NativeNetwork::InstanceGetConnectionState(*netMgr) ==
+                 Spark::Net::ConnectionState::Connected)
         {
             // A client's replicated-entity map holds server-assigned IDs, so the
             // local player is never written there; its state goes to the server as a
             // request that MMOWorldSetup::ApplyClientStateRequest binds to the
             // sender's own server entity (the networkId below is informational).
-            Spark::Net::NetBuffer payload;
-            payload.WriteUint32(local->networkId);
-            payload.WriteVector3({local->posX, local->posY, local->posZ});
-            payload.WriteVector3({0.0f, 0.0f, 0.0f});
-            payload.WriteVector3({local->velocityX, local->velocityY, local->velocityZ});
-            payload.WriteUint16(0); // No custom replicated properties.
+            std::vector<uint8_t> payload;
+            payload.reserve(42);
+            const auto writeUint32 = [&payload](uint32_t v)
+            {
+                for (int i = 0; i < 4; ++i)
+                {
+                    payload.push_back(static_cast<uint8_t>((v >> (i * 8)) & 0xFFu));
+                }
+            };
+            const auto writeFloat = [&writeUint32](float f)
+            {
+                uint32_t bits = 0;
+                std::memcpy(&bits, &f, sizeof(float));
+                writeUint32(bits);
+            };
+            const auto writeVec3 = [&writeFloat](float x, float y, float z)
+            {
+                writeFloat(x);
+                writeFloat(y);
+                writeFloat(z);
+            };
+
+            writeUint32(local->networkId);
+            writeVec3(local->posX, local->posY, local->posZ);
+            writeVec3(0.0f, 0.0f, 0.0f);
+            writeVec3(local->velocityX, local->velocityY, local->velocityZ);
+            payload.push_back(0); // propertyCount low byte
+            payload.push_back(0); // propertyCount high byte
 
             Spark::Net::NetworkMessage message;
             message.type = Spark::Net::MessageType::EntityStateUpdate;
             message.channel = Spark::Net::ChannelType::Unreliable;
-            message.payload = payload.GetData();
-            netMgr->SendMessage(message);
+            message.payload = std::move(payload);
+            Spark::Net::NativeNetwork::InstanceSendMessage(*netMgr, message);
         }
 #endif
     }
@@ -494,12 +518,16 @@ namespace MMO
     {
 #ifdef ENABLE_NETWORKING
         auto* netMgr = m_context ? m_context->GetNetwork() : nullptr;
-        if (m_sessionGate && netMgr && netMgr->GetRole() == Spark::Net::NetworkRole::Client)
+        if (m_sessionGate && netMgr &&
+            Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) == Spark::Net::NativeNetworkRole::Client)
         {
             return;
         }
         const float safeDelta = std::clamp(deltaTime, 0.0f, 0.25f);
         const float alpha = 1.0f - std::exp(-REMOTE_INTERPOLATION_RATE * safeDelta);
+
+        const auto replicatedList = netMgr ? Spark::Net::NativeNetwork::InstanceGetReplicatedEntities(*netMgr)
+                                           : std::vector<Spark::Net::NativeReplicatedEntityInfo>{};
 
         // Pull canonical snapshots deserialized by NetworkManager, then smooth
         // the visible MMO player state toward them.
@@ -512,12 +540,15 @@ namespace MMO
 
             if (netMgr)
             {
-                if (const auto replicated = netMgr->GetReplicatedEntitySnapshot(player.networkId))
+                const auto it =
+                    std::find_if(replicatedList.begin(), replicatedList.end(),
+                                 [netId = player.networkId](const auto& info) { return info.networkID == netId; });
+                if (it != replicatedList.end())
                 {
-                    player.targetPosX = replicated->position.x;
-                    player.targetPosY = replicated->position.y;
-                    player.targetPosZ = replicated->position.z;
-                    player.currentAreaId = replicated->areaId;
+                    player.targetPosX = it->position.x;
+                    player.targetPosY = it->position.y;
+                    player.targetPosZ = it->position.z;
+                    player.currentAreaId = it->areaId;
                 }
             }
 
@@ -554,8 +585,9 @@ namespace MMO
         local.currentAreaId = newAreaId;
         MarkLocalStateDirty();
 
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO Player] Area transition " + std::to_string(oldAreaId) +
-                                                    " -> " + std::to_string(newAreaId));
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO Player] Area transition " +
+                                                                std::to_string(oldAreaId) + " -> " +
+                                                                std::to_string(newAreaId));
         if (m_areaTransitionCallback)
         {
             m_areaTransitionCallback(oldAreaId, newAreaId);
@@ -580,7 +612,7 @@ namespace MMO
         {
             if (const auto* local = GetLocalPlayer(); local && local->networkId != 0)
             {
-                netMgr->UnregisterReplicatedEntity(local->networkId);
+                Spark::Net::NativeNetwork::InstanceUnregisterReplicatedEntity(*netMgr, local->networkId);
             }
 
             // Remove (never replace) this system's observers. Replacing them with an empty
@@ -588,8 +620,8 @@ namespace MMO
             // hot reload it overwrote the replacement's handlers. Inside the module's teardown
             // scope NetworkManager leaves a slot the replacement already owns untouched, and
             // ModuleManager removes anything this image still owns before unmapping it.
-            netMgr->UnregisterHandler(Spark::Net::MessageType::EntitySpawn);
-            netMgr->UnregisterHandler(Spark::Net::MessageType::EntityDestroy);
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(*netMgr, Spark::Net::MessageType::EntitySpawn);
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(*netMgr, Spark::Net::MessageType::EntityDestroy);
         }
 #endif
         m_players.clear();

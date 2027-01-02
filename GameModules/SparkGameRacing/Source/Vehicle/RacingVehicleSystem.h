@@ -136,6 +136,9 @@ namespace Racing
         /// Remove a vehicle and its chassis by ID
         void RemoveVehicle(uint32_t id);
 
+        /// Destroy all vehicles, their Jolt chassis, and their 3D visual entities
+        void ClearVehicles();
+
         /// Teleport a vehicle's chassis to @p pose at rest (grid placement and track recovery).
         bool SetVehiclePose(uint32_t id, const VehiclePose& pose);
 
@@ -183,12 +186,20 @@ namespace Racing
         std::string GetVehicleListString() const;
 
       private:
+        friend class RacingEngineSystems; // Detach transient presentation for world snapshots.
+
         /// Jolt objects behind one vehicle; the constraint must be destroyed before its body.
         struct Chassis
         {
             std::shared_ptr<PhysicsBody> body;
-            std::unique_ptr<VehiclePhysics> vehicle;
+            std::shared_ptr<VehiclePhysics> vehicle;
             float maxSteerAngle = 0.0f; ///< Front-wheel lock in radians
+        };
+
+        struct VehicleVisual
+        {
+            uint32_t bodyEntity = UINT32_MAX;
+            uint32_t cabinEntity = UINT32_MAX;
         };
 
         void ApplyInputInternal(VehicleInstance& vehicle, float throttle, float brake, float steer, bool nitroPressed,
@@ -198,11 +209,17 @@ namespace Racing
         void DriveChassis(const VehicleInstance& vehicle, Chassis& chassis);
         void ReadBackChassis(VehicleInstance& vehicle, const Chassis& chassis, float dt);
         void UpdateDriftState(VehicleInstance& vehicle, float steer, bool driftPressed, float dt);
+        void CreateVehicleVisual(const VehicleInstance& vehicle, size_t gridIndex);
+        void SyncVehicleVisual(const VehicleInstance& vehicle);
+        void DestroyVehicleVisual(uint32_t vehicleId);
+        void DestroyAllVehicleVisuals();
 
         Spark::IEngineContext* m_context{nullptr};
         PhysicsSystem* m_physics{nullptr}; ///< Engine-owned shared world; non-owning
         std::vector<VehicleInstance> m_vehicles;
         std::unordered_map<uint32_t, Chassis> m_chassis;
+        ::World* m_visualWorld{nullptr};
+        std::unordered_map<uint32_t, VehicleVisual> m_vehicleVisuals;
         uint32_t m_nextId{1};
         uint64_t m_stepCount{0};
         bool m_initialized{false};

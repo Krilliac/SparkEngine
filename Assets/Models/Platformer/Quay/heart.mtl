@@ -1,0 +1,22 @@
+# Kestrel Quay | solid faceted diffuse palette
+
+newmtl Kq_peach
+Kd 1 0.8078431 0.6980392
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_snow
+Kd 1 0.972549 0.9019608
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_tomato
+Kd 0.8588235 0.1960784 0.1294118
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

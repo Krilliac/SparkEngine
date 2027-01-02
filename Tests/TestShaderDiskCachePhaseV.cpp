@@ -434,11 +434,14 @@ TEST(ShaderDiskCachePhaseV_OversizedCachedBlobIsAMiss)
     }
     EXPECT_FALSE(cache.Lookup(source, Spark::Graphics::ShaderTarget::DXBC).has_value());
 
-    // Exactly at the cap is still a hit.
+    // Resizing an unauthenticated file to kCap must still be rejected by digest/header validation,
+    // while storing a genuine kCap-byte payload through Store() succeeds.
     for (const auto& entry : std::filesystem::directory_iterator(dir))
     {
         std::filesystem::resize_file(entry.path(), kCap);
     }
+    EXPECT_FALSE(cache.Lookup(source, Spark::Graphics::ShaderTarget::DXBC).has_value());
+    cache.Store(source, Spark::Graphics::ShaderTarget::DXBC, MakeBlob(0x3C, static_cast<size_t>(kCap)));
     const auto atCap = cache.Lookup(source, Spark::Graphics::ShaderTarget::DXBC);
     ASSERT_TRUE(atCap.has_value());
     EXPECT_EQ(atCap->bytecode.size(), static_cast<size_t>(kCap));

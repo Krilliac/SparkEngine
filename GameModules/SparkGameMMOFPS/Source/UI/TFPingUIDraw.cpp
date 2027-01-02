@@ -11,16 +11,16 @@
  */
 #include "UI/TFPingUI.h"
 
-#include "Camera/SparkEngineCamera.h"
 #include "Game/TFPingSystem.h"
 #include "Game/TFWeaponMath.h"
 #include "UI/TFScoreboard.h"
 #include "World/TFWorldSetup.h"
 
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
+#include <Spark/NativeTypes.h>
+#include <Spark/SparkEngineCamera.h>
 
 #ifdef SPARK_HAS_IMGUI
-#include "Spark/UiTheme.h" // Spark::Ui::Sdk::HudFont
+#include <Spark/UiTheme.h> // Spark::Ui::Sdk::HudFont
 #include "UI/TFUiCommon.h" // TFUi::UiScale
 
 #include <imgui.h>
@@ -122,7 +122,7 @@ namespace Terrafront
                         const ImVec2 sz = font->CalcTextSizeA(fontSize, 1.0e9f, 0.0f, label);
                         const ImVec2 pos(sp.x - sz.x * 0.5f, sp.y + 4.0f * scale);
                         dl->AddText(font, fontSize, ImVec2(pos.x + shadowOffset, pos.y + shadowOffset),
-                                    IM_COL32(0, 0, 0, static_cast<int>(alpha * 190.0f)), label);
+                                    TFUi::Ink(TFUi::Role::SurfaceOverlay, static_cast<int>(alpha * 190.0f)), label);
                         dl->AddText(font, fontSize, pos, PingCol32(p.type, alpha), label);
                     });
             }

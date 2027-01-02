@@ -15,8 +15,12 @@
 
 #pragma once
 
-#include "Spark/SparkSDK.h"
+#include "Core/ARPGSceneOwner.h"
+
+#include <Spark/SparkSDK.h>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -64,11 +68,25 @@ class SparkGameARPGModule : public Spark::IModule
     void OnResume() override;
     void OnImGui() override;
 
+    static constexpr const char* CryptFloorEntityName = "ARPG_CryptFloor";
+    static constexpr const char* MainCameraEntityName = "ARPG_MainCamera";
+    static constexpr const char* CryptFloorMeshPath = "Assets/Models/Plane.obj";
+
+    [[nodiscard]] std::optional<uint32_t> GetCryptFloorEntity() const { return m_cryptFloorEntity; }
+    [[nodiscard]] std::optional<uint32_t> GetMainCameraEntity() const { return m_mainCameraEntity; }
+
   private:
     void RegisterConsoleCommands();
     void UnregisterConsoleCommands();
     void UpdateDemoInput();
+    void EnsureDungeonShowcase();
+    void SyncRaiment();
+    void ClearSanctuary();
+    static constexpr const char* SavedCameraKey = "SparkGameARPG.camera.v1";
+    void RetireLoadedPresentation(::World& world, bool savedModuleCamera);
+    void DestroyDungeonShowcase();
 
+    ARPG::SceneOwner m_sceneOwner;
     Spark::IEngineContext* m_context{nullptr};
     bool m_initialized{false};
     bool m_paused{false};
@@ -85,7 +103,13 @@ class SparkGameARPGModule : public Spark::IModule
     std::unique_ptr<ARPG::ARPGEngineSystems> m_engineSystems;
     std::unique_ptr<ARPG::ARPGDemoEncounter> m_demoEncounter;
     std::unique_ptr<ARPG::ARPGActorPresentation> m_actorPresentation; ///< Hero/monster actors in the World
-    std::unique_ptr<ARPG::ARPGHud> m_hud; ///< Runtime UI HUD; null when the engine exposes no UISystem
+    std::unique_ptr<ARPG::ARPGHud> m_hud;      ///< Runtime UI HUD; null when the engine exposes no UISystem
+    std::vector<uint32_t> m_sanctuaryEntities; ///< Non-headless module set dressing owned by m_sceneOwner
+    std::optional<uint32_t> m_pilgrimEntity;
+    std::optional<uint32_t> m_wardenEntity;
+    std::optional<uint32_t> m_cryptFloorEntity;
+    std::optional<uint32_t> m_mainCameraEntity;
+    bool m_ownsMainCamera{false};
     bool m_attackHeld{false};
     bool m_skillHeld{false};
     bool m_restartHeld{false};

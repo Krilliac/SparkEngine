@@ -2,7 +2,12 @@
 // SparkEngine - Professional shader system with console integration
 // Supports: PBR materials, advanced lighting, post-processing, temporal effects
 
+#ifndef SPARK_STANDARD_PIXEL_HLSL
+#define SPARK_STANDARD_PIXEL_HLSL
+#ifndef SPARK_STANDARD_VERTEX_HLSL
+#define SPARK_STANDARD_PIXEL_STANDALONE
 #include "StandardVertex.hlsl"
+#endif
 
 #define PI 3.14159265359
 #define INV_PI 0.31830988618
@@ -149,7 +154,7 @@ float3 CalculateDirectionalLight(float3 albedo, float3 normal, float3 viewDir, f
     float3 lightDir = -DirectionalLights[lightIndex].xyz;
     float3 lightColor = DirectionalLightColors[lightIndex].rgb * DirectionalLights[lightIndex].w;
     
-    float3 halfwayDir = normalize(viewDir + lightDir);
+    float3 halfwayDir = NormalizeOr(viewDir + lightDir, normal);
     float NdotL = max(dot(normal, lightDir), 0.0);
     float NdotV = max(dot(normal, viewDir), 0.0);
     float NdotH = max(dot(normal, halfwayDir), 0.0);
@@ -178,12 +183,12 @@ float3 CalculatePointLight(float3 worldPos, float3 albedo, float3 normal, float3
     float lightRange = PointLightPositions[lightIndex].w;
     float lightIntensity = PointLightColors[lightIndex].a;
     
-    float3 lightDir = normalize(lightPos - worldPos);
+    float3 lightDir = NormalizeOr(lightPos - worldPos, normal);
     float distance = length(lightPos - worldPos);
     float attenuation = 1.0 / (1.0 + 0.09 * distance + 0.032 * distance * distance);
-    attenuation = min(attenuation, 1.0 / (distance / lightRange + 1.0));
+    attenuation = min(attenuation, 1.0 / (distance / max(lightRange, 1e-4f) + 1.0));
     
-    float3 halfwayDir = normalize(viewDir + lightDir);
+    float3 halfwayDir = NormalizeOr(viewDir + lightDir, normal);
     float NdotL = max(dot(normal, lightDir), 0.0);
     float NdotV = max(dot(normal, viewDir), 0.0);
     float VdotH = max(dot(viewDir, halfwayDir), 0.0);
@@ -232,6 +237,8 @@ float3 CalculateIBL(float3 normal, float3 viewDir, float3 albedo, float metallic
 // Shadow calculations
 float CalculateDirectionalShadow(float4 shadowPos, int shadowIndex)
 {
+    if (abs(shadowPos.w) < 1e-6f)
+        return 1.0f;
     float3 projCoords = shadowPos.xyz / shadowPos.w;
     projCoords = projCoords * 0.5 + 0.5;
     projCoords.y = 1.0 - projCoords.y; // Flip Y for DirectX
@@ -252,7 +259,7 @@ float CalculateDirectionalShadow(float4 shadowPos, int shadowIndex)
     {
         for (int y = -1; y <= 1; ++y)
         {
-            float pcfDepth = ShadowMapTexture.Sample(ShadowSampler, projCoords.xy + float2(x, y) * texelSize).r;
+            float pcfDepth = ShadowMapTexture.SampleLevel(ShadowSampler, projCoords.xy + float2(x, y) * texelSize, 0.0f).r;
             shadow += currentDepth - bias > pcfDepth ? 1.0 : 0.0;
         }
     }
@@ -275,7 +282,7 @@ float3 ACESTonemapping(float3 color)
 float3 ApplyColorGrading(float3 color)
 {
     // Simple color grading implementation
-    color = pow(color, 1.0 / Gamma);
+    color = pow(max(color, 0.0f), 1.0f / max(Gamma, 1e-4f));
     color = saturate(color * Contrast + Brightness);
     
     // Saturation adjustment
@@ -286,7 +293,7 @@ float3 ApplyColorGrading(float3 color)
 }
 
 // Main pixel shader
-float4 main(VS_OUTPUT input) : SV_Target
+float4 PSMain(VS_OUTPUT input) : SV_Target
 {
     // Sample material textures
     float4 albedoSample = AlbedoTexture.Sample(AnisotropicSampler, input.TexCoord0);
@@ -314,7 +321,7 @@ float4 main(VS_OUTPUT input) : SV_Target
     float3 F0 = float3(0.04, 0.04, 0.04);
     F0 = lerp(F0, albedo, metallic);
     
-    float3 viewDir = normalize(input.ViewDirection);
+    float3 viewDir = NormalizeOr(input.ViewDirection, normal);
     
     // Initialize lighting
     float3 Lo = float3(0.0, 0.0, 0.0);
@@ -369,10 +376,18 @@ float4 main(VS_OUTPUT input) : SV_Target
     Lo = ApplyColorGrading(Lo);
     
     // Vignette effect
-    float2 uv = input.ScreenPosition.xy / input.ScreenPosition.w;
+    float2 uv = abs(input.ScreenPosition.w) > 1e-6f ? input.ScreenPosition.xy / input.ScreenPosition.w : 0.0f;
     uv = uv * 0.5 + 0.5;
     float vignetteFactor = 1.0 - smoothstep(0.5, 1.5, length(uv - 0.5)) * Vignette;
     Lo *= vignetteFactor;
     
     return float4(Lo, alpha);
 }
+#ifdef SPARK_STANDARD_PIXEL_STANDALONE
+float4 main(VS_OUTPUT input) : SV_Target
+{
+    return PSMain(input);
+}
+#undef SPARK_STANDARD_PIXEL_STANDALONE
+#endif
+#endif

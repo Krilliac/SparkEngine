@@ -22,15 +22,36 @@ namespace Spark::Graphics
             Shutdown();
         }
 
-        m_config = config;
-
-        uint32_t clusterCount = GetClusterCount();
-        if (clusterCount > 0 && clusterCount > UINT32_MAX / m_config.maxLightsPerCluster)
+        if (config.gridX == 0 || config.gridY == 0 || config.gridZ == 0 || config.maxLightsPerCluster == 0)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "ClusteredLightCulling: cluster*light overflow (%u * %u)",
-                            clusterCount, m_config.maxLightsPerCluster);
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                            "ClusteredLightCulling: invalid zero dimension in config (%ux%ux%u, maxPerCluster=%u)",
+                            config.gridX, config.gridY, config.gridZ, config.maxLightsPerCluster);
             return false;
         }
+
+        const uint64_t planeCount = static_cast<uint64_t>(config.gridX) * config.gridY;
+        if (planeCount > UINT32_MAX / config.gridZ)
+        {
+            return false;
+        }
+        const uint64_t clusterCount64 = planeCount * config.gridZ;
+        if (clusterCount64 > UINT32_MAX || clusterCount64 > UINT32_MAX / config.maxLightsPerCluster)
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "ClusteredLightCulling: cluster*light overflow (%llu * %u)",
+                            static_cast<unsigned long long>(clusterCount64), config.maxLightsPerCluster);
+            return false;
+        }
+
+        // Bound CPU allocation as well as arithmetic for untrusted configurations.
+        if (clusterCount64 > 1024ULL * 1024u || clusterCount64 * config.maxLightsPerCluster > 16ULL * 1024u * 1024u ||
+            config.maxTotalLights > 1024u * 1024u)
+        {
+            return false;
+        }
+
+        m_config = config;
+        auto clusterCount = static_cast<uint32_t>(clusterCount64);
         m_clusterAABBs.resize(clusterCount);
         m_clusterLightCounts.resize(clusterCount, 0);
         m_clusterLightIndices.resize(static_cast<size_t>(clusterCount) * m_config.maxLightsPerCluster, 0);
@@ -46,11 +67,34 @@ namespace Spark::Graphics
     void ClusteredLightCulling::Update(const XMFLOAT4X4& viewMatrix, const XMFLOAT4X4& projMatrix, float nearZ,
                                        float farZ)
     {
+        Update(viewMatrix, projMatrix, nearZ, farZ, 1, 1);
+    }
+
+    void ClusteredLightCulling::Update(const XMFLOAT4X4& viewMatrix, const XMFLOAT4X4& projMatrix, float nearZ,
+                                       float farZ, uint32_t viewportWidth, uint32_t viewportHeight)
+    {
         if (!m_initialized)
         {
             return;
         }
 
+        if (viewportWidth == 0 || viewportHeight == 0 || !std::isfinite(nearZ) || !std::isfinite(farZ) ||
+            nearZ <= 0.0f || farZ <= nearZ)
+        {
+            std::fill(m_clusterLightCounts.begin(), m_clusterLightCounts.end(), 0);
+            return;
+        }
+        for (int row = 0; row < 4; ++row)
+        {
+            for (int column = 0; column < 4; ++column)
+            {
+                if (!std::isfinite(viewMatrix.m[row][column]) || !std::isfinite(projMatrix.m[row][column]))
+                {
+                    std::fill(m_clusterLightCounts.begin(), m_clusterLightCounts.end(), 0);
+                    return;
+                }
+            }
+        }
         RebuildClusterGrid(projMatrix, nearZ, farZ);
         AssignLightsToClusters(viewMatrix);
     }
@@ -62,6 +106,13 @@ namespace Spark::Graphics
             return;
         }
 
+        if (!std::isfinite(light.position.x) || !std::isfinite(light.position.y) || !std::isfinite(light.position.z) ||
+            !std::isfinite(light.radius) || light.radius <= 0.0f || !std::isfinite(light.color.x) ||
+            !std::isfinite(light.color.y) || !std::isfinite(light.color.z) || !std::isfinite(light.intensity) ||
+            light.intensity < 0.0f)
+        {
+            return;
+        }
         if (m_lights.size() < m_config.maxTotalLights)
         {
             m_lights.push_back(light);
@@ -76,11 +127,12 @@ namespace Spark::Graphics
     void ClusteredLightCulling::ClearLights()
     {
         m_lights.clear();
+        std::fill(m_clusterLightCounts.begin(), m_clusterLightCounts.end(), 0);
     }
 
     uint32_t ClusteredLightCulling::GetClusterCount() const
     {
-        return m_config.gridX * m_config.gridY * m_config.gridZ;
+        return static_cast<uint32_t>(m_clusterAABBs.size());
     }
 
     uint32_t ClusteredLightCulling::GetActiveLightCount() const
@@ -147,6 +199,8 @@ namespace Spark::Graphics
     void ClusteredLightCulling::Shutdown()
     {
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "ClusteredLightCulling shutting down");
+        m_gpuClusterBuffer.reset();
+        m_gpuLightIndexBuffer.reset();
         m_lights.clear();
         m_clusterAABBs.clear();
         m_clusterLightCounts.clear();
@@ -160,21 +214,24 @@ namespace Spark::Graphics
         // Each cluster's near/far are computed in view space, then the X/Y extents
         // are derived from the projection matrix to form an AABB in view space.
 
-        float logNear = std::log(std::max(nearZ, 0.001f));
-        float logFar = std::log(std::max(farZ, nearZ + 0.001f));
-        float logRange = logFar - logNear;
+        const double logNear = std::log(static_cast<double>(nearZ));
+        const double logFar = std::log(static_cast<double>(farZ));
+        const double logRange = logFar - logNear;
 
         // Extract projection parameters for X and Y extent computation.
         // proj._11 = 1 / (aspect * tan(fovY/2)), proj._22 = 1 / tan(fovY/2)
-        float invProjX = (projMatrix.m[0][0] != 0.0f) ? (1.0f / projMatrix.m[0][0]) : 1.0f;
-        float invProjY = (projMatrix.m[1][1] != 0.0f) ? (1.0f / projMatrix.m[1][1]) : 1.0f;
+        float invProjX = (std::isfinite(projMatrix.m[0][0]) && std::abs(projMatrix.m[0][0]) > 1.0e-6f)
+                             ? (1.0f / projMatrix.m[0][0])
+                             : 1.0f;
+        float invProjY = (std::isfinite(projMatrix.m[1][1]) && std::abs(projMatrix.m[1][1]) > 1.0e-6f)
+                             ? (1.0f / projMatrix.m[1][1])
+                             : 1.0f;
 
         for (uint32_t z = 0; z < m_config.gridZ; ++z)
         {
             // Logarithmic depth slice boundaries
-            float sliceNear = std::exp(logNear + logRange * static_cast<float>(z) / static_cast<float>(m_config.gridZ));
-            float sliceFar =
-                std::exp(logNear + logRange * static_cast<float>(z + 1) / static_cast<float>(m_config.gridZ));
+            auto sliceNear = static_cast<float>(std::exp(logNear + logRange * z / m_config.gridZ));
+            auto sliceFar = static_cast<float>(std::exp(logNear + logRange * (z + 1) / m_config.gridZ));
 
             for (uint32_t y = 0; y < m_config.gridY; ++y)
             {
@@ -194,15 +251,24 @@ namespace Spark::Graphics
                     float ndcMinY = tileMinY * 2.0f - 1.0f;
                     float ndcMaxY = tileMaxY * 2.0f - 1.0f;
 
-                    // View-space extents at the far slice depth (conservative AABB)
-                    float viewMinX = ndcMinX * invProjX * sliceFar;
-                    float viewMaxX = ndcMaxX * invProjX * sliceFar;
-                    float viewMinY = ndcMinY * invProjY * sliceFar;
-                    float viewMaxY = ndcMaxY * invProjY * sliceFar;
+                    // Evaluate all 4 depth-slice corners per axis so off-center
+                    // tiles (e.g. negative NDC where ndcMaxX * sliceFar < ndcMaxX * sliceNear)
+                    // encompass both near and far frustum faces without false-culling lights.
+                    const float xNear0 = ndcMinX * invProjX * sliceNear;
+                    const float xNear1 = ndcMaxX * invProjX * sliceNear;
+                    const float xFar0 = ndcMinX * invProjX * sliceFar;
+                    const float xFar1 = ndcMaxX * invProjX * sliceFar;
+
+                    const float yNear0 = ndcMinY * invProjY * sliceNear;
+                    const float yNear1 = ndcMaxY * invProjY * sliceNear;
+                    const float yFar0 = ndcMinY * invProjY * sliceFar;
+                    const float yFar1 = ndcMaxY * invProjY * sliceFar;
 
                     auto& aabb = m_clusterAABBs[idx];
-                    aabb.minBounds = {std::min(viewMinX, viewMaxX), std::min(viewMinY, viewMaxY), sliceNear};
-                    aabb.maxBounds = {std::max(viewMinX, viewMaxX), std::max(viewMinY, viewMaxY), sliceFar};
+                    aabb.minBounds = {std::min({xNear0, xNear1, xFar0, xFar1}),
+                                      std::min({yNear0, yNear1, yFar0, yFar1}), sliceNear};
+                    aabb.maxBounds = {std::max({xNear0, xNear1, xFar0, xFar1}),
+                                      std::max({yNear0, yNear1, yFar0, yFar1}), sliceFar};
                 }
             }
         }
@@ -212,24 +278,39 @@ namespace Spark::Graphics
     {
         // Reset all cluster light counts
         std::fill(m_clusterLightCounts.begin(), m_clusterLightCounts.end(), 0);
+        if (m_clusterAABBs.empty())
+        {
+            return;
+        }
+
+        const float gridNearZ = m_clusterAABBs.front().minBounds.z;
+        const float gridFarZ = m_clusterAABBs.back().maxBounds.z;
 
         for (uint32_t lightIdx = 0; lightIdx < static_cast<uint32_t>(m_lights.size()); ++lightIdx)
         {
             const auto& light = m_lights[lightIdx];
+            if (!std::isfinite(light.radius) || light.radius <= 0.0f)
+            {
+                continue;
+            }
 
             // Transform light position into view space
             XMFLOAT3 viewPos = TransformPoint(light.position, viewMatrix);
+            if (!std::isfinite(viewPos.x) || !std::isfinite(viewPos.y) || !std::isfinite(viewPos.z))
+            {
+                continue;
+            }
 
             // --- Z-slice range culling ---
-            // Determine which Z slices the light's bounding sphere can possibly
-            // overlap based on the Z (depth) extent. This turns O(gridX*gridY*gridZ)
-            // into O(gridX*gridY*affectedSlices) per light — typically 10-100x fewer
-            // intersection tests for point lights that affect only a few depth slices.
             float lightZMin = viewPos.z - light.radius;
             float lightZMax = viewPos.z + light.radius;
+            if (lightZMax < gridNearZ || lightZMin > gridFarZ)
+            {
+                continue;
+            }
 
-            uint32_t zStart = 0;
-            uint32_t zEnd = m_config.gridZ;
+            uint32_t zStart = m_config.gridZ;
+            uint32_t zEnd = 0;
 
             // Find the first Z slice whose far bound is >= lightZMin
             for (uint32_t z = 0; z < m_config.gridZ; ++z)
@@ -281,18 +362,18 @@ namespace Spark::Graphics
     bool ClusteredLightCulling::SphereIntersectsAABB(const XMFLOAT3& center, float radius, const ClusterAABB& aabb)
     {
         // Squared distance from sphere center to nearest AABB point
-        float distSq = 0.0f;
+        double distSq = 0.0;
 
-        auto clampAxis = [](float val, float minVal, float maxVal, float& outDistSq)
+        auto clampAxis = [](float val, float minVal, float maxVal, double& outDistSq)
         {
             if (val < minVal)
             {
-                float d = minVal - val;
+                double d = static_cast<double>(minVal) - val;
                 outDistSq += d * d;
             }
             else if (val > maxVal)
             {
-                float d = val - maxVal;
+                double d = static_cast<double>(val) - maxVal;
                 outDistSq += d * d;
             }
         };
@@ -301,7 +382,7 @@ namespace Spark::Graphics
         clampAxis(center.y, aabb.minBounds.y, aabb.maxBounds.y, distSq);
         clampAxis(center.z, aabb.minBounds.z, aabb.maxBounds.z, distSq);
 
-        return distSq <= (radius * radius);
+        return distSq <= static_cast<double>(radius) * radius;
     }
 
     XMFLOAT3 ClusteredLightCulling::TransformPoint(const XMFLOAT3& point, const XMFLOAT4X4& matrix)

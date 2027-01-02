@@ -74,6 +74,11 @@ class CommandRegistry
      */
     std::string GetCommandHelp(const std::string& name) const;
 
+    /**
+     * @brief Return sorted command names matching @p prefix (for Tab auto-completion).
+     */
+    std::vector<std::string> GetCompletions(const std::string& prefix) const;
+
   private:
     std::unordered_map<std::string, CommandInfo> m_commands; ///< Name -> command lookup table.
 };

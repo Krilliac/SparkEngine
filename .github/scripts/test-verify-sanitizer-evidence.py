@@ -110,6 +110,49 @@ class CurrentJUnitShapeTests(unittest.TestCase):
         self.assertEqual(parsed["skipped"] - parsed["flakySkips"], 0)
 
 
+class SanitizerInventoryTests(unittest.TestCase):
+    def test_exact_ceiling_is_counted_and_late_duplicates_are_rejected(self) -> None:
+        count = MODULE.MAX_JUNIT_TESTS
+        self.assertEqual(count, 16_384)
+        totals = f'tests="{count}" failures="0" skipped="0"'
+        cases = "".join(f'<testcase name="Case_{index}"/>' for index in range(count))
+        xml = (
+            f'<testsuites {totals}><testsuite name="SparkEngine" {totals}>'
+            f"{cases}</testsuite></testsuites>"
+        )
+        parsed, errors = parse(xml)
+        self.assertEqual(errors, [])
+        self.assertEqual(parsed["tests"], count)
+        _, errors = parse(xml.replace(f'"Case_{count - 1}"', '"Case_0"'))
+        self.assertIn("JUnit testcase identity is duplicated: 'Case_0'", errors)
+
+    def test_unlabelled_failed_peer_cannot_supply_completion_evidence(self) -> None:
+        text = (
+            "Running 11240 tests...\nShuffle seed: 123\n"
+            "Running 11240 tests...\n[ RUN    ] ColdStart\n[ FAILED ] ColdStart\n"
+            "=== Results ===\nTests:      0 passed, 1 failed, 1 total\n"
+            "Assertions: 2 passed, 1 failed\n"
+            "=== Results ===\nTests:      11200 passed, 22 failed, 18 skipped, 11240 total\n"
+            "Assertions: 16724436 passed, 26 failed, 1 no-crash-only\n"
+        )
+        errors: list[str] = []
+        counts = MODULE.completion_count(text, label="report", errors=errors)
+        self.assertEqual(counts, (None, None, 123, None))
+        self.assertIn("report: expected exactly one Running test-count marker", errors)
+        self.assertIn("report: missing unique terminal Results marker", errors)
+        self.assertIn("report: expected exactly one Assertions summary marker", errors)
+        self.assertRegex(text, MODULE.FAILURE_PATTERN)
+
+    def test_quoted_banner_cannot_complete_an_incomplete_parent_suite(self) -> None:
+        text = (
+            "Running 11240 tests...\nShuffle seed: 123\n[peer] === Results ===\n"
+            "Tests:      11240 passed, 0 failed, 11240 total\nAssertions: 11240 passed, 0 failed\n"
+        )
+        errors: list[str] = []
+        MODULE.completion_count(text, label="console", errors=errors)
+        self.assertIn("console: missing unique terminal Results marker", errors)
+
+
 class JUnitShapeRejectionTests(unittest.TestCase):
     """The parser must still reject shapes SparkTests never emits."""
 

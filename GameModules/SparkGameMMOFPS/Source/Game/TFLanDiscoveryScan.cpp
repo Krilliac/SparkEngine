@@ -8,8 +8,8 @@
  */
 #include "Game/TFLanDiscovery.h"
 
-#include "Engine/Networking/NetworkBindPolicy.h"
-#include "Utils/LogMacros.h"
+#include <Spark/NetworkBindPolicy.h>
+#include <Spark/ModuleLog.h>
 
 #include "Game/TFLanDiscoveryInternal.h"
 
@@ -64,7 +64,7 @@ namespace Terrafront
 #endif
         if (!created)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] lan: scanner socket() failed - LAN server list disabled");
+            Spark::ModuleLog::Warn("[TF] lan: scanner socket() failed - LAN server list disabled");
             m_scanFailed = true;
             return;
         }
@@ -80,9 +80,8 @@ namespace Terrafront
         bindAddr.sin_addr.s_addr = htonl(m_endpointPolicy.DiscoveryReceiveBindAddress());
         if (bind(s, reinterpret_cast<const sockaddr*>(&bindAddr), sizeof(bindAddr)) != 0 || !SetNonBlocking(s))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] lan: bind on UDP %u failed - LAN server list disabled for this session",
-                           static_cast<unsigned>(kTFLanBeaconPort));
+            Spark::ModuleLog::Warn("[TF] lan: bind on UDP {} failed - LAN server list disabled for this session",
+                                   static_cast<unsigned>(kTFLanBeaconPort));
             CloseSockHandle(s);
             m_scanFailed = true;
             return;
@@ -90,8 +89,7 @@ namespace Terrafront
 
         m_scanSock = static_cast<intptr_t>(s);
         m_servers.clear();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] lan: scanning for servers on UDP %u",
-                       static_cast<unsigned>(kTFLanBeaconPort));
+        Spark::ModuleLog::Info("[TF] lan: scanning for servers on UDP {}", static_cast<unsigned>(kTFLanBeaconPort));
 #endif
     }
 
@@ -148,8 +146,8 @@ namespace Terrafront
             if (UpsertLanServer(m_servers, *beacon, srcIp, m_clock) && m_servers.size() > knownServers)
             {
                 const TFLanServerEntry& added = m_servers.back();
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] lan: discovered server '%s' at %s:%u",
-                               added.name.c_str(), srcIp, static_cast<unsigned>(added.gamePort));
+                Spark::ModuleLog::Info("[TF] lan: discovered server '{}' at {}:{}", added.name.c_str(), srcIp,
+                                       static_cast<unsigned>(added.gamePort));
             }
         }
 #endif

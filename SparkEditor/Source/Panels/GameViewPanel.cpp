@@ -6,6 +6,7 @@
  */
 
 #include "GameViewPanel.h"
+#include "DevicePreview.h"
 #include "../Core/EditorIcons.h"
 #include "../Core/EditorFonts.h"
 #include "../Core/ProjectManager.h"
@@ -16,6 +17,7 @@
 #include <iostream>
 #include <cmath>
 #include <cstdio>
+#include "SparkUI/Fonts.h"
 #include "SparkUI/Runtime.h"
 #include "SparkUI/Widgets.h"
 
@@ -36,6 +38,8 @@ namespace SparkEditor
             // Scene backdrop shown when no camera image is available.
             ImU32 letterbox;
             ImU32 backdrop;
+            ImU32 skyZenith;
+            ImU32 skyHorizon;
             ImU32 ground;
             ImU32 groundGrid;
             ImU32 structure;
@@ -105,6 +109,8 @@ namespace SparkEditor
         constexpr GameHudColors GameHudPreviewPalette{
             .letterbox = IM_COL32(0, 0, 0, 255),
             .backdrop = IM_COL32(20, 22, 28, 255),
+            .skyZenith = IM_COL32(16, 26, 48, 255),
+            .skyHorizon = IM_COL32(48, 74, 110, 255),
             .ground = IM_COL32(32, 38, 28, 255),
             .groundGrid = IM_COL32(45, 52, 38, 180),
             .structure = IM_COL32(40, 45, 50, 150),
@@ -257,7 +263,9 @@ namespace SparkEditor
         // Keep the stopped and paused Game View stable so Stop restores a
         // deterministic frame instead of continuing combat/objective activity.
         if (!m_isPlaying || !m_fpsHUDPreviewAvailable)
+        {
             return;
+        }
 
         m_totalTime += deltaTime;
 
@@ -313,7 +321,9 @@ namespace SparkEditor
                 entry.timer = 5.0f;
                 m_killFeed.push_front(entry);
                 while (m_killFeed.size() > 5)
+                {
                     m_killFeed.pop_back();
+                }
             }
         }
 
@@ -403,16 +413,23 @@ namespace SparkEditor
     void GameViewPanel::Render()
     {
         if (!IsVisible())
+        {
             return;
+        }
 
         if (BeginPanel())
         {
             RenderToolbar();
-            HandleInput(m_lastDeltaTime);
+            CaptureMessage();
+            if (!m_sequenceExport && !m_previewPose)
+            {
+                HandleInput(m_lastDeltaTime);
+            }
             RenderGameContent();
         }
         else
         {
+            StopCapture();
             // Panel is collapsed — release cursor if captured
             if (m_isCursorCaptured)
             {
@@ -424,6 +441,8 @@ namespace SparkEditor
 
     void GameViewPanel::Shutdown()
     {
+        StopCapture();
+        m_recorder.Wait();
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Shutting down Game View panel");
 #ifdef _WIN32
         m_dsv.Reset();
@@ -447,14 +466,21 @@ namespace SparkEditor
     void GameViewPanel::CreateRenderTexture(int width, int height)
     {
         if (!m_device || width <= 0 || height <= 0 ||
-            (width == m_renderTextureWidth && height == m_renderTextureHeight && m_srv))
+            (width == m_renderTextureWidth && height == m_renderTextureHeight && m_srv && m_rtv && m_dsv))
             return;
 
-        m_dsv.Reset();
-        m_depthTexture.Reset();
-        m_srv.Reset();
-        m_rtv.Reset();
-        m_renderTarget.Reset();
+        const auto releaseTargets = [this]()
+        {
+            m_dsv.Reset();
+            m_depthTexture.Reset();
+            m_srv.Reset();
+            m_rtv.Reset();
+            m_renderTarget.Reset();
+            m_renderTextureWidth = 0;
+            m_renderTextureHeight = 0;
+        };
+
+        releaseTargets();
 
         D3D11_TEXTURE2D_DESC colorDesc{};
         colorDesc.Width = static_cast<UINT>(width);
@@ -471,6 +497,7 @@ namespace SparkEditor
             FAILED(m_device->CreateShaderResourceView(m_renderTarget.Get(), nullptr, &m_srv)))
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "GameViewPanel: failed to create color render target");
+            releaseTargets();
             return;
         }
 
@@ -487,6 +514,7 @@ namespace SparkEditor
             FAILED(m_device->CreateDepthStencilView(m_depthTexture.Get(), nullptr, &m_dsv)))
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "GameViewPanel: failed to create depth target");
+            releaseTargets();
             return;
         }
 
@@ -518,27 +546,44 @@ namespace SparkEditor
         const auto& camera = cameras.get<::Camera>(cameraEntity);
         using namespace DirectX;
         // Pose comes from this panel's fly camera (seeded from the scene camera in
-        // SetWorld); lens settings come from the scene camera component.
-        const XMMATRIX rotation = XMMatrixRotationRollPitchYaw(m_cameraPitch, m_cameraYaw, 0.0f);
-        const XMFLOAT3 eyePosition{m_cameraPosX, m_cameraPosY, m_cameraPosZ};
+        // SetWorld); lens settings come from the scene camera component with safe bounds.
+        auto pose = m_previewPose;
+        if (m_sequenceExport)
+            pose = m_sequenceExport->Sample(static_cast<float>(m_frame) / static_cast<float>(m_output.fps));
+        const auto shot = pose.value_or(
+            CinematicCameraPose{m_cameraPosX, m_cameraPosY, m_cameraPosZ, m_cameraYaw, m_cameraPitch, camera.fov});
+        const XMMATRIX rotation = XMMatrixRotationRollPitchYaw(shot.pitch, shot.yaw, 0.0f);
+        const XMFLOAT3 eyePosition{shot.x, shot.y, shot.z};
         const XMVECTOR eye = XMLoadFloat3(&eyePosition);
         const XMVECTOR forward = XMVector3TransformNormal(XMVectorSet(0, 0, 1, 0), rotation);
         const XMVECTOR up = XMVector3TransformNormal(XMVectorSet(0, 1, 0, 0), rotation);
         const XMMATRIX view = XMMatrixLookAtLH(eye, XMVectorAdd(eye, forward), up);
-        const float aspect = static_cast<float>(width) / static_cast<float>(height);
-        const XMMATRIX proj =
-            XMMatrixPerspectiveFovLH(XMConvertToRadians(camera.fov), aspect, camera.nearPlane, camera.farPlane);
+        const float aspect = static_cast<float>(std::max(1, width)) / static_cast<float>(std::max(1, height));
+        const float safeFov = std::clamp(std::isfinite(shot.fov) ? shot.fov : 60.0f, 10.0f, 160.0f);
+        const float safeNear = std::max(0.01f, std::isfinite(camera.nearPlane) ? camera.nearPlane : 0.1f);
+        const float safeFar = std::max(safeNear + 1.0f, std::isfinite(camera.farPlane) ? camera.farPlane : 1000.0f);
+        const XMMATRIX proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(safeFov), aspect, safeNear, safeFar);
 
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> previousRTV;
         Microsoft::WRL::ComPtr<ID3D11DepthStencilView> previousDSV;
         m_context->OMGetRenderTargets(1, previousRTV.GetAddressOf(), previousDSV.GetAddressOf());
         UINT previousViewportCount = 1;
         D3D11_VIEWPORT previousViewport{};
-        m_context->RSGetViewports(&previousViewportCount, &previousViewport);
+        m_context->RSGetViewports(&previousViewportCount, previousViewportCount ? &previousViewport : nullptr);
+        Microsoft::WRL::ComPtr<ID3D11RasterizerState> previousRS;
+        m_context->RSGetState(previousRS.GetAddressOf());
+        Microsoft::WRL::ComPtr<ID3D11BlendState> previousBlend;
+        FLOAT previousBlendFactor[4] = {};
+        UINT previousSampleMask = 0xffffffffu;
+        m_context->OMGetBlendState(previousBlend.GetAddressOf(), previousBlendFactor, &previousSampleMask);
+        Microsoft::WRL::ComPtr<ID3D11DepthStencilState> previousDSS;
+        UINT previousStencilRef = 0;
+        m_context->OMGetDepthStencilState(previousDSS.GetAddressOf(), &previousStencilRef);
 
         ID3D11RenderTargetView* target = m_rtv.Get();
         m_context->OMSetRenderTargets(1, &target, m_dsv.Get());
-        const float clear[4] = {0.08f, 0.1f, 0.15f, 1.0f};
+        const bool isLight = Spark::Ui::ActiveTokens().appearance == Spark::Ui::Appearance::Light;
+        const float clear[4] = {isLight ? 0.22f : 0.075f, isLight ? 0.29f : 0.095f, isLight ? 0.40f : 0.14f, 1.0f};
         m_context->ClearRenderTargetView(m_rtv.Get(), clear);
         m_context->ClearDepthStencilView(m_dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
         D3D11_VIEWPORT viewport{};
@@ -550,6 +595,9 @@ namespace SparkEditor
         const std::string projectRoot = ProjectManager::GetActiveProjectPath();
         Spark::RenderWorldBasic(*m_world, *m_graphics, m_meshCache, view, proj, projectRoot);
 
+        m_context->RSSetState(previousRS.Get());
+        m_context->OMSetBlendState(previousBlend.Get(), previousBlendFactor, previousSampleMask);
+        m_context->OMSetDepthStencilState(previousDSS.Get(), previousStencilRef);
         m_context->OMSetRenderTargets(1, previousRTV.GetAddressOf(), previousDSV.Get());
         if (previousViewportCount)
             m_context->RSSetViewports(1, &previousViewport);
@@ -564,15 +612,26 @@ namespace SparkEditor
 
     void GameViewPanel::SetWorld(World* world)
     {
+        StopCapture();
+        m_previewPose.reset();
         m_world = world;
+        SyncFromSceneCamera();
+    }
+
+    void GameViewPanel::SyncFromSceneCamera()
+    {
         if (!m_world)
+        {
             return;
+        }
         auto cameras = m_world->GetRegistry().view<::Transform, ::Camera>();
         for (EntityID entity : cameras)
         {
             const auto& camera = cameras.get<::Camera>(entity);
             if (!camera.isMainCamera && cameras.size_hint() > 1)
+            {
                 continue;
+            }
             const auto& transform = cameras.get<::Transform>(entity);
             m_cameraPosX = transform.position.x;
             m_cameraPosY = transform.position.y;
@@ -586,25 +645,45 @@ namespace SparkEditor
     void GameViewPanel::RenderToolbar()
     {
         if (!Spark::Ui::BeginPanelToolbar("##GameViewToolbar"))
-            return;
-
-        const char* resLabels[] = {"Free", "1920x1080", "1280x720", "2560x1440", "3840x2160"};
-        // Wide enough for the longest resolution label plus the combo arrow.
-        ImGui::SetNextItemWidth(ImGui::CalcTextSize("3840x2160").x + ImGui::GetFrameHeight() +
-                                ImGui::GetStyle().FramePadding.x * 2.0f);
-        int resIdx = (int)m_resolution;
-        if (ImGui::Combo("##Resolution", &resIdx, resLabels, IM_ARRAYSIZE(resLabels)))
         {
-            m_resolution = (Resolution)resIdx;
-            SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "Game View resolution changed to: %s", resLabels[resIdx]);
+            return;
+        }
+
+        ImGui::SetNextItemWidth(Spark::Ui::Em(11.f));
+        if (ImGui::BeginCombo("##Resolution", kDevicePreviews[m_resolution].name))
+        {
+            for (int i = 0; i < IM_ARRAYSIZE(kDevicePreviews); ++i)
+            {
+                const auto& profile = kDevicePreviews[i];
+                if (ImGui::Selectable(profile.name, i == m_resolution))
+                {
+                    m_resolution = i;
+                }
+                if (ImGui::IsItemHovered() && i)
+                {
+                    ImGui::SetTooltip("%d x %d, scaled to fit the panel", profile.width, profile.height);
+                }
+            }
+            ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Output Resolution");
-
+        {
+            ImGui::SetTooltip("Preview framing only. Device performance is not simulated.");
+        }
+        CaptureControls();
         ImGui::SameLine();
-        ImGui::Checkbox("Lock AR", &m_lockAspectRatio);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Lock Aspect Ratio (16:9)");
+        if (!m_resolution)
+        {
+            ImGui::Checkbox("Lock AR", &m_lockAspectRatio);
+        }
+        else
+        {
+            ImGui::Checkbox("Safe area", &m_safeFrame);
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Approximate margin for controls, display cutouts and system bars.");
+            }
+        }
 
         if (m_fpsHUDPreviewAvailable)
         {
@@ -612,7 +691,9 @@ namespace SparkEditor
 
             bool showHUD = m_showHUD;
             if (ImGui::Checkbox(ICON_FA_CROSSHAIRS " FPS HUD", &showHUD))
+            {
                 SetFPSHUDPreviewVisible(showHUD);
+            }
             ImGui::SameLine();
             ImGui::Checkbox(ICON_FA_MAP " Map", &m_showMinimap);
             ImGui::SameLine();
@@ -644,6 +725,13 @@ namespace SparkEditor
 
         Spark::Ui::ToolbarSeparator();
 
+        if (Spark::Ui::IconButton("SyncCam", ICON_FA_VIDEO, "Sync preview pose from scene Camera", false,
+                                  m_world != nullptr))
+        {
+            SyncFromSceneCamera();
+        }
+        ImGui::SameLine();
+
         if (Spark::Ui::IconButton("Maximize", m_maximized ? ICON_FA_COMPRESS : ICON_FA_EXPAND,
                                   m_maximized ? "Restore" : "Maximize", m_maximized))
         {
@@ -655,54 +743,21 @@ namespace SparkEditor
 
     ImVec2 GameViewPanel::GetConstrainedViewportSize(const ImVec2& available) const
     {
-        float targetW = available.x;
-        float targetH = available.y;
-
-        switch (m_resolution)
+        if (available.x <= 1.0f || available.y <= 1.0f)
         {
-        case Resolution::R1920x1080:
-            targetW = 1920.0f;
-            targetH = 1080.0f;
-            break;
-        case Resolution::R1280x720:
-            targetW = 1280.0f;
-            targetH = 720.0f;
-            break;
-        case Resolution::R2560x1440:
-            targetW = 2560.0f;
-            targetH = 1440.0f;
-            break;
-        case Resolution::R3840x2160:
-            targetW = 3840.0f;
-            targetH = 2160.0f;
-            break;
-        case Resolution::Free:
-        default:
-            if (m_lockAspectRatio)
-            {
-                float availAR = available.x / available.y;
-                if (availAR > m_aspectRatio)
-                {
-                    targetW = available.y * m_aspectRatio;
-                    targetH = available.y;
-                }
-                else
-                {
-                    targetW = available.x;
-                    targetH = available.x / m_aspectRatio;
-                }
-            }
-            return ImVec2(targetW, targetH);
+            return available;
         }
-
-        // For fixed resolutions, scale down to fit available space
-        float scaleX = available.x / targetW;
-        float scaleY = available.y / targetH;
-        float scale = std::min(scaleX, scaleY);
-        if (scale > 1.0f)
-            scale = 1.0f;
-
-        return ImVec2(targetW * scale, targetH * scale);
+        if (m_resolution)
+        {
+            const auto size = kDevicePreviews[m_resolution].Fit(available.x, available.y);
+            return ImVec2(size[0], size[1]);
+        }
+        if (!m_lockAspectRatio)
+        {
+            return available;
+        }
+        return ImVec2(std::min(available.x, available.y * m_aspectRatio),
+                      std::min(available.y, available.x / m_aspectRatio));
     }
 
     void GameViewPanel::HandleInput(float deltaTime)
@@ -742,7 +797,9 @@ namespace SparkEditor
         }
 
         if (!m_isCursorCaptured)
+        {
             return;
+        }
 
         // --- Mouse look ---
         ImVec2 mouseDelta = io.MouseDelta;
@@ -751,9 +808,13 @@ namespace SparkEditor
 
         // Clamp pitch to avoid gimbal lock
         if (m_cameraPitch > 1.5f)
+        {
             m_cameraPitch = 1.5f;
+        }
         if (m_cameraPitch < -1.5f)
+        {
             m_cameraPitch = -1.5f;
+        }
 
         // Update player angle for minimap
         m_playerAngle = m_cameraYaw;
@@ -866,16 +927,119 @@ namespace SparkEditor
         }
     }
 
+    void GameViewPanel::RenderViewportChrome(const ImVec2& pos, const ImVec2& viewportSize, bool hasActiveCamera,
+                                             float activeCameraFov) const
+    {
+        if (viewportSize.x < Spark::Ui::Px(260.0f) || viewportSize.y < Spark::Ui::Px(110.0f))
+        {
+            return;
+        }
+
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const ImVec2 maxPos(pos.x + viewportSize.x, pos.y + viewportSize.y);
+
+        // Studio top bezel gradient & razor-sharp 1px inner viewport frame (matches SceneViewPanel)
+        drawList->AddRectFilledMultiColor(
+            pos, ImVec2(maxPos.x, pos.y + Spark::Ui::Px(26.0f)), Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.34f),
+            Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.34f), Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.0f),
+            Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.0f));
+        drawList->AddRect(pos, maxPos, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.90f));
+
+        // Top-left studio HUD pills (when FPS HUD stats aren't occupying top-left)
+        if (!IsFPSHUDPreviewEnabled() || !m_showStats)
+        {
+            const Spark::Ui::ScopedFont smallFont(Spark::Ui::FontRole::Small);
+            const float margin = Spark::Ui::Px(10.0f);
+            const ImVec2 pad = Spark::Ui::Px2(8.0f, 3.5f);
+            const float gap = Spark::Ui::Px(5.0f);
+            float cursorX = pos.x + margin;
+            const float topY = pos.y + margin;
+
+            const auto drawPill = [&](const char* text, Spark::Ui::Role ink, bool highlighted)
+            {
+                const ImVec2 ts = ImGui::CalcTextSize(text);
+                const ImVec2 pMin(cursorX, topY);
+                const ImVec2 pMax(cursorX + ts.x + pad.x * 2.0f, topY + ts.y + pad.y * 2.0f);
+                drawList->AddRectFilled(
+                    pMin, pMax,
+                    Spark::Ui::Col(highlighted ? Spark::Ui::Role::SurfaceSelected : Spark::Ui::Role::SurfaceSunken,
+                                   0.86f),
+                    Spark::Ui::Px(4.0f));
+                drawList->AddRect(
+                    pMin, pMax,
+                    Spark::Ui::Col(highlighted ? Spark::Ui::Role::AccentFill : Spark::Ui::Role::BorderSubtle,
+                                   highlighted ? 0.85f : 0.75f),
+                    Spark::Ui::Px(4.0f));
+                drawList->AddText(ImVec2(pMin.x + pad.x, pMin.y + pad.y), Spark::Ui::Col(ink), text);
+                cursorX = pMax.x + gap;
+            };
+
+            char camChip[64] = {};
+            if (hasActiveCamera)
+            {
+                std::snprintf(camChip, sizeof(camChip), ICON_FA_VIDEO "  Main Camera · %.0f deg",
+                              static_cast<double>(activeCameraFov));
+                drawPill(camChip, Spark::Ui::Role::TextPrimary, false);
+            }
+            else
+            {
+                std::snprintf(camChip, sizeof(camChip), "%s  No Scene Camera",
+                              Spark::Ui::StatusGlyph(Spark::Ui::Status::Warning));
+                drawPill(camChip, Spark::Ui::Role::WarningText, false);
+            }
+
+            char resChip[96] = {};
+            std::snprintf(resChip, sizeof(resChip), "%s%s  (%dx%d)", kDevicePreviews[m_resolution].name,
+                          !m_resolution && m_lockAspectRatio ? " 16:9" : "", static_cast<int>(viewportSize.x),
+                          static_cast<int>(viewportSize.y));
+            drawPill(resChip, Spark::Ui::Role::TextSecondary, false);
+
+            drawPill(m_isPlaying ? ICON_FA_PLAY "  PREVIEW" : "STANDBY",
+                     m_isPlaying ? Spark::Ui::Role::AccentText : Spark::Ui::Role::TextSecondary, m_isPlaying);
+        }
+
+        // Bottom-left telemetry pill when simulated FPS health bars are inactive
+        if (!IsFPSHUDPreviewEnabled())
+        {
+            const Spark::Ui::ScopedFont monoSmall(Spark::Ui::FontRole::MonoSmall);
+            char telemetry[128] = {};
+            std::snprintf(telemetry, sizeof(telemetry), "Cam XYZ (%.1f, %.1f, %.1f)  |  Output %.0fx%.0f",
+                          static_cast<double>(m_cameraPosX), static_cast<double>(m_cameraPosY),
+                          static_cast<double>(m_cameraPosZ), static_cast<double>(viewportSize.x),
+                          static_cast<double>(viewportSize.y));
+            const ImVec2 ts = ImGui::CalcTextSize(telemetry);
+            const ImVec2 pad = Spark::Ui::Px2(9.0f, 4.0f);
+            const float margin = Spark::Ui::Px(10.0f);
+            const ImVec2 boxMin(pos.x + margin, maxPos.y - margin - ts.y - pad.y * 2.0f);
+            const ImVec2 boxMax(boxMin.x + ts.x + pad.x * 2.0f, boxMin.y + ts.y + pad.y * 2.0f);
+            drawList->AddRectFilled(boxMin, boxMax, Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.84f),
+                                    Spark::Ui::Px(4.0f));
+            drawList->AddRect(boxMin, boxMax, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.82f),
+                              Spark::Ui::Px(4.0f));
+            drawList->AddText(ImVec2(boxMin.x + pad.x, boxMin.y + pad.y),
+                              Spark::Ui::Col(Spark::Ui::Role::TextSecondary), telemetry);
+        }
+    }
+
     void GameViewPanel::RenderGameContent()
     {
         ImVec2 available = ImGui::GetContentRegionAvail();
         if (available.x <= 0 || available.y <= 0)
+        {
+            StopCapture();
             return;
+        }
 
         SPARK_LOG_ONCE(Spark::LogLevel::Info, Spark::LogCategory::Editor, "Game View rendering first frame (%.0fx%.0f)",
                        available.x, available.y);
 
         ImVec2 viewportSize = GetConstrainedViewportSize(available);
+        if (m_recording)
+        {
+            const float scale = std::min(available.x / static_cast<float>(m_output.width),
+                                         available.y / static_cast<float>(m_output.height));
+            viewportSize = ImVec2(scale * m_output.width, scale * m_output.height);
+        }
 
         // Center the viewport if constrained
         ImVec2 cursorPos = ImGui::GetCursorScreenPos();
@@ -885,17 +1049,41 @@ namespace SparkEditor
 
         ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-        // Letterbox bars if viewport is smaller than available area
-        if (offsetX > 0 || offsetY > 0)
+        // Studio sunken letterbox bars if viewport is aspect-constrained inside the dock
+        if (offsetX > 0.5f || offsetY > 0.5f)
         {
             drawList->AddRectFilled(cursorPos, ImVec2(cursorPos.x + available.x, cursorPos.y + available.y),
-                                    GameHudPreviewPalette.letterbox);
+                                    Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken));
+        }
+
+        bool hasActiveCamera = false;
+        float activeCameraFov = 60.0f;
+        if (m_world)
+        {
+            auto cameras = m_world->GetRegistry().view<::Transform, ::Camera>();
+            for (EntityID entity : cameras)
+            {
+                const auto& cam = cameras.get<::Camera>(entity);
+                if (!hasActiveCamera || cam.isMainCamera)
+                {
+                    hasActiveCamera = true;
+                    activeCameraFov = std::clamp(std::isfinite(cam.fov) ? cam.fov : 60.0f, 10.0f, 160.0f);
+                    if (cam.isMainCamera)
+                    {
+                        break;
+                    }
+                }
+            }
         }
 
         bool renderedWorld = false;
 #ifdef _WIN32
-        renderedWorld = RenderWorldToTexture(std::max(1, static_cast<int>(viewportSize.x)),
-                                             std::max(1, static_cast<int>(viewportSize.y)));
+        const int width =
+            m_recording ? static_cast<int>(m_output.width) : std::max(1, static_cast<int>(viewportSize.x));
+        const int height =
+            m_recording ? static_cast<int>(m_output.height) : std::max(1, static_cast<int>(viewportSize.y));
+        renderedWorld = RenderWorldToTexture(width, height);
+        SubmitCaptureFrame(renderedWorld);
         if (renderedWorld && m_srv)
         {
             ImGui::SetCursorScreenPos(pos);
@@ -903,93 +1091,134 @@ namespace SparkEditor
         }
 #endif
 
-        // Keep a useful preview when a scene has no main camera or graphics is unavailable.
+        // Keep a useful studio preview stage when a scene has no main camera or graphics is unavailable.
         if (!renderedWorld)
         {
-            drawList->AddRectFilled(pos, ImVec2(pos.x + viewportSize.x, pos.y + viewportSize.y),
-                                    GameHudPreviewPalette.backdrop);
+            const ImVec2 maxPos(pos.x + viewportSize.x, pos.y + viewportSize.y);
+            drawList->AddRectFilled(pos, maxPos, GameHudPreviewPalette.backdrop);
 
-            // Simulated sky gradient
-            float horizonY = viewportSize.y * 0.55f;
-            for (int y = 0; y < (int)horizonY; y++)
-            {
-                float t = (float)y / horizonY;
-                int r = (int)(15 + t * 35);
-                int g = (int)(25 + t * 50);
-                int b = (int)(50 + t * 60);
-                drawList->AddLine(ImVec2(pos.x, pos.y + y), ImVec2(pos.x + viewportSize.x, pos.y + y),
-                                  IM_COL32(r, g, b, 255));
-            }
+            // Smooth hardware-interpolated sky dome gradient (replaces 500+ individual line draws)
+            const float horizonY = viewportSize.y * 0.55f;
+            const float groundY = pos.y + horizonY;
+            drawList->AddRectFilledMultiColor(pos, ImVec2(maxPos.x, groundY), GameHudPreviewPalette.skyZenith,
+                                              GameHudPreviewPalette.skyZenith, GameHudPreviewPalette.skyHorizon,
+                                              GameHudPreviewPalette.skyHorizon);
 
-            // Ground
-            float groundY = pos.y + horizonY;
-            drawList->AddRectFilled(ImVec2(pos.x, groundY), ImVec2(pos.x + viewportSize.x, pos.y + viewportSize.y),
-                                    GameHudPreviewPalette.ground);
+            // Ground plane
+            drawList->AddRectFilled(ImVec2(pos.x, groundY), maxPos, GameHudPreviewPalette.ground);
 
-            // Perspective grid on ground
-            float cx = pos.x + viewportSize.x * 0.5f;
+            // Perspective grid on ground (clipped cleanly to the constrained viewport rectangle)
+            drawList->PushClipRect(pos, maxPos, true);
+            const float cx = pos.x + viewportSize.x * 0.5f;
             for (int i = -15; i <= 15; i++)
             {
-                float spread = (float)i * viewportSize.x * 0.06f;
-                float topX = cx + spread * 0.1f;
-                float bottomX = cx + spread;
-                drawList->AddLine(ImVec2(topX, groundY), ImVec2(bottomX, pos.y + viewportSize.y),
-                                  GameHudPreviewPalette.groundGrid);
+                const float spread = static_cast<float>(i) * viewportSize.x * 0.06f;
+                const float topX = cx + spread * 0.1f;
+                const float bottomX = cx + spread;
+                drawList->AddLine(ImVec2(topX, groundY), ImVec2(bottomX, maxPos.y), GameHudPreviewPalette.groundGrid);
             }
             for (int i = 1; i <= 8; i++)
             {
-                float t = (float)i / 8.0f;
-                float y = groundY + t * (viewportSize.y - horizonY);
-                drawList->AddLine(ImVec2(pos.x, y), ImVec2(pos.x + viewportSize.x, y),
+                const float t = static_cast<float>(i) / 8.0f;
+                const float y = groundY + t * (viewportSize.y - horizonY);
+                drawList->AddLine(ImVec2(pos.x, y), ImVec2(maxPos.x, y),
                                   FadeHud(GameHudPreviewPalette.groundGrid, 1.0f - t * 0.5f));
             }
 
-            // Some distant structures for atmosphere
-            float structY = groundY - 5.0f;
+            // Distant architectural silhouettes
+            const float structY = groundY - Spark::Ui::Px(2.0f);
             for (int i = 0; i < 5; i++)
             {
-                float sx = pos.x + viewportSize.x * (0.1f + i * 0.2f);
-                float sw = 30.0f + (float)((i * 17) % 40);
-                float sh = 15.0f + (float)((i * 23) % 30);
+                const float sx = pos.x + viewportSize.x * (0.1f + static_cast<float>(i) * 0.19f);
+                const float sw = Spark::Ui::Px(30.0f + static_cast<float>((i * 17) % 40));
+                const float sh = Spark::Ui::Px(16.0f + static_cast<float>((i * 23) % 30));
                 drawList->AddRectFilled(ImVec2(sx, structY - sh), ImVec2(sx + sw, structY),
                                         GameHudPreviewPalette.structure);
             }
+            drawList->PopClipRect();
         }
 
-        // "Game View" center text (subtle) — show capture hint when not captured
+        drawList->PushClipRect(pos, ImVec2(pos.x + viewportSize.x, pos.y + viewportSize.y), true);
+        RenderViewportChrome(pos, viewportSize, hasActiveCamera, activeCameraFov);
+
+        // Studio status pill overlay — preserves verified non-gameplay disclosure copy with crisp legibility
         if (!m_isCursorCaptured)
         {
-            const char* label = !m_isPlaying               ? ICON_FA_PLAY " State preview only (no gameplay)"
-                                : m_fpsHUDPreviewAvailable ? ICON_FA_GAMEPAD " Click for simulated HUD input"
-                                                           : ICON_FA_GAMEPAD " Scene preview active";
-            ImVec2 textSize = ImGui::CalcTextSize(label);
-            ImVec2 textPos(pos.x + (viewportSize.x - textSize.x) * 0.5f, pos.y + viewportSize.y * 0.45f);
-            drawList->AddText(textPos, GameHudPreviewPalette.previewLabel, label);
+            const char* label = !m_isPlaying               ? ICON_FA_PLAY "  State preview only (no gameplay)"
+                                : m_fpsHUDPreviewAvailable ? ICON_FA_GAMEPAD "  Click for simulated HUD input"
+                                                           : ICON_FA_GAMEPAD "  Scene preview active";
+            const char* subHint = ShouldShowInputCaptureHint() ? "Click the viewport to capture input"
+                                  : (!m_isPlaying)             ? "Press F5 to play"
+                                                               : nullptr;
 
-            if (ShouldShowInputCaptureHint())
+            const ImVec2 labelSize = ImGui::CalcTextSize(label);
+            ImVec2 hintSize(0.0f, 0.0f);
+            if (subHint != nullptr)
             {
-                const char* hint = "Click the viewport to capture input";
-                ImVec2 hintSize = ImGui::CalcTextSize(hint);
-                ImVec2 hintPos(pos.x + (viewportSize.x - hintSize.x) * 0.5f,
-                               pos.y + viewportSize.y * 0.45f + ImGui::GetTextLineHeightWithSpacing());
-                drawList->AddText(hintPos, GameHudPreviewPalette.previewHint, hint);
+                const Spark::Ui::ScopedFont smallFont(Spark::Ui::FontRole::Small);
+                hintSize = ImGui::CalcTextSize(subHint);
+            }
+
+            const ImVec2 cardPad = Spark::Ui::Px2(12.0f, 7.0f);
+            const float lineGap = subHint != nullptr ? Spark::Ui::Px(3.0f) : 0.0f;
+            const float cardW = std::max(labelSize.x, hintSize.x) + cardPad.x * 2.0f;
+            const float cardH = labelSize.y + (subHint != nullptr ? (lineGap + hintSize.y) : 0.0f) + cardPad.y * 2.0f;
+
+            // Anchor unobtrusively near bottom-center when rendering live 3D geometry so the scene camera view
+            // stays unobstructed; center when displaying the fallback stage.
+            const float centerY = renderedWorld ? (pos.y + viewportSize.y - cardH - Spark::Ui::Px(14.0f))
+                                                : (pos.y + (viewportSize.y - cardH) * 0.5f);
+            const ImVec2 cardMin(pos.x + (viewportSize.x - cardW) * 0.5f,
+                                 std::max(pos.y + Spark::Ui::Px(8.0f), centerY));
+            const ImVec2 cardMax(cardMin.x + cardW, cardMin.y + cardH);
+
+            drawList->AddRectFilled(cardMin, cardMax, Spark::Ui::Col(Spark::Ui::Role::SurfaceOverlay, 0.88f),
+                                    Spark::Ui::Px(5.0f));
+            drawList->AddRect(cardMin, cardMax, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.90f),
+                              Spark::Ui::Px(5.0f));
+            drawList->AddText(ImVec2(cardMin.x + (cardW - labelSize.x) * 0.5f, cardMin.y + cardPad.y),
+                              Spark::Ui::Col(Spark::Ui::Role::TextPrimary), label);
+
+            if (subHint != nullptr)
+            {
+                const Spark::Ui::ScopedFont smallFont(Spark::Ui::FontRole::Small);
+                drawList->AddText(
+                    ImVec2(cardMin.x + (cardW - hintSize.x) * 0.5f, cardMin.y + cardPad.y + labelSize.y + lineGap),
+                    Spark::Ui::Col(Spark::Ui::Role::TextSecondary), subHint);
             }
         }
         else if (ShouldShowInputReleaseHint())
         {
             const char* hint = "Press ESC to release cursor";
-            ImVec2 hintSize = ImGui::CalcTextSize(hint);
-            ImVec2 hintPos(pos.x + (viewportSize.x - hintSize.x) * 0.5f, pos.y + ImGui::GetTextLineHeightWithSpacing());
-            drawList->AddText(hintPos, GameHudPreviewPalette.releaseHint, hint);
+            const ImVec2 hintSize = ImGui::CalcTextSize(hint);
+            const ImVec2 pad = Spark::Ui::Px2(8.0f, 4.0f);
+            const ImVec2 hintPos(pos.x + (viewportSize.x - hintSize.x) * 0.5f, pos.y + Spark::Ui::Px(12.0f));
+            drawList->AddRectFilled(ImVec2(hintPos.x - pad.x, hintPos.y - pad.y),
+                                    ImVec2(hintPos.x + hintSize.x + pad.x, hintPos.y + hintSize.y + pad.y),
+                                    Spark::Ui::Col(Spark::Ui::Role::SurfaceOverlay, 0.86f), Spark::Ui::Px(4.0f));
+            drawList->AddRect(ImVec2(hintPos.x - pad.x, hintPos.y - pad.y),
+                              ImVec2(hintPos.x + hintSize.x + pad.x, hintPos.y + hintSize.y + pad.y),
+                              Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.85f), Spark::Ui::Px(4.0f));
+            drawList->AddText(hintPos, Spark::Ui::Col(Spark::Ui::Role::TextPrimary), hint);
         }
 
         // FPS HUD overlay
         if (IsFPSHUDPreviewEnabled())
         {
-            RenderFPSHUD(cursorPos, available);
+            RenderFPSHUD(pos, viewportSize);
         }
 
-        // Advance cursor — use full available area so the panel occupies space properly
+        if (m_resolution && m_safeFrame)
+        {
+            const auto& device = kDevicePreviews[m_resolution];
+            const float dx = device.safeX * viewportSize.x, dy = device.safeY * viewportSize.y;
+            drawList->AddRect(ImVec2(pos.x + dx, pos.y + dy),
+                              ImVec2(pos.x + viewportSize.x - dx, pos.y + viewportSize.y - dy),
+                              Spark::Ui::Col(Spark::Ui::Role::AccentText), 0.f, 0, Spark::Ui::Px(1.5f));
+        }
+        drawList->PopClipRect();
+
+        // Advance past the available panel area.
         ImGui::SetCursorScreenPos(ImVec2(cursorPos.x, cursorPos.y + available.y));
         ImGui::Dummy(ImVec2(available.x, 0));
     }
@@ -1000,7 +1229,7 @@ namespace SparkEditor
         // guesses a fixed toolbar height that would be wrong at other fonts or UI scales.
         const ImVec2 winPos = areaMin;
         const ImVec2 winSize = areaSize;
-        float pad = 14.0f;
+        const float pad = Spark::Ui::Px(14.0f);
 
         float contentTop = winPos.y;
         float contentH = winSize.y;
@@ -1051,7 +1280,7 @@ namespace SparkEditor
         }
 
         // === Health & Armor Bars (bottom-left) ===
-        float barAreaW = 240.0f;
+        float barAreaW = Spark::Ui::Px(240.0f);
         float barBaseX = winPos.x + pad;
         float barBaseY = winPos.y + winSize.y - pad;
         RenderHealthArmorBars(barBaseX, barBaseY, barAreaW);
@@ -1062,24 +1291,25 @@ namespace SparkEditor
         RenderAmmoDisplay(ammoX, ammoY);
 
         // === Weapon Info (bottom-right, above ammo) ===
-        RenderWeaponInfo(ammoX, ammoY - 58.0f);
+        RenderWeaponInfo(ammoX, ammoY - Spark::Ui::Px(58.0f));
 
         // === Minimap (top-right) ===
         if (m_showMinimap)
         {
-            float mapSize = std::min(140.0f, winSize.x * 0.15f);
+            float mapSize = std::min(Spark::Ui::Px(140.0f), winSize.x * 0.15f);
             RenderMinimap(winPos.x + winSize.x - pad - mapSize, contentTop + pad, mapSize);
         }
 
         // === Kill Feed (top-right, below minimap) ===
         if (m_showKillFeed && !m_killFeed.empty())
         {
-            float feedY = contentTop + pad + (m_showMinimap ? 160.0f : 0.0f);
+            float feedY = contentTop + pad + (m_showMinimap ? Spark::Ui::Px(160.0f) : 0.0f);
             RenderKillFeed(winPos.x + winSize.x - pad, feedY);
         }
 
         // === Objective Bar (top-center) ===
-        RenderObjectiveBar(contentCX - 150.0f, contentTop + pad, 300.0f);
+        const float objHalfW = Spark::Ui::Px(150.0f);
+        RenderObjectiveBar(contentCX - objHalfW, contentTop + pad + Spark::Ui::Px(22.0f), objHalfW * 2.0f);
 
         // === Interaction Prompt (center-bottom) ===
         m_showInteraction = ((int)(m_totalTime * 0.5f) % 3 == 0);
@@ -1091,8 +1321,8 @@ namespace SparkEditor
         // === Scoreboard Overlay ===
         if (m_showScoreboard)
         {
-            float sbW = std::min(500.0f, winSize.x * 0.7f);
-            float sbH = std::min(300.0f, contentH * 0.6f);
+            float sbW = std::min(Spark::Ui::Px(500.0f), winSize.x * 0.7f);
+            float sbH = std::min(Spark::Ui::Px(300.0f), contentH * 0.6f);
             RenderScoreboard(contentCX, contentCY, sbW, sbH);
         }
 
@@ -1379,7 +1609,9 @@ namespace SparkEditor
         {
             float alpha = Clamp01(entry.timer / 5.0f);
             if (entry.timer < 1.0f)
+            {
                 alpha = entry.timer;
+            }
 
             char feedText[128];
             snprintf(feedText, sizeof(feedText), "%s %s%s %s", entry.killer.c_str(),
@@ -1554,40 +1786,21 @@ namespace SparkEditor
     {
         ImDrawList* dl = ImGui::GetWindowDrawList();
 
-        float pulse = 0.7f + 0.3f * sinf(m_vignettePulse);
-        float intensity = m_vignetteIntensity * pulse;
+        const float pulse = 0.7f + 0.3f * sinf(m_vignettePulse);
+        const float intensity = Clamp01(m_vignetteIntensity * pulse);
+        const ImU32 outerCol = FadeHud(GameHudPreviewPalette.vignette, intensity);
+        const ImU32 innerCol = FadeHud(GameHudPreviewPalette.vignette, 0.0f);
 
-        float edgeW = w * 0.15f;
+        const float edgeW = w * 0.15f;
+        const float edgeH = h * 0.10f;
 
-        // Left edge
-        for (int i = 0; i < (int)edgeW; i++)
-        {
-            float t = 1.0f - (float)i / edgeW;
-            dl->AddLine(ImVec2(x + i, y), ImVec2(x + i, y + h),
-                        FadeHud(GameHudPreviewPalette.vignette, intensity * t * t));
-        }
-        // Right edge
-        for (int i = 0; i < (int)edgeW; i++)
-        {
-            float t = 1.0f - (float)i / edgeW;
-            dl->AddLine(ImVec2(x + w - i, y), ImVec2(x + w - i, y + h),
-                        FadeHud(GameHudPreviewPalette.vignette, intensity * t * t));
-        }
-        // Top edge
-        float edgeH = h * 0.1f;
-        for (int i = 0; i < (int)edgeH; i++)
-        {
-            float t = 1.0f - (float)i / edgeH;
-            dl->AddLine(ImVec2(x, y + i), ImVec2(x + w, y + i),
-                        FadeHud(GameHudPreviewPalette.vignette, intensity * t * t));
-        }
-        // Bottom edge
-        for (int i = 0; i < (int)edgeH; i++)
-        {
-            float t = 1.0f - (float)i / edgeH;
-            dl->AddLine(ImVec2(x, y + h - i), ImVec2(x + w, y + h - i),
-                        FadeHud(GameHudPreviewPalette.vignette, intensity * t * t));
-        }
+        // Hardware-interpolated 4-edge gradient quads (replaces 600+ per-pixel line draws)
+        dl->AddRectFilledMultiColor(ImVec2(x, y), ImVec2(x + edgeW, y + h), outerCol, innerCol, innerCol, outerCol);
+        dl->AddRectFilledMultiColor(ImVec2(x + w - edgeW, y), ImVec2(x + w, y + h), innerCol, outerCol, outerCol,
+                                    innerCol);
+        dl->AddRectFilledMultiColor(ImVec2(x, y), ImVec2(x + w, y + edgeH), outerCol, outerCol, innerCol, innerCol);
+        dl->AddRectFilledMultiColor(ImVec2(x, y + h - edgeH), ImVec2(x + w, y + h), innerCol, innerCol, outerCol,
+                                    outerCol);
     }
 
     void GameViewPanel::RenderInteractionPrompt(float cx, float cy)

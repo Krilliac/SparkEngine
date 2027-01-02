@@ -1,0 +1,55 @@
+newmtl Glen_blue
+Kd 0.231373 0.325490 0.423529
+illum 2
+
+newmtl Glen_brass
+Kd 0.749020 0.454902 0.196078
+illum 2
+
+newmtl Glen_cairn
+Kd 0.329412 0.380392 0.407843
+illum 2
+
+newmtl Glen_chalk
+Kd 0.960784 0.843137 0.631373
+illum 2
+
+newmtl Glen_iceblue
+Kd 0.450980 0.827451 0.886275
+illum 2
+
+newmtl Glen_ink
+Kd 0.105882 0.094118 0.152941
+illum 2
+
+newmtl Glen_lavender
+Kd 0.435294 0.388235 0.505882
+illum 2
+
+newmtl Glen_lead
+Kd 0.254902 0.231373 0.286275
+illum 2
+
+newmtl Glen_magic
+Kd 0.627451 1.000000 0.862745
+illum 2
+
+newmtl Glen_midnight
+Kd 0.113725 0.152941 0.243137
+illum 2
+
+newmtl Glen_pansy
+Kd 0.647059 0.588235 0.870588
+illum 2
+
+newmtl Glen_ridge
+Kd 0.313726 0.400000 0.501961
+illum 2
+
+newmtl Glen_slate
+Kd 0.168627 0.270588 0.384314
+illum 2
+
+newmtl Glen_walnut
+Kd 0.235294 0.133333 0.188235
+illum 2

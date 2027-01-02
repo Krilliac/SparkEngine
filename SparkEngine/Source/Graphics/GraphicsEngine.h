@@ -244,6 +244,12 @@ class GraphicsEngine
     void EndFrame();
 
     /**
+     * @brief Monotonic counter incremented on every accepted BeginFrame(), allowing the windowed host
+     *        to detect whether a loaded game module drove its own frame presentation this tick.
+     */
+    uint64_t GetPresentedFrameSequence() const noexcept { return m_beginFrameSequence.load(std::memory_order_relaxed); }
+
+    /**
      * @brief Render the scene with advanced pipeline
      * @param viewMatrix View transformation matrix
      * @param projMatrix Projection transformation matrix
@@ -955,6 +961,16 @@ class GraphicsEngine
      */
     void UpdateFrameConstants(const XMMATRIX& view, const XMMATRIX& proj, const XMFLOAT3& cameraPos);
 
+#ifdef SPARK_PLATFORM_WINDOWS
+    // Compute the exact basic shader payloads without writing the game camera or its GPU buffers.
+    PerFrameConstants MakeBasicFrameConstants(const XMMATRIX& view, const XMMATRIX& proj,
+                                              const XMFLOAT3& cameraPos) const;
+    static PerObjectConstants MakeBasicObjectConstants(const XMMATRIX& world, const XMMATRIX& view,
+                                                       const XMMATRIX& proj, const XMFLOAT4& color,
+                                                       const XMFLOAT2& uvTiling, float emissive, float alpha,
+                                                       const XMFLOAT2& uvOffset);
+#endif
+
     /// @brief Get the view matrix from the most recent frame.
     const DirectX::XMMATRIX& GetFrameViewMatrix() const { return m_frameViewMatrix; }
 
@@ -1365,4 +1381,5 @@ class GraphicsEngine
 
     float m_nearPlane = 0.1f;
     float m_farPlane = 1000.0f;
+    std::atomic<uint64_t> m_beginFrameSequence{0};
 };

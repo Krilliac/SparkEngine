@@ -3,7 +3,7 @@
  * @brief TFDatabase implementation — atomic-JSON-file backing (see TFDatabase.h).
  *
  * Kept minimal-dependency (Core/TFTypes.h for FactionId + the header-only
- * Utils/JsonUtils.h) so it links standalone into SparkTests, which does not
+ * Spark/JsonUtils.h) so it links standalone into SparkTests, which does not
  * compile module .cpp by default (Tests/CMakeLists.txt adds this file
  * explicitly, mirroring GameMode.cpp).
  */
@@ -12,8 +12,8 @@
 #include "Persistence/TFSavePaths.h"
 #include "Game/TFProgressionTypes.h"
 
-#include "Utils/JsonUtils.h"
-#include "Utils/LogMacros.h"
+#include <Spark/JsonUtils.h>
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <chrono>
@@ -125,10 +125,9 @@ namespace Terrafront
         if (!lock.Lock(m_path, kLockTimeout, lockEc))
         {
             m_status = TFDatabaseStatus::Locked;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] db open refused for %s: persistence lock not acquired within %lld ms (%s)",
-                            SavePaths::Utf8ForLog(m_path).c_str(), static_cast<long long>(kLockTimeout.count()),
-                            lockEc.message().c_str());
+            Spark::ModuleLog::Error("[TF] db open refused for {}: persistence lock not acquired within {} ms ({})",
+                                    SavePaths::Utf8ForLog(m_path).c_str(), static_cast<long long>(kLockTimeout.count()),
+                                    lockEc.message().c_str());
             return false;
         }
 
@@ -136,8 +135,8 @@ namespace Terrafront
         const bool dbFileExists = fs::exists(m_path, existsEc);
         if (existsEc)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] db stat failed for %s: %s; retries latched off",
-                            SavePaths::Utf8ForLog(m_path).c_str(), existsEc.message().c_str());
+            Spark::ModuleLog::Error("[TF] db stat failed for {}: {}; retries latched off",
+                                    SavePaths::Utf8ForLog(m_path).c_str(), existsEc.message().c_str());
             FailClosed(LoadResult::Unreadable);
             return false;
         }
@@ -149,9 +148,9 @@ namespace Terrafront
             {
                 m_status = TFDatabaseStatus::Corrupt;
                 m_recoveryLatched = true;
-                SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                "[TF] db primary %s is missing while recovery backup %s exists; recovery required",
-                                SavePaths::Utf8ForLog(m_path).c_str(), SavePaths::Utf8ForLog(recoveryBackup).c_str());
+                Spark::ModuleLog::Error(
+                    "[TF] db primary {} is missing while recovery backup {} exists; recovery required",
+                    SavePaths::Utf8ForLog(m_path).c_str(), SavePaths::Utf8ForLog(recoveryBackup).c_str());
                 return false;
             }
             if (recoveryEc)
@@ -214,10 +213,9 @@ namespace Terrafront
             // Not corrupt: a newer build owns this file. Leave it byte-for-byte
             // intact and refuse to serve from it.
             m_status = TFDatabaseStatus::UnsupportedVersion;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] db %s was written by a newer schema (this build reads <= v%u); "
-                            "refusing to serve it so a rollback cannot rewrite it",
-                            SavePaths::Utf8ForLog(m_path).c_str(), kSchemaVersion);
+            Spark::ModuleLog::Error("[TF] db {} was written by a newer schema (this build reads <= v{}); "
+                                    "refusing to serve it so a rollback cannot rewrite it",
+                                    SavePaths::Utf8ForLog(m_path).c_str(), kSchemaVersion);
         }
         else if (load == LoadResult::Corrupt)
         {
@@ -226,16 +224,15 @@ namespace Terrafront
             backupPath += ".corrupt-" + std::to_string(NowMs()) + ".bak";
             std::error_code backupEc;
             fs::copy_file(m_path, backupPath, fs::copy_options::none, backupEc);
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] corrupt db %s retained; recovery backup %s created=%d; retries latched off",
-                            SavePaths::Utf8ForLog(m_path).c_str(), SavePaths::Utf8ForLog(backupPath).c_str(),
-                            backupEc ? 0 : 1);
+            Spark::ModuleLog::Error("[TF] corrupt db {} retained; recovery backup {} created={}; retries latched off",
+                                    SavePaths::Utf8ForLog(m_path).c_str(), SavePaths::Utf8ForLog(backupPath).c_str(),
+                                    backupEc ? 0 : 1);
         }
         else
         {
             m_status = TFDatabaseStatus::Unreadable;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] unreadable db %s left in place; retries latched off",
-                            SavePaths::Utf8ForLog(m_path).c_str());
+            Spark::ModuleLog::Error("[TF] unreadable db {} left in place; retries latched off",
+                                    SavePaths::Utf8ForLog(m_path).c_str());
         }
     }
 
@@ -259,8 +256,8 @@ namespace Terrafront
                 fresh = Snapshot{};
                 return true;
             }
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] committed db %s disappeared; refusing to recreate it",
-                            SavePaths::Utf8ForLog(m_path).c_str());
+            Spark::ModuleLog::Error("[TF] committed db {} disappeared; refusing to recreate it",
+                                    SavePaths::Utf8ForLog(m_path).c_str());
             FailClosed(LoadResult::Unreadable);
             return false;
         }
@@ -275,10 +272,10 @@ namespace Terrafront
         {
             // The shared file was replaced by an older copy (e.g. a restore
             // under a running authority). Writing on top would fork history.
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] db %s revision went backwards (%llu < %llu); refusing to serve it",
-                            SavePaths::Utf8ForLog(m_path).c_str(), static_cast<unsigned long long>(fresh.revision),
-                            static_cast<unsigned long long>(m_snapshot.revision));
+            Spark::ModuleLog::Error("[TF] db {} revision went backwards ({} < {}); refusing to serve it",
+                                    SavePaths::Utf8ForLog(m_path).c_str(),
+                                    static_cast<unsigned long long>(fresh.revision),
+                                    static_cast<unsigned long long>(m_snapshot.revision));
             FailClosed(LoadResult::Unreadable);
             return false;
         }
@@ -294,8 +291,8 @@ namespace Terrafront
         if (!lock.Lock(m_path, kLockTimeout, lockEc))
         {
             m_status = TFDatabaseStatus::Locked;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] db read of %s refused: lock not acquired (%s)",
-                            SavePaths::Utf8ForLog(m_path).c_str(), lockEc.message().c_str());
+            Spark::ModuleLog::Error("[TF] db read of {} refused: lock not acquired ({})",
+                                    SavePaths::Utf8ForLog(m_path).c_str(), lockEc.message().c_str());
             return false;
         }
         Snapshot fresh;
@@ -314,8 +311,8 @@ namespace Terrafront
         if (!lock.Lock(m_path, kLockTimeout, lockEc))
         {
             m_status = TFDatabaseStatus::Locked;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] %s on %s refused: lock not acquired (%s)", operation,
-                            SavePaths::Utf8ForLog(m_path).c_str(), lockEc.message().c_str());
+            Spark::ModuleLog::Error("[TF] {} on {} refused: lock not acquired ({})", operation,
+                                    SavePaths::Utf8ForLog(m_path).c_str(), lockEc.message().c_str());
             return false;
         }
 
@@ -325,7 +322,7 @@ namespace Terrafront
         if (fresh.revision + 1 >= kExhaustedJsonId)
         {
             m_status = TFDatabaseStatus::WriteFailed;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] %s refused: db revision range is exhausted", operation);
+            Spark::ModuleLog::Error("[TF] {} refused: db revision range is exhausted", operation);
             m_snapshot = std::move(fresh);
             return false;
         }
@@ -342,8 +339,8 @@ namespace Terrafront
         {
             m_snapshot = std::move(fresh);
             m_status = TFDatabaseStatus::WriteFailed;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] %s failed to persist to %s; nothing was committed",
-                            operation, SavePaths::Utf8ForLog(m_path).c_str());
+            Spark::ModuleLog::Error("[TF] {} failed to persist to {}; nothing was committed", operation,
+                                    SavePaths::Utf8ForLog(m_path).c_str());
             return false;
         }
         m_snapshot = std::move(next);
@@ -364,8 +361,8 @@ namespace Terrafront
         std::string lexicalError;
         if (!JsonStrict::ValidateLexemes(text, {}, lexicalError))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] db %s rejected by lexical validation: %s",
-                            SavePaths::Utf8ForLog(m_path).c_str(), lexicalError.c_str());
+            Spark::ModuleLog::Error("[TF] db {} rejected by lexical validation: {}",
+                                    SavePaths::Utf8ForLog(m_path).c_str(), lexicalError.c_str());
             return LoadResult::Corrupt;
         }
 
@@ -377,8 +374,8 @@ namespace Terrafront
         std::string parseError;
         if (!Spark::Json::ParseStrict(text, &root, &parseError))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] db %s rejected by strict JSON parse: %s",
-                            SavePaths::Utf8ForLog(m_path).c_str(), parseError.c_str());
+            Spark::ModuleLog::Error("[TF] db {} rejected by strict JSON parse: {}",
+                                    SavePaths::Utf8ForLog(m_path).c_str(), parseError.c_str());
             return LoadResult::Corrupt;
         }
         if (!root.IsObject())
@@ -812,9 +809,8 @@ namespace Terrafront
                     return false; // username taken
                 if (fresh.nextAccountId >= kExhaustedJsonId)
                 {
-                    SPARK_LOG_ERROR(
-                        Spark::LogCategory::Game,
-                        "[TF] CreateAccount refused for '%s': the exactly representable JSON id range is exhausted",
+                    Spark::ModuleLog::Error(
+                        "[TF] CreateAccount refused for '{}': the exactly representable JSON id range is exhausted",
                         username.c_str());
                     return false;
                 }
@@ -898,9 +894,8 @@ namespace Terrafront
                     return false; // name taken
                 if (fresh.nextCharId >= kExhaustedJsonId)
                 {
-                    SPARK_LOG_ERROR(
-                        Spark::LogCategory::Game,
-                        "[TF] CreateCharacter refused for '%s': the exactly representable JSON id range is exhausted",
+                    Spark::ModuleLog::Error(
+                        "[TF] CreateCharacter refused for '{}': the exactly representable JSON id range is exhausted",
                         name.c_str());
                     return false;
                 }
@@ -992,9 +987,8 @@ namespace Terrafront
         if (!heldBy.empty())
         {
             m_status = TFDatabaseStatus::ResidentElsewhere;
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] delete of character %llu refused: it is in world on live continent '%s'",
-                           static_cast<unsigned long long>(charId), heldBy.c_str());
+            Spark::ModuleLog::Warn("[TF] delete of character {} refused: it is in world on live continent '{}'",
+                                   static_cast<unsigned long long>(charId), heldBy.c_str());
             return false;
         }
         if (committed)
@@ -1123,11 +1117,10 @@ namespace Terrafront
         {
             m_status = TFDatabaseStatus::Conflict;
             m_conflictCharId = conflictCharId;
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] character commit of %zu row(s) to %s rejected: character %llu was changed by another "
-                           "authority; re-acquire it and retry",
-                           updates.size(), SavePaths::Utf8ForLog(m_path).c_str(),
-                           static_cast<unsigned long long>(conflictCharId));
+            Spark::ModuleLog::Warn(
+                "[TF] character commit of {} row(s) to {} rejected: character {} was changed by another "
+                "authority; re-acquire it and retry",
+                updates.size(), SavePaths::Utf8ForLog(m_path).c_str(), static_cast<unsigned long long>(conflictCharId));
             return false;
         }
         if (!committed)

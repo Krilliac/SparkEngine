@@ -11,6 +11,7 @@
 #include "Utils/Validate.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -109,7 +110,9 @@ namespace SparkEditor
         bool SendFramed(CollaborativeSocketHandle sock, const std::vector<uint8_t>& data)
         {
             if (!IsValidSocket(sock) || data.empty())
+            {
                 return false;
+            }
 
             uint32_t len = static_cast<uint32_t>(data.size());
             uint8_t header[4];
@@ -126,7 +129,9 @@ namespace SparkEditor
                 {
                     auto n = ::send(ToNativeSocket(s), ptr + sent, static_cast<int>(totalLen - sent), SendFlags());
                     if (n <= 0)
+                    {
                         return false;
+                    }
                     sent += static_cast<size_t>(n);
                 }
                 return true;
@@ -161,9 +166,13 @@ namespace SparkEditor
                 while (true)
                 {
                     if (shuttingDown.load(std::memory_order_acquire))
+                    {
                         return 0;
+                    }
                     if (SteadyClock::now() > deadline)
+                    {
                         return 0;
+                    }
                     auto n = ::recv(ToNativeSocket(sock), ptr, static_cast<int>(wanted), 0);
                     if (n > 0)
                     {
@@ -177,13 +186,17 @@ namespace SparkEditor
                         return static_cast<size_t>(n);
                     }
                     if (n == 0)
+                    {
                         return 0; // Clean disconnect
+                    }
 #ifdef _WIN32
                     if (WSAGetLastError() == WSAETIMEDOUT)
                         continue; // Timeout — retry after checking shuttingDown/deadline
 #else
                     if (errno == EAGAIN || errno == EWOULDBLOCK)
+                    {
                         continue; // Timeout — retry after checking shuttingDown/deadline
+                    }
 #endif
                     return 0; // Real error
                 }
@@ -196,14 +209,18 @@ namespace SparkEditor
                 const size_t n =
                     recvSome(reinterpret_cast<char*>(header) + headerReceived, sizeof(header) - headerReceived);
                 if (n == 0)
+                {
                     return {};
+                }
                 headerReceived += n;
             }
 
             uint32_t len = (static_cast<uint32_t>(header[0]) << 24) | (static_cast<uint32_t>(header[1]) << 16) |
                            (static_cast<uint32_t>(header[2]) << 8) | static_cast<uint32_t>(header[3]);
             if (len == 0 || len > maxFrameBytes)
+            {
                 return {};
+            }
 
             constexpr size_t kReceiveChunkBytes = size_t{64} * 1024;
             std::vector<uint8_t> data;
@@ -217,7 +234,9 @@ namespace SparkEditor
                 {
                     const size_t n = recvSome(reinterpret_cast<char*>(data.data() + received + filled), chunk - filled);
                     if (n == 0)
+                    {
                         return {};
+                    }
                     filled += n;
                 }
             }
@@ -281,10 +300,14 @@ namespace SparkEditor
         {
             if (!endpointPolicy.IsValid() || addr == nullptr || addrLen < static_cast<socklen_t>(sizeof(sockaddr_in)) ||
                 addr->sa_family != AF_INET)
+            {
                 return false;
+            }
             const auto* ipv4Address = reinterpret_cast<const sockaddr_in*>(addr);
             if (!endpointPolicy.AllowsPeerAddress(ntohl(ipv4Address->sin_addr.s_addr)))
+            {
                 return false;
+            }
 
             const NativeSocket nativeSocket = ToNativeSocket(sock);
 #ifdef _WIN32
@@ -329,7 +352,9 @@ namespace SparkEditor
 #else
             int flags = fcntl(nativeSocket, F_GETFL, 0);
             if (flags < 0 || fcntl(nativeSocket, F_SETFL, flags | O_NONBLOCK) != 0)
+            {
                 return false;
+            }
 
             int result = ::connect(nativeSocket, addr, addrLen);
             if (result == 0)
@@ -352,7 +377,9 @@ namespace SparkEditor
             fcntl(nativeSocket, F_SETFL, flags);
 
             if (ready <= 0)
+            {
                 return false;
+            }
 
             int err = 0;
             socklen_t errLen = sizeof(err);
@@ -422,7 +449,14 @@ namespace SparkEditor
 
     CollaborativeEditSession::~CollaborativeEditSession()
     {
-        Disconnect();
+        try
+        {
+            Shutdown();
+        }
+        catch (...)
+        {
+            std::fputs("Collaboration session teardown failed during destruction.\n", stderr);
+        }
     }
 
     // ============================================================================
@@ -448,6 +482,8 @@ namespace SparkEditor
             SPARK_LOG_WARN(Spark::LogCategory::Editor, "Already connected.");
             return false;
         }
+        // Reap any residual thread/socket/lock state left behind if a prior remote host dropped.
+        Disconnect();
 
         if (!endpointPolicy.IsValid())
         {
@@ -580,6 +616,8 @@ namespace SparkEditor
             SPARK_LOG_WARN(Spark::LogCategory::Editor, "Already connected.");
             return false;
         }
+        // Reap any residual thread/socket/lock state left behind if a prior remote host dropped.
+        Disconnect();
 
         uint32_t remoteAddress = 0;
         if (!endpointPolicy.IsValid() || !Spark::Net::ParseIPv4Address(address, remoteAddress) ||
@@ -680,12 +718,17 @@ namespace SparkEditor
 
     void CollaborativeEditSession::Disconnect()
     {
-        SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
-        if (!m_connected.load(std::memory_order_acquire))
-            return;
-
+        // A failed trace sink must not prevent the worker threads from joining.
+        try
+        {
+            SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
+        }
+        catch (...)
+        {
+            std::fputs("Collaboration session shutdown trace failed.\n", stderr);
+        }
         m_shuttingDown.store(true, std::memory_order_release);
-        m_connected.store(false, std::memory_order_release);
+        const bool wasConnected = m_connected.exchange(false, std::memory_order_acq_rel);
 
         if (m_standaloneClient)
         {
@@ -693,38 +736,100 @@ namespace SparkEditor
             return;
         }
 
-        // Release all locks held by the local editor
-        {
-            std::lock_guard<std::mutex> lock(m_lockMutex);
-            std::erase_if(m_nodeLocks, [this](const auto& pair) { return pair.second.ownerPeer == m_localPeerID; });
-        }
-
         // Shutdown sockets first to unblock any recv()/accept() calls in network threads,
-        // then join threads, then close the fds. This avoids close()/recv() races.
+        // then join threads, then close the fds. Always join even when wasConnected is
+        // false (e.g. NetworkThreadClient already observed an unexpected host close).
         ShutdownAllSockets();
 
         if (m_networkThread.joinable())
+        {
             m_networkThread.join();
+        }
 
         {
             std::lock_guard<std::mutex> lock(m_clientThreadsMutex);
             for (auto& conn : m_clientThreads)
             {
                 if (conn.thread.joinable())
+                {
                     conn.thread.join();
+                }
             }
             m_clientThreads.clear();
         }
 
         CloseAllSockets();
-        m_joinCode.clear();
+
+        // Drain pending message queues so stale frames from a closed session
+        // are never replayed if this instance reconnects.
+        {
+            std::lock_guard<std::mutex> lock(m_messageMutex);
+            m_incomingMessages = {};
+            m_outgoingMessages = {};
+        }
+
+        // Release ALL node locks (both local and remote peer locks) so no
+        // dangling entity locks survive session disconnect or teardown.
+        std::vector<std::string> clearedLocks;
+        {
+            std::lock_guard<std::mutex> lock(m_lockMutex);
+            clearedLocks.reserve(m_nodeLocks.size());
+            for (const auto& [nodeId, nodeLock] : m_nodeLocks)
+            {
+                (void)nodeLock;
+                clearedLocks.push_back(nodeId);
+            }
+            m_nodeLocks.clear();
+        }
 
         {
             std::lock_guard<std::mutex> lock(m_peerMutex);
             m_peers.clear();
         }
 
-        SPARK_LOG_INFO(Spark::LogCategory::Editor, "Disconnected from session.");
+        m_joinCode.clear();
+        m_hostAddress.clear();
+        m_localUserName.clear();
+        m_port = 0;
+        m_isHost = false;
+        m_localPeerID = INVALID_PEER;
+        m_sessionTime = 0.0f;
+        m_presenceBroadcastTimer = 0.0f;
+        m_editsBroadcast = 0;
+        m_editsReceived = 0;
+
+        if (!m_inDisconnect)
+        {
+            m_inDisconnect = true;
+            const auto lockChangedSnapshot = m_onLockChanged;
+            if (lockChangedSnapshot)
+            {
+                for (const std::string& nodeId : clearedLocks)
+                {
+                    lockChangedSnapshot(nodeId, INVALID_PEER);
+                }
+            }
+            m_inDisconnect = false;
+        }
+
+        if (wasConnected)
+        {
+            SPARK_LOG_INFO(Spark::LogCategory::Editor, "Disconnected from session.");
+        }
+    }
+
+    void CollaborativeEditSession::ClearCallbacks()
+    {
+        m_onPeerConnected = nullptr;
+        m_onPeerDisconnected = nullptr;
+        m_onEditReceived = nullptr;
+        m_onLockChanged = nullptr;
+    }
+
+    void CollaborativeEditSession::Shutdown()
+    {
+        Disconnect();
+        ClearCallbacks();
     }
 
     void CollaborativeEditSession::ShutdownAllSockets()
@@ -739,15 +844,21 @@ namespace SparkEditor
 #endif
 
         if (IsValidSocket(m_listenSocket))
+        {
             shutdownSock(m_listenSocket);
+        }
 
         if (IsValidSocket(m_clientSocket))
+        {
             shutdownSock(m_clientSocket);
+        }
 
         for (auto& [peerId, sock] : m_peerSockets)
         {
             if (IsValidSocket(sock))
+            {
                 shutdownSock(sock);
+            }
         }
     }
 
@@ -770,7 +881,9 @@ namespace SparkEditor
         for (auto& [peerId, sock] : m_peerSockets)
         {
             if (IsValidSocket(sock))
+            {
                 CloseSocket(sock);
+            }
         }
         m_peerSockets.clear();
     }
@@ -811,14 +924,18 @@ namespace SparkEditor
 #endif
 
             if (ready <= 0)
+            {
                 continue;
+            }
 
             sockaddr_in clientAddr{};
             socklen_t addrLen = sizeof(clientAddr);
             CollaborativeSocketHandle clientSock =
                 ToStoredSocket(::accept(ToNativeSocket(listenFd), reinterpret_cast<sockaddr*>(&clientAddr), &addrLen));
             if (!IsValidSocket(clientSock))
+            {
                 continue;
+            }
             if (clientAddr.sin_family != AF_INET ||
                 !m_endpointPolicy.AllowsPeerAddress(ntohl(clientAddr.sin_addr.s_addr)))
             {
@@ -964,9 +1081,32 @@ namespace SparkEditor
             {
                 // Register and acknowledge under the socket lock so no relay can reach
                 // the peer ahead of its AuthAccepted frame.
-                std::lock_guard<std::mutex> lock(m_socketMutex);
+                std::scoped_lock lock(m_socketMutex, m_peerMutex, m_lockMutex);
                 SendFramed(clientSocket, SerializeMessage(accepted));
+                m_peers[peerId] = connect.peerInfo;
                 m_peerSockets[peerId] = clientSocket;
+
+                // The newcomer receives the current membership and locks before live relays.
+                for (const auto& [existingId, peer] : m_peers)
+                {
+                    if (existingId == peerId || !peer.isActive)
+                    {
+                        continue;
+                    }
+                    InternalMessage snapshot;
+                    snapshot.type = InternalMessageType::PeerConnect;
+                    snapshot.sourcePeer = existingId;
+                    snapshot.peerInfo = peer;
+                    SendFramed(clientSocket, SerializeMessage(snapshot));
+                }
+                for (const auto& [nodeId, nodeLock] : m_nodeLocks)
+                {
+                    InternalMessage snapshot;
+                    snapshot.type = InternalMessageType::LockGranted;
+                    snapshot.sourcePeer = nodeLock.ownerPeer;
+                    snapshot.nodeId = nodeId;
+                    SendFramed(clientSocket, SerializeMessage(snapshot));
+                }
 
                 const auto announce = SerializeMessage(connect);
                 for (auto& [otherPeerId, otherSock] : m_peerSockets)
@@ -984,11 +1124,15 @@ namespace SparkEditor
         {
             auto data = RecvFramed(clientSocket, m_shuttingDown, kCollabMaxFrameBytes);
             if (data.empty())
+            {
                 break;
+            }
 
             InternalMessage msg;
             if (!DeserializeMessage(data.data(), data.size(), msg))
+            {
                 continue;
+            }
 
             // Session membership and lock arbitration are host-originated: a peer may
             // not re-announce itself, disconnect someone else, or forge a grant/denial.
@@ -1018,7 +1162,8 @@ namespace SparkEditor
             // Lock arbitration is authoritative through the host: a LockRequest is
             // answered with LockGranted/LockDenied by ProcessIncomingMessages, so it
             // is never blind-relayed here.
-            if (msg.type != InternalMessageType::LockRequest)
+            if (msg.type != InternalMessageType::LockRequest && msg.type != InternalMessageType::EditBroadcast &&
+                msg.type != InternalMessageType::LockRelease)
             {
                 std::lock_guard<std::mutex> lock(m_socketMutex);
                 auto relayData = SerializeMessage(msg);
@@ -1079,15 +1224,21 @@ namespace SparkEditor
                 clientFd = m_clientSocket;
             }
             if (!IsValidSocket(clientFd))
+            {
                 break;
+            }
 
             auto data = RecvFramed(clientFd, m_shuttingDown, kCollabMaxFrameBytes);
             if (data.empty())
+            {
                 break;
+            }
 
             InternalMessage msg;
             if (!DeserializeMessage(data.data(), data.size(), msg))
+            {
                 continue;
+            }
 
             // Push to incoming queue for main thread processing (bounded)
             EnqueueMessage(m_incomingMessages, std::move(msg), "incoming");
@@ -1118,14 +1269,19 @@ namespace SparkEditor
             for (auto& [peerId, sock] : m_peerSockets)
             {
                 if (IsValidSocket(sock))
+                {
                     SendFramed(sock, data);
+                }
             }
         }
         else
         {
-            // Send to host
+            // Serialize sends with socket shutdown and other writers.
+            std::lock_guard<std::mutex> lock(m_socketMutex);
             if (IsValidSocket(m_clientSocket))
+            {
                 SendFramed(m_clientSocket, data);
+            }
         }
     }
 
@@ -1148,7 +1304,26 @@ namespace SparkEditor
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         if (!m_connected.load(std::memory_order_acquire))
+        {
+            // If NetworkThreadClient flipped m_connected to false after an unexpected
+            // host close, reap the thread, sockets, peers, and locks now.
+            bool needsCleanup = m_networkThread.joinable();
+            if (!needsCleanup)
+            {
+                std::lock_guard<std::mutex> lock(m_lockMutex);
+                needsCleanup = !m_nodeLocks.empty();
+            }
+            if (!needsCleanup)
+            {
+                std::lock_guard<std::mutex> lock(m_peerMutex);
+                needsCleanup = !m_peers.empty();
+            }
+            if (needsCleanup)
+            {
+                Disconnect();
+            }
             return;
+        }
 
         m_sessionTime += deltaTime;
 
@@ -1263,32 +1438,32 @@ namespace SparkEditor
 
     bool CollaborativeEditSession::RequestLock(const std::string& nodeId)
     {
-        if (m_standaloneClient)
-            return RequestStandaloneLock(nodeId);
-
-        std::lock_guard<std::mutex> lock(m_lockMutex);
-
-        auto it = m_nodeLocks.find(nodeId);
-        if (it != m_nodeLocks.end())
+        if (nodeId.empty() || !m_connected.load(std::memory_order_acquire))
         {
-            // Already locked (possibly by an authoritative grant relayed from the host):
-            // succeed only if we already own it, otherwise the request is denied.
-            return it->second.ownerPeer == m_localPeerID;
+            return false;
+        }
+        if (m_standaloneClient)
+        {
+            return RequestStandaloneLock(nodeId);
         }
 
-        // Optimistically take the lock locally so the synchronous caller can proceed.
-        // The host is the single authority: a client asks it to arbitrate (LockRequest)
-        // and reconciles on the host's LockGranted/LockDenied reply; the host itself is
-        // the authority, so it announces the grant to every peer directly (LockGranted).
-        NodeLock newLock;
-        newLock.nodeId = nodeId;
-        newLock.ownerPeer = m_localPeerID;
-        newLock.ownerName = m_localUserName;
-        newLock.lockTime = std::chrono::steady_clock::now();
-        m_nodeLocks[nodeId] = newLock;
-
-        if (m_onLockChanged)
-            m_onLockChanged(nodeId, m_localPeerID);
+        {
+            std::lock_guard<std::mutex> lock(m_lockMutex);
+            const auto it = m_nodeLocks.find(nodeId);
+            if (it != m_nodeLocks.end())
+            {
+                return it->second.ownerPeer == m_localPeerID;
+            }
+            if (m_isHost)
+            {
+                NodeLock newLock;
+                newLock.nodeId = nodeId;
+                newLock.ownerPeer = m_localPeerID;
+                newLock.ownerName = m_localUserName;
+                newLock.lockTime = std::chrono::steady_clock::now();
+                m_nodeLocks[nodeId] = std::move(newLock);
+            }
+        }
 
         InternalMessage msg;
         msg.type = m_isHost ? InternalMessageType::LockGranted : InternalMessageType::LockRequest;
@@ -1297,7 +1472,12 @@ namespace SparkEditor
         msg.timestamp = static_cast<uint64_t>(m_sessionTime * 1000.0f);
         EnqueueMessage(m_outgoingMessages, std::move(msg), "outgoing");
 
-        return true;
+        // Clients can edit only after the host's LockGranted has arrived.
+        if (m_isHost && m_onLockChanged)
+        {
+            m_onLockChanged(nodeId, m_localPeerID);
+        }
+        return m_isHost;
     }
 
     void CollaborativeEditSession::ReleaseLock(const std::string& nodeId)
@@ -1308,23 +1488,25 @@ namespace SparkEditor
             return;
         }
 
-        std::lock_guard<std::mutex> lock(m_lockMutex);
-
-        auto it = m_nodeLocks.find(nodeId);
-        if (it != m_nodeLocks.end() && it->second.ownerPeer == m_localPeerID)
         {
+            std::lock_guard<std::mutex> lock(m_lockMutex);
+            const auto it = m_nodeLocks.find(nodeId);
+            if (it == m_nodeLocks.end() || it->second.ownerPeer != m_localPeerID)
+            {
+                return;
+            }
             m_nodeLocks.erase(it);
+        }
 
-            if (m_onLockChanged)
-                m_onLockChanged(nodeId, INVALID_PEER);
-
-            // Broadcast lock release to peers
-            InternalMessage msg;
-            msg.type = InternalMessageType::LockRelease;
-            msg.sourcePeer = m_localPeerID;
-            msg.nodeId = nodeId;
-            msg.timestamp = static_cast<uint64_t>(m_sessionTime * 1000.0f);
-            EnqueueMessage(m_outgoingMessages, std::move(msg), "outgoing");
+        InternalMessage msg;
+        msg.type = InternalMessageType::LockRelease;
+        msg.sourcePeer = m_localPeerID;
+        msg.nodeId = nodeId;
+        msg.timestamp = static_cast<uint64_t>(m_sessionTime * 1000.0f);
+        EnqueueMessage(m_outgoingMessages, std::move(msg), "outgoing");
+        if (m_onLockChanged)
+        {
+            m_onLockChanged(nodeId, INVALID_PEER);
         }
     }
 
@@ -1337,7 +1519,7 @@ namespace SparkEditor
 
     bool CollaborativeEditSession::IsLockedByLocal(const std::string& nodeId) const
     {
-        return GetLockOwner(nodeId) == m_localPeerID;
+        return m_localPeerID != INVALID_PEER && GetLockOwner(nodeId) == m_localPeerID;
     }
 
     std::vector<NodeLock> CollaborativeEditSession::GetAllLocks() const
@@ -1389,6 +1571,12 @@ namespace SparkEditor
             return;
         }
 
+        const auto owner = GetLockOwner(outgoing.nodeId);
+        if (owner != INVALID_PEER && owner != m_localPeerID)
+        {
+            return;
+        }
+        outgoing.sourceEditor = m_localPeerID;
         m_editsBroadcast++;
 
         InternalMessage msg;
@@ -1402,7 +1590,9 @@ namespace SparkEditor
 
         // Call local callback immediately
         if (m_onEditReceived)
+        {
             m_onEditReceived(outgoing);
+        }
     }
 
     // ============================================================================
@@ -1482,9 +1672,36 @@ namespace SparkEditor
 
             case InternalMessageType::EditBroadcast:
             {
+                if (m_isHost)
+                {
+                    if (msg.editMessage.nodeId.empty() || msg.editMessage.nodeId != msg.nodeId)
+                    {
+                        break;
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(m_lockMutex);
+                        const auto it = m_nodeLocks.find(msg.editMessage.nodeId);
+                        if (it != m_nodeLocks.end() && it->second.ownerPeer != msg.sourcePeer)
+                        {
+                            break;
+                        }
+                    }
+                    // Relay only after main-thread lock arbitration has accepted the edit.
+                    const auto data = SerializeMessage(msg);
+                    std::lock_guard<std::mutex> socketLock(m_socketMutex);
+                    for (const auto& [peerId, socket] : m_peerSockets)
+                    {
+                        if (peerId != msg.sourcePeer && IsValidSocket(socket))
+                        {
+                            SendFramed(socket, data);
+                        }
+                    }
+                }
                 m_editsReceived++;
                 if (m_onEditReceived)
+                {
                     m_onEditReceived(msg.editMessage);
+                }
                 break;
             }
 
@@ -1493,8 +1710,10 @@ namespace SparkEditor
                 // Only the host arbitrates locks. A client never receives a raw
                 // LockRequest (the host replies with LockGranted/LockDenied instead),
                 // but guard defensively.
-                if (!m_isHost)
+                if (!m_isHost || msg.nodeId.empty())
+                {
                     break;
+                }
 
                 bool granted = false;
                 {
@@ -1517,7 +1736,9 @@ namespace SparkEditor
                 }
 
                 if (granted && m_onLockChanged)
+                {
                     m_onLockChanged(msg.nodeId, msg.sourcePeer);
+                }
 
                 // Reply authoritatively: a grant is announced to every peer so all
                 // views converge on the new owner; a denial goes only to the requester.
@@ -1528,9 +1749,13 @@ namespace SparkEditor
                 reply.timestamp = static_cast<uint64_t>(m_sessionTime * 1000.0f);
 
                 if (granted)
+                {
                     SendToAllPeers(reply);
+                }
                 else
+                {
                     SendToPeer(msg.sourcePeer, reply);
+                }
                 break;
             }
 
@@ -1538,8 +1763,10 @@ namespace SparkEditor
             {
                 // Authoritative grant from the host: converge on the announced owner.
                 // Only clients apply this; the host is already the source of truth.
-                if (m_isHost)
+                if (m_isHost || msg.nodeId.empty())
+                {
                     break;
+                }
 
                 {
                     std::lock_guard<std::mutex> lock(m_lockMutex);
@@ -1550,16 +1777,19 @@ namespace SparkEditor
                 }
 
                 if (m_onLockChanged)
+                {
                     m_onLockChanged(msg.nodeId, msg.sourcePeer);
+                }
                 break;
             }
 
             case InternalMessageType::LockDenied:
             {
-                // Authoritative denial from the host: if we optimistically self-granted
-                // this node, roll it back so our view matches the host's.
-                if (m_isHost)
+                // A denial can revoke a previous local grant after host arbitration.
+                if (m_isHost || msg.nodeId.empty())
+                {
                     break;
+                }
 
                 bool revoked = false;
                 {
@@ -1574,19 +1804,38 @@ namespace SparkEditor
                 }
 
                 if (revoked && m_onLockChanged)
+                {
                     m_onLockChanged(msg.nodeId, INVALID_PEER);
+                }
                 break;
             }
 
             case InternalMessageType::LockRelease:
             {
-                std::lock_guard<std::mutex> lock(m_lockMutex);
-                auto it = m_nodeLocks.find(msg.nodeId);
-                if (it != m_nodeLocks.end() && it->second.ownerPeer == msg.sourcePeer)
+                if (msg.nodeId.empty())
                 {
-                    m_nodeLocks.erase(it);
+                    break;
+                }
+                bool released = false;
+                {
+                    std::lock_guard<std::mutex> lock(m_lockMutex);
+                    const auto it = m_nodeLocks.find(msg.nodeId);
+                    if (it != m_nodeLocks.end() && it->second.ownerPeer == msg.sourcePeer)
+                    {
+                        m_nodeLocks.erase(it);
+                        released = true;
+                    }
+                }
+                if (released)
+                {
+                    if (m_isHost)
+                    {
+                        SendToAllPeers(msg);
+                    }
                     if (m_onLockChanged)
+                    {
                         m_onLockChanged(msg.nodeId, INVALID_PEER);
+                    }
                 }
                 break;
             }
@@ -1603,7 +1852,9 @@ namespace SparkEditor
                                msg.peerInfo.userName.c_str(), msg.sourcePeer);
 
                 if (m_onPeerConnected)
+                {
                     m_onPeerConnected(msg.peerInfo);
+                }
                 break;
             }
 
@@ -1614,28 +1865,37 @@ namespace SparkEditor
                     m_peers.erase(msg.sourcePeer);
                 }
 
-                // Release all locks held by the disconnected peer
+                // Snapshot callbacks can query lock ownership. Invoke them outside the mutex.
+                std::vector<std::string> released;
                 {
                     std::lock_guard<std::mutex> lock(m_lockMutex);
-                    auto it = m_nodeLocks.begin();
-                    while (it != m_nodeLocks.end())
+                    std::erase_if(m_nodeLocks,
+                                  [&](const auto& entry)
+                                  {
+                                      if (entry.second.ownerPeer != msg.sourcePeer)
+                                      {
+                                          return false;
+                                      }
+                                      released.push_back(entry.first);
+                                      return true;
+                                  });
+                }
+                if (m_isHost)
+                {
+                    SendToAllPeers(msg);
+                }
+                if (m_onLockChanged)
+                {
+                    for (const auto& node : released)
                     {
-                        if (it->second.ownerPeer == msg.sourcePeer)
-                        {
-                            std::string nodeId = it->first;
-                            it = m_nodeLocks.erase(it);
-                            if (m_onLockChanged)
-                                m_onLockChanged(nodeId, INVALID_PEER);
-                        }
-                        else
-                        {
-                            ++it;
-                        }
+                        m_onLockChanged(node, INVALID_PEER);
                     }
                 }
 
                 if (m_onPeerDisconnected)
+                {
                     m_onPeerDisconnected(msg.sourcePeer);
+                }
                 break;
             }
 
@@ -1654,7 +1914,9 @@ namespace SparkEditor
             std::lock_guard<std::mutex> lock(m_peerMutex);
             auto it = m_peers.find(m_localPeerID);
             if (it == m_peers.end())
+            {
                 return;
+            }
 
             it->second.lastActivityTime = m_sessionTime;
             it->second.isActive = true;
@@ -1672,24 +1934,37 @@ namespace SparkEditor
 
     void CollaborativeEditSession::ExpireStaleNodes()
     {
-        std::lock_guard<std::mutex> lock(m_lockMutex);
-        auto now = std::chrono::steady_clock::now();
-
-        auto it = m_nodeLocks.begin();
-        while (it != m_nodeLocks.end())
+        // A late joiner's local clock cannot determine the remaining life of a host lock.
+        if (!m_isHost)
         {
-            auto elapsed = std::chrono::duration<float>(now - it->second.lockTime).count();
-            if (elapsed > it->second.maxDurationSeconds)
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        std::vector<std::pair<std::string, PeerID>> expired;
+        {
+            std::lock_guard<std::mutex> lock(m_lockMutex);
+            std::erase_if(m_nodeLocks,
+                          [&](const auto& entry)
+                          {
+                              const auto& node = entry.second;
+                              if (std::chrono::duration<float>(now - node.lockTime).count() <= node.maxDurationSeconds)
+                              {
+                                  return false;
+                              }
+                              expired.emplace_back(entry.first, node.ownerPeer);
+                              return true;
+                          });
+        }
+        for (const auto& [nodeId, owner] : expired)
+        {
+            InternalMessage release;
+            release.type = InternalMessageType::LockRelease;
+            release.nodeId = nodeId;
+            release.sourcePeer = owner;
+            SendToAllPeers(release);
+            if (m_onLockChanged)
             {
-                std::string nodeId = it->first;
-                it = m_nodeLocks.erase(it);
-
-                if (m_onLockChanged)
-                    m_onLockChanged(nodeId, INVALID_PEER);
-            }
-            else
-            {
-                ++it;
+                m_onLockChanged(nodeId, INVALID_PEER);
             }
         }
     }
@@ -1715,6 +1990,13 @@ namespace SparkEditor
                                                   const char* queueName)
     {
         const size_t messageBytes = ApproximateQueuedBytes(msg);
+        if (messageBytes > kCollabMaxQueuedBytes)
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Editor,
+                           "Collab %s message rejected: size (%zu bytes) exceeds total queue budget (%zu bytes).",
+                           queueName, messageBytes, kCollabMaxQueuedBytes);
+            return;
+        }
         std::lock_guard<std::mutex> lock(m_messageMutex);
 
         // Drop the oldest messages until both the entry count and the byte budget
@@ -1760,7 +2042,9 @@ namespace SparkEditor
             if (it->finished && it->finished->load(std::memory_order_acquire))
             {
                 if (it->thread.joinable())
+                {
                     it->thread.join();
+                }
                 it = m_clientThreads.erase(it);
             }
             else

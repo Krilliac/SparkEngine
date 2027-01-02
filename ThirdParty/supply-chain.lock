@@ -627,8 +627,8 @@
         "apt:gcc-14",
         "apt:g++-14",
         "apt:clang",
-        "apt:clang-18",
-        "apt:libclang-rt-18-dev",
+        "apt:clang-19",
+        "apt:libclang-rt-19-dev",
         "apt:libc++-dev",
         "apt:libc++abi-dev",
         "apt:cmake",
@@ -795,7 +795,17 @@
       ]
     },
     {
-      "name": "LLVM 18.1.3 source archive",
+      "name": "bcdec v0.985 BC7 partition and anchor tables",
+      "class": "vendored_outside_thirdparty",
+      "license_spdx": "MIT",
+      "owner": "Krilliac",
+      "justification": "The engine BC7 texture decoder uses partition and anchor data adapted from Sergii Kudlai's bcdec v0.985. The header includes the source URL, copyright and full MIT license.",
+      "paths": [
+        "SparkEngine/Source/Graphics/TextureBC7Decoder.h"
+      ]
+    },
+    {
+      "name": "LLVM 19.1.1 source archive",
       "class": "downloads",
       "license_spdx": "Apache-2.0 AND LicenseRef-LLVM-exception",
       "owner": "Krilliac",
@@ -804,8 +814,8 @@
       "pin_path": ".github/workflows/build.yml",
       "command": "curl -fsSL --retry 3 --retry-delay 10 --retry-all-errors --connect-timeout 30 --max-time 900 -o \"$archive\" \"https://github.com/llvm/llvm-project/releases/download/${LLVM_TAG}/${tarball}\"",
       "source_url": "https://github.com/llvm/llvm-project/releases/download/${LLVM_TAG}/${tarball}",
-      "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.3/llvm-project-18.1.3.src.tar.xz",
-      "sha256": "2929f62d69dec0379e529eb632c40e15191e36f3bd58c2cb2df0413a0dc48651",
+      "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.1/llvm-project-19.1.1.src.tar.xz",
+      "sha256": "d40e933e2a208ee142898f85d886423a217e991abbcd42dd8211f507c93e1266",
       "output": "archive",
       "verification": "sha256sum"
     },

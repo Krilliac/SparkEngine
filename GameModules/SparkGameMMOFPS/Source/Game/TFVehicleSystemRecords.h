@@ -107,6 +107,7 @@ namespace Terrafront
             uint32_t yawChild = 0;
             uint32_t pitchChild = 0;
             uint32_t baseChild = 0;
+            uint32_t pylonChild = 0; ///< Owned deployed visual, destroyed with the rig.
         };
 
         /// Server-side authoritative vehicle record.

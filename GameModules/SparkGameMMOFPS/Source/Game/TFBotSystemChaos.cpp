@@ -19,7 +19,7 @@
 #include "World/TFRegionSystem.h"
 #include "World/TFWorldSetup.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -40,7 +40,7 @@ namespace Terrafront
             return;
         if (!m_ctx->IsAuthority())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] ServerStartChaos ignored — not the authority");
+            Spark::ModuleLog::Warn("[TF] ServerStartChaos ignored — not the authority");
             return;
         }
 
@@ -49,7 +49,7 @@ namespace Terrafront
             m_chaosActive = false;
             m_chaosEndsAt = 0.0;
             ServerSetBotCount(0);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] chaos stopped, bots despawned");
+            Spark::ModuleLog::Info("[TF] chaos stopped, bots despawned");
             return;
         }
 
@@ -99,8 +99,8 @@ namespace Terrafront
             m_chaos->OnChaosStart(BotCount(), seconds);
             m_chaos->SetAbilitySeamPresent(AbilitySeamPresent(m_ctx));
         }
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] CHAOS: %u bots for %.0f s (0 = open-ended)", BotCount(),
-                       static_cast<double>(seconds));
+        Spark::ModuleLog::Info("[TF] CHAOS: {} bots for {:.0f} s (0 = open-ended)", BotCount(),
+                               static_cast<double>(seconds));
     }
 
     std::string TFBotSystem::ValidationReport()
@@ -164,8 +164,8 @@ namespace Terrafront
                 ResetAvoidance(bot, x, z, now); // W12: fresh nav window at the new drop
                 bot.unstickCount = 0;
                 bot.pilotBuyAt = now + 1.0; // let the teleport settle one tick
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] chaos pilot: bot 0x%08X %s -> terminal r%u (%.0f, %.0f)",
-                               bot.id, FactionTag(bot.faction), static_cast<unsigned>(r.id), x, z);
+                Spark::ModuleLog::Info("[TF] chaos pilot: bot 0x{:08X} {} -> terminal r{} ({:.0f}, {:.0f})", bot.id,
+                                       FactionTag(bot.faction), static_cast<unsigned>(r.id), x, z);
                 return;
             }
             // No terminal for this faction (data changed): fall through to the
@@ -232,8 +232,8 @@ namespace Terrafront
         bot.jumping = false;
         ResetAvoidance(bot, x, z, now); // W12: fresh nav window at the new drop
         bot.unstickCount = 0;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] chaos scatter: bot 0x%08X %s -> region %u (%.0f, %.0f)", bot.id,
-                       FactionTag(bot.faction), static_cast<unsigned>(dest->id), x, z);
+        Spark::ModuleLog::Info("[TF] chaos scatter: bot 0x{:08X} {} -> region {} ({:.0f}, {:.0f})", bot.id,
+                               FactionTag(bot.faction), static_cast<unsigned>(dest->id), x, z);
     }
 
     void TFBotSystem::ChaosMaybeReroll(Bot& bot, double now)
@@ -381,9 +381,9 @@ namespace Terrafront
             ++m_chaosVehiclePurchases;
             SetFarObjective(bot, self.pos);
             bot.vehicleRetryAt = now; // walk straight to the fresh hull
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] chaos pilot 0x%08X bought vehicle %u -> far objective r%d",
-                           bot.id, static_cast<unsigned>(want),
-                           bot.objectiveRegion == kInvalidRegion ? -1 : static_cast<int>(bot.objectiveRegion));
+            Spark::ModuleLog::Info("[TF] chaos pilot 0x{:08X} bought vehicle {} -> far objective r{}", bot.id,
+                                   static_cast<unsigned>(want),
+                                   bot.objectiveRegion == kInvalidRegion ? -1 : static_cast<int>(bot.objectiveRegion));
         }
         else if (want == VehicleId::Vulture)
         {

@@ -1,46 +1,44 @@
-# SparkGameRPG village and dungeon kit
+# SparkGameRPG storybook village and torch-lit dungeon
 
-Five original props for Oakhollow and the Shadow Crypt, authored by `tools/blender/author_rpg_kit.py` on the
-shared `tools/blender/spark_kit.py` library (see `Art/Blender/README.md`, "Per-module kits"). Art direction
-(owner-approved, "Village & Dungeon RPG"): a storybook village by day and a torch-lit dungeon by night, built
-from rounded timber, thatch overhangs, iron bands and hand-hewn stone. Every MTL diffuse is one of four palette
-colours (village timber `#7A4A28`, thatch `#C9A55A`, slate `#4A5058`, torch flame `#E8752A`); shades differ only
-by roughness and metalness (iron is metallic slate, the chest's brass is metallic flame, well water is glossy
-slate). Faceted flat shading, 2-3 cm chamfers on hard edges (1-2 cm on bands and plates too thin for more),
-no texture maps.
+Rounded timber, individually layered thatch, hand-hewn slate, black iron and warm brass connect the village skyline to its crypt. The well has pegged braces and a handled bucket. The signpost carries a readable notice silhouette. Plank seams, band rivets, basket fittings and stave seams enrich the smaller props. New pieces add a shuttered cottage with a crooked chimney, a voussoir arch, a turned brazier and a candle-lit oath altar.
 
-| Asset | Size (m, W x H x D) | Triangles (budget) | LOD1 | Collision | Materials |
-|-------|---------------------|--------------------|------|-----------|-----------|
-| `village_well` | 2.04 x 2.40 x 2.06 (1.6 m stone ring) | 1788 (2200) | 642 | hull, 124 | 5 |
-| `quest_signpost` | 1.23 x 2.08 x 0.71 | 656 (700) | 236 | hull, 110 | 5 |
-| `treasure_chest` | 0.89 x 0.60 x 0.61 | 916 (1500) | 328 | box, 12 | 4 |
-| `wall_sconce` | 0.15 x 0.60 x 0.28 | 386 (500) | 138 | hull, 90 | 4 |
-| `barrel` | 0.74 x 0.90 x 0.74 | 628 (800) | 218 | hull, 152 | 3 |
+All pieces are original procedural geometry authored with Blender 5.2.1 LTS under Spark Open License 1.0. The author script uses the coordinator-provided shared `spark_kit.py` without changing it. Dedicated `random.Random` instances keep each authored variation reproducible. Existing asset names and overall scales are preserved.
 
-The well's overall width is its thatch roof and eave rolls overhanging the 1.6 m stone ring. Exports live in
-`Assets/Models/RPG/Kit/` (`<asset>`, `<asset>_lod1`, `<asset>_collision`, OBJ + MTL): metres, +Y up, each prop's
-front facing +Z, pivot at the ground-contact centre. The wall sconce is wall-mounted: its pivot is the bottom
-centre of its wall plate, the wall is the OBJ z = 0 plane and the torch reaches out along +Z. `rpg_kit.blend`
-keeps every prop as an editable collection, and `provenance.json` hash-binds the script, library, source,
-exports and license. `preview.png` is a Workbench render of the kit; it is not hash-bound.
+| Asset | Size in metres, W x H x D | Source / budget | LOD1 | Collision |
+|---|---|---|---|---|
+| `village_well` | 2.040 x 2.402 x 2.060 | 2012 / 2200 | 712 | hull, 140 |
+| `quest_signpost` | 1.231 x 2.076 x 0.707 | 692 / 700 | 246 | hull, 110 |
+| `treasure_chest` | 0.888 x 0.600 x 0.612 | 1132 / 1500 | 406 | box, 12 |
+| `wall_sconce` | 0.148 x 0.600 x 0.292 | 490 / 500 | 174 | hull, 90 |
+| `barrel` | 0.744 x 0.895 x 0.744 | 772 / 800 | 261 | hull, 152 |
+| `dungeon_arch` | 3.100 x 3.500 x 0.943 | 1368 / 2400 | 490 | hull, 164 |
+| `hearth_brazier` | 0.700 x 1.160 x 0.700 | 768 / 1400 | 264 | hull, 124 |
+| `oath_altar` | 1.900 x 1.300 x 1.200 | 624 / 2000 | 218 | hull, 76 |
+| `village_cottage` | 3.480 x 3.635 x 3.560 | 2448 / 3200 | 774 | hull, 120 |
+| `rpg_citadel_gatehouse` | 9.920 x 8.580 x 3.850 | 3984 / 5200 | 1419 | hull, 116 |
+| `rpg_sunspire_gazebo` | 5.460 x 5.910 x 5.460 | 3084 / 4000 | 1080 | hull, 128 |
+| `rpg_blacksmith_forge_hearth` | 5.071 x 3.785 x 2.655 | 2288 / 3400 | 818 | hull, 144 |
+| `rpg_harvest_windmill` | 6.524 x 9.472 x 5.450 | 3660 / 4000 | 1290 | hull, 164 |
 
-`RPGWorldSetup::RegisterAreasWithStreaming` (`GameModules/SparkGameRPG/Source/World/RPGWorldSetup.cpp`) streams
-the kit with the areas where each prop belongs: Village (well, signpost, barrel), Forest and Swamp (signpost),
-Dungeon and Castle (sconce, chest, barrel).
+The smithy faces the village road with a horn anvil, hot billet, bellows and a rack of blades. Beyond it, an octagonal arcade carries the sunspire dome. The raised portcullis and gallery frame the road between the citadel towers. `RPGLandmarks::Layout` places these pieces in the live showcase. The gatehouse and gazebo hulls cover the spaces between their supports, so they cannot serve as walkable interiors.
 
-```sh
-PYTHONHOME=/usr xvfb-run -a blender -b --factory-startup --python-exit-code 1 \
-  --python tools/blender/author_rpg_kit.py -- --repo .
-python3 tools/blender/validate_kit.py Art/Blender/SparkGameRPG/provenance.json
+`RPGLandmarks::Showcase` adds the harvest windmill west of the gatehouse. Four flared sails with dyed tips stand clear of the timber gallery. The camera looks across the hearth toward the opening between the mill and the towers. The rotor is static and the convex proxy includes the sails.
+
+Exports are in `Assets/Models/RPG/Kit/`. Each prop has source, `_lod1` and `_collision` OBJ/MTL pairs with UVs and normals. Exports use metres, +Y up, front +Z and a ground-contact centre pivot. `rpg_kit.blend` retains every prop as an editable collection. `provenance.json` binds the author script, shared library, blend source, exports and license by SHA-256. `preview.png` shows every collection in a fixed Workbench diorama and is outside the provenance hash contract.
+
+Every LOD1 is below 40% of its source and every collision mesh is at most 200 triangles. Palette colours remain those in the author script. Coloured flame and rune geometry needs scene lighting for illumination. The arch hull closes the opening, so traversal requires separate scene collision.
+
+Regenerate from the repository root with all three Blender user directories inside a writable session scratch directory. The script disables desktop file thumbnails before saving its blend source.
+
+```powershell
+$env:BLENDER_USER_CONFIG = Join-Path $scratch "config"
+$env:BLENDER_USER_SCRIPTS = Join-Path $scratch "scripts"
+$env:BLENDER_USER_DATAFILES = Join-Path $scratch "datafiles"
+$env:PYTHONDONTWRITEBYTECODE = "1"
+& $blender -b --factory-startup --python-exit-code 1 --python tools/blender/author_rpg_kit.py -- --repo .
+python tools/blender/validate_kit.py Art/Blender/SparkGameRPG/provenance.json
 ```
 
-Reruns are byte-identical for the exports, `.blend` and `provenance.json`; the preview PNG is not hash-bound.
-All fifteen OBJ files load through the engine's `LoadOBJStaticMesh` with every triangle wound consistently with
-its authored normal and every submesh assigned a material.
+Validation completed with Blender 5.2.1 LTS and Python 3.12.10. Both headless authoring and the manifest validator returned zero. A separate trimesh and NumPy check loaded every source, LOD1 and collision OBJ, found finite vertices and zero faces with area below 1e-12 square metres, and checked ground bounds within 4 cm. LOD decimation can shift a floor vertex upward slightly. The authoring script orders UV sphere edges and faces before decimation. Two consecutive Blender 5.2.1 LTS exports produced matching manifests.
 
-Known limits:
-- The areas have no scene or placement data, so the kit is streamed with each area but no module code
-  positions instances in the world yet.
-- The well's convex-hull collision is a solid volume up to the roof; the well is not meant to be entered.
-- The flame is flat-coloured geometry; the MTL has no emissive term, so the torch light itself must come from
-  a scene light.
+The cottage is 3.48 m wide and 3.635 m high with its entrance facing +Z. Dungeon arch pier centres are x = -1.18 m and x = +1.18 m, with a 1.80 m opening and a springing height of 2.10 m. The wall sconce pivot is at the bottom of its mounting plate and its bracket projects along +Z.

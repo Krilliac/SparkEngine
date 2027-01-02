@@ -160,7 +160,10 @@ namespace Spark::AI
         float originX = 0.0f;
         float originY = 0.0f;
         float originZ = 0.0f;
+        bool originCaptured = false;
         bool hasTarget = false;
+        bool reachedTarget = false;
+        uint32_t sampleStep = 0;
 
         MovementType GetType() const override { return MovementType::RandomWander; }
         MovementSlot GetSlot() const override { return MovementSlot::Default; }
@@ -227,6 +230,7 @@ namespace Spark::AI
         float targetY = 0.0f;
         float targetZ = 0.0f;
         float speed = 5.0f;
+        bool completed = false;
 
         MovementType GetType() const override { return MovementType::Point; }
         MovementSlot GetSlot() const override { return MovementSlot::Motion; }
@@ -244,6 +248,7 @@ namespace Spark::AI
         int currentIndex = 0;
         bool loop = true;
         float speed = 5.0f;
+        bool completed = false;
 
         MovementType GetType() const override { return MovementType::Patrol; }
         MovementSlot GetSlot() const override { return MovementSlot::Default; }
@@ -261,6 +266,7 @@ namespace Spark::AI
         float homeY = 0.0f;
         float homeZ = 0.0f;
         float speed = 5.0f;
+        bool completed = false;
 
         MovementType GetType() const override { return MovementType::Home; }
         MovementSlot GetSlot() const override { return MovementSlot::Motion; }
@@ -315,6 +321,7 @@ namespace Spark::AI
         float targetZ = 0.0f;
         float speed = 5.0f;
         float arrivalThreshold = 0.3f; ///< Distance at which the waypoint is considered reached.
+        bool completed = false;
 
         MovementType GetType() const override { return MovementType::Waypoint; }
         MovementSlot GetSlot() const override { return MovementSlot::Motion; }

@@ -18,9 +18,9 @@
 #include "World/TFRegionSystem.h"
 #include "World/TFWorldSetup.h"
 
-#include "Physics/PhysicsSystem.h"
+#include <Spark/NativePhysics.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -34,7 +34,6 @@ namespace Terrafront
     namespace
     {
 
-        constexpr float kRadToDeg = 57.2957795f;
         constexpr float kSlopeSampleM = 1.0f;  // central-difference half step
         constexpr float kOverlapLiftM = 0.15f; // probe clearance above the terrain
 
@@ -155,7 +154,8 @@ namespace Terrafront
         // directly underneath never self-blocks; slope is gated separately.
         const XMFLOAT3 center{pos[0], pos[1] + spec.overlapRadiusM + kOverlapLiftM, pos[2]};
         std::vector<PhysicsBody*> hits;
-        return physics->SphereOverlapFiltered(center, spec.overlapRadiusM, CollisionLayers::PlacementMask, hits);
+        return Spark::NativePhysics(*physics).SphereOverlapFiltered(center, spec.overlapRadiusM,
+                                                                    Spark::NativeCollisionLayers::PlacementMask, hits);
     }
 
     // ---------------------------------------------------------------------------
@@ -170,22 +170,13 @@ namespace Terrafront
         if (!physics)
             return; // contract: wall is a pure visual/hp object without Jolt
 
-        PhysicsBodyDesc desc;
-        desc.type = PhysicsBodyType::Static;
-        desc.mass = 0.0f;
-        desc.shape.type = CollisionShapeType::Box;
-        desc.shape.dimensions = {kWallHalfX, kWallHalfY, kWallHalfZ};
-        desc.position = {rec.view.pos[0], rec.view.pos[1] + kWallHalfY, rec.view.pos[2]};
-        desc.rotation = {0.0f, rec.view.yaw * kRadToDeg, 0.0f};
-        desc.collisionGroup = CollisionLayers::Deployable;
-        desc.collisionMask = CollisionLayers::All;
-        desc.entityId = (rec.local != 0) ? rec.local : rec.view.entity;
-        desc.name = "TF_ShieldWall_" + std::to_string(rec.view.entity);
-
-        rec.wallBody = physics->CreateBody(desc);
+        rec.wallBody = Spark::NativePhysics(*physics).CreateStaticLayerBoxBody(
+            "TF_ShieldWall_" + std::to_string(rec.view.entity), (rec.local != 0) ? rec.local : rec.view.entity,
+            {rec.view.pos[0], rec.view.pos[1] + kWallHalfY, rec.view.pos[2]}, {0.0f, rec.view.yaw, 0.0f},
+            {kWallHalfX, kWallHalfY, kWallHalfZ}, 0.5f, 0.1f, Spark::NativeCollisionLayers::Deployable,
+            Spark::NativeCollisionLayers::All);
         if (!rec.wallBody)
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] ShieldWall %u: Jolt body creation failed (visual-only wall)",
-                           rec.view.entity);
+            Spark::ModuleLog::Warn("[TF] ShieldWall {}: Jolt body creation failed (visual-only wall)", rec.view.entity);
     }
 
     void TFDeployableSystem::ReleaseWallBody(Rec& rec)
@@ -194,7 +185,7 @@ namespace Terrafront
             return;
         ::PhysicsSystem* physics = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetPhysics() : nullptr;
         if (physics)
-            physics->RemoveBody(rec.wallBody);
+            Spark::NativePhysics(*physics).RemoveBody(rec.wallBody);
         rec.wallBody.reset();
     }
 

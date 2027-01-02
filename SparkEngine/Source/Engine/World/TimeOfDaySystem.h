@@ -91,7 +91,13 @@ namespace Spark
          * @brief Set how fast game time passes relative to real time
          * @param scale Seconds of game time per real second. 60 = 1 min/sec. 0 = paused.
          */
-        void SetTimeScale(float scale) { m_timeScale = std::max(0.0f, scale); }
+        void SetTimeScale(float scale)
+        {
+            if (std::isfinite(scale))
+            {
+                m_timeScale = std::max(0.0f, scale);
+            }
+        }
 
         /** @brief Get the current time scale */
         float GetTimeScale() const { return m_timeScale; }

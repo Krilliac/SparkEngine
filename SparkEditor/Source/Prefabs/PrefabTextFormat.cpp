@@ -12,8 +12,10 @@
 #include "PrefabTextFormat.h"
 #include "Utils/StringUtils.h"
 
+#include <iterator>
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <initializer_list>
 #include <limits>
 #include <locale>
@@ -28,10 +30,6 @@ namespace SparkEditor::PrefabTextFormat
 {
     namespace
     {
-        // Far above anything the editor authors. A larger count means a damaged file, and
-        // bounding it keeps a corrupt count from driving a huge parse loop.
-        constexpr long long kMaxPrefabComponents = 4096;
-        constexpr long long kMaxPrefabProperties = 4096;
         constexpr const char* kKnownPropertyTypes = "bool, int, float, double, string, float3, float4";
 
         std::string SupportedWindow()
@@ -256,7 +254,7 @@ namespace SparkEditor::PrefabTextFormat
         template <typename T> void AppendNumber(std::string& out, T value)
         {
             char buffer[64];
-            const auto [end, ec] = std::to_chars(buffer, buffer + sizeof(buffer), value);
+            const auto [end, ec] = std::to_chars(std::begin(buffer), std::end(buffer), value);
             if (ec == std::errc{})
             {
                 out.append(buffer, end);
@@ -464,6 +462,9 @@ namespace SparkEditor::PrefabTextFormat
 
     ParseResult Parse(const std::string& text, ParsedPrefab& out, std::string& reason)
     {
+        ParsedPrefab parsed;
+        reason.clear();
+        // PrefabAsset bounds disk reads and writes. Here only the document grammar and counts apply.
         PrefabLineReader reader(text);
         std::string line;
         std::string rest;
@@ -495,8 +496,9 @@ namespace SparkEditor::PrefabTextFormat
         const bool quoted = version >= 2;
         const auto parseProperty = quoted ? ParsePropertyV2 : ParsePropertyV1;
 
-        const bool nameOk = reader.Next(line) && (quoted ? ParseQuotedLine(line, "name", out.name)
-                                                         : SplitKeyword(line, "name", out.name) && !out.name.empty());
+        const bool nameOk =
+            reader.Next(line) && (quoted ? ParseQuotedLine(line, "name", parsed.name)
+                                         : SplitKeyword(line, "name", parsed.name) && !parsed.name.empty());
         if (!nameOk)
         {
             reason = quoted ? "line 2 must be 'name \"<prefab name>\"'" : "line 2 must be 'name <prefab name>'";
@@ -512,7 +514,6 @@ namespace SparkEditor::PrefabTextFormat
             return ParseResult::Rejected;
         }
 
-        out.components.clear();
         for (long long i = 0; i < componentCount; ++i)
         {
             const std::string position = "component " + std::to_string(i + 1) + " of " + std::to_string(componentCount);
@@ -557,7 +558,7 @@ namespace SparkEditor::PrefabTextFormat
                     return ParseResult::Rejected;
                 }
             }
-            out.components.push_back(std::move(component));
+            parsed.components.push_back(std::move(component));
         }
 
         // Version 2 closes with `end`, so a cut inside the last value cannot pass as a shorter value.
@@ -586,6 +587,11 @@ namespace SparkEditor::PrefabTextFormat
                 return ParseResult::Rejected;
             }
         }
+        if (!Validate(parsed.name, parsed.components, reason))
+        {
+            return ParseResult::Rejected;
+        }
+        out = std::move(parsed);
         return ParseResult::Ok;
     }
 

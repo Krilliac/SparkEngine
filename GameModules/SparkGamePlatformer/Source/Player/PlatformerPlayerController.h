@@ -29,6 +29,7 @@ namespace Platformer
 
     class PlatformerCheckpointSystem;
     class PlatformerLevelSystem;
+    struct PlatformCollider;
 
     /// @brief Player position as a simple 3D vector
     struct PlayerPosition
@@ -107,6 +108,9 @@ namespace Platformer
         /// @brief True while the player stands on a level platform
         bool IsGrounded() const { return m_grounded; }
 
+        /// Shared horizontal support test for swept contacts, ground probes and the landing cue.
+        static bool OverlapsFootprint(const PlatformCollider& collider, float x, float z);
+
         /// @brief Respawn at last activated checkpoint (also runs automatically after a fall or game over)
         void Respawn();
 
@@ -160,6 +164,24 @@ namespace Platformer
 
         bool IsMagnetActive() const { return m_magnetTimer > 0.0f; }
         PlayerVelocity GetPlayerVelocity() const { return m_velocity; }
+
+        // --- Movement-feel & ability HUD telemetry ---
+        float GetCoyoteTimer() const { return m_coyoteTimer; }
+        float GetCoyoteTimeWindow() const { return m_coyoteTime; }
+        float GetJumpBufferTimer() const { return m_jumpBufferTimer; }
+        float GetJumpBufferWindow() const { return m_jumpBufferTime; }
+        float GetDashTimer() const { return m_dashTimer; }
+        float GetDashCooldownTimer() const { return m_dashCooldownTimer; }
+        float GetDashCooldownDuration() const { return m_dashCooldown; }
+        bool IsInvincible() const { return m_invincible; }
+        float GetInvincibilityTimer() const { return m_invincibilityTimer; }
+        bool HasShield() const { return m_hasShield; }
+        float GetSpeedBoostTimer() const { return m_speedBoostTimer; }
+        float GetMagnetTimer() const { return m_magnetTimer; }
+        float GetShieldTimer() const { return m_shieldTimer; }
+        float GetGhostTimer() const { return m_ghostTimer; }
+        bool IsTouchingWall() const { return m_touchingWall; }
+        float GetFacingDirection() const { return m_facingDirection; }
 
       private:
         void ProcessInput(float deltaTime);

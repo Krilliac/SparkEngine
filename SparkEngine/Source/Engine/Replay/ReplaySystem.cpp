@@ -5,13 +5,16 @@
 
 #include "ReplaySystem.h"
 #include "../../Utils/Validate.h"
+#include "Utils/SaveFileDurability.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <unordered_map>
 #include <utility>
 
 namespace Spark
@@ -35,6 +38,10 @@ namespace Spark
 
     void ReplaySystem::SetRecordInterval(float seconds)
     {
+        if (!std::isfinite(seconds) || seconds <= 0.0f)
+        {
+            return;
+        }
         std::lock_guard lock(m_mutex);
         m_recordInterval = seconds;
     }
@@ -43,6 +50,10 @@ namespace Spark
     {
         std::lock_guard lock(m_mutex);
         SPARK_LOG_INFO(Spark::LogCategory::Core, "ReplaySystem::StartRecording");
+        m_playbackState = PlaybackState::Stopped;
+        m_playbackTime = 0.0f;
+        m_currentFrameIndex = 0;
+        m_killCamActive = false;
         m_data.frames.clear();
         m_data.events.clear();
         m_data.duration = 0.0f;
@@ -52,12 +63,31 @@ namespace Spark
         m_recording = true;
     }
 
+    namespace
+    {
+        void FinalizeRecordingDuration(ReplayData& data)
+        {
+            if (!data.frames.empty())
+            {
+                data.duration = std::max(data.duration, data.frames.back().timestamp);
+            }
+            // Events can arrive out of timestamp order, including after the last sampled frame.
+            for (const auto& event : data.events)
+            {
+                data.duration = std::max(data.duration, event.timestamp);
+            }
+        }
+    } // namespace
+
     void ReplaySystem::StopRecording()
     {
         std::lock_guard lock(m_mutex);
+        if (!m_recording)
+        {
+            return;
+        }
         m_recording = false;
-        if (!m_data.frames.empty())
-            m_data.duration = m_data.frames.back().timestamp;
+        FinalizeRecordingDuration(m_data);
         SPARK_LOG_INFO(Spark::LogCategory::Core, "ReplaySystem::StopRecording — %zu frames, %.1fs duration",
                        m_data.frames.size(), m_data.duration);
     }
@@ -68,49 +98,106 @@ namespace Spark
         return m_recording;
     }
 
+    namespace
+    {
+        bool IsFinite(const XMFLOAT3& value)
+        {
+            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+        }
+
+        bool IsFinite(const XMFLOAT4& value)
+        {
+            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w);
+        }
+
+        bool IsRecordableFrame(const std::vector<ReplayEntityState>& entities, float time)
+        {
+            if (!std::isfinite(time) || time < 0.0f || entities.size() > kMaxEntityCount)
+            {
+                return false;
+            }
+            for (const ReplayEntityState& entity : entities)
+            {
+                if (!IsFinite(entity.position) || !IsFinite(entity.rotation) || !IsFinite(entity.velocity) ||
+                    !std::isfinite(entity.health))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    } // namespace
+
     void ReplaySystem::RecordFrame(const std::vector<ReplayEntityState>& entities, float timestamp)
     {
+        if (!IsRecordableFrame(entities, timestamp))
+        {
+            return;
+        }
         std::lock_guard lock(m_mutex);
-        if (!m_recording)
-            return;
+        RecordFrameLocked(entities, timestamp);
+    }
 
-        // Throttle recording to the configured interval
-        if (m_lastRecordTime >= 0.0f && (timestamp - m_lastRecordTime) < m_recordInterval)
+    void ReplaySystem::RecordFrameLocked(const std::vector<ReplayEntityState>& entities, float timestamp)
+    {
+        if (!m_recording || m_data.frames.size() >= kMaxFrameCount)
+        {
             return;
+        }
+        if (m_lastRecordTime >= 0.0f && timestamp - m_lastRecordTime < m_recordInterval)
+        {
+            return;
+        }
 
         ReplayFrame frame;
         frame.timestamp = timestamp;
-        frame.frameNumber = m_frameCounter++;
+        frame.frameNumber = m_frameCounter;
         frame.entities = entities;
         m_data.frames.push_back(std::move(frame));
+        ++m_frameCounter;
         m_lastRecordTime = timestamp;
-        m_data.duration = timestamp;
+        m_captureTime = timestamp;
+        m_data.duration = std::max(m_data.duration, timestamp);
     }
 
     void ReplaySystem::RecordFrameTick(const std::vector<ReplayEntityState>& entities, float deltaSeconds)
     {
-        float timestamp = 0.0f;
+        if (!IsRecordableFrame(entities, deltaSeconds))
         {
-            // m_mutex is not recursive, so resolve the timestamp and release it
-            // before handing the frame to RecordFrame.
-            std::lock_guard lock(m_mutex);
-            if (!m_recording)
-                return;
-            // m_lastRecordTime is negative until the first frame of a recording
-            // is stored, which is exactly "StartRecording has just run": the
-            // first tick timestamps at zero, every later tick advances by dt.
-            m_captureTime = (m_lastRecordTime < 0.0f) ? 0.0f : m_captureTime + deltaSeconds;
-            timestamp = m_captureTime;
+            return;
         }
-        RecordFrame(entities, timestamp);
+
+        // Resolve and store under one lock so a concurrent restart cannot
+        // inherit a timestamp from the previous recording.
+        std::lock_guard lock(m_mutex);
+        if (!m_recording || m_data.frames.size() >= kMaxFrameCount)
+        {
+            return;
+        }
+        const double nextTime = m_lastRecordTime < 0.0f ? 0.0 : static_cast<double>(m_captureTime) + deltaSeconds;
+        if (nextTime > (std::numeric_limits<float>::max)())
+        {
+            return;
+        }
+        m_captureTime = static_cast<float>(nextTime);
+        RecordFrameLocked(entities, m_captureTime);
     }
 
     void ReplaySystem::RecordEvent(const ReplayEvent& event)
     {
-        std::lock_guard lock(m_mutex);
-        if (!m_recording)
+        if (!std::isfinite(event.timestamp) || event.timestamp < 0.0f || !std::isfinite(event.position.x) ||
+            !std::isfinite(event.position.y) || !std::isfinite(event.position.z) ||
+            event.type.size() > kMaxStringLength || event.data.size() > kMaxStringLength)
+        {
             return;
+        }
+        std::lock_guard lock(m_mutex);
+        if (!m_recording || m_data.events.size() >= kMaxEventCount)
+        {
+            return;
+        }
         m_data.events.push_back(event);
+        m_data.duration = std::max(m_data.duration, event.timestamp);
     }
 
     void ReplaySystem::SetMetadata(const std::string& mapName, const std::string& gameMode)
@@ -127,6 +214,12 @@ namespace Spark
     void ReplaySystem::StartPlayback()
     {
         std::lock_guard lock(m_mutex);
+        if (m_recording)
+        {
+            m_recording = false;
+            FinalizeRecordingDuration(m_data);
+        }
+        m_killCamActive = false;
         m_playbackTime = 0.0f;
         m_currentFrameIndex = 0;
         m_playbackState = PlaybackState::Playing;
@@ -136,19 +229,24 @@ namespace Spark
     {
         std::lock_guard lock(m_mutex);
         if (m_playbackState == PlaybackState::Playing)
+        {
             m_playbackState = PlaybackState::Paused;
+        }
     }
 
     void ReplaySystem::ResumePlayback()
     {
         std::lock_guard lock(m_mutex);
         if (m_playbackState == PlaybackState::Paused)
+        {
             m_playbackState = PlaybackState::Playing;
+        }
     }
 
     void ReplaySystem::StopPlayback()
     {
         std::lock_guard lock(m_mutex);
+        m_killCamActive = false;
         m_playbackState = PlaybackState::Stopped;
         m_playbackTime = 0.0f;
         m_currentFrameIndex = 0;
@@ -156,23 +254,22 @@ namespace Spark
 
     void ReplaySystem::UpdatePlayback(float deltaTime)
     {
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
+            return;
+        }
         std::lock_guard lock(m_mutex);
         if (m_playbackState != PlaybackState::Playing)
-            return;
-        if (deltaTime <= 0.0f)
-            return;
-
-        m_playbackTime += deltaTime * m_playbackSpeed;
-
-        // Clamp and stop at end
-        if (m_playbackTime >= m_data.duration)
         {
-            m_playbackTime = m_data.duration;
-            m_playbackState = PlaybackState::Stopped;
+            return;
         }
-        else if (m_playbackTime < 0.0f)
+
+        const float safeDuration = (std::isfinite(m_data.duration) && m_data.duration > 0.0f) ? m_data.duration : 0.0f;
+        // A finite tick can overflow float when scaled or added, including in reverse.
+        const double nextTime = m_playbackTime + static_cast<double>(deltaTime) * m_playbackSpeed;
+        m_playbackTime = static_cast<float>(std::clamp(nextTime, 0.0, static_cast<double>(safeDuration)));
+        if (nextTime < 0.0 || m_playbackTime >= safeDuration)
         {
-            m_playbackTime = 0.0f;
             m_playbackState = PlaybackState::Stopped;
         }
 
@@ -182,15 +279,24 @@ namespace Spark
 
     void ReplaySystem::SeekTo(float timestamp)
     {
+        if (!std::isfinite(timestamp))
+        {
+            return;
+        }
         std::lock_guard lock(m_mutex);
-        m_playbackTime = std::clamp(timestamp, 0.0f, m_data.duration);
+        const float safeDuration = (std::isfinite(m_data.duration) && m_data.duration > 0.0f) ? m_data.duration : 0.0f;
+        m_playbackTime = std::clamp(timestamp, 0.0f, safeDuration);
         m_currentFrameIndex = FindFrameIndex(m_playbackTime);
     }
 
     void ReplaySystem::SetPlaybackSpeed(float speed)
     {
+        if (!std::isfinite(speed))
+        {
+            return;
+        }
         std::lock_guard lock(m_mutex);
-        m_playbackSpeed = speed;
+        m_playbackSpeed = std::clamp(speed, -64.0f, 64.0f);
     }
 
     float ReplaySystem::GetPlaybackSpeed() const
@@ -227,22 +333,179 @@ namespace Spark
     {
         std::lock_guard lock(m_mutex);
         if (m_data.frames.empty())
+        {
             return nullptr;
-        if (m_currentFrameIndex >= m_data.frames.size())
-            return &m_data.frames.back();
-        return &m_data.frames[m_currentFrameIndex];
+        }
+        thread_local ReplayFrame s_threadFrameSnapshot;
+        const size_t idx = std::min(m_currentFrameIndex, m_data.frames.size() - 1);
+        s_threadFrameSnapshot = m_data.frames[idx];
+        return &s_threadFrameSnapshot;
+    }
+
+    std::optional<ReplayFrame> ReplaySystem::GetCurrentFrameCopy() const
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_data.frames.empty())
+        {
+            return std::nullopt;
+        }
+        const size_t idx =
+            (m_currentFrameIndex < m_data.frames.size()) ? m_currentFrameIndex : (m_data.frames.size() - 1);
+        return m_data.frames[idx];
+    }
+
+    namespace
+    {
+        XMFLOAT3 LerpFloat3(const XMFLOAT3& a, const XMFLOAT3& b, float alpha)
+        {
+            return XMFLOAT3{std::lerp(a.x, b.x, alpha), std::lerp(a.y, b.y, alpha), std::lerp(a.z, b.z, alpha)};
+        }
+
+        XMFLOAT4 NormalizeQuat(const XMFLOAT4& q)
+        {
+            const double lenSq = static_cast<double>(q.x) * q.x + static_cast<double>(q.y) * q.y +
+                                 static_cast<double>(q.z) * q.z + static_cast<double>(q.w) * q.w;
+            if (!std::isfinite(lenSq) || lenSq <= 1e-12)
+            {
+                return XMFLOAT4{0.0f, 0.0f, 0.0f, 1.0f};
+            }
+            const double invLen = 1.0 / std::sqrt(lenSq);
+            return XMFLOAT4{static_cast<float>(q.x * invLen), static_cast<float>(q.y * invLen),
+                            static_cast<float>(q.z * invLen), static_cast<float>(q.w * invLen)};
+        }
+
+        XMFLOAT4 ShortestArcSlerp(const XMFLOAT4& rawA, const XMFLOAT4& rawB, float alpha)
+        {
+            const XMFLOAT4 qa = NormalizeQuat(rawA);
+            XMFLOAT4 qb = NormalizeQuat(rawB);
+
+            float dot = qa.x * qb.x + qa.y * qb.y + qa.z * qb.z + qa.w * qb.w;
+            if (dot < 0.0f)
+            {
+                qb.x = -qb.x;
+                qb.y = -qb.y;
+                qb.z = -qb.z;
+                qb.w = -qb.w;
+                dot = -dot;
+            }
+
+            if (dot > 0.9995f)
+            {
+                return NormalizeQuat(XMFLOAT4{qa.x + (qb.x - qa.x) * alpha, qa.y + (qb.y - qa.y) * alpha,
+                                              qa.z + (qb.z - qa.z) * alpha, qa.w + (qb.w - qa.w) * alpha});
+            }
+
+            const float clampedDot = std::clamp(dot, -1.0f, 1.0f);
+            const float theta = std::acos(clampedDot);
+            const float sinTheta = std::sin(theta);
+            if (sinTheta <= 1e-6f)
+            {
+                return qa;
+            }
+
+            const float wA = std::sin((1.0f - alpha) * theta) / sinTheta;
+            const float wB = std::sin(alpha * theta) / sinTheta;
+            return NormalizeQuat(
+                XMFLOAT4{qa.x * wA + qb.x * wB, qa.y * wA + qb.y * wB, qa.z * wA + qb.z * wB, qa.w * wA + qb.w * wB});
+        }
+    } // namespace
+
+    std::optional<ReplayFrame> ReplaySystem::SampleInterpolatedFrame(float timestamp) const
+    {
+        if (!std::isfinite(timestamp))
+        {
+            return std::nullopt;
+        }
+        std::lock_guard lock(m_mutex);
+        if (m_data.frames.empty())
+        {
+            return std::nullopt;
+        }
+
+        const float clampedTime =
+            std::clamp(timestamp, m_data.frames.front().timestamp, m_data.frames.back().timestamp);
+        const size_t idx = FindFrameIndex(clampedTime);
+        const ReplayFrame& frameA = m_data.frames[idx];
+        if (idx + 1 >= m_data.frames.size())
+        {
+            return frameA;
+        }
+
+        const ReplayFrame& frameB = m_data.frames[idx + 1];
+        const float span = frameB.timestamp - frameA.timestamp;
+        if (!std::isfinite(span) || span <= 0.0f)
+        {
+            return frameA;
+        }
+
+        const float rawAlpha = (clampedTime - frameA.timestamp) / span;
+        if (!std::isfinite(rawAlpha))
+        {
+            return frameA;
+        }
+        const float alpha = std::clamp(rawAlpha, 0.0f, 1.0f);
+
+        std::unordered_map<uint32_t, const ReplayEntityState*> nextById;
+        nextById.reserve(frameB.entities.size());
+        for (const auto& entityB : frameB.entities)
+        {
+            nextById.emplace(entityB.entityId, &entityB);
+        }
+
+        ReplayFrame result;
+        result.timestamp = clampedTime;
+        result.frameNumber = frameA.frameNumber;
+        result.entities.reserve(frameA.entities.size());
+
+        for (const auto& entityA : frameA.entities)
+        {
+            const auto itB = nextById.find(entityA.entityId);
+            if (itB == nextById.end())
+            {
+                result.entities.push_back(entityA);
+                continue;
+            }
+            const ReplayEntityState& entityB = *itB->second;
+            ReplayEntityState blended;
+            blended.entityId = entityA.entityId;
+            blended.position = LerpFloat3(entityA.position, entityB.position, alpha);
+            blended.rotation = ShortestArcSlerp(entityA.rotation, entityB.rotation, alpha);
+            blended.velocity = LerpFloat3(entityA.velocity, entityB.velocity, alpha);
+            blended.health = std::lerp(entityA.health, entityB.health, alpha);
+            blended.animationState = (alpha < 0.5f) ? entityA.animationState : entityB.animationState;
+            blended.flags = (alpha < 0.5f) ? entityA.flags : entityB.flags;
+            result.entities.push_back(blended);
+        }
+
+        return result;
+    }
+
+    std::optional<ReplayFrame> ReplaySystem::SampleInterpolatedFrame() const
+    {
+        float playbackTime = 0.0f;
+        {
+            std::lock_guard lock(m_mutex);
+            playbackTime = m_playbackTime;
+        }
+        return SampleInterpolatedFrame(playbackTime);
     }
 
     std::vector<ReplayEvent> ReplaySystem::GetEventsNearTime(float windowSeconds) const
     {
+        if (!std::isfinite(windowSeconds) || windowSeconds < 0.0f)
+        {
+            return {};
+        }
         std::lock_guard lock(m_mutex);
         std::vector<ReplayEvent> result;
-        float lo = m_playbackTime - windowSeconds;
-        float hi = m_playbackTime + windowSeconds;
+        const double lo = static_cast<double>(m_playbackTime) - windowSeconds;
+        const double hi = static_cast<double>(m_playbackTime) + windowSeconds;
         for (const auto& ev : m_data.events)
         {
             if (ev.timestamp >= lo && ev.timestamp <= hi)
+            {
                 result.push_back(ev);
+            }
         }
         return result;
     }
@@ -253,16 +516,28 @@ namespace Spark
 
     void ReplaySystem::StartKillCam(float rewindSeconds, uint32_t focusEntity)
     {
+        if (!std::isfinite(rewindSeconds) || rewindSeconds < 0.0f)
+        {
+            return;
+        }
         // Take the lock once and touch every shared member under it. SeekTo() and
         // StopPlayback() also lock m_mutex (which is non-recursive), so their bodies are
         // inlined here rather than called, to avoid self-deadlock.
         std::lock_guard lock(m_mutex);
+        if (m_recording)
+        {
+            m_recording = false;
+            FinalizeRecordingDuration(m_data);
+        }
 
         // Seek to the rewind point.
-        float seekTime = m_data.duration - rewindSeconds;
-        if (seekTime < 0.0f)
+        const float safeDuration = (std::isfinite(m_data.duration) && m_data.duration > 0.0f) ? m_data.duration : 0.0f;
+        float seekTime = safeDuration - rewindSeconds;
+        if (!std::isfinite(seekTime) || seekTime < 0.0f)
+        {
             seekTime = 0.0f;
-        m_playbackTime = std::clamp(seekTime, 0.0f, m_data.duration);
+        }
+        m_playbackTime = std::clamp(seekTime, 0.0f, safeDuration);
         m_currentFrameIndex = FindFrameIndex(m_playbackTime);
 
         m_killCamActive = true;
@@ -319,26 +594,39 @@ namespace Spark
     namespace
     {
 
-        void WriteString(std::ofstream& file, const std::string& str)
+        void WriteString(std::ostream& file, const std::string& str)
         {
             uint32_t len = static_cast<uint32_t>(str.size());
             file.write(reinterpret_cast<const char*>(&len), sizeof(len));
             if (len > 0)
+            {
                 file.write(str.data(), len);
+            }
         }
 
-        bool ReadString(std::ifstream& file, std::string& str, uint32_t maxLen = kMaxStringLength)
+        bool IsConfinedReplayFilePath(const std::string& filePath, std::filesystem::path& outNative) noexcept
         {
-            uint32_t len = 0;
-            file.read(reinterpret_cast<char*>(&len), sizeof(len));
-            if (!file || len > maxLen)
+            if (filePath.empty() || SaveFileDurability::HasControlOrNullChars(filePath))
+            {
                 return false;
-            str.resize(len);
-            if (len > 0)
-                file.read(str.data(), len);
-            // A short read leaves failbit set: a truncated file must be rejected,
-            // not accepted with a partially filled string.
-            return static_cast<bool>(file);
+            }
+            try
+            {
+                outNative = std::filesystem::path(std::u8string(filePath.begin(), filePath.end()));
+                if (SaveFileDurability::HasUnsafePathComponents(outNative, /*rejectTraversalSegments=*/true))
+                {
+                    return false;
+                }
+                if (SaveFileDurability::PathContainsLinkOrReparseEscape(outNative))
+                {
+                    return false;
+                }
+                return true;
+            }
+            catch (...)
+            {
+                return false;
+            }
         }
 
         // Smallest on-disk record behind each declared count (see SaveToFile). A count is
@@ -354,12 +642,35 @@ namespace Spark
         /// Bytes between the read position and fileEnd; 0 once the stream has failed.
         uint64_t BytesRemaining(std::ifstream& file, std::streamoff fileEnd)
         {
+            if (!file)
+            {
+                return 0;
+            }
             const std::streamoff position = file.tellg();
             if (position < 0 || position > fileEnd)
             {
                 return 0;
             }
             return static_cast<uint64_t>(fileEnd - position);
+        }
+
+        bool ReadString(std::ifstream& file, std::string& str, std::streamoff fileEnd, uint64_t requiredTail)
+        {
+            uint32_t len = 0;
+            file.read(reinterpret_cast<char*>(&len), sizeof(len));
+            const uint64_t remaining = BytesRemaining(file, fileEnd);
+            if (!file || len > kMaxStringLength || remaining < requiredTail || len > remaining - requiredTail)
+            {
+                return false;
+            }
+            str.resize(len);
+            if (len > 0)
+            {
+                file.read(str.data(), len);
+            }
+            // A short read leaves failbit set: a truncated file must be rejected,
+            // not accepted with a partially filled string.
+            return static_cast<bool>(file);
         }
 
         /// True when `count` records of at least `recordBytes` each fit in what is left of the file.
@@ -379,16 +690,6 @@ namespace Spark
             return false;
         }
 
-        bool IsFinite(const XMFLOAT3& value)
-        {
-            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-        }
-
-        bool IsFinite(const XMFLOAT4& value)
-        {
-            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w);
-        }
-
         /// Values the byte layout can carry but playback cannot use. A negative or NaN duration
         /// breaks std::clamp's precondition in SeekTo and the kill cam and keeps UpdatePlayback
         /// from ever reaching the end; unsorted or NaN frame timestamps break FindFrameIndex's
@@ -400,7 +701,7 @@ namespace Spark
             {
                 return false;
             }
-            float previousTimestamp = -std::numeric_limits<float>::infinity();
+            float previousTimestamp = 0.0f;
             for (const ReplayFrame& frame : data.frames)
             {
                 if (!std::isfinite(frame.timestamp) || frame.timestamp < previousTimestamp ||
@@ -420,7 +721,8 @@ namespace Spark
             }
             for (const ReplayEvent& event : data.events)
             {
-                if (!std::isfinite(event.timestamp) || !IsFinite(event.position))
+                if (!std::isfinite(event.timestamp) || event.timestamp < 0.0f || event.timestamp > data.duration ||
+                    !IsFinite(event.position))
                 {
                     return false;
                 }
@@ -458,40 +760,39 @@ namespace Spark
 
     } // anonymous namespace
 
-    bool ReplaySystem::SaveToFile(const std::string& filePath) const
+    bool SaveReplayDataToFile(const ReplayData& data, const std::string& filePath)
     {
-        std::lock_guard lock(m_mutex);
+        std::filesystem::path nativePath;
+        if (!IsConfinedReplayFilePath(filePath, nativePath))
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Core,
+                            "ReplaySystem::SaveToFile: refusing unsafe or link-escaping path '%s'", filePath.c_str());
+            return false;
+        }
 
-        if (!IsWritableReplay(m_data))
+        if (!IsWritableReplay(data))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Core,
                            "ReplaySystem::SaveToFile: replay exceeds the loadable version-1 format limits");
             return false;
         }
 
-        std::ofstream file(filePath, std::ios::binary);
-        if (!file.is_open())
-        {
-            SPARK_LOG_ERROR(Spark::LogCategory::Core,
-                            "ReplaySystem::SaveToFile: cannot open '%s' for writing (errno=%d)", filePath.c_str(),
-                            errno);
-            return false;
-        }
+        std::ostringstream file(std::ios::binary);
 
         // Header
         uint32_t magic = kReplayMagic;
         file.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
-        file.write(reinterpret_cast<const char*>(&m_data.version), sizeof(m_data.version));
+        file.write(reinterpret_cast<const char*>(&data.version), sizeof(data.version));
 
         // Metadata
-        WriteString(file, m_data.mapName);
-        WriteString(file, m_data.gameMode);
-        file.write(reinterpret_cast<const char*>(&m_data.duration), sizeof(m_data.duration));
+        WriteString(file, data.mapName);
+        WriteString(file, data.gameMode);
+        file.write(reinterpret_cast<const char*>(&data.duration), sizeof(data.duration));
 
         // Frames
-        uint32_t frameCount = static_cast<uint32_t>(m_data.frames.size());
+        uint32_t frameCount = static_cast<uint32_t>(data.frames.size());
         file.write(reinterpret_cast<const char*>(&frameCount), sizeof(frameCount));
-        for (const auto& frame : m_data.frames)
+        for (const auto& frame : data.frames)
         {
             file.write(reinterpret_cast<const char*>(&frame.timestamp), sizeof(frame.timestamp));
             file.write(reinterpret_cast<const char*>(&frame.frameNumber), sizeof(frame.frameNumber));
@@ -510,9 +811,9 @@ namespace Spark
         }
 
         // Events
-        uint32_t eventCount = static_cast<uint32_t>(m_data.events.size());
+        uint32_t eventCount = static_cast<uint32_t>(data.events.size());
         file.write(reinterpret_cast<const char*>(&eventCount), sizeof(eventCount));
-        for (const auto& event : m_data.events)
+        for (const auto& event : data.events)
         {
             file.write(reinterpret_cast<const char*>(&event.timestamp), sizeof(event.timestamp));
             WriteString(file, event.type);
@@ -522,14 +823,46 @@ namespace Spark
             WriteString(file, event.data);
         }
 
-        return file.good();
+        if (!file.good())
+        {
+            return false;
+        }
+
+        std::error_code error;
+        if (!SaveFileDurability::WriteFileAtomically(nativePath, file.view(), false, error))
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Core, "ReplaySystem::SaveToFile: cannot publish '%s': %s",
+                            filePath.c_str(), error.message().c_str());
+            return false;
+        }
+        return true;
+    }
+
+    bool ReplaySystem::SaveToFile(const std::string& filePath) const
+    {
+        std::lock_guard lock(m_mutex);
+        return SaveReplayDataToFile(m_data, filePath);
     }
 
     bool ReplaySystem::LoadFromFile(const std::string& filePath)
     {
+        std::filesystem::path nativePath;
+        if (!IsConfinedReplayFilePath(filePath, nativePath))
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Core,
+                            "ReplaySystem::LoadFromFile: refusing unsafe or link-escaping path '%s'", filePath.c_str());
+            return false;
+        }
+        std::error_code statusError;
+        if (std::filesystem::symlink_status(nativePath, statusError).type() != std::filesystem::file_type::regular ||
+            statusError)
+        {
+            return false;
+        }
+
         std::lock_guard lock(m_mutex);
 
-        std::ifstream file(filePath, std::ios::binary);
+        std::ifstream file(nativePath, std::ios::binary);
         if (!file.is_open())
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Core, "ReplaySystem::LoadFromFile: cannot open '%s' (errno=%d)",
@@ -562,7 +895,9 @@ namespace Spark
         ReplayData loaded;
         file.read(reinterpret_cast<char*>(&loaded.version), sizeof(loaded.version));
         if (!file)
+        {
             return false;
+        }
         if (loaded.version != kReplayVersion)
         {
             SPARK_LOG_WARN(Spark::LogCategory::Core,
@@ -572,36 +907,60 @@ namespace Spark
         }
 
         // Metadata
-        if (!ReadString(file, loaded.mapName))
+        constexpr uint64_t metadataTail = sizeof(float) + sizeof(uint32_t); // duration and frame count
+        if (!ReadString(file, loaded.mapName, fileEnd, sizeof(uint32_t) + metadataTail))
+        {
             return false;
-        if (!ReadString(file, loaded.gameMode))
+        }
+        if (!ReadString(file, loaded.gameMode, fileEnd, metadataTail))
+        {
             return false;
+        }
         file.read(reinterpret_cast<char*>(&loaded.duration), sizeof(loaded.duration));
-        if (!file)
+        if (!file || !std::isfinite(loaded.duration) || loaded.duration < 0.0f)
+        {
             return false;
+        }
 
         // Frames
         uint32_t frameCount = 0;
         file.read(reinterpret_cast<char*>(&frameCount), sizeof(frameCount));
         if (!file || frameCount > kMaxFrameCount)
+        {
             return false;
+        }
         if (!CountFitsRemaining(filePath, "frames", frameCount, kFrameRecordMinBytes, file, fileEnd))
         {
             return false;
         }
-
-        loaded.frames.resize(frameCount);
+        // The per-frame entity check below reserves the final event count. Read the
+        // frame header first so a truncated entity array reports the declared count.
+        // Grow only as frames validate. A bad first timestamp must not materialize
+        // the entire declared frame/event array just because the file has padding.
+        float previousTimestamp = 0.0f;
         for (uint32_t f = 0; f < frameCount; ++f)
         {
-            auto& frame = loaded.frames[f];
+            auto& frame = loaded.frames.emplace_back();
             file.read(reinterpret_cast<char*>(&frame.timestamp), sizeof(frame.timestamp));
             file.read(reinterpret_cast<char*>(&frame.frameNumber), sizeof(frame.frameNumber));
 
             uint32_t entityCount = 0;
             file.read(reinterpret_cast<char*>(&entityCount), sizeof(entityCount));
-            if (!file || entityCount > kMaxEntityCount)
+            if (!file || !std::isfinite(frame.timestamp) || frame.timestamp < previousTimestamp ||
+                frame.timestamp > loaded.duration || entityCount > kMaxEntityCount)
+            {
                 return false;
+            }
+            previousTimestamp = frame.timestamp;
             if (!CountFitsRemaining(filePath, "entities", entityCount, kEntityRecordBytes, file, fileEnd))
+            {
+                return false;
+            }
+            const uint64_t subsequentFramesMinBytes =
+                static_cast<uint64_t>(frameCount - 1u - f) * kFrameRecordMinBytes + sizeof(uint32_t);
+            const uint64_t remainingNow = BytesRemaining(file, fileEnd);
+            if (remainingNow < subsequentFramesMinBytes ||
+                static_cast<uint64_t>(entityCount) > (remainingNow - subsequentFramesMinBytes) / kEntityRecordBytes)
             {
                 return false;
             }
@@ -617,8 +976,11 @@ namespace Spark
                 file.read(reinterpret_cast<char*>(&entity.health), sizeof(entity.health));
                 file.read(reinterpret_cast<char*>(&entity.animationState), sizeof(entity.animationState));
                 file.read(reinterpret_cast<char*>(&entity.flags), sizeof(entity.flags));
-                if (!file)
+                if (!file || !IsFinite(entity.position) || !IsFinite(entity.rotation) || !IsFinite(entity.velocity) ||
+                    !std::isfinite(entity.health))
+                {
                     return false;
+                }
             }
         }
 
@@ -626,40 +988,54 @@ namespace Spark
         uint32_t eventCount = 0;
         file.read(reinterpret_cast<char*>(&eventCount), sizeof(eventCount));
         if (!file || eventCount > kMaxEventCount)
+        {
             return false;
+        }
         if (!CountFitsRemaining(filePath, "events", eventCount, kEventRecordMinBytes, file, fileEnd))
         {
             return false;
         }
 
-        loaded.events.resize(eventCount);
         for (uint32_t i = 0; i < eventCount; ++i)
         {
-            auto& event = loaded.events[i];
-            file.read(reinterpret_cast<char*>(&event.timestamp), sizeof(event.timestamp));
-            if (!ReadString(file, event.type))
+            const uint64_t subsequentEventsMinBytes = static_cast<uint64_t>(eventCount - 1u - i) * kEventRecordMinBytes;
+            if (BytesRemaining(file, fileEnd) < kEventRecordMinBytes + subsequentEventsMinBytes)
+            {
                 return false;
+            }
+            auto& event = loaded.events.emplace_back();
+            file.read(reinterpret_cast<char*>(&event.timestamp), sizeof(event.timestamp));
+            constexpr uint64_t eventTail = kEventRecordMinBytes - sizeof(float) - sizeof(uint32_t);
+            if (!file || !std::isfinite(event.timestamp) || event.timestamp < 0.0f ||
+                event.timestamp > loaded.duration ||
+                !ReadString(file, event.type, fileEnd, eventTail + subsequentEventsMinBytes))
+            {
+                return false;
+            }
             file.read(reinterpret_cast<char*>(&event.sourceEntity), sizeof(event.sourceEntity));
             file.read(reinterpret_cast<char*>(&event.targetEntity), sizeof(event.targetEntity));
             file.read(reinterpret_cast<char*>(&event.position), sizeof(event.position));
-            if (!ReadString(file, event.data))
+            if (!file || !IsFinite(event.position) || !ReadString(file, event.data, fileEnd, subsequentEventsMinBytes))
+            {
                 return false;
+            }
         }
 
-        if (!IsPlayableReplay(loaded))
+        if (!file || BytesRemaining(file, fileEnd) != 0)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Core,
-                           "ReplaySystem::LoadFromFile: '%s' has a non-finite, negative or out-of-order timeline",
-                           filePath.c_str());
             return false;
         }
 
-        // Commit and reset playback state
+        // Commit and reset playback/recording state cleanly
         m_data = std::move(loaded);
         m_playbackState = PlaybackState::Stopped;
         m_playbackTime = 0.0f;
         m_currentFrameIndex = 0;
+        m_killCamActive = false;
         m_recording = false;
+        m_lastRecordTime = -1.0f;
+        m_captureTime = 0.0f;
+        m_frameCounter = 0;
 
         return true;
     }
@@ -712,15 +1088,20 @@ namespace Spark
     size_t ReplaySystem::FindFrameIndex(float timestamp) const
     {
         if (m_data.frames.empty())
+        {
             return 0;
+        }
 
-        auto it = std::lower_bound(m_data.frames.begin(), m_data.frames.end(), timestamp,
-                                   [](const ReplayFrame& f, float t) { return f.timestamp < t; });
+        // Return the active frame with timestamp <= requested timestamp (upper_bound - 1).
+        auto it = std::upper_bound(m_data.frames.begin(), m_data.frames.end(), timestamp,
+                                   [](float t, const ReplayFrame& f) { return t < f.timestamp; });
 
-        if (it == m_data.frames.end())
-            return m_data.frames.size() - 1;
+        if (it == m_data.frames.begin())
+        {
+            return 0;
+        }
 
-        return static_cast<size_t>(std::distance(m_data.frames.begin(), it));
+        return static_cast<size_t>(std::distance(m_data.frames.begin(), std::prev(it)));
     }
 
 } // namespace Spark

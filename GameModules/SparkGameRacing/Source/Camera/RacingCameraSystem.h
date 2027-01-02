@@ -13,6 +13,7 @@
 #include "Spark/IEngineContext.h"
 #include "Enums/RacingEnums.h"
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace Racing
@@ -91,6 +92,8 @@ namespace Racing
         static const char* ModeToString(CameraMode mode);
 
       private:
+        friend class RacingEngineSystems; // Detach transient presentation for world snapshots.
+
         void UpdateChase(float dt);
         void UpdateCockpit(float dt);
         void UpdateHood(float dt);
@@ -98,6 +101,9 @@ namespace Racing
         void UpdateCinematic(float dt);
         void ApplySpeedShake(float speed, float dt);
         void SmoothFollow(float targetX, float targetY, float targetZ, float speed, float dt);
+        void SnapToActiveMode();
+        void SyncWorldCameraEntity();
+        void DestroyWorldCameraEntity();
 
         static CameraModeConfig GetDefaultConfig(CameraMode mode);
 
@@ -109,6 +115,14 @@ namespace Racing
         float m_orbitYaw = 0.0f;
         float m_orbitPitch = 20.0f;
         float m_vehicleSpeed = 0.0f;
+        float m_cinematicAngle = 0.0f;
+        float m_shakePhase = 0.0f;
+        ::World* m_cameraWorld{nullptr};
+        std::shared_ptr<bool> m_cameraAlive;
+        uint32_t m_cameraEntity{UINT32_MAX};
+        Spark::TemplateSceneSessionId m_cameraSession{Spark::InvalidTemplateSceneSession};
+        float m_cameraFov{0.0f};
+        bool m_hasTarget{false};
         bool m_initialized{false};
     };
 

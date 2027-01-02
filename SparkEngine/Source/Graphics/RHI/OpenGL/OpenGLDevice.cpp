@@ -17,18 +17,27 @@
 #ifdef SPARK_OPENGL_SUPPORT
 
 #include "OpenGLDevice.h"
+#include "LinuxGLContextLoader.h"
+#include "RHIValidation.h"
+#include <limits>
 #include "../RHIFormatUtils.h"
 #include "../../../Utils/Validate.h"
 #ifdef SPARK_SDL2_AVAILABLE
 #include <SDL2/SDL.h>
 #endif
 #include <algorithm>
+#include <cstdio>
 #include <array>
 #include <cassert>
 #include <cctype>
 #include <cstring>
 #include <sstream>
 #include <string_view>
+#include <optional>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <variant>
 
 #if defined(__APPLE__)
 #include <dlfcn.h>
@@ -126,7 +135,10 @@ namespace Spark
                   public:
                     ClearStateScope()
                     {
-                        glGetBooleanv(GL_COLOR_WRITEMASK, m_colorMask);
+                        for (GLuint i = 0; i < 8; ++i)
+                        {
+                            glGetBooleani_v(GL_COLOR_WRITEMASK, i, m_colorMask[i]);
+                        }
                         glGetBooleanv(GL_DEPTH_WRITEMASK, &m_depthMask);
                         glGetIntegerv(GL_STENCIL_WRITEMASK, &m_stencilMask);
                         glGetIntegerv(GL_STENCIL_BACK_WRITEMASK, &m_stencilBackMask);
@@ -138,7 +150,11 @@ namespace Spark
                     }
                     ~ClearStateScope()
                     {
-                        glColorMask(m_colorMask[0], m_colorMask[1], m_colorMask[2], m_colorMask[3]);
+                        for (GLuint i = 0; i < 8; ++i)
+                        {
+                            const auto& mask = m_colorMask[i];
+                            glColorMaski(i, mask[0], mask[1], mask[2], mask[3]);
+                        }
                         glDepthMask(m_depthMask);
                         glStencilMaskSeparate(GL_FRONT, static_cast<GLuint>(m_stencilMask));
                         glStencilMaskSeparate(GL_BACK, static_cast<GLuint>(m_stencilBackMask));
@@ -149,7 +165,7 @@ namespace Spark
                     ClearStateScope& operator=(const ClearStateScope&) = delete;
 
                   private:
-                    GLboolean m_colorMask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+                    GLboolean m_colorMask[8][4]{};
                     GLboolean m_depthMask = GL_TRUE;
                     GLint m_stencilMask = 0xFF;
                     GLint m_stencilBackMask = 0xFF;
@@ -165,6 +181,7 @@ namespace Spark
 
             GLBuffer::~GLBuffer()
             {
+                RevokeLifetimeToken();
                 if (m_buffer != 0)
                 {
                     glDeleteBuffers(1, &m_buffer);
@@ -194,6 +211,7 @@ namespace Spark
 
             GLTexture::~GLTexture()
             {
+                RevokeLifetimeToken();
                 if (m_framebuffer != 0)
                 {
                     glDeleteFramebuffers(1, &m_framebuffer);
@@ -239,6 +257,7 @@ namespace Spark
 
             GLSampler::~GLSampler()
             {
+                RevokeLifetimeToken();
                 if (m_sampler != 0)
                 {
                     glDeleteSamplers(1, &m_sampler);
@@ -256,6 +275,7 @@ namespace Spark
 
             GLPipelineState::~GLPipelineState()
             {
+                RevokeLifetimeToken();
                 if (m_program != 0)
                     glDeleteProgram(m_program);
                 if (m_vao != 0)
@@ -345,75 +365,104 @@ namespace Spark
 
             void GLPipelineState::ApplyBlendState() const
             {
-                const auto& rt0 = m_desc.blend.renderTargets[0];
-                if (rt0.blendEnable)
+                auto convertBlend = [](RHIBlendFactor f) -> GLenum
                 {
-                    glEnable(GL_BLEND);
-
-                    auto convertBlend = [](RHIBlendFactor f) -> GLenum
+                    switch (f)
                     {
-                        switch (f)
-                        {
-                        case RHIBlendFactor::Zero:
-                            return GL_ZERO;
-                        case RHIBlendFactor::One:
-                            return GL_ONE;
-                        case RHIBlendFactor::SrcColor:
-                            return GL_SRC_COLOR;
-                        case RHIBlendFactor::InvSrcColor:
-                            return GL_ONE_MINUS_SRC_COLOR;
-                        case RHIBlendFactor::SrcAlpha:
-                            return GL_SRC_ALPHA;
-                        case RHIBlendFactor::InvSrcAlpha:
-                            return GL_ONE_MINUS_SRC_ALPHA;
-                        case RHIBlendFactor::DstAlpha:
-                            return GL_DST_ALPHA;
-                        case RHIBlendFactor::InvDstAlpha:
-                            return GL_ONE_MINUS_DST_ALPHA;
-                        case RHIBlendFactor::DstColor:
-                            return GL_DST_COLOR;
-                        case RHIBlendFactor::InvDstColor:
-                            return GL_ONE_MINUS_DST_COLOR;
-                        default:
-                            return GL_ZERO;
-                        }
-                    };
+                    case RHIBlendFactor::Zero:
+                        return GL_ZERO;
+                    case RHIBlendFactor::One:
+                        return GL_ONE;
+                    case RHIBlendFactor::SrcColor:
+                        return GL_SRC_COLOR;
+                    case RHIBlendFactor::InvSrcColor:
+                        return GL_ONE_MINUS_SRC_COLOR;
+                    case RHIBlendFactor::SrcAlpha:
+                        return GL_SRC_ALPHA;
+                    case RHIBlendFactor::InvSrcAlpha:
+                        return GL_ONE_MINUS_SRC_ALPHA;
+                    case RHIBlendFactor::DstAlpha:
+                        return GL_DST_ALPHA;
+                    case RHIBlendFactor::InvDstAlpha:
+                        return GL_ONE_MINUS_DST_ALPHA;
+                    case RHIBlendFactor::DstColor:
+                        return GL_DST_COLOR;
+                    case RHIBlendFactor::InvDstColor:
+                        return GL_ONE_MINUS_DST_COLOR;
+                    default:
+                        return GL_ZERO;
+                    }
+                };
 
-                    auto convertOp = [](RHIBlendOp op) -> GLenum
-                    {
-                        switch (op)
-                        {
-                        case RHIBlendOp::Add:
-                            return GL_FUNC_ADD;
-                        case RHIBlendOp::Subtract:
-                            return GL_FUNC_SUBTRACT;
-                        case RHIBlendOp::RevSubtract:
-                            return GL_FUNC_REVERSE_SUBTRACT;
-                        case RHIBlendOp::Min:
-                            return GL_MIN;
-                        case RHIBlendOp::Max:
-                            return GL_MAX;
-                        default:
-                            return GL_FUNC_ADD;
-                        }
-                    };
-
-                    glBlendFuncSeparate(convertBlend(rt0.srcBlend), convertBlend(rt0.dstBlend),
-                                        convertBlend(rt0.srcBlendAlpha), convertBlend(rt0.dstBlendAlpha));
-                    glBlendEquationSeparate(convertOp(rt0.blendOp), convertOp(rt0.blendOpAlpha));
-                }
-                else
+                auto convertOp = [](RHIBlendOp op) -> GLenum
                 {
-                    glDisable(GL_BLEND);
-                }
+                    switch (op)
+                    {
+                    case RHIBlendOp::Add:
+                        return GL_FUNC_ADD;
+                    case RHIBlendOp::Subtract:
+                        return GL_FUNC_SUBTRACT;
+                    case RHIBlendOp::RevSubtract:
+                        return GL_FUNC_REVERSE_SUBTRACT;
+                    case RHIBlendOp::Min:
+                        return GL_MIN;
+                    case RHIBlendOp::Max:
+                        return GL_MAX;
+                    default:
+                        return GL_FUNC_ADD;
+                    }
+                };
 
-                glColorMask((rt0.writeMask & 0x01) ? GL_TRUE : GL_FALSE, (rt0.writeMask & 0x02) ? GL_TRUE : GL_FALSE,
-                            (rt0.writeMask & 0x04) ? GL_TRUE : GL_FALSE, (rt0.writeMask & 0x08) ? GL_TRUE : GL_FALSE);
+                // Indexed calls also reset every slot after switching out of independent mode.
+                for (GLuint i = 0; i < 8; ++i)
+                {
+                    const auto& rt = m_desc.blend.renderTargets[m_desc.blend.independentBlendEnable ? i : 0];
+                    if (rt.blendEnable)
+                    {
+                        glEnablei(GL_BLEND, i);
+                        glBlendFuncSeparatei(i, convertBlend(rt.srcBlend), convertBlend(rt.dstBlend),
+                                             convertBlend(rt.srcBlendAlpha), convertBlend(rt.dstBlendAlpha));
+                        glBlendEquationSeparatei(i, convertOp(rt.blendOp), convertOp(rt.blendOpAlpha));
+                    }
+                    else
+                    {
+                        glDisablei(GL_BLEND, i);
+                    }
+                    glColorMaski(i, (rt.writeMask & 1) != 0, (rt.writeMask & 2) != 0, (rt.writeMask & 4) != 0,
+                                 (rt.writeMask & 8) != 0);
+                }
             }
 
             // ============================================================================
             // GL SWAP CHAIN
             // ============================================================================
+
+            static std::unique_ptr<GLTexture> CreateHeadlessBackBuffer(const RHITextureDesc& desc)
+            {
+                GLuint colorTex = 0;
+                glCreateTextures(GL_TEXTURE_2D, 1, &colorTex);
+                if (!colorTex)
+                {
+                    return nullptr;
+                }
+                glTextureStorage2D(colorTex, 1, GL_RGBA8, static_cast<GLsizei>(desc.width),
+                                   static_cast<GLsizei>(desc.height));
+                GLuint fbo = 0;
+                glCreateFramebuffers(1, &fbo);
+                auto result = std::make_unique<GLTexture>(desc, colorTex, fbo);
+                if (!fbo)
+                {
+                    return nullptr;
+                }
+                glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, colorTex, 0);
+                const GLenum status = glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER);
+                if (status != GL_FRAMEBUFFER_COMPLETE)
+                {
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "Headless swap chain FBO incomplete: 0x%x", status);
+                    return nullptr;
+                }
+                return result;
+            }
 
             GLSwapChain::GLSwapChain(const RHISwapChainDesc& desc, [[maybe_unused]] void* deviceDC,
                                      [[maybe_unused]] void* deviceContext)
@@ -421,33 +470,18 @@ namespace Spark
             {
                 if (desc.windowHandle == nullptr)
                 {
-                    // Headless mode (all platforms): an FBO stands in for the swap chain back buffer and
-                    // renders on the device's own context.
                     m_windowed = false;
-
-                    GLuint colorTex = 0;
-                    glCreateTextures(GL_TEXTURE_2D, 1, &colorTex);
-                    glTextureStorage2D(colorTex, 1, GL_RGBA8, desc.width, desc.height);
-
-                    GLuint fbo = 0;
-                    glCreateFramebuffers(1, &fbo);
-                    glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, colorTex, 0);
-
-                    GLenum status = glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER);
-                    if (status != GL_FRAMEBUFFER_COMPLETE)
-                    {
-                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "Headless swap chain FBO incomplete: 0x%x",
-                                        status);
-                    }
-
                     RHITextureDesc texDesc;
                     texDesc.width = desc.width;
                     texDesc.height = desc.height;
                     texDesc.format = desc.format;
                     texDesc.usage = RHITextureUsage::RenderTarget;
                     texDesc.debugName = "HeadlessBackBuffer";
-
-                    m_backBuffer = std::make_unique<GLTexture>(texDesc, colorTex, fbo);
+                    m_backBuffer = CreateHeadlessBackBuffer(texDesc);
+                    if (!m_backBuffer)
+                    {
+                        return;
+                    }
 
                     SPARK_LOG_INFO(Spark::LogCategory::Graphics, "OpenGL swap chain: headless FBO mode (%ux%u)",
                                    desc.width, desc.height);
@@ -521,7 +555,7 @@ namespace Spark
                 // Linux: FBO and texture are owned by the GLTexture destructor
             }
 
-            bool GLSwapChain::Present(bool vsync)
+            bool GLSwapChain::Present([[maybe_unused]] bool vsync)
             {
 #if defined(__linux__)
                 if (m_windowed && m_sdlWindow)
@@ -555,47 +589,30 @@ namespace Spark
 
             bool GLSwapChain::Resize(uint32_t width, uint32_t height)
             {
+                if (!m_backBuffer || !IsValidTextureExtent(width, height, INT32_MAX))
+                {
+                    return false;
+                }
+                GLint limit = 0;
+                glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+                if (limit <= 0 || !IsValidTextureExtent(width, height, static_cast<uint32_t>(limit)))
+                {
+                    return false;
+                }
+
+                auto desc = m_backBuffer->GetDesc();
+                desc.width = width;
+                desc.height = height;
+                // Commit the new dimensions only once the replacement FBO is complete.
+                auto next = m_windowed ? std::make_unique<GLTexture>(desc, 0, 0) : CreateHeadlessBackBuffer(desc);
+                if (!next)
+                {
+                    return false;
+                }
+                m_backBuffer = std::move(next);
                 m_desc.width = width;
                 m_desc.height = height;
-
-                if (m_windowed)
-                {
-                    // Windowed: default framebuffer resizes automatically with the window.
-                    // Just update the stored dimensions in the back buffer wrapper.
-                    if (m_backBuffer)
-                    {
-                        RHITextureDesc texDesc;
-                        texDesc.width = width;
-                        texDesc.height = height;
-                        texDesc.format = m_desc.format;
-                        texDesc.usage = RHITextureUsage::RenderTarget;
-                        texDesc.debugName = "DefaultFramebuffer";
-                        m_backBuffer = std::make_unique<GLTexture>(texDesc, 0, 0);
-                    }
-                }
-                else
-                {
-                    // Headless: recreate the FBO at the new size
-                    GLuint colorTex = 0;
-                    glCreateTextures(GL_TEXTURE_2D, 1, &colorTex);
-                    glTextureStorage2D(colorTex, 1, GL_RGBA8, width, height);
-
-                    GLuint fbo = 0;
-                    glCreateFramebuffers(1, &fbo);
-                    glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, colorTex, 0);
-
-                    RHITextureDesc texDesc;
-                    texDesc.width = width;
-                    texDesc.height = height;
-                    texDesc.format = m_desc.format;
-                    texDesc.usage = RHITextureUsage::RenderTarget;
-                    texDesc.debugName = "HeadlessBackBuffer";
-
-                    // Old FBO/texture cleaned up by GLTexture destructor
-                    m_backBuffer = std::make_unique<GLTexture>(texDesc, colorTex, fbo);
-                }
-
-                glViewport(0, 0, width, height);
+                glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
                 return true;
             }
 
@@ -607,6 +624,196 @@ namespace Spark
             // ============================================================================
             // GL COMMAND LIST
             // ============================================================================
+
+            namespace Detail
+            {
+                template <typename T>
+                inline constexpr bool kIsTrackedRhiPointer =
+                    std::is_same_v<T, IRHIBuffer*> || std::is_same_v<T, IRHITexture*> ||
+                    std::is_same_v<T, IRHISampler*> || std::is_same_v<T, IRHIPipelineState*>;
+
+                template <typename T, bool Tracked = kIsTrackedRhiPointer<std::decay_t<T>>> struct StoredArg
+                {
+                    std::decay_t<T> value;
+                    explicit StoredArg(T v) : value(v) {}
+                    [[nodiscard]] bool IsAlive() const noexcept { return true; }
+                    [[nodiscard]] const std::decay_t<T>& Get() const noexcept { return value; }
+                };
+
+                template <typename T> struct StoredArg<T, true>
+                {
+                    using Ptr = std::decay_t<T>;
+                    Ptr ptr = nullptr;
+                    std::weak_ptr<const bool> token;
+                    bool tracked = false;
+
+                    StoredArg() = default;
+                    explicit StoredArg(Ptr p) : ptr(p)
+                    {
+                        if (const auto* glRes = dynamic_cast<const GLTrackedResource*>(p))
+                        {
+                            token = glRes->GetLifetimeToken();
+                            tracked = true;
+                        }
+                    }
+
+                    [[nodiscard]] bool IsAlive() const noexcept
+                    {
+                        if (!ptr || !tracked)
+                        {
+                            return true;
+                        }
+                        const auto locked = token.lock();
+                        return locked && *locked;
+                    }
+
+                    [[nodiscard]] Ptr Get() const noexcept { return ptr; }
+                };
+
+                // The method is the opcode. Store decayed values with resource-lifetime leases, then replay
+                // through the same virtual operations used by the immediate path.
+                template <auto Method, typename Signature = decltype(Method)> struct GLCall;
+
+                template <auto Method, typename... Args> struct GLCall<Method, void (IRHICommandList::*)(Args...)>
+                {
+                    std::tuple<StoredArg<std::decay_t<Args>>...> values;
+
+                    explicit GLCall(Args... args) : values(StoredArg<std::decay_t<Args>>(args)...) {}
+
+                    void Execute(IRHICommandList& target) const
+                    {
+                        const bool allAlive =
+                            std::apply([](const auto&... stored) { return (stored.IsAlive() && ...); }, values);
+                        if (!allAlive)
+                        {
+                            SPARK_LOG_WARN(Spark::LogCategory::Graphics,
+                                           "GL: skipping deferred command referencing destroyed RHI resource");
+                            return;
+                        }
+                        std::apply([&](const auto&... stored) { (target.*Method)(stored.Get()...); }, values);
+                    }
+                };
+
+                template <auto Method> struct GLCall<Method, void (IRHICommandList::*)(const char*)>
+                {
+                    std::string label;
+                    explicit GLCall(const char* name) : label(name ? name : "") {}
+                    void Execute(IRHICommandList& target) const { (target.*Method)(label.c_str()); }
+                };
+
+                template <> struct GLCall<&IRHICommandList::SetRenderTargets>
+                {
+                    std::array<StoredArg<IRHITexture*>, 8> targets{};
+                    uint32_t count;
+                    StoredArg<IRHITexture*> depth;
+
+                    GLCall(IRHITexture* const* colors, uint32_t size, IRHITexture* depthStencil)
+                        : count(std::min<uint32_t>(size, 8u)), depth(depthStencil)
+                    {
+                        for (uint32_t i = 0; i < count; ++i)
+                        {
+                            targets[i] = StoredArg<IRHITexture*>(colors ? colors[i] : nullptr);
+                        }
+                    }
+
+                    void Execute(IRHICommandList& target) const
+                    {
+                        if (!depth.IsAlive())
+                        {
+                            SPARK_LOG_WARN(Spark::LogCategory::Graphics,
+                                           "GL: skipping deferred SetRenderTargets with destroyed depth target");
+                            return;
+                        }
+                        std::array<IRHITexture*, 8> rawTargets{};
+                        for (uint32_t i = 0; i < count; ++i)
+                        {
+                            if (!targets[i].IsAlive())
+                            {
+                                SPARK_LOG_WARN(Spark::LogCategory::Graphics,
+                                               "GL: skipping deferred SetRenderTargets with destroyed color target");
+                                return;
+                            }
+                            rawTargets[i] = targets[i].Get();
+                        }
+                        target.SetRenderTargets(rawTargets.data(), count, depth.Get());
+                    }
+                };
+
+                template <> struct GLCall<&IRHICommandList::ClearRenderTarget>
+                {
+                    StoredArg<IRHITexture*> texture;
+                    std::array<float, 4> color{};
+                    GLCall(IRHITexture* target, const float* rgba) : texture(target)
+                    {
+                        if (rgba)
+                        {
+                            std::copy_n(rgba, color.size(), color.begin());
+                        }
+                    }
+
+                    void Execute(IRHICommandList& target) const
+                    {
+                        if (!texture.IsAlive())
+                        {
+                            SPARK_LOG_WARN(Spark::LogCategory::Graphics,
+                                           "GL: skipping deferred ClearRenderTarget with destroyed target");
+                            return;
+                        }
+                        target.ClearRenderTarget(texture.Get(), color.data());
+                    }
+                };
+            } // namespace Detail
+
+            using Detail::GLCall;
+
+            struct GLCommandList::RecordedCommand
+            {
+                std::variant<GLCall<&IRHICommandList::SetRenderTargets>, GLCall<&IRHICommandList::ClearRenderTarget>,
+                             GLCall<&IRHICommandList::ClearDepthStencil>, GLCall<&IRHICommandList::SetViewport>,
+                             GLCall<&IRHICommandList::SetScissorRect>, GLCall<&IRHICommandList::SetPipelineState>,
+                             GLCall<&IRHICommandList::SetPrimitiveTopology>, GLCall<&IRHICommandList::SetVertexBuffer>,
+                             GLCall<&IRHICommandList::SetIndexBuffer>, GLCall<&IRHICommandList::SetConstantBuffer>,
+                             GLCall<&IRHICommandList::SetShaderResource>, GLCall<&IRHICommandList::SetSampler>,
+                             GLCall<&IRHICommandList::Draw>, GLCall<&IRHICommandList::DrawIndexed>,
+                             GLCall<&IRHICommandList::DrawInstanced>, GLCall<&IRHICommandList::DrawIndexedInstanced>,
+                             GLCall<&IRHICommandList::Dispatch>, GLCall<&IRHICommandList::DrawInstancedIndirect>,
+                             GLCall<&IRHICommandList::DrawIndexedInstancedIndirect>,
+                             GLCall<&IRHICommandList::DispatchIndirect>, GLCall<&IRHICommandList::CopyTexture>,
+                             GLCall<&IRHICommandList::BeginEvent>, GLCall<&IRHICommandList::EndEvent>,
+                             GLCall<&IRHICommandList::SetMarker>>
+                    packet;
+            };
+
+            template <auto Method, typename... Args> bool GLCommandList::Defer(Args&&... args)
+            {
+                if (m_isImmediate)
+                {
+                    return false;
+                }
+                if (m_stream.IsRecording())
+                {
+                    m_stream.Record({GLCall<Method>{std::forward<Args>(args)...}});
+                }
+                return true;
+            }
+
+            size_t GLCommandList::GetRecordedCommandCount() const
+            {
+                return m_stream.Packets().size();
+            }
+
+            bool GLCommandList::Replay(GLCommandList& immediateTarget) const
+            {
+                if (m_isImmediate || !m_stream.IsClosed() || !immediateTarget.IsImmediate())
+                {
+                    return false;
+                }
+                for (const auto& command : m_stream.Packets())
+                {
+                    std::visit([&](const auto& call) { call.Execute(immediateTarget); }, command.packet);
+                }
+                return true;
+            }
 
             GLCommandList::GLCommandList(bool isImmediate, RHIStatistics* statistics)
                 : m_isImmediate(isImmediate), m_statistics(statistics)
@@ -621,28 +828,60 @@ namespace Spark
                 }
             }
 
-            void GLCommandList::Begin() {}
+            void GLCommandList::Begin()
+            {
+                if (!m_isImmediate)
+                {
+                    m_stream.Begin();
+                    return;
+                }
+                // Another command list may have changed GL state since the previous recording.
+                m_lastBoundPipeline.reset();
+                m_currentVAO = 0;
+                m_currentProgram = 0;
+            }
             void GLCommandList::End()
             {
+                m_stream.Close();
                 // Intentionally no glFlush() here — flushing every command list
                 // submission causes severe GPU pipeline stalls. GL commands are
                 // flushed implicitly by swap or explicitly by WaitForIdle().
             }
-            void GLCommandList::Reset() {}
+            void GLCommandList::Reset()
+            {
+                m_stream.Reset();
+                m_defaultFramebufferDepth = nullptr;
+                m_vertexBuffers = {};
+                m_boundIndexBuffer = {};
+                m_indexOffset = 0;
+                m_indexStride = 4;
+                m_currentTopology = GL_TRIANGLES;
+                m_lastBoundPipeline.reset();
+                m_currentVAO = 0;
+                m_currentProgram = 0;
+            }
 
             void GLCommandList::SetRenderTargets(IRHITexture* const* renderTargets, uint32_t count,
                                                  IRHITexture* depthStencil)
             {
+                if (count > 8 || (count && !renderTargets))
+                {
+                    return;
+                }
+                if (Defer<&IRHICommandList::SetRenderTargets>(renderTargets, count, depthStencil))
+                {
+                    return;
+                }
                 m_defaultFramebufferDepth = nullptr;
-                if (count == 0 || !renderTargets[0])
+                if ((count == 0 && !depthStencil) || (count && !renderTargets[0]))
                 {
                     glBindFramebuffer(GL_FRAMEBUFFER, 0);
                     return;
                 }
 
-                auto* glTex = static_cast<GLTexture*>(renderTargets[0]);
+                auto* glTex = count ? static_cast<GLTexture*>(renderTargets[0]) : nullptr;
 
-                if (glTex->GetGLFramebuffer() == 0)
+                if (glTex && glTex->GetGLFramebuffer() == 0)
                 {
                     // Default framebuffer: its colour buffer is GL_BACK or, single-buffered, GL_FRONT
                     // (never GL_COLOR_ATTACHMENT0). glDrawBuffers rejects GL_FRONT, so the singular
@@ -689,12 +928,20 @@ namespace Spark
                                                   depthTex->GetGLTexture(), 0);
                     }
 
-                    std::vector<GLenum> drawBuffers(count);
-                    for (uint32_t i = 0; i < count; ++i)
-                        drawBuffers[i] = GL_COLOR_ATTACHMENT0 + i;
-                    glNamedFramebufferDrawBuffers(m_compositeFBO, static_cast<GLsizei>(count), drawBuffers.data());
-
                     glBindFramebuffer(GL_FRAMEBUFFER, m_compositeFBO);
+                    if (count == 0)
+                    {
+                        glDrawBuffer(GL_NONE);
+                        glReadBuffer(GL_NONE);
+                    }
+                    else
+                    {
+                        GLenum drawBuffers[8];
+                        for (uint32_t i = 0; i < count; ++i)
+                            drawBuffers[i] = renderTargets[i] ? GL_COLOR_ATTACHMENT0 + i : GL_NONE;
+                        glDrawBuffers(static_cast<GLsizei>(count), drawBuffers);
+                        glReadBuffer(GL_COLOR_ATTACHMENT0);
+                    }
                 }
 
                 if (m_statistics)
@@ -705,6 +952,14 @@ namespace Spark
 
             void GLCommandList::ClearRenderTarget(IRHITexture* target, const float color[4])
             {
+                if (!color)
+                {
+                    return;
+                }
+                if (Defer<&IRHICommandList::ClearRenderTarget>(target, color))
+                {
+                    return;
+                }
                 if (!target)
                     return;
                 auto* glTex = static_cast<GLTexture*>(target);
@@ -728,6 +983,10 @@ namespace Spark
 
             void GLCommandList::ClearDepthStencil(IRHITexture* target, float depth, uint8_t stencil)
             {
+                if (Defer<&IRHICommandList::ClearDepthStencil>(target, depth, stencil))
+                {
+                    return;
+                }
                 if (!target)
                     return;
                 auto* glTex = static_cast<GLTexture*>(target);
@@ -751,28 +1010,60 @@ namespace Spark
 
             void GLCommandList::SetViewport(const RHIViewport& viewport)
             {
-                glViewport(static_cast<GLint>(viewport.x), static_cast<GLint>(viewport.y),
-                           static_cast<GLsizei>(viewport.width), static_cast<GLsizei>(viewport.height));
-                glDepthRange(viewport.minDepth, viewport.maxDepth);
+                auto vp = viewport;
+                // Recording needs no GL context. Replay applies the actual context limits.
+                if (!Validation::SanitizeViewport(vp, Validation::MaxSignedExtent, Validation::MaxSignedExtent) ||
+                    vp.width < 1 || vp.height < 1 || Defer<&IRHICommandList::SetViewport>(vp))
+                {
+                    return;
+                }
+                if (m_viewportLimits[0] == 0)
+                {
+                    GLfloat bounds[2]{};
+                    glGetFloatv(GL_VIEWPORT_BOUNDS_RANGE, bounds);
+                    glGetFloatv(GL_MAX_VIEWPORT_DIMS, m_viewportLimits);
+                    for (auto& limit : m_viewportLimits)
+                    {
+                        limit = std::min(limit, bounds[1]);
+                    }
+                }
+                if (!Validation::SanitizeViewport(vp, m_viewportLimits[0], m_viewportLimits[1]) || vp.width < 1 ||
+                    vp.height < 1)
+                {
+                    return;
+                }
+                glViewport(static_cast<GLint>(vp.x), static_cast<GLint>(vp.y), static_cast<GLsizei>(vp.width),
+                           static_cast<GLsizei>(vp.height));
+                glDepthRange(vp.minDepth, vp.maxDepth);
             }
 
             void GLCommandList::SetScissorRect(const RHIScissorRect& rect)
             {
-                glScissor(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+                const auto safe = Validation::SanitizeScissor(rect);
+                if (Defer<&IRHICommandList::SetScissorRect>(safe))
+                {
+                    return;
+                }
+                glScissor(safe.left, safe.top, static_cast<GLsizei>(int64_t{safe.right} - safe.left),
+                          static_cast<GLsizei>(int64_t{safe.bottom} - safe.top));
             }
 
             void GLCommandList::SetPipelineState(IRHIPipelineState* pipelineState)
             {
+                if (Defer<&IRHICommandList::SetPipelineState>(pipelineState))
+                {
+                    return;
+                }
                 if (!pipelineState)
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Graphics,
                                    "GL: SetPipelineState called with null pipeline state");
                     return;
                 }
-                if (pipelineState == m_lastBoundPipeline)
-                    return; // Skip redundant GL state changes
-                m_lastBoundPipeline = pipelineState;
                 auto* glPSO = static_cast<GLPipelineState*>(pipelineState);
+                if (m_lastBoundPipeline.lock() == glPSO->GetSlotStrides())
+                    return;
+                m_lastBoundPipeline = glPSO->GetSlotStrides();
 
                 m_currentProgram = glPSO->GetGLProgram();
                 m_currentVAO = glPSO->GetGLVAO();
@@ -783,10 +1074,10 @@ namespace Spark
                 // Vertex/index buffer bindings live on the VAO; carry them over to this pipeline's VAO
                 for (uint32_t slot = 0; slot < kMaxVertexBufferSlots; ++slot)
                 {
-                    if (m_vertexBuffers[slot].buffer != 0)
+                    if (m_vertexBuffers[slot].buffer.name != 0)
                         ApplyVertexBuffer(slot);
                 }
-                glVertexArrayElementBuffer(m_currentVAO, m_boundIndexBuffer);
+                glVertexArrayElementBuffer(m_currentVAO, m_boundIndexBuffer.LiveName());
 
                 glPSO->ApplyRasterizerState();
                 glPSO->ApplyDepthStencilState();
@@ -800,6 +1091,10 @@ namespace Spark
 
             void GLCommandList::SetPrimitiveTopology(RHIPrimitiveTopology topology)
             {
+                if (Defer<&IRHICommandList::SetPrimitiveTopology>(topology))
+                {
+                    return;
+                }
                 switch (topology)
                 {
                 case RHIPrimitiveTopology::PointList:
@@ -827,14 +1122,21 @@ namespace Spark
             {
                 const VertexBufferBinding& binding = m_vertexBuffers[slot];
                 uint32_t stride = binding.stride;
-                if (stride == 0 && m_lastBoundPipeline)
-                    stride = static_cast<GLPipelineState*>(m_lastBoundPipeline)->GetSlotStride(slot);
-                glVertexArrayVertexBuffer(m_currentVAO, slot, binding.buffer, static_cast<GLintptr>(binding.offset),
-                                          static_cast<GLsizei>(stride));
+                if (stride == 0)
+                {
+                    if (auto strides = m_lastBoundPipeline.lock())
+                        stride = (*strides)[slot];
+                }
+                glVertexArrayVertexBuffer(m_currentVAO, slot, binding.buffer.LiveName(),
+                                          static_cast<GLintptr>(binding.offset), static_cast<GLsizei>(stride));
             }
 
             void GLCommandList::SetVertexBuffer(IRHIBuffer* buffer, uint32_t slot, uint32_t offset)
             {
+                if (Defer<&IRHICommandList::SetVertexBuffer>(buffer, slot, offset))
+                {
+                    return;
+                }
                 if (slot >= kMaxVertexBufferSlots)
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Graphics, "GL: SetVertexBuffer slot %u exceeds %u", slot,
@@ -842,24 +1144,32 @@ namespace Spark
                     return;
                 }
                 auto* glBuf = static_cast<GLBuffer*>(buffer);
-                m_vertexBuffers[slot] = {glBuf ? glBuf->GetGLBuffer() : 0, offset, glBuf ? glBuf->GetStride() : 0};
-                if (m_currentVAO != 0)
+                m_vertexBuffers[slot] = {CachedBuffer(glBuf), offset, glBuf ? glBuf->GetBindingStride(offset) : 0};
+                if (m_currentVAO != 0 && !m_lastBoundPipeline.expired())
                     ApplyVertexBuffer(slot);
             }
 
             void GLCommandList::SetIndexBuffer(IRHIBuffer* buffer, uint32_t offset)
             {
+                if (Defer<&IRHICommandList::SetIndexBuffer>(buffer, offset))
+                {
+                    return;
+                }
                 auto* glBuf = static_cast<GLBuffer*>(buffer);
-                m_boundIndexBuffer = glBuf ? glBuf->GetGLBuffer() : 0;
-                m_indexStride = (glBuf && glBuf->GetStride() == 2) ? 2 : 4;
+                m_boundIndexBuffer = CachedBuffer(glBuf);
+                m_indexStride = (glBuf && glBuf->GetBindingStride(offset) == 2) ? 2 : 4;
                 m_indexOffset = offset;
                 // GL_ELEMENT_ARRAY_BUFFER is VAO state; SetPipelineState re-applies it to the next VAO
-                if (m_currentVAO != 0)
-                    glVertexArrayElementBuffer(m_currentVAO, m_boundIndexBuffer);
+                if (m_currentVAO != 0 && !m_lastBoundPipeline.expired())
+                    glVertexArrayElementBuffer(m_currentVAO, m_boundIndexBuffer.LiveName());
             }
 
-            void GLCommandList::SetConstantBuffer(RHIShaderStage, uint32_t slot, IRHIBuffer* buffer)
+            void GLCommandList::SetConstantBuffer(RHIShaderStage stage, uint32_t slot, IRHIBuffer* buffer)
             {
+                if (Defer<&IRHICommandList::SetConstantBuffer>(stage, slot, buffer))
+                {
+                    return;
+                }
                 if (!buffer)
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Graphics,
@@ -875,8 +1185,12 @@ namespace Spark
                 }
             }
 
-            void GLCommandList::SetShaderResource(RHIShaderStage, uint32_t slot, IRHITexture* texture)
+            void GLCommandList::SetShaderResource(RHIShaderStage stage, uint32_t slot, IRHITexture* texture)
             {
+                if (Defer<&IRHICommandList::SetShaderResource>(stage, slot, texture))
+                {
+                    return;
+                }
                 if (texture)
                 {
                     auto* glTex = static_cast<GLTexture*>(texture);
@@ -892,8 +1206,12 @@ namespace Spark
                 }
             }
 
-            void GLCommandList::SetSampler(RHIShaderStage, uint32_t slot, IRHISampler* sampler)
+            void GLCommandList::SetSampler(RHIShaderStage stage, uint32_t slot, IRHISampler* sampler)
             {
+                if (Defer<&IRHICommandList::SetSampler>(stage, slot, sampler))
+                {
+                    return;
+                }
                 if (sampler)
                 {
                     auto* glSamp = static_cast<GLSampler*>(sampler);
@@ -907,6 +1225,10 @@ namespace Spark
 
             void GLCommandList::Draw(uint32_t vertexCount, uint32_t startVertex)
             {
+                if (Defer<&IRHICommandList::Draw>(vertexCount, startVertex))
+                {
+                    return;
+                }
                 glDrawArrays(m_currentTopology, startVertex, vertexCount);
                 if (m_statistics)
                 {
@@ -921,6 +1243,10 @@ namespace Spark
 
             void GLCommandList::DrawIndexed(uint32_t indexCount, uint32_t startIndex, int32_t baseVertex)
             {
+                if (Defer<&IRHICommandList::DrawIndexed>(indexCount, startIndex, baseVertex))
+                {
+                    return;
+                }
                 GLenum indexType = (m_indexStride == 4) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
                 size_t offset = m_indexOffset + static_cast<size_t>(startIndex) * m_indexStride;
                 glDrawElementsBaseVertex(m_currentTopology, indexCount, indexType, reinterpret_cast<void*>(offset),
@@ -939,6 +1265,10 @@ namespace Spark
             void GLCommandList::DrawInstanced(uint32_t vertexCount, uint32_t instanceCount, uint32_t startVertex,
                                               uint32_t startInstance)
             {
+                if (Defer<&IRHICommandList::DrawInstanced>(vertexCount, instanceCount, startVertex, startInstance))
+                {
+                    return;
+                }
                 glDrawArraysInstancedBaseInstance(m_currentTopology, startVertex, vertexCount, instanceCount,
                                                   startInstance);
                 if (m_statistics)
@@ -955,6 +1285,11 @@ namespace Spark
             void GLCommandList::DrawIndexedInstanced(uint32_t indexCount, uint32_t instanceCount, uint32_t startIndex,
                                                      int32_t baseVertex, uint32_t startInstance)
             {
+                if (Defer<&IRHICommandList::DrawIndexedInstanced>(indexCount, instanceCount, startIndex, baseVertex,
+                                                                  startInstance))
+                {
+                    return;
+                }
                 GLenum indexType = (m_indexStride == 4) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
                 size_t offset = m_indexOffset + static_cast<size_t>(startIndex) * m_indexStride;
                 glDrawElementsInstancedBaseVertexBaseInstance(m_currentTopology, indexCount, indexType,
@@ -973,6 +1308,10 @@ namespace Spark
 
             void GLCommandList::Dispatch(uint32_t x, uint32_t y, uint32_t z)
             {
+                if (Defer<&IRHICommandList::Dispatch>(x, y, z))
+                {
+                    return;
+                }
                 glDispatchCompute(x, y, z);
                 glMemoryBarrier(GL_ALL_BARRIER_BITS);
                 if (m_statistics)
@@ -983,6 +1322,10 @@ namespace Spark
 
             void GLCommandList::DrawInstancedIndirect(IRHIBuffer* argsBuffer, uint32_t argsOffset)
             {
+                if (Defer<&IRHICommandList::DrawInstancedIndirect>(argsBuffer, argsOffset))
+                {
+                    return;
+                }
                 if (!argsBuffer)
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Graphics,
@@ -999,6 +1342,10 @@ namespace Spark
 
             void GLCommandList::DrawIndexedInstancedIndirect(IRHIBuffer* argsBuffer, uint32_t argsOffset)
             {
+                if (Defer<&IRHICommandList::DrawIndexedInstancedIndirect>(argsBuffer, argsOffset))
+                {
+                    return;
+                }
                 if (!argsBuffer)
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Graphics,
@@ -1015,6 +1362,10 @@ namespace Spark
 
             void GLCommandList::DispatchIndirect(IRHIBuffer* argsBuffer, uint32_t argsOffset)
             {
+                if (Defer<&IRHICommandList::DispatchIndirect>(argsBuffer, argsOffset))
+                {
+                    return;
+                }
                 if (!argsBuffer)
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Graphics, "GL: DispatchIndirect called with null args buffer");
@@ -1030,6 +1381,10 @@ namespace Spark
 
             void GLCommandList::CopyTexture(IRHITexture* dst, IRHITexture* src)
             {
+                if (Defer<&IRHICommandList::CopyTexture>(dst, src))
+                {
+                    return;
+                }
                 if (!dst || !src)
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Graphics, "GL: CopyTexture called with null %s",
@@ -1054,16 +1409,28 @@ namespace Spark
 
             void GLCommandList::BeginEvent(const char* name)
             {
+                if (Defer<&IRHICommandList::BeginEvent>(name))
+                {
+                    return;
+                }
                 glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, name);
             }
 
             void GLCommandList::EndEvent()
             {
+                if (Defer<&IRHICommandList::EndEvent>())
+                {
+                    return;
+                }
                 glPopDebugGroup();
             }
 
             void GLCommandList::SetMarker(const char* name)
             {
+                if (Defer<&IRHICommandList::SetMarker>(name))
+                {
+                    return;
+                }
                 glDebugMessageInsert(GL_DEBUG_SOURCE_APPLICATION, GL_DEBUG_TYPE_MARKER, 0,
                                      GL_DEBUG_SEVERITY_NOTIFICATION, -1, name);
             }
@@ -1079,7 +1446,14 @@ namespace Spark
 
             GLDevice::~GLDevice()
             {
-                Shutdown();
+                try
+                {
+                    Shutdown();
+                }
+                catch (...)
+                {
+                    std::fputs("OpenGL device teardown failed during destruction.\n", stderr);
+                }
             }
 
             bool GLDevice::Initialize(const RHIDeviceDesc& desc)
@@ -1087,6 +1461,16 @@ namespace Spark
                 SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics, "GLDevice::Initialize starting");
                 m_debugEnabled = desc.enableDebugLayer;
+
+#if defined(__linux__)
+                const auto& contextApi = LinuxGLContextLoader::Get();
+                if (!contextApi.Error().empty())
+                {
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "OpenGL runtime unavailable: %s",
+                                    contextApi.Error().c_str());
+                    return false;
+                }
+#endif
 
                 // OpenGL requires a current context before any GL calls (including GLAD loading).
                 // Create a temporary hidden window and context to bootstrap GLAD, then tear it down.
@@ -1101,13 +1485,13 @@ namespace Spark
                 // making it current would route all rendering to the pbuffer while
                 // SDL_GL_SwapWindow still swaps the window — frames never reach the
                 // screen. Match the GLX branch's detect-and-reuse pattern.
-                if (eglGetCurrentContext() != EGL_NO_CONTEXT)
+                if (contextApi.eglGetCurrentContext() != EGL_NO_CONTEXT)
                 {
                     SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                                    "Existing EGL context detected (SDL2/host-owned) — skipping EGL bootstrap");
-                    m_bootstrapDisplay = eglGetCurrentDisplay();
-                    m_bootstrapContext = eglGetCurrentContext();
-                    m_bootstrapSurface = eglGetCurrentSurface(EGL_DRAW);
+                    m_bootstrapDisplay = contextApi.eglGetCurrentDisplay();
+                    m_bootstrapContext = contextApi.eglGetCurrentContext();
+                    m_bootstrapSurface = contextApi.eglGetCurrentSurface(EGL_DRAW);
                     m_ownsEglContext = false; // host owns this context
                     if (!gladLoadGL())
                     {
@@ -1131,7 +1515,8 @@ namespace Spark
                 }
 
                 // EGL headless bootstrap — works with Mesa llvmpipe, no X11/GPU required
-                m_bootstrapDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+                m_ownsEglContext = true;
+                m_bootstrapDisplay = contextApi.eglGetDisplay(EGL_DEFAULT_DISPLAY);
                 if (m_bootstrapDisplay == EGL_NO_DISPLAY)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglGetDisplay failed");
@@ -1140,21 +1525,22 @@ namespace Spark
 
                 EGLint major = 0;
                 EGLint minor = 0;
-                if (!eglInitialize(m_bootstrapDisplay, &major, &minor))
+                if (!contextApi.eglInitialize(m_bootstrapDisplay, &major, &minor))
                 {
                     // EGL_DEFAULT_DISPLAY needs X11/Wayland. With no display server (CI, containers)
                     // Mesa's surfaceless platform still provides llvmpipe for FBO-only rendering.
-                    const EGLint defaultError = eglGetError();
+                    const EGLint defaultError = contextApi.eglGetError();
                     auto getPlatformDisplay = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(
-                        eglGetProcAddress("eglGetPlatformDisplayEXT"));
+                        contextApi.eglGetProcAddress("eglGetPlatformDisplayEXT"));
                     m_bootstrapDisplay = getPlatformDisplay ? getPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA,
                                                                                  EGL_DEFAULT_DISPLAY, nullptr)
                                                             : EGL_NO_DISPLAY;
-                    if (m_bootstrapDisplay == EGL_NO_DISPLAY || !eglInitialize(m_bootstrapDisplay, &major, &minor))
+                    if (m_bootstrapDisplay == EGL_NO_DISPLAY ||
+                        !contextApi.eglInitialize(m_bootstrapDisplay, &major, &minor))
                     {
                         SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                                         "eglInitialize failed: 0x%x (default display), 0x%x (surfaceless)",
-                                        defaultError, eglGetError());
+                                        defaultError, contextApi.eglGetError());
                         m_bootstrapDisplay = EGL_NO_DISPLAY;
                         return false;
                     }
@@ -1164,11 +1550,11 @@ namespace Spark
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics, "EGL %d.%d initialized", major, minor);
 
                 // Request an OpenGL context (not OpenGL ES)
-                if (!eglBindAPI(EGL_OPENGL_API))
+                if (!contextApi.eglBindAPI(EGL_OPENGL_API))
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglBindAPI(EGL_OPENGL_API) failed: 0x%x",
-                                    eglGetError());
-                    eglTerminate(m_bootstrapDisplay);
+                                    contextApi.eglGetError());
+                    DestroyLinuxContext();
                     return false;
                 }
 
@@ -1189,11 +1575,12 @@ namespace Spark
 
                 EGLConfig config;
                 EGLint numConfigs = 0;
-                if (!eglChooseConfig(m_bootstrapDisplay, configAttribs, &config, 1, &numConfigs) || numConfigs == 0)
+                if (!contextApi.eglChooseConfig(m_bootstrapDisplay, configAttribs, &config, 1, &numConfigs) ||
+                    numConfigs == 0)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglChooseConfig failed: 0x%x (configs=%d)",
-                                    eglGetError(), numConfigs);
-                    eglTerminate(m_bootstrapDisplay);
+                                    contextApi.eglGetError(), numConfigs);
+                    DestroyLinuxContext();
                     return false;
                 }
 
@@ -1206,11 +1593,12 @@ namespace Spark
                 };
                 // clang-format on
 
-                m_bootstrapSurface = eglCreatePbufferSurface(m_bootstrapDisplay, config, pbufferAttribs);
+                m_bootstrapSurface = contextApi.eglCreatePbufferSurface(m_bootstrapDisplay, config, pbufferAttribs);
                 if (m_bootstrapSurface == EGL_NO_SURFACE)
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Graphics,
-                                   "eglCreatePbufferSurface failed: 0x%x — trying surfaceless", eglGetError());
+                                   "eglCreatePbufferSurface failed: 0x%x — trying surfaceless",
+                                   contextApi.eglGetError());
                     // Surfaceless context is fine for FBO-only rendering
                     m_bootstrapSurface = EGL_NO_SURFACE;
                 }
@@ -1227,23 +1615,22 @@ namespace Spark
                 };
                 // clang-format on
 
-                m_bootstrapContext = eglCreateContext(m_bootstrapDisplay, config, EGL_NO_CONTEXT, contextAttribs);
+                m_bootstrapContext =
+                    contextApi.eglCreateContext(m_bootstrapDisplay, config, EGL_NO_CONTEXT, contextAttribs);
                 if (m_bootstrapContext == EGL_NO_CONTEXT)
                 {
-                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglCreateContext failed: 0x%x", eglGetError());
-                    if (m_bootstrapSurface != EGL_NO_SURFACE)
-                        eglDestroySurface(m_bootstrapDisplay, m_bootstrapSurface);
-                    eglTerminate(m_bootstrapDisplay);
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglCreateContext failed: 0x%x",
+                                    contextApi.eglGetError());
+                    DestroyLinuxContext();
                     return false;
                 }
 
-                if (!eglMakeCurrent(m_bootstrapDisplay, m_bootstrapSurface, m_bootstrapSurface, m_bootstrapContext))
+                if (!contextApi.eglMakeCurrent(m_bootstrapDisplay, m_bootstrapSurface, m_bootstrapSurface,
+                                               m_bootstrapContext))
                 {
-                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglMakeCurrent failed: 0x%x", eglGetError());
-                    eglDestroyContext(m_bootstrapDisplay, m_bootstrapContext);
-                    if (m_bootstrapSurface != EGL_NO_SURFACE)
-                        eglDestroySurface(m_bootstrapDisplay, m_bootstrapSurface);
-                    eglTerminate(m_bootstrapDisplay);
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglMakeCurrent failed: 0x%x",
+                                    contextApi.eglGetError());
+                    DestroyLinuxContext();
                     return false;
                 }
 
@@ -1252,12 +1639,12 @@ namespace Spark
                 // If an OpenGL context is already current (e.g. SDL2 created it), skip the GLX bootstrap.
                 // This is the normal case when running in SDL2 windowed mode — SDL2 creates the GL context
                 // and we just need to load GLAD and continue.
-                if (glXGetCurrentContext() != nullptr)
+                if (contextApi.glXGetCurrentContext() != nullptr)
                 {
                     SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                                    "Existing GLX context detected (SDL2) — skipping GLX bootstrap");
                     m_glxDisplay = XOpenDisplay(nullptr);
-                    m_glxContext = glXGetCurrentContext();
+                    m_glxContext = contextApi.glXGetCurrentContext();
                     m_ownsGLXContext = false; // SDL2 owns this context
                     // Load GLAD using the existing context
                     if (!gladLoadGL())
@@ -1306,12 +1693,14 @@ namespace Spark
 
                 int fbCount = 0;
                 GLXFBConfig* fbConfigs =
-                    glXChooseFBConfig(bootstrapDpy, DefaultScreen(bootstrapDpy), fbAttribs, &fbCount);
+                    contextApi.glXChooseFBConfig(bootstrapDpy, DefaultScreen(bootstrapDpy), fbAttribs, &fbCount);
                 if (!fbConfigs || fbCount == 0)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "glXChooseFBConfig failed — no suitable config");
                     if (fbConfigs)
+                    {
                         XFree(fbConfigs);
+                    }
                     XCloseDisplay(bootstrapDpy);
                     return false;
                 }
@@ -1325,11 +1714,11 @@ namespace Spark
                 };
                 // clang-format on
 
-                GLXPbuffer bootstrapPbuffer = glXCreatePbuffer(bootstrapDpy, fbConfigs[0], pbAttribs);
+                GLXPbuffer bootstrapPbuffer = contextApi.glXCreatePbuffer(bootstrapDpy, fbConfigs[0], pbAttribs);
 
                 // Try to create a GL 4.5 Core context via ARB extension
                 auto glXCreateContextAttribsARB = reinterpret_cast<PFNGLXCREATECONTEXTATTRIBSARBPROC>(
-                    glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXCreateContextAttribsARB")));
+                    contextApi.glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXCreateContextAttribsARB")));
 
                 GLXContext bootstrapCtx = nullptr;
                 if (glXCreateContextAttribsARB)
@@ -1351,10 +1740,10 @@ namespace Spark
                 if (!bootstrapCtx)
                 {
                     // Fallback: legacy context (may give a Compatibility Profile)
-                    XVisualInfo* vi = glXGetVisualFromFBConfig(bootstrapDpy, fbConfigs[0]);
+                    XVisualInfo* vi = contextApi.glXGetVisualFromFBConfig(bootstrapDpy, fbConfigs[0]);
                     if (vi)
                     {
-                        bootstrapCtx = glXCreateContext(bootstrapDpy, vi, nullptr, 1 /*direct*/);
+                        bootstrapCtx = contextApi.glXCreateContext(bootstrapDpy, vi, nullptr, 1 /*direct*/);
                         XFree(vi);
                     }
                 }
@@ -1364,16 +1753,21 @@ namespace Spark
                 if (!bootstrapCtx)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "Failed to create GLX bootstrap context");
-                    glXDestroyPbuffer(bootstrapDpy, bootstrapPbuffer);
+                    contextApi.glXDestroyPbuffer(bootstrapDpy, bootstrapPbuffer);
                     XCloseDisplay(bootstrapDpy);
                     return false;
                 }
 
-                glXMakeCurrent(bootstrapDpy, bootstrapPbuffer, bootstrapCtx);
                 m_glxDisplay = bootstrapDpy;
                 m_glxContext = bootstrapCtx;
                 m_glxPbuffer = bootstrapPbuffer;
                 m_ownsGLXContext = true; // We created this context
+                if (!contextApi.glXMakeCurrent(bootstrapDpy, bootstrapPbuffer, bootstrapCtx))
+                {
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "glXMakeCurrent failed");
+                    DestroyLinuxContext();
+                    return false;
+                }
 
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                                "GLX bootstrap context created (software rendering via Xvfb)");
@@ -1514,17 +1908,8 @@ namespace Spark
                 if (!gladLoadGL() || !HasRequiredGLVersion())
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "gladLoadGL failed — no valid GL context");
-#if defined(__linux__) && defined(SPARK_EGL_SUPPORT)
-                    eglMakeCurrent(m_bootstrapDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-                    eglDestroyContext(m_bootstrapDisplay, m_bootstrapContext);
-                    if (m_bootstrapSurface != EGL_NO_SURFACE)
-                        eglDestroySurface(m_bootstrapDisplay, m_bootstrapSurface);
-                    eglTerminate(m_bootstrapDisplay);
-#elif defined(__linux__) && !defined(SPARK_EGL_SUPPORT)
-                    glXMakeCurrent(m_glxDisplay, 0, nullptr);
-                    glXDestroyContext(m_glxDisplay, m_glxContext);
-                    glXDestroyPbuffer(m_glxDisplay, m_glxPbuffer);
-                    XCloseDisplay(m_glxDisplay);
+#if defined(__linux__)
+                    DestroyLinuxContext();
 #elif defined(_WIN32)
                     DestroyWGLContext();
 #endif
@@ -1595,61 +1980,97 @@ namespace Spark
 
             void GLDevice::Shutdown()
             {
-                SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
                 // Idempotent: GraphicsEngine calls Shutdown explicitly, and the destructor
                 // calls it again. Without this guard we log "GLDevice::Shutdown" twice and
                 // risk re-closing the GLX display on ownership paths.
                 if (m_shutdownCalled)
+                {
                     return;
+                }
                 m_shutdownCalled = true;
-                SPARK_LOG_INFO(Spark::LogCategory::Graphics, "GLDevice::Shutdown");
+                // A diagnostic sink must not strand resources behind the idempotence guard.
+                try
+                {
+                    SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
+                    SPARK_LOG_INFO(Spark::LogCategory::Graphics, "GLDevice::Shutdown");
+                }
+                catch (...)
+                {
+                    std::fputs("OpenGL shutdown logging failed.\n", stderr);
+                }
                 // Phase Z Theme 3B: release transient allocator buffers before
                 // the GL context becomes invalid.
                 m_transientBuffers.Shutdown(this);
                 m_immediateCommandList.reset();
 
-#if defined(__linux__) && !defined(SPARK_EGL_SUPPORT)
+#if defined(__linux__)
+                DestroyLinuxContext();
+#elif defined(_WIN32)
+                DestroyWGLContext();
+#endif
+            }
+
+#if defined(__linux__)
+            void GLDevice::DestroyLinuxContext()
+            {
+#ifndef SPARK_EGL_SUPPORT
                 if (m_glxDisplay)
                 {
                     if (m_ownsGLXContext)
                     {
+                        const auto& contextApi = LinuxGLContextLoader::Get();
                         // Only destroy resources we created (GLX bootstrap path).
                         // When SDL2 created the context, SDL2 owns it and will destroy it.
-                        glXMakeCurrent(m_glxDisplay, 0, nullptr);
                         if (m_glxContext)
-                            glXDestroyContext(m_glxDisplay, m_glxContext);
+                        {
+                            if (contextApi.glXGetCurrentContext() == m_glxContext)
+                            {
+                                contextApi.glXMakeCurrent(m_glxDisplay, 0, nullptr);
+                            }
+                            contextApi.glXDestroyContext(m_glxDisplay, m_glxContext);
+                        }
                         if (m_glxPbuffer)
-                            glXDestroyPbuffer(m_glxDisplay, m_glxPbuffer);
+                        {
+                            contextApi.glXDestroyPbuffer(m_glxDisplay, m_glxPbuffer);
+                        }
                     }
                     XCloseDisplay(m_glxDisplay);
                     m_glxDisplay = nullptr;
                     m_glxContext = nullptr;
                     m_glxPbuffer = 0;
                 }
-#elif defined(__linux__) && defined(SPARK_EGL_SUPPORT)
+#else
                 if (m_bootstrapDisplay != EGL_NO_DISPLAY)
                 {
                     if (m_ownsEglContext)
                     {
+                        const auto& contextApi = LinuxGLContextLoader::Get();
                         // Only destroy resources we created (EGL bootstrap path).
                         // When the host (SDL2) created the context, it owns it and
                         // will destroy it — we must not call eglTerminate on a
                         // display we didn't initialize.
-                        eglMakeCurrent(m_bootstrapDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
                         if (m_bootstrapContext != EGL_NO_CONTEXT)
-                            eglDestroyContext(m_bootstrapDisplay, m_bootstrapContext);
+                        {
+                            if (contextApi.eglGetCurrentContext() == m_bootstrapContext)
+                            {
+                                contextApi.eglMakeCurrent(m_bootstrapDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE,
+                                                          EGL_NO_CONTEXT);
+                            }
+                            contextApi.eglDestroyContext(m_bootstrapDisplay, m_bootstrapContext);
+                        }
                         if (m_bootstrapSurface != EGL_NO_SURFACE)
-                            eglDestroySurface(m_bootstrapDisplay, m_bootstrapSurface);
-                        eglTerminate(m_bootstrapDisplay);
+                        {
+                            contextApi.eglDestroySurface(m_bootstrapDisplay, m_bootstrapSurface);
+                        }
+                        contextApi.eglTerminate(m_bootstrapDisplay);
                     }
                     m_bootstrapDisplay = EGL_NO_DISPLAY;
                     m_bootstrapContext = EGL_NO_CONTEXT;
                     m_bootstrapSurface = EGL_NO_SURFACE;
                 }
-#elif defined(_WIN32)
-                DestroyWGLContext();
 #endif
             }
+#endif
 
 #if defined(_WIN32)
             void GLDevice::DestroyWGLContext()
@@ -1683,6 +2104,10 @@ namespace Spark
                 GLint maxTextureSize;
                 glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
                 m_capabilities.maxTextureSize = maxTextureSize;
+
+                GLint maxAttributes = 0;
+                glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &maxAttributes);
+                m_capabilities.maxVertexAttributes = static_cast<uint32_t>(std::max(1, maxAttributes));
 
                 GLint maxColorAttachments;
                 glGetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &maxColorAttachments);
@@ -1748,17 +2173,34 @@ namespace Spark
 
             std::unique_ptr<IRHISwapChain> GLDevice::CreateSwapChain(const RHISwapChainDesc& desc)
             {
+                if (!IsValidTextureExtent(desc.width, desc.height, m_capabilities.maxTextureSize))
+                {
+                    return nullptr;
+                }
 #if defined(_WIN32)
-                return std::make_unique<GLSwapChain>(desc, m_wglDC, m_wglContext);
+                auto chain = std::make_unique<GLSwapChain>(desc, m_wglDC, m_wglContext);
 #else
-                return std::make_unique<GLSwapChain>(desc);
+                auto chain = std::make_unique<GLSwapChain>(desc);
 #endif
+                if (!chain->GetBackBuffer())
+                {
+                    return nullptr;
+                }
+                return chain;
             }
 
             std::unique_ptr<IRHIBuffer> GLDevice::CreateBuffer(const RHIBufferDesc& desc)
             {
-                GLuint buffer;
+                if (desc.size == 0 || desc.size > static_cast<uint64_t>(std::numeric_limits<GLsizeiptr>::max()))
+                {
+                    return nullptr;
+                }
+                GLuint buffer = 0;
                 glCreateBuffers(1, &buffer);
+                if (!buffer)
+                {
+                    return nullptr;
+                }
 
                 GLenum usage = GL_STATIC_DRAW;
                 GLbitfield flags = 0;
@@ -1869,7 +2311,7 @@ namespace Spark
                 // Interpret as OpenGL texture name (GLuint stored in pointer).
                 // Per the RHIDevice contract the wrapper does NOT own the resource.
                 return std::make_unique<GLTexture>(desc, static_cast<GLuint>(reinterpret_cast<uintptr_t>(nativeHandle)),
-                                                   0, GL_TEXTURE_2D, false);
+                                                   0, GetTextureTarget(desc), false);
             }
 
             std::unique_ptr<IRHIShader> GLDevice::CreateShader(const RHIShaderDesc& desc)
@@ -2085,6 +2527,10 @@ namespace Spark
                     return nullptr;
                 }
 
+                if (!IsValidPipelineInput(desc, m_capabilities.maxVertexAttributes, kMaxVertexBufferSlots))
+                {
+                    return nullptr;
+                }
                 auto* glVS = static_cast<GLShader*>(vertexShader);
                 auto* glPS = static_cast<GLShader*>(pixelShader);
 
@@ -2156,18 +2602,7 @@ namespace Spark
                         normalized = GL_TRUE;
                         break;
                     }
-                    const uint32_t elemSize =
-                        (type == GL_UNSIGNED_BYTE || type == GL_BYTE) ? 4u : 4u * static_cast<uint32_t>(numComponents);
-
-                    if (elem.inputSlot >= kMaxVertexBufferSlots)
-                    {
-                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
-                                        "OpenGL CreatePipelineState: input slot %u exceeds %u ('%s')", elem.inputSlot,
-                                        kMaxVertexBufferSlots, elem.semanticName.c_str());
-                        glDeleteVertexArrays(1, &vao);
-                        glDeleteProgram(program);
-                        return nullptr;
-                    }
+                    const uint32_t elemSize = GetVertexFormatSize(elem.format);
                     slotStrides[elem.inputSlot] = std::max(slotStrides[elem.inputSlot], elem.byteOffset + elemSize);
 
                     glEnableVertexArrayAttrib(vao, index);
@@ -2192,7 +2627,12 @@ namespace Spark
 
             void* GLDevice::MapBuffer(IRHIBuffer* buffer)
             {
-                auto* glBuf = static_cast<GLBuffer*>(buffer);
+                auto* glBuf = dynamic_cast<GLBuffer*>(buffer);
+                if (!glBuf || !glBuf->IsValid() || glBuf->GetSize() == 0 ||
+                    glBuf->GetSize() > static_cast<uint64_t>(std::numeric_limits<GLsizeiptr>::max()))
+                {
+                    return nullptr;
+                }
                 // Map access must be a subset of the immutable storage flags chosen in CreateBuffer
                 GLbitfield access = GL_MAP_WRITE_BIT;
                 switch (glBuf->GetDesc().access)
@@ -2221,16 +2661,21 @@ namespace Spark
 
             void GLDevice::UnmapBuffer(IRHIBuffer* buffer)
             {
-                auto* glBuf = static_cast<GLBuffer*>(buffer);
-                glUnmapNamedBuffer(glBuf->GetGLBuffer());
+                auto* glBuf = dynamic_cast<GLBuffer*>(buffer);
+                if (glBuf && glBuf->IsValid())
+                {
+                    glUnmapNamedBuffer(glBuf->GetGLBuffer());
+                }
             }
 
             void GLDevice::UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset)
             {
-                auto* glBuf = static_cast<GLBuffer*>(buffer);
+                auto* glBuf = dynamic_cast<GLBuffer*>(buffer);
                 // Same contract as the other backends: drop an out-of-range or null upload
                 // rather than hand the driver a pointer it would read past.
-                if (!glBuf || !data || !IsBufferRangeValid(glBuf->GetSize(), offset, size))
+                if (!glBuf || !glBuf->IsValid() || glBuf->GetDesc().access == RHIBufferAccess::ReadBack ||
+                    glBuf->GetSize() > static_cast<uint64_t>(std::numeric_limits<GLsizeiptr>::max()) ||
+                    !Validation::ValidUpdate(glBuf->GetSize(), offset, size, data))
                 {
                     return;
                 }
@@ -2241,34 +2686,85 @@ namespace Spark
             void GLDevice::UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel, uint32_t arraySlice)
             {
                 if (!texture || !data)
+                {
                     return;
+                }
                 auto* glTex = static_cast<GLTexture*>(texture);
-                const PixelFormat pixelFormat = glTex->GetFormat();
-                const RHITextureType type = glTex->GetDesc().type;
-
-                const uint32_t w = std::max(1u, glTex->GetWidth() >> mipLevel);
-                const uint32_t h = std::max(1u, glTex->GetHeight() >> mipLevel);
+                const auto& desc = glTex->GetDesc();
+                const auto layout = GetTextureUploadLayout(desc, mipLevel);
+                if (!layout.rows || desc.sampleCount != 1 || layout.width > INT32_MAX || layout.height > INT32_MAX)
+                {
+                    return;
+                }
+                const PixelFormat pixelFormat = desc.format;
+                const RHITextureType type = desc.type;
+                // GL cube arrays allocate six layers per cube. Match CreateTexture's storage dimensions.
+                uint64_t layers = 1;
+                switch (type)
+                {
+                case RHITextureType::Texture3D:
+                    layers = std::max(1u, desc.depth >> mipLevel);
+                    break;
+                case RHITextureType::Texture2DArray:
+                    layers = desc.arraySize;
+                    break;
+                case RHITextureType::TextureCube:
+                    layers = 6;
+                    break;
+                case RHITextureType::TextureCubeArray:
+                    layers = uint64_t{desc.arraySize} * 6;
+                    break;
+                default:
+                    break;
+                }
+                const bool fullVolume = type == RHITextureType::Texture3D && arraySlice == ALL_DEPTH_SLICES;
+                if (fullVolume)
+                {
+                    arraySlice = 0;
+                }
+                if (arraySlice >= layers || layers > INT32_MAX)
+                {
+                    return;
+                }
+                const GLsizei planes = fullVolume ? static_cast<GLsizei>(layers) : 1;
+                const bool compressed = IsCompressedFormat(pixelFormat);
+                const uint64_t size = layout.ByteSize(static_cast<uint32_t>(planes));
+                if (size == 0 || (compressed && size > INT32_MAX))
+                {
+                    return;
+                }
+                const auto w = static_cast<GLsizei>(layout.width);
+                const auto h = static_cast<GLsizei>(layout.height);
+                const auto mip = static_cast<GLint>(mipLevel);
                 // Array layers and cube faces are the z coordinate of a DSA 3D upload
-                const bool layered = type == RHITextureType::Texture2DArray || type == RHITextureType::TextureCube ||
-                                     type == RHITextureType::TextureCubeArray;
+                const bool layered = type == RHITextureType::Texture3D || type == RHITextureType::Texture2DArray ||
+                                     type == RHITextureType::TextureCube || type == RHITextureType::TextureCubeArray;
                 const GLint layer = layered ? static_cast<GLint>(arraySlice) : 0;
 
                 // Rows of RHI uploads are tightly packed; GL's default 4-byte alignment skews
                 // odd-width R8/RG8 rows
+                GLint previousAlignment = 4;
+                glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
                 glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
-                if (IsCompressedFormat(pixelFormat))
+                if (compressed)
                 {
-                    const GLsizei imageSize =
-                        static_cast<GLsizei>(((w + 3) / 4) * ((h + 3) / 4) * GetFormatSize(pixelFormat));
+                    const auto imageSize = static_cast<GLsizei>(size);
                     const GLenum internalFormat = ConvertInternalFormat(pixelFormat);
                     if (layered)
-                        glCompressedTextureSubImage3D(glTex->GetGLTexture(), mipLevel, 0, 0, layer, w, h, 1,
+                    {
+                        glCompressedTextureSubImage3D(glTex->GetGLTexture(), mip, 0, 0, layer, w, h, planes,
                                                       internalFormat, imageSize, data);
+                    }
+                    else if (type == RHITextureType::Texture1D)
+                    {
+                        glCompressedTextureSubImage1D(glTex->GetGLTexture(), mip, 0, w, internalFormat, imageSize,
+                                                      data);
+                    }
                     else
                     {
-                        glCompressedTextureSubImage2D(glTex->GetGLTexture(), mipLevel, 0, 0, w, h, internalFormat,
-                                                      imageSize, data);
+                        glCompressedTextureSubImage2D(glTex->GetGLTexture(), mip, 0, 0, w, h, internalFormat, imageSize,
+                                                      data);
                     }
                 }
                 else
@@ -2277,15 +2773,19 @@ namespace Spark
                     const GLenum formatType = ConvertFormatType(pixelFormat);
                     if (layered)
                     {
-                        glTextureSubImage3D(glTex->GetGLTexture(), mipLevel, 0, 0, layer, w, h, 1, format, formatType,
+                        glTextureSubImage3D(glTex->GetGLTexture(), mip, 0, 0, layer, w, h, planes, format, formatType,
                                             data);
+                    }
+                    else if (type == RHITextureType::Texture1D)
+                    {
+                        glTextureSubImage1D(glTex->GetGLTexture(), mip, 0, w, format, formatType, data);
                     }
                     else
                     {
-                        glTextureSubImage2D(glTex->GetGLTexture(), mipLevel, 0, 0, w, h, format, formatType, data);
+                        glTextureSubImage2D(glTex->GetGLTexture(), mip, 0, 0, w, h, format, formatType, data);
                     }
                 }
-                glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+                glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
             }
 
             void GLDevice::GenerateMips(IRHITexture* texture)
@@ -2306,7 +2806,323 @@ namespace Spark
                 return std::make_unique<GLCommandList>(false, &m_statistics);
             }
 
-            void GLDevice::ExecuteCommandList(IRHICommandList*) {}
+            namespace
+            {
+                // Fixed-function state mutated by GLPipelineState and clears.
+                struct PipelineSnapshot
+                {
+                    struct Blend
+                    {
+                        GLboolean enabled, mask[4];
+                        GLint src, dst, srcAlpha, dstAlpha, rgbOp, alphaOp;
+                    };
+                    struct Stencil
+                    {
+                        GLint func, ref, readMask, writeMask, fail, depthFail, pass;
+                    };
+
+                    static constexpr std::array<GLenum, 6> caps{GL_CULL_FACE,    GL_POLYGON_OFFSET_FILL,
+                                                                GL_SCISSOR_TEST, GL_DEPTH_CLAMP,
+                                                                GL_DEPTH_TEST,   GL_STENCIL_TEST};
+                    std::array<GLboolean, caps.size()> enabled{};
+                    std::array<Blend, 8> blend{};
+                    Stencil front{}, back{};
+                    GLint polygon[2]{}, cull{}, winding{}, depthFunc{};
+                    GLfloat factor{}, units{};
+                    GLboolean depthMask{};
+
+                    PipelineSnapshot()
+                    {
+                        for (size_t i = 0; i < caps.size(); ++i)
+                        {
+                            enabled[i] = glIsEnabled(caps[i]);
+                        }
+                        glGetIntegerv(GL_POLYGON_MODE, polygon);
+                        glGetIntegerv(GL_CULL_FACE_MODE, &cull);
+                        glGetIntegerv(GL_FRONT_FACE, &winding);
+                        glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &factor);
+                        glGetFloatv(GL_POLYGON_OFFSET_UNITS, &units);
+                        glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
+                        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+                        for (auto* face : {&front, &back})
+                        {
+                            const bool f = face == &front;
+                            glGetIntegerv(f ? GL_STENCIL_FUNC : GL_STENCIL_BACK_FUNC, &face->func);
+                            glGetIntegerv(f ? GL_STENCIL_REF : GL_STENCIL_BACK_REF, &face->ref);
+                            glGetIntegerv(f ? GL_STENCIL_VALUE_MASK : GL_STENCIL_BACK_VALUE_MASK, &face->readMask);
+                            glGetIntegerv(f ? GL_STENCIL_WRITEMASK : GL_STENCIL_BACK_WRITEMASK, &face->writeMask);
+                            glGetIntegerv(f ? GL_STENCIL_FAIL : GL_STENCIL_BACK_FAIL, &face->fail);
+                            glGetIntegerv(f ? GL_STENCIL_PASS_DEPTH_FAIL : GL_STENCIL_BACK_PASS_DEPTH_FAIL,
+                                          &face->depthFail);
+                            glGetIntegerv(f ? GL_STENCIL_PASS_DEPTH_PASS : GL_STENCIL_BACK_PASS_DEPTH_PASS,
+                                          &face->pass);
+                        }
+                        for (GLuint i = 0; i < blend.size(); ++i)
+                        {
+                            auto& b = blend[i];
+                            b.enabled = glIsEnabledi(GL_BLEND, i);
+                            glGetBooleani_v(GL_COLOR_WRITEMASK, i, b.mask);
+                            glGetIntegeri_v(GL_BLEND_SRC_RGB, i, &b.src);
+                            glGetIntegeri_v(GL_BLEND_DST_RGB, i, &b.dst);
+                            glGetIntegeri_v(GL_BLEND_SRC_ALPHA, i, &b.srcAlpha);
+                            glGetIntegeri_v(GL_BLEND_DST_ALPHA, i, &b.dstAlpha);
+                            glGetIntegeri_v(GL_BLEND_EQUATION_RGB, i, &b.rgbOp);
+                            glGetIntegeri_v(GL_BLEND_EQUATION_ALPHA, i, &b.alphaOp);
+                        }
+                    }
+
+                    ~PipelineSnapshot()
+                    {
+                        for (size_t i = 0; i < caps.size(); ++i)
+                        {
+                            (enabled[i] ? glEnable : glDisable)(caps[i]);
+                        }
+                        glPolygonMode(GL_FRONT_AND_BACK, polygon[0]);
+                        glCullFace(cull);
+                        glFrontFace(winding);
+                        glPolygonOffset(factor, units);
+                        glDepthFunc(depthFunc);
+                        glDepthMask(depthMask);
+                        for (const auto* face : {&front, &back})
+                        {
+                            const GLenum side = face == &front ? GL_FRONT : GL_BACK;
+                            glStencilFuncSeparate(side, face->func, face->ref, face->readMask);
+                            glStencilMaskSeparate(side, face->writeMask);
+                            glStencilOpSeparate(side, face->fail, face->depthFail, face->pass);
+                        }
+                        for (GLuint i = 0; i < blend.size(); ++i)
+                        {
+                            const auto& b = blend[i];
+                            (b.enabled ? glEnablei : glDisablei)(GL_BLEND, i);
+                            glColorMaski(i, b.mask[0], b.mask[1], b.mask[2], b.mask[3]);
+                            glBlendFuncSeparatei(i, b.src, b.dst, b.srcAlpha, b.dstAlpha);
+                            glBlendEquationSeparatei(i, b.rgbOp, b.alphaOp);
+                        }
+                    }
+                };
+
+                // Use a private composite FBO and binding cache during submission.
+                // Save shared context state, including bindings on the caller's VAO
+                // (which may also be selected by a deferred pipeline).
+                class GLSubmission final : public GLCommandList
+                {
+                  public:
+                    explicit GLSubmission(RHIStatistics* statistics) : GLCommandList(true, statistics)
+                    {
+                        glGetIntegerv(GL_CURRENT_PROGRAM, &m_program);
+                        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &m_vao);
+                        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &m_drawFramebuffer);
+                        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &m_readFramebuffer);
+                        glGetIntegerv(GL_VIEWPORT, m_viewport);
+                        glGetDoublev(GL_DEPTH_RANGE, m_depthRange);
+                        glGetIntegerv(GL_SCISSOR_BOX, m_scissor);
+                        glGetIntegerv(GL_UNIFORM_BUFFER_BINDING, &m_uniform);
+                        glGetIntegerv(GL_DRAW_INDIRECT_BUFFER_BINDING, &m_drawIndirect);
+                        glGetIntegerv(GL_DISPATCH_INDIRECT_BUFFER_BINDING, &m_dispatchIndirect);
+                        SnapshotVao(m_vao);
+                    }
+
+                    ~GLSubmission() override
+                    {
+                        glUseProgram(m_program);
+                        for (const auto& [vao, saved] : m_savedVaos)
+                        {
+                            if (vao > 0 && glIsVertexArray(static_cast<GLuint>(vao)))
+                            {
+                                glVertexArrayElementBuffer(static_cast<GLuint>(vao), saved.element);
+                                for (GLuint i = 0; i < saved.vertices.size(); ++i)
+                                {
+                                    const auto& v = saved.vertices[i];
+                                    glVertexArrayVertexBuffer(static_cast<GLuint>(vao), i, v.buffer,
+                                                              static_cast<GLintptr>(v.offset), v.stride);
+                                }
+                            }
+                        }
+                        glBindVertexArray(m_vao);
+                        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_drawFramebuffer);
+                        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_readFramebuffer);
+                        glViewport(m_viewport[0], m_viewport[1], m_viewport[2], m_viewport[3]);
+                        glDepthRange(m_depthRange[0], m_depthRange[1]);
+                        glScissor(m_scissor[0], m_scissor[1], m_scissor[2], m_scissor[3]);
+                        for (const auto& [slot, binding] : m_constants)
+                        {
+                            if (binding.buffer && binding.size)
+                            {
+                                glBindBufferRange(GL_UNIFORM_BUFFER, slot, binding.buffer,
+                                                  static_cast<GLintptr>(binding.offset),
+                                                  static_cast<GLsizeiptr>(binding.size));
+                            }
+                            else
+                            {
+                                glBindBufferBase(GL_UNIFORM_BUFFER, slot, binding.buffer);
+                            }
+                        }
+                        glBindBuffer(GL_UNIFORM_BUFFER, m_uniform);
+                        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, m_drawIndirect);
+                        glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, m_dispatchIndirect);
+                        for (const auto& [slot, sampler] : m_samplers)
+                        {
+                            glBindSampler(slot, sampler);
+                        }
+                        for (const auto& [slot, textures] : m_textures)
+                        {
+                            glBindTextureUnit(slot, 0);
+                            for (GLint texture : textures)
+                            {
+                                if (texture)
+                                {
+                                    glBindTextureUnit(slot, texture);
+                                }
+                            }
+                        }
+                    }
+
+                    void SetPipelineState(IRHIPipelineState* pipeline) override
+                    {
+                        if (!m_pipeline)
+                        {
+                            m_pipeline.emplace();
+                        }
+                        if (auto* glPSO = static_cast<GLPipelineState*>(pipeline))
+                        {
+                            SnapshotVao(static_cast<GLint>(glPSO->GetGLVAO()));
+                        }
+                        GLCommandList::SetPipelineState(pipeline);
+                    }
+
+                    void SetConstantBuffer(RHIShaderStage stage, uint32_t slot, IRHIBuffer* buffer) override
+                    {
+                        auto [it, inserted] = m_constants.try_emplace(slot);
+                        if (inserted)
+                        {
+                            glGetIntegeri_v(GL_UNIFORM_BUFFER_BINDING, slot, &it->second.buffer);
+                            glGetInteger64i_v(GL_UNIFORM_BUFFER_START, slot, &it->second.offset);
+                            glGetInteger64i_v(GL_UNIFORM_BUFFER_SIZE, slot, &it->second.size);
+                        }
+                        GLCommandList::SetConstantBuffer(stage, slot, buffer);
+                    }
+
+                    void SetSampler(RHIShaderStage stage, uint32_t slot, IRHISampler* sampler) override
+                    {
+                        auto [it, inserted] = m_samplers.try_emplace(slot);
+                        if (inserted)
+                        {
+                            glGetIntegeri_v(GL_SAMPLER_BINDING, slot, &it->second);
+                        }
+                        GLCommandList::SetSampler(stage, slot, sampler);
+                    }
+
+                    void SetShaderResource(RHIShaderStage stage, uint32_t slot, IRHITexture* texture) override
+                    {
+                        auto [it, inserted] = m_textures.try_emplace(slot);
+                        if (inserted)
+                        {
+                            GLint active = 0;
+                            glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+                            glActiveTexture(GL_TEXTURE0 + slot);
+                            for (size_t i = 0; i < textureBindings.size(); ++i)
+                            {
+                                glGetIntegerv(textureBindings[i], &it->second[i]);
+                            }
+                            glActiveTexture(active);
+                        }
+                        GLCommandList::SetShaderResource(stage, slot, texture);
+                    }
+
+                  private:
+                    struct VertexBinding
+                    {
+                        GLint buffer, stride;
+                        GLint64 offset;
+                    };
+                    struct VaoBindingSnapshot
+                    {
+                        GLint element = 0;
+                        std::array<VertexBinding, kMaxVertexBufferSlots> vertices{};
+                    };
+                    void SnapshotVao(GLint vao)
+                    {
+                        if (vao <= 0)
+                        {
+                            return;
+                        }
+                        auto [it, inserted] = m_savedVaos.try_emplace(vao);
+                        if (!inserted)
+                        {
+                            return;
+                        }
+                        GLint previousVao = 0;
+                        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
+                        if (previousVao != vao)
+                        {
+                            glBindVertexArray(static_cast<GLuint>(vao));
+                        }
+                        glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &it->second.element);
+                        for (GLuint i = 0; i < it->second.vertices.size(); ++i)
+                        {
+                            auto& v = it->second.vertices[i];
+                            glGetIntegeri_v(GL_VERTEX_BINDING_BUFFER, i, &v.buffer);
+                            glGetIntegeri_v(GL_VERTEX_BINDING_STRIDE, i, &v.stride);
+                            glGetInteger64i_v(GL_VERTEX_BINDING_OFFSET, i, &v.offset);
+                        }
+                        if (previousVao != vao)
+                        {
+                            glBindVertexArray(static_cast<GLuint>(previousVao));
+                        }
+                    }
+                    struct ConstantBinding
+                    {
+                        GLint buffer;
+                        GLint64 offset, size;
+                    };
+                    static constexpr std::array<GLenum, 11> textureBindings{GL_TEXTURE_BINDING_1D,
+                                                                            GL_TEXTURE_BINDING_2D,
+                                                                            GL_TEXTURE_BINDING_3D,
+                                                                            GL_TEXTURE_BINDING_CUBE_MAP,
+                                                                            GL_TEXTURE_BINDING_1D_ARRAY,
+                                                                            GL_TEXTURE_BINDING_2D_ARRAY,
+                                                                            GL_TEXTURE_BINDING_CUBE_MAP_ARRAY,
+                                                                            GL_TEXTURE_BINDING_2D_MULTISAMPLE,
+                                                                            GL_TEXTURE_BINDING_2D_MULTISAMPLE_ARRAY,
+                                                                            GL_TEXTURE_BINDING_RECTANGLE,
+                                                                            GL_TEXTURE_BINDING_BUFFER};
+                    GLint m_program{}, m_vao{}, m_drawFramebuffer{}, m_readFramebuffer{};
+                    GLint m_viewport[4]{}, m_scissor[4]{}, m_uniform{}, m_drawIndirect{}, m_dispatchIndirect{};
+                    GLdouble m_depthRange[2]{};
+                    std::optional<PipelineSnapshot> m_pipeline;
+                    std::unordered_map<GLint, VaoBindingSnapshot> m_savedVaos;
+                    std::unordered_map<GLuint, ConstantBinding> m_constants;
+                    std::unordered_map<GLuint, GLint> m_samplers;
+                    std::unordered_map<GLuint, std::array<GLint, textureBindings.size()>> m_textures;
+                };
+            } // namespace
+
+            void GLDevice::ExecuteCommandList(IRHICommandList* commandList)
+            {
+                auto* source = dynamic_cast<GLCommandList*>(commandList);
+                if (!source || source->IsImmediate() || source->IsRecording() || !source->GetRecordedCommandCount())
+                {
+                    return;
+                }
+                if (m_immediateCommandList)
+                {
+                    GLSubmission submission(&m_statistics);
+                    source->Replay(submission);
+                }
+                else if (auto* target = dynamic_cast<GLCommandList*>(GetImmediateCommandList()))
+                {
+                    // An injected immediate implementation can consume the same packets without a GL context.
+                    source->Replay(*target);
+                }
+            }
+
+            void GLDevice::ExecuteCommandLists(std::span<IRHICommandList* const> lists)
+            {
+                for (auto* list : lists)
+                {
+                    ExecuteCommandList(list);
+                }
+            }
 
             void GLDevice::BeginFrame()
             {

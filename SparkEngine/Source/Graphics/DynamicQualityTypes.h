@@ -12,6 +12,7 @@
 #pragma once
 
 #include "../Core/Platform.h"
+#include "RenderDimensions.h"
 
 // DirectXMath types provided by Platform.h (stubs on Linux).
 // D3D11 types: real <d3d11.h> on Windows, PlatformD3DStubs.h on Linux.
@@ -181,14 +182,14 @@ struct UpscalingSettings
             return {displayWidth, displayHeight};
         }
 
-        float scale = GetRenderScale(quality);
-        uint32_t w = std::max(1u, static_cast<uint32_t>(static_cast<float>(displayWidth) * scale));
-        uint32_t h = std::max(1u, static_cast<uint32_t>(static_cast<float>(displayHeight) * scale));
-
-        // Ensure even dimensions for compute shader dispatch alignment
-        w = (w + 1u) & ~1u;
-        h = (h + 1u) & ~1u;
-        return {w, h};
+        const float scale = GetRenderScale(quality);
+        const auto aligned = [scale](uint32_t extent)
+        {
+            // Leave room to round an odd size up for compute dispatch.
+            const auto size = std::min(Spark::Graphics::ScaleRenderDimension(extent, scale), UINT32_MAX - 1u);
+            return (size + 1u) & ~1u;
+        };
+        return {aligned(displayWidth), aligned(displayHeight)};
     }
 };
 
@@ -309,8 +310,8 @@ struct DLSSFeatureInfo
     {
         OptimalResolution result;
         float scale = UpscalingSettings::GetRenderScale(quality);
-        result.renderWidth = static_cast<uint32_t>(static_cast<float>(displayWidth) * scale);
-        result.renderHeight = static_cast<uint32_t>(static_cast<float>(displayHeight) * scale);
+        result.renderWidth = std::min(displayWidth, Spark::Graphics::ScaleRenderDimension(displayWidth, scale));
+        result.renderHeight = std::min(displayHeight, Spark::Graphics::ScaleRenderDimension(displayHeight, scale));
         result.minRenderWidth = result.renderWidth;
         result.minRenderHeight = result.renderHeight;
         result.maxRenderWidth = displayWidth;

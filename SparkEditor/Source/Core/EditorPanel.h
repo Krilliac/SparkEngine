@@ -54,7 +54,7 @@ namespace SparkEditor
         /**
      * @brief Virtual destructor
      */
-        virtual ~EditorPanel() = default;
+        virtual ~EditorPanel();
 
         /**
      * @brief Initialize the panel
@@ -74,9 +74,24 @@ namespace SparkEditor
         virtual void Render() = 0;
 
         /**
-     * @brief Shutdown the panel
+     * @brief Shutdown the panel (idempotent; clears registered state callbacks)
      */
-        virtual void Shutdown() {}
+        virtual void Shutdown();
+
+        /**
+     * @brief True if the panel is currently marked initialized
+     */
+        bool IsInitialized() const { return m_isInitialized; }
+
+        /**
+     * @brief True if a state-change callback is currently registered
+     */
+        bool HasStateChangeCallback() const { return static_cast<bool>(m_stateChangeCallback); }
+
+        /**
+     * @brief Clear any registered state-change callback
+     */
+        void ClearStateChangeCallback() { m_stateChangeCallback = nullptr; }
 
         /**
      * @brief Handle panel-specific events
@@ -84,7 +99,7 @@ namespace SparkEditor
      * @param eventData Event data (implementation-specific)
      * @return true if event was handled, false otherwise
      */
-        virtual bool HandleEvent(const std::string& eventType, void* eventData) { return false; }
+        virtual bool HandleEvent(const std::string& /*eventType*/, void* /*eventData*/) { return false; }
 
         /**
      * @brief Get panel display name
@@ -170,7 +185,7 @@ namespace SparkEditor
         /**
      * @brief Load panel state from string
      */
-        virtual bool LoadState(const std::string& state) { return true; }
+        virtual bool LoadState(const std::string& /*state*/) { return true; }
 
         /**
      * @brief Check if panel is visible in view menu

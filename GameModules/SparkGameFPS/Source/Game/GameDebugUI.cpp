@@ -5,14 +5,14 @@
 
 #include "Game.h"
 
-#include "Camera/SparkEngineCamera.h"
-#include "Input/InputManager.h"
+#include <Spark/SparkEngineCamera.h>
 #include "Player.h"
 #include "ProgressionSystem.h"
 #include "WaveSpawner.h"
 #include "Projectiles/WeaponStats.h"
 
 #ifdef SPARK_HAS_IMGUI
+#include <Spark/UiTheme.h>
 #include <imgui.h>
 #endif
 
@@ -169,6 +169,16 @@ void Game::UpdateArenaAutopilot(float dt)
     }
 }
 
+void Game::RenderHUD()
+{
+    if (!m_hudSystem)
+    {
+        return;
+    }
+    m_hudSystem->RenderImGui(this, m_waveSpawner.get(), m_gameMode.get(), m_progression.get(), m_lootSystem.get(),
+                             m_respawnSystem.get(), m_classSystem.get(), m_isPaused);
+}
+
 void Game::RenderDebugUI()
 {
     // Developer panel (autopilot, survival restart, raw status): it follows the
@@ -180,7 +190,11 @@ void Game::RenderDebugUI()
     // covered the play area that FPSVisibleFrame_AuthoredAndFallback samples.
     // Expanding it is one click; the F-key shortcuts below work either way. It does
     // not take focus on appearing, so it never captures the game's keyboard input.
-    ImGui::SetNextWindowPos(ImVec2(8.0f, 8.0f), ImGuiCond_FirstUseEver);
+    const auto* runtimeBlock = Spark::Ui::Sdk::Runtime();
+    const float uiScale = (runtimeBlock != nullptr && runtimeBlock->scale > 0.0f) ? runtimeBlock->scale : 1.0f;
+    const float cornerPad = 8.0f * uiScale;
+    const float btnSpacing = 6.0f * uiScale;
+    ImGui::SetNextWindowPos(ImVec2(cornerPad, cornerPad), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Spark Arena", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing))
     {
@@ -192,11 +206,14 @@ void Game::RenderDebugUI()
     ImGui::TextUnformatted(status.c_str());
     ImGui::Separator();
 
+    Spark::Ui::Sdk::PushSuccessButton();
     if (ImGui::Button("Start / Restart Survival"))
     {
         StartWaves();
     }
-    ImGui::SameLine();
+    Spark::Ui::Sdk::PopSuccessButton();
+
+    ImGui::SameLine(0.0f, btnSpacing);
     if (ImGui::Button(m_isPaused ? "Resume" : "Pause"))
     {
         if (m_isPaused)
@@ -213,13 +230,13 @@ void Game::RenderDebugUI()
     {
         CyclePrevClass();
     }
-    ImGui::SameLine();
+    ImGui::SameLine(0.0f, btnSpacing);
     if (ImGui::Button("Next Class"))
     {
         CycleNextClass();
     }
 
-    ImGui::TextDisabled("F2: quicksave | F3: quickload | F11: start survival");
+    ImGui::TextDisabled("F2: quicksave | F3: quickload | F11: start survival | TAB: summary");
     ImGui::TextDisabled("F5-F10: choose class | [ / ]: cycle class | V: enter vehicle");
     ImGui::End();
 #endif

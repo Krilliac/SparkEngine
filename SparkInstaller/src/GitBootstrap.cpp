@@ -31,13 +31,17 @@ namespace SparkInstaller
         bool IsSha256Hex(const std::string& value)
         {
             if (value.size() != 64)
+            {
                 return false;
+            }
             for (const char character : value)
             {
                 const bool hex = (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f') ||
                                  (character >= 'A' && character <= 'F');
                 if (!hex)
+                {
                     return false;
+                }
             }
             return true;
         }
@@ -47,7 +51,9 @@ namespace SparkInstaller
             for (char& character : value)
             {
                 if (character >= 'A' && character <= 'Z')
+                {
                     character = static_cast<char>(character - 'A' + 'a');
+                }
             }
             return value;
         }
@@ -77,21 +83,29 @@ namespace SparkInstaller
         {
             if (relative.empty() || relative.is_absolute() || relative.has_root_name() ||
                 relative.has_root_directory() || !IsRealDirectory(root))
+            {
                 return false;
+            }
 
             const std::vector<fs::path> parts(relative.begin(), relative.end());
             if (parts.empty())
+            {
                 return false;
+            }
             fs::path current = root;
             for (size_t index = 0; index < parts.size(); ++index)
             {
                 const fs::path& part = parts[index];
                 if (part.empty() || part == "." || part == "..")
+                {
                     return false;
+                }
                 current /= part;
                 const bool last = index + 1 == parts.size();
                 if (last ? !IsRealRegularFile(current) : !IsRealDirectory(current))
+                {
                     return false;
+                }
             }
             return true;
         }
@@ -99,24 +113,39 @@ namespace SparkInstaller
         bool ReadActivationMarker(const fs::path& marker, std::string& contents)
         {
             if (!IsRealRegularFile(marker))
+            {
                 return false;
+            }
             std::error_code error;
             const std::uintmax_t size = fs::file_size(marker, error);
             if (error || size > kMaxPortableGitMarkerBytes)
+            {
                 return false;
+            }
 
             std::ifstream in(marker, std::ios::binary);
             if (!in)
+            {
                 return false;
+            }
             std::string buffer(static_cast<size_t>(size), '\0');
             if (size != 0)
             {
                 in.read(buffer.data(), static_cast<std::streamsize>(size));
                 if (in.gcount() != static_cast<std::streamsize>(size))
+                {
                     return false;
+                }
+            }
+            char extra = '\0';
+            if (in.read(&extra, 1) || !in.eof())
+            {
+                return false;
             }
             while (!buffer.empty() && (buffer.back() == '\n' || buffer.back() == '\r'))
+            {
                 buffer.pop_back();
+            }
             contents = buffer;
             return true;
         }
@@ -125,7 +154,9 @@ namespace SparkInstaller
         {
             std::ofstream out(directory / kPortableGitMarkerName, std::ios::binary | std::ios::trunc);
             if (!out)
+            {
                 return false;
+            }
             out << sha256 << '\n';
             out.flush();
             out.close();
@@ -160,7 +191,9 @@ namespace SparkInstaller
                     return true;
                 }
                 if (error)
+                {
                     return false;
+                }
             }
             return false;
         }
@@ -222,7 +255,9 @@ namespace SparkInstaller
             result.ok = true;
             result.gitExe = pathGit;
             if (log)
+            {
                 log("Git found on PATH: " + PathToUtf8(fs::path(pathGit)));
+            }
             return result;
         }
 
@@ -270,11 +305,15 @@ namespace SparkInstaller
         const fs::path exeRelative(exeRelativePath);
         if (cacheDir.empty() || !IsSha256Hex(expectedSha256) || exeRelative.empty() || exeRelative.is_absolute() ||
             exeRelative.has_root_name() || exeRelative.has_root_directory() || !populate)
+        {
             return fail("Portable Git cache request is invalid.");
+        }
         for (const fs::path& part : exeRelative)
         {
             if (part.empty() || part == "." || part == "..")
+            {
                 return fail("Portable Git executable path escapes the cache.");
+            }
         }
 
         const std::string sha256 = LowerAscii(expectedSha256);
@@ -284,7 +323,9 @@ namespace SparkInstaller
         if (IsVerifiedPortableGitTree(active, exeRelative, sha256))
         {
             if (log)
+            {
                 log("Using verified portable Git cache: " + PathToUtf8(active));
+            }
             result.ok = true;
             result.gitExe = (active / exeRelative).string();
             return result;
@@ -293,13 +334,17 @@ namespace SparkInstaller
         std::error_code error;
         fs::create_directories(cache, error);
         if (error || !IsRealDirectory(cache))
+        {
             return fail("Could not create the portable Git cache directory.");
+        }
 
         // Populate a unique staging tree; the trusted path is untouched until
         // the staged tree is complete and verified.
         fs::path staging;
         if (!CreateFreshDirectory(cache, std::string(kPortableGitDirName) + ".staging-", staging))
+        {
             return fail("Could not create a portable Git staging directory.");
+        }
         const auto discardStaging = [&staging]
         {
             std::error_code ignored;
@@ -342,7 +387,9 @@ namespace SparkInstaller
                 return fail("Could not retire the unverified portable Git cache.");
             }
             if (log)
+            {
                 log("Retired unverified portable Git cache to: " + PathToUtf8(quarantine));
+            }
         }
 
         fs::rename(staging, active, error);
@@ -352,10 +399,14 @@ namespace SparkInstaller
             return fail("Could not activate the verified portable Git cache.");
         }
         if (!IsVerifiedPortableGitTree(active, exeRelative, sha256))
+        {
             return fail("Activated portable Git cache failed verification.");
+        }
 
         if (log)
+        {
             log("Activated verified portable Git cache: " + PathToUtf8(active));
+        }
         result.ok = true;
         result.gitExe = (active / exeRelative).string();
         result.diagnosticMessage.clear();

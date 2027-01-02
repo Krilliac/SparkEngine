@@ -5,7 +5,7 @@
     {
       "file": "SparkEditor/Source/Core/EditorDocument.cpp",
       "function": "EditorDocument::CreateEntity",
-      "sites": 7,
+      "sites": 8,
       "class": "command",
       "case": "EditorUndo_WorldMatrix_EveryCommandEntryPointRoundTrips"
     },
@@ -33,7 +33,7 @@
     {
       "file": "SparkEditor/Source/Core/EditorUI.cpp",
       "function": "EditorUI::SetGraphicsDevice",
-      "sites": 3,
+      "sites": 9,
       "class": "fresh-world",
       "reason": "Seeds the onboarding World when no document exists yet; SwapWorld installs it with a cleared history."
     },
@@ -50,6 +50,13 @@
       "sites": 12,
       "class": "fresh-world",
       "reason": "Builds a project template's starter scene in a local World and saves it to disk; it never becomes the open document directly."
+    },
+    {
+      "file": "SparkEditor/Source/Core/VisualScriptAttachment.h",
+      "function": "AttachVisualScript",
+      "sites": 2,
+      "class": "command",
+      "case": "EditorUndo_WorldMatrix_EveryCommandEntryPointRoundTrips"
     },
     {
       "file": "SparkEditor/Source/Gizmos/SceneEditTools.cpp",
@@ -115,6 +122,20 @@
       "reason": "Builds a new PrefabAsset's SerializedComponent list, not the document World."
     },
     {
+      "file": "SparkEditor/Source/Prefabs/PrefabAuthoring.h",
+      "function": "Instantiate",
+      "sites": 4,
+      "class": "command",
+      "case": "EditorUndo_WorldMatrix_EveryCommandEntryPointRoundTrips"
+    },
+    {
+      "file": "SparkEditor/Source/Prefabs/PrefabAuthoring.h",
+      "function": "SaveSelection",
+      "sites": 2,
+      "class": "non-document",
+      "reason": "Copies the selected entity's transform and supported components into a detached PrefabAsset. Only the project library and prefab file change."
+    },
+    {
       "file": "SparkEditor/Source/Prefabs/PrefabManager.cpp",
       "function": "PrefabManager::CreateEmptyPrefab",
       "sites": 1,
@@ -138,9 +159,9 @@
     {
       "file": "SparkEditor/Source/Terrain/TerrainEditor.cpp",
       "function": "TerrainEditor::SyncToEngine",
-      "sites": 3,
+      "sites": 4,
       "class": "non-document",
-      "reason": "Writes the engine runtime World from EngineContext::Get()->GetWorld(); SparkEditor never registers the document World there. Routing terrain into the document is separate work."
+      "reason": "Creates the runtime preview, attaches terrain and transform, and records a transient owner tag. The panel rejects the editor document World and checks the exact binding before publishing."
     }
   ]
 }

@@ -60,7 +60,7 @@ namespace SparkTestFixtures
     /**
      * @brief Serialize an inner message exactly as NetworkManager::SerializeMessage does
      *
-     * @p orderedSequence is written only for ReliableOrdered (protocol v3); 0 delivers unordered.
+     * ReliableOrdered (protocol v3) requires nonzero sequence and orderedSequence values.
      */
     std::vector<uint8_t> BuildWire(Spark::Net::MessageType type, std::span<const uint8_t> payload,
                                    Spark::Net::ChannelType channel = Spark::Net::ChannelType::Reliable,

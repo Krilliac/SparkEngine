@@ -22,11 +22,12 @@
 #ifdef ENABLE_NETWORKING
 #include "MMOAuthAdmission.h"
 #include "MMOSessionGateProtocol.h"
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 
 #include <array>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 
 namespace MMO
@@ -56,7 +57,7 @@ namespace MMO
         /// @brief Remove handlers and authenticated players before the borrowed services die.
         void Shutdown();
         /// @brief Submit a client command. Zero requestId assigns the next monotonically increasing ID.
-        bool Send(const SessionGateWire::Packet& packet);
+        bool Send(const SessionGateWire::Packet& packet, uint32_t* outRequestId = nullptr);
         const SessionGateWire::Packet& GetLastReply() const { return m_lastReply; }
         const SessionGateWire::Packet* GetState(uint32_t characterId) const;
 

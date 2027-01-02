@@ -6,6 +6,8 @@
 #ifdef __APPLE__
 
 #include "MetalDevice.h"
+#include "../RHIFormatUtils.h"
+#include "../OpenGL/RHIValidation.h"
 
 #include "../../../Utils/Logger.h"
 #include "../../../Utils/LogMacros.h"
@@ -16,6 +18,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <utility>
 
 namespace Spark
 {
@@ -29,10 +32,32 @@ namespace Spark
                 {
                     return [NSString stringWithUTF8String:value.c_str()];
                 }
-            }
 
-            MetalBuffer::MetalBuffer(const RHIBufferDesc& desc, id<MTLBuffer> buffer)
-                : m_desc(desc), m_buffer(buffer)
+                // Borrows the current descriptor on the recording thread. No allocation or ownership transfer.
+                static std::pair<uint32_t, uint32_t> RenderExtent(MTLRenderPassDescriptor* descriptor)
+                {
+                    uint32_t width = 16384;
+                    uint32_t height = 16384;
+                    for (NSUInteger i = 0; i < 8; ++i)
+                    {
+                        id<MTLTexture> texture = descriptor.colorAttachments[i].texture;
+                        if (texture != nil)
+                        {
+                            width = static_cast<uint32_t>(std::min<NSUInteger>(width, texture.width));
+                            height = static_cast<uint32_t>(std::min<NSUInteger>(height, texture.height));
+                        }
+                    }
+                    id<MTLTexture> depth = descriptor.depthAttachment.texture;
+                    if (depth != nil)
+                    {
+                        width = static_cast<uint32_t>(std::min<NSUInteger>(width, depth.width));
+                        height = static_cast<uint32_t>(std::min<NSUInteger>(height, depth.height));
+                    }
+                    return {width, height};
+                }
+            } // namespace
+
+            MetalBuffer::MetalBuffer(const RHIBufferDesc& desc, id<MTLBuffer> buffer) : m_desc(desc), m_buffer(buffer)
             {
             }
 
@@ -54,13 +79,9 @@ namespace Spark
             MetalPipelineState::MetalPipelineState(const RHIPipelineStateDesc& desc,
                                                    id<MTLRenderPipelineState> renderPipeline,
                                                    id<MTLDepthStencilState> depthStencilState,
-                                                   MetalShader* vertexShader,
-                                                   MetalShader* fragmentShader)
-                : m_desc(desc),
-                  m_renderPipeline(renderPipeline),
-                  m_depthStencilState(depthStencilState),
-                  m_vertexShader(vertexShader),
-                  m_fragmentShader(fragmentShader)
+                                                   MetalShader* vertexShader, MetalShader* fragmentShader)
+                : m_desc(desc), m_renderPipeline(renderPipeline), m_depthStencilState(depthStencilState),
+                  m_vertexShader(vertexShader), m_fragmentShader(fragmentShader)
             {
             }
 
@@ -80,8 +101,7 @@ namespace Spark
                 return m_pipeline ? m_pipeline.Get().maxTotalThreadsPerThreadgroup : 0;
             }
 
-            MetalArgumentBuffer::MetalArgumentBuffer(id<MTLBuffer> argumentBuffer,
-                                                     id<MTLArgumentEncoder> encoder,
+            MetalArgumentBuffer::MetalArgumentBuffer(id<MTLBuffer> argumentBuffer, id<MTLArgumentEncoder> encoder,
                                                      uint32_t maxEntries)
                 : m_argumentBuffer(argumentBuffer), m_encoder(encoder), m_maxEntries(maxEntries)
             {
@@ -119,10 +139,7 @@ namespace Spark
 
             MetalSwapChain::MetalSwapChain(id<MTLDevice> device, id<MTLCommandQueue> commandQueue,
                                            const RHISwapChainDesc& desc)
-                : m_desc(desc),
-                  m_device(device),
-                  m_commandQueue(commandQueue),
-                  m_metalLayer(nil),
+                : m_desc(desc), m_device(device), m_commandQueue(commandQueue), m_metalLayer(nil),
                   m_currentDrawable(nil)
             {
                 ConfigureMetalLayer();
@@ -177,7 +194,8 @@ namespace Spark
                 layer.device = m_device;
                 layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
                 layer.framebufferOnly = NO;
-                layer.drawableSize = CGSizeMake(static_cast<CGFloat>(m_desc.width), static_cast<CGFloat>(m_desc.height));
+                layer.drawableSize =
+                    CGSizeMake(static_cast<CGFloat>(m_desc.width), static_cast<CGFloat>(m_desc.height));
 
                 m_metalLayer = layer;
                 return true;
@@ -185,7 +203,7 @@ namespace Spark
 
             void MetalSwapChain::AcquireNextDrawable()
             {
-                if (m_metalLayer == nil)
+                if (m_metalLayer == nil || m_currentDrawable != nil)
                 {
                     return;
                 }
@@ -237,6 +255,10 @@ namespace Spark
 
             bool MetalSwapChain::Resize(uint32_t width, uint32_t height)
             {
+                if (!IsValidTextureExtent(width, height, 16384))
+                {
+                    return false;
+                }
                 m_desc.width = width;
                 m_desc.height = height;
 
@@ -246,13 +268,14 @@ namespace Spark
                 }
 
                 m_backBuffer.reset();
+                m_currentDrawable = nil;
                 return true;
             }
 
             IRHITexture* MetalSwapChain::GetBackBuffer()
             {
                 AcquireNextDrawable();
-                return m_backBuffer.get();
+                return m_currentDrawable != nil ? m_backBuffer.get() : nullptr;
             }
 
             MetalCommandList::MetalCommandList(id<MTLCommandQueue> commandQueue, bool isImmediate)
@@ -300,7 +323,8 @@ namespace Spark
                 m_currentRenderPassDesc = nil;
             }
 
-            void MetalCommandList::SetRenderTargets(IRHITexture* const* renderTargets, uint32_t count, IRHITexture* depthStencil)
+            void MetalCommandList::SetRenderTargets(IRHITexture* const* renderTargets, uint32_t count,
+                                                    IRHITexture* depthStencil)
             {
                 EndCurrentEncoder();
 
@@ -358,7 +382,8 @@ namespace Spark
                     return;
                 }
 
-                id<MTLRenderCommandEncoder> encoder = [m_commandBuffer.Get() renderCommandEncoderWithDescriptor:m_currentRenderPassDesc];
+                id<MTLRenderCommandEncoder> encoder =
+                    [m_commandBuffer.Get() renderCommandEncoderWithDescriptor:m_currentRenderPassDesc];
                 m_renderEncoder.Reset(encoder);
             }
 
@@ -380,13 +405,15 @@ namespace Spark
                     return;
                 }
 
+                EndCurrentEncoder();
                 MTLRenderPassDescriptor* passDesc = [MTLRenderPassDescriptor renderPassDescriptor];
                 passDesc.colorAttachments[0].texture = rt->GetMTLTexture();
                 passDesc.colorAttachments[0].loadAction = MTLLoadActionClear;
                 passDesc.colorAttachments[0].storeAction = MTLStoreActionStore;
                 passDesc.colorAttachments[0].clearColor = MTLClearColorMake(color[0], color[1], color[2], color[3]);
 
-                id<MTLRenderCommandEncoder> encoder = [m_commandBuffer.Get() renderCommandEncoderWithDescriptor:passDesc];
+                id<MTLRenderCommandEncoder> encoder =
+                    [m_commandBuffer.Get() renderCommandEncoderWithDescriptor:passDesc];
                 [encoder endEncoding];
             }
 
@@ -416,25 +443,32 @@ namespace Spark
                     passDesc.stencilAttachment.clearStencil = stencil;
                 }
 
-                id<MTLRenderCommandEncoder> encoder = [m_commandBuffer.Get() renderCommandEncoderWithDescriptor:passDesc];
+                id<MTLRenderCommandEncoder> encoder =
+                    [m_commandBuffer.Get() renderCommandEncoderWithDescriptor:passDesc];
                 [encoder endEncoding];
             }
 
             void MetalCommandList::SetViewport(const RHIViewport& viewport)
             {
+                // The viewport defines the transform. Only the scissor clips to the active attachments.
+                RHIViewport sanitized = viewport;
+                if (!Validation::SanitizeViewport(sanitized))
+                {
+                    return;
+                }
                 EnsureRenderEncoder();
                 if (!m_renderEncoder)
                 {
                     return;
                 }
 
-                MTLViewport metalViewport;
-                metalViewport.originX = viewport.x;
-                metalViewport.originY = viewport.y;
-                metalViewport.width = viewport.width;
-                metalViewport.height = viewport.height;
-                metalViewport.znear = viewport.minDepth;
-                metalViewport.zfar = viewport.maxDepth;
+                MTLViewport metalViewport{};
+                metalViewport.originX = sanitized.x;
+                metalViewport.originY = sanitized.y;
+                metalViewport.width = sanitized.width;
+                metalViewport.height = sanitized.height;
+                metalViewport.znear = sanitized.minDepth;
+                metalViewport.zfar = sanitized.maxDepth;
                 [m_renderEncoder.Get() setViewport:metalViewport];
             }
 
@@ -446,11 +480,13 @@ namespace Spark
                     return;
                 }
 
-                MTLScissorRect scissorRect;
-                scissorRect.x = static_cast<NSUInteger>(std::max(0, rect.left));
-                scissorRect.y = static_cast<NSUInteger>(std::max(0, rect.top));
-                scissorRect.width = static_cast<NSUInteger>(std::max(0, rect.right - rect.left));
-                scissorRect.height = static_cast<NSUInteger>(std::max(0, rect.bottom - rect.top));
+                const auto [width, height] = RenderExtent(m_currentRenderPassDesc);
+                const RHIScissorRect sanitized = Validation::SanitizeScissor(rect, width, height);
+                MTLScissorRect scissorRect{};
+                scissorRect.x = static_cast<NSUInteger>(sanitized.left);
+                scissorRect.y = static_cast<NSUInteger>(sanitized.top);
+                scissorRect.width = static_cast<NSUInteger>(int64_t{sanitized.right} - sanitized.left);
+                scissorRect.height = static_cast<NSUInteger>(int64_t{sanitized.bottom} - sanitized.top);
                 [m_renderEncoder.Get() setScissorRect:scissorRect];
             }
 
@@ -474,16 +510,21 @@ namespace Spark
                 MTLCullMode cull = MTLCullModeNone;
                 switch (raster.cullMode)
                 {
-                case RHICullMode::Front: cull = MTLCullModeFront; break;
-                case RHICullMode::Back:  cull = MTLCullModeBack;  break;
+                case RHICullMode::Front:
+                    cull = MTLCullModeFront;
+                    break;
+                case RHICullMode::Back:
+                    cull = MTLCullModeBack;
+                    break;
                 case RHICullMode::None:
-                default:                 cull = MTLCullModeNone;  break;
+                default:
+                    cull = MTLCullModeNone;
+                    break;
                 }
                 [m_renderEncoder.Get() setCullMode:cull];
 
-                [m_renderEncoder.Get() setFrontFacingWinding:raster.frontCounterClockwise
-                                                                ? MTLWindingCounterClockwise
-                                                                : MTLWindingClockwise];
+                [m_renderEncoder.Get() setFrontFacingWinding:raster.frontCounterClockwise ? MTLWindingCounterClockwise
+                                                                                          : MTLWindingClockwise];
 
                 [m_renderEncoder.Get() setTriangleFillMode:raster.fillMode == RHIFillMode::Wireframe
                                                                ? MTLTriangleFillModeLines
@@ -540,6 +581,8 @@ namespace Spark
                 }
                 m_currentIndexBuffer.Reset(metalBuffer->GetMTLBuffer());
                 m_currentIndexBufferOffset = offset;
+                m_currentIndexType =
+                    metalBuffer->GetBindingStride(offset) == 2 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32;
             }
 
             void MetalCommandList::SetConstantBuffer(RHIShaderStage stage, uint32_t slot, IRHIBuffer* buffer)
@@ -611,7 +654,9 @@ namespace Spark
                 {
                     return;
                 }
-                [m_renderEncoder.Get() drawPrimitives:m_currentTopology vertexStart:startVertex vertexCount:vertexCount];
+                [m_renderEncoder.Get() drawPrimitives:m_currentTopology
+                                          vertexStart:startVertex
+                                          vertexCount:vertexCount];
             }
 
             void MetalCommandList::DrawIndexed(uint32_t indexCount, uint32_t startIndex, int32_t baseVertex)
@@ -622,10 +667,12 @@ namespace Spark
                     return;
                 }
 
-                const NSUInteger indexOffset = m_currentIndexBufferOffset + startIndex * sizeof(uint32_t);
+                const NSUInteger indexOffset =
+                    m_currentIndexBufferOffset +
+                    static_cast<NSUInteger>(startIndex) * (m_currentIndexType == MTLIndexTypeUInt16 ? 2u : 4u);
                 [m_renderEncoder.Get() drawIndexedPrimitives:m_currentTopology
                                                   indexCount:indexCount
-                                                   indexType:MTLIndexTypeUInt32
+                                                   indexType:m_currentIndexType
                                                  indexBuffer:m_currentIndexBuffer.Get()
                                            indexBufferOffset:indexOffset
                                                instanceCount:1
@@ -650,8 +697,7 @@ namespace Spark
             }
 
             void MetalCommandList::DrawIndexedInstanced(uint32_t indexCount, uint32_t instanceCount,
-                                                        uint32_t startIndex, int32_t baseVertex,
-                                                        uint32_t startInstance)
+                                                        uint32_t startIndex, int32_t baseVertex, uint32_t startInstance)
             {
                 EnsureRenderEncoder();
                 if (!m_renderEncoder || !m_currentIndexBuffer)
@@ -659,10 +705,12 @@ namespace Spark
                     return;
                 }
 
-                const NSUInteger indexOffset = m_currentIndexBufferOffset + startIndex * sizeof(uint32_t);
+                const NSUInteger indexOffset =
+                    m_currentIndexBufferOffset +
+                    static_cast<NSUInteger>(startIndex) * (m_currentIndexType == MTLIndexTypeUInt16 ? 2u : 4u);
                 [m_renderEncoder.Get() drawIndexedPrimitives:m_currentTopology
                                                   indexCount:indexCount
-                                                   indexType:MTLIndexTypeUInt32
+                                                   indexType:m_currentIndexType
                                                  indexBuffer:m_currentIndexBuffer.Get()
                                            indexBufferOffset:indexOffset
                                                instanceCount:instanceCount
@@ -707,7 +755,7 @@ namespace Spark
                 }
 
                 [m_renderEncoder.Get() drawIndexedPrimitives:m_currentTopology
-                                                   indexType:MTLIndexTypeUInt32
+                                                   indexType:m_currentIndexType
                                                  indexBuffer:m_currentIndexBuffer.Get()
                                            indexBufferOffset:m_currentIndexBufferOffset
                                               indirectBuffer:mtlArgs->GetMTLBuffer()
@@ -725,8 +773,8 @@ namespace Spark
 
                 MTLSize group = MTLSizeMake(8, 8, 1);
                 [m_computeEncoder.Get() dispatchThreadgroupsWithIndirectBuffer:mtlArgs->GetMTLBuffer()
-                                                         indirectBufferOffset:argsOffset
-                                                        threadsPerThreadgroup:group];
+                                                          indirectBufferOffset:argsOffset
+                                                         threadsPerThreadgroup:group];
             }
 
             void MetalCommandList::CopyTexture(IRHITexture* dst, IRHITexture* src)
@@ -738,16 +786,17 @@ namespace Spark
                     return;
                 }
 
+                EndCurrentEncoder();
                 id<MTLBlitCommandEncoder> blitEncoder = [m_commandBuffer.Get() blitCommandEncoder];
                 [blitEncoder copyFromTexture:srcTexture->GetMTLTexture()
-                                sourceSlice:0
-                                sourceLevel:0
-                               sourceOrigin:MTLOriginMake(0, 0, 0)
-                                 sourceSize:MTLSizeMake(srcTexture->GetWidth(), srcTexture->GetHeight(), 1)
-                                  toTexture:dstTexture->GetMTLTexture()
-                           destinationSlice:0
-                           destinationLevel:0
-                          destinationOrigin:MTLOriginMake(0, 0, 0)];
+                                 sourceSlice:0
+                                 sourceLevel:0
+                                sourceOrigin:MTLOriginMake(0, 0, 0)
+                                  sourceSize:MTLSizeMake(srcTexture->GetWidth(), srcTexture->GetHeight(), 1)
+                                   toTexture:dstTexture->GetMTLTexture()
+                            destinationSlice:0
+                            destinationLevel:0
+                           destinationOrigin:MTLOriginMake(0, 0, 0)];
                 [blitEncoder endEncoding];
             }
 
@@ -759,9 +808,7 @@ namespace Spark
                 }
             }
 
-            void MetalCommandList::EndEvent()
-            {
-            }
+            void MetalCommandList::EndEvent() {}
 
             void MetalCommandList::SetMarker(const char* name)
             {
@@ -782,7 +829,8 @@ namespace Spark
                 [m_computeEncoder.Get() setComputePipelineState:computePipeline->GetMTLComputePipelineState()];
             }
 
-            void MetalCommandList::SetArgumentBuffer(RHIShaderStage stage, uint32_t slot, MetalArgumentBuffer* argumentBuffer)
+            void MetalCommandList::SetArgumentBuffer(RHIShaderStage stage, uint32_t slot,
+                                                     MetalArgumentBuffer* argumentBuffer)
             {
                 if (argumentBuffer == nullptr)
                 {
@@ -846,19 +894,36 @@ namespace Spark
             {
                 WaitForIdle();
                 m_immediateCommandList.reset();
+                m_argumentBuffers.clear();
+                m_computePipelines.clear();
                 m_commandQueue.Reset(nil);
                 m_device.Reset(nil);
             }
 
             std::unique_ptr<IRHISwapChain> MetalDevice::CreateSwapChain(const RHISwapChainDesc& desc)
             {
+                if (!IsValidTextureExtent(desc.width, desc.height, m_capabilities.maxTextureSize))
+                {
+                    return nullptr;
+                }
                 return std::make_unique<MetalSwapChain>(m_device.Get(), m_commandQueue.Get(), desc);
             }
 
             std::unique_ptr<IRHIBuffer> MetalDevice::CreateBuffer(const RHIBufferDesc& desc)
             {
+                if (desc.size == 0 || desc.size > std::numeric_limits<NSUInteger>::max() ||
+                    desc.size > std::numeric_limits<size_t>::max())
+                {
+                    return nullptr;
+                }
                 MTLResourceOptions options = ConvertBufferAccess(desc.access);
-                id<MTLBuffer> buffer = [m_device.Get() newBufferWithLength:desc.size options:options];
+                if (desc.initialData != nullptr)
+                {
+                    options = MTLResourceStorageModeShared;
+                }
+                auto allocation =
+                    ObjCHandle<id<MTLBuffer>>::Adopt([m_device.Get() newBufferWithLength:desc.size options:options]);
+                id<MTLBuffer> buffer = allocation.Get();
                 if (buffer == nil)
                 {
                     return nullptr;
@@ -866,7 +931,12 @@ namespace Spark
 
                 if (desc.initialData != nullptr && desc.size > 0)
                 {
-                    std::memcpy([buffer contents], desc.initialData, static_cast<size_t>(desc.size));
+                    void* mapped = [buffer contents];
+                    if (mapped == nullptr)
+                    {
+                        return nullptr;
+                    }
+                    std::memcpy(mapped, desc.initialData, static_cast<size_t>(desc.size));
                 }
 
                 if (!desc.debugName.empty())
@@ -918,8 +988,7 @@ namespace Spark
                 return std::make_unique<MetalTexture>(desc, texture);
             }
 
-            std::unique_ptr<IRHITexture> MetalDevice::WrapNativeTexture(void* nativeHandle,
-                                                                         const RHITextureDesc& desc)
+            std::unique_ptr<IRHITexture> MetalDevice::WrapNativeTexture(void* nativeHandle, const RHITextureDesc& desc)
             {
                 id<MTLTexture> texture = (__bridge id<MTLTexture>)nativeHandle;
                 if (texture == nil)
@@ -995,27 +1064,29 @@ namespace Spark
             }
 
             std::unique_ptr<IRHIPipelineState> MetalDevice::CreatePipelineState(const RHIPipelineStateDesc& desc,
-                                                                                 IRHIShader* vertexShader,
-                                                                                 IRHIShader* pixelShader)
+                                                                                IRHIShader* vertexShader,
+                                                                                IRHIShader* pixelShader)
             {
                 auto* metalVS = dynamic_cast<MetalShader*>(vertexShader);
                 auto* metalPS = dynamic_cast<MetalShader*>(pixelShader);
-                if (metalVS == nullptr || metalPS == nullptr)
+                constexpr uint32_t vertexSlots = 8;
+                if (metalVS == nullptr || (pixelShader != nullptr && metalPS == nullptr) ||
+                    !IsValidPipelineInput(desc, m_capabilities.maxVertexAttributes, vertexSlots))
                 {
                     return nullptr;
                 }
 
                 MTLRenderPipelineDescriptor* psoDesc = [[MTLRenderPipelineDescriptor alloc] init];
                 psoDesc.vertexFunction = metalVS->GetMTLFunction();
-                psoDesc.fragmentFunction = metalPS->GetMTLFunction();
+                psoDesc.fragmentFunction = metalPS ? metalPS->GetMTLFunction() : nil;
                 psoDesc.sampleCount = desc.sampleCount;
                 psoDesc.alphaToCoverageEnabled = desc.blend.alphaToCoverageEnable ? YES : NO;
 
-                const uint32_t numRTs = std::max<uint32_t>(1u, std::min<uint32_t>(desc.numRenderTargets, 8u));
+                const uint32_t numRTs = std::min<uint32_t>(desc.numRenderTargets, 8u);
                 for (uint32_t i = 0; i < numRTs; ++i)
                 {
-                    const auto& rtBlend = desc.blend.independentBlendEnable ? desc.blend.renderTargets[i]
-                                                                            : desc.blend.renderTargets[0];
+                    const auto& rtBlend =
+                        desc.blend.independentBlendEnable ? desc.blend.renderTargets[i] : desc.blend.renderTargets[0];
                     auto* attachment = psoDesc.colorAttachments[i];
                     attachment.pixelFormat = ConvertFormat(desc.renderTargetFormats[i]);
                     attachment.blendingEnabled = rtBlend.blendEnable ? YES : NO;
@@ -1027,10 +1098,22 @@ namespace Spark
                     attachment.alphaBlendOperation = ConvertBlendOp(rtBlend.blendOpAlpha);
 
                     MTLColorWriteMask writeMask = MTLColorWriteMaskNone;
-                    if (rtBlend.writeMask & 0x1) writeMask |= MTLColorWriteMaskRed;
-                    if (rtBlend.writeMask & 0x2) writeMask |= MTLColorWriteMaskGreen;
-                    if (rtBlend.writeMask & 0x4) writeMask |= MTLColorWriteMaskBlue;
-                    if (rtBlend.writeMask & 0x8) writeMask |= MTLColorWriteMaskAlpha;
+                    if (rtBlend.writeMask & 0x1)
+                    {
+                        writeMask |= MTLColorWriteMaskRed;
+                    }
+                    if (rtBlend.writeMask & 0x2)
+                    {
+                        writeMask |= MTLColorWriteMaskGreen;
+                    }
+                    if (rtBlend.writeMask & 0x4)
+                    {
+                        writeMask |= MTLColorWriteMaskBlue;
+                    }
+                    if (rtBlend.writeMask & 0x8)
+                    {
+                        writeMask |= MTLColorWriteMaskAlpha;
+                    }
                     attachment.writeMask = writeMask;
                 }
 
@@ -1048,8 +1131,8 @@ namespace Spark
                 if (!desc.inputLayout.elements.empty())
                 {
                     MTLVertexDescriptor* vertexDesc = [[MTLVertexDescriptor alloc] init];
-                    uint32_t strides[8] = {};
-                    bool instanceStep[8] = {};
+                    uint32_t strides[vertexSlots] = {};
+                    bool instanceStep[vertexSlots] = {};
 
                     for (size_t i = 0; i < desc.inputLayout.elements.size(); ++i)
                     {
@@ -1058,32 +1141,8 @@ namespace Spark
                         vertexDesc.attributes[i].offset = element.byteOffset;
                         vertexDesc.attributes[i].bufferIndex = element.inputSlot;
 
-                        uint32_t elementSize = 0;
-                        switch (element.format)
-                        {
-                        case RHIVertexFormat::Float1:
-                        case RHIVertexFormat::Int1:
-                        case RHIVertexFormat::UInt1:
-                            elementSize = 4; break;
-                        case RHIVertexFormat::Float2:
-                        case RHIVertexFormat::Int2:
-                        case RHIVertexFormat::UInt2:
-                            elementSize = 8; break;
-                        case RHIVertexFormat::Float3:
-                        case RHIVertexFormat::Int3:
-                        case RHIVertexFormat::UInt3:
-                            elementSize = 12; break;
-                        case RHIVertexFormat::Float4:
-                        case RHIVertexFormat::Int4:
-                        case RHIVertexFormat::UInt4:
-                            elementSize = 16; break;
-                        case RHIVertexFormat::UNorm8x4:
-                        case RHIVertexFormat::SNorm8x4:
-                            elementSize = 4; break;
-                        }
-
-                        const uint32_t slot = std::min<uint32_t>(element.inputSlot, 7u);
-                        const uint32_t end = element.byteOffset + elementSize;
+                        const uint32_t slot = element.inputSlot;
+                        const uint32_t end = element.byteOffset + GetVertexFormatSize(element.format);
                         if (end > strides[slot])
                         {
                             strides[slot] = end;
@@ -1091,7 +1150,7 @@ namespace Spark
                         instanceStep[slot] = instanceStep[slot] || element.perInstance;
                     }
 
-                    for (uint32_t slot = 0; slot < 8; ++slot)
+                    for (uint32_t slot = 0; slot < vertexSlots; ++slot)
                     {
                         if (strides[slot] == 0)
                         {
@@ -1099,8 +1158,8 @@ namespace Spark
                         }
                         vertexDesc.layouts[slot].stride = strides[slot];
                         vertexDesc.layouts[slot].stepRate = 1;
-                        vertexDesc.layouts[slot].stepFunction = instanceStep[slot] ? MTLVertexStepFunctionPerInstance
-                                                                                   : MTLVertexStepFunctionPerVertex;
+                        vertexDesc.layouts[slot].stepFunction =
+                            instanceStep[slot] ? MTLVertexStepFunctionPerInstance : MTLVertexStepFunctionPerVertex;
                     }
                     psoDesc.vertexDescriptor = vertexDesc;
                 }
@@ -1111,8 +1170,8 @@ namespace Spark
                 }
 
                 NSError* error = nil;
-                id<MTLRenderPipelineState> renderPipeline = [m_device.Get() newRenderPipelineStateWithDescriptor:psoDesc
-                                                                                                           error:&error];
+                id<MTLRenderPipelineState> renderPipeline =
+                    [m_device.Get() newRenderPipelineStateWithDescriptor:psoDesc error:&error];
                 if (renderPipeline == nil)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "Metal pipeline creation failed: %s",
@@ -1124,7 +1183,8 @@ namespace Spark
                 depthDesc.depthCompareFunction = desc.depthStencil.depthEnable
                                                      ? ConvertCompareOp(desc.depthStencil.depthFunc)
                                                      : MTLCompareFunctionAlways;
-                depthDesc.depthWriteEnabled = (desc.depthStencil.depthEnable && desc.depthStencil.depthWrite) ? YES : NO;
+                depthDesc.depthWriteEnabled =
+                    (desc.depthStencil.depthEnable && desc.depthStencil.depthWrite) ? YES : NO;
 
                 if (desc.depthStencil.stencilEnable)
                 {
@@ -1149,38 +1209,47 @@ namespace Spark
 
                 id<MTLDepthStencilState> depthState = [m_device.Get() newDepthStencilStateWithDescriptor:depthDesc];
 
-                return std::make_unique<MetalPipelineState>(desc, renderPipeline, depthState, metalVS, metalPS);
+                RHIPipelineStateDesc normalizedDesc = desc;
+                normalizedDesc.numRenderTargets = numRTs;
+                return std::make_unique<MetalPipelineState>(normalizedDesc, renderPipeline, depthState, metalVS,
+                                                            metalPS);
             }
 
             void* MetalDevice::MapBuffer(IRHIBuffer* buffer)
             {
                 auto* metalBuffer = dynamic_cast<MetalBuffer*>(buffer);
-                if (metalBuffer == nullptr)
+                if (metalBuffer == nullptr || !metalBuffer->IsValid() ||
+                    metalBuffer->GetSize() == 0 ||
+                    metalBuffer->GetSize() > std::numeric_limits<size_t>::max() ||
+                    metalBuffer->GetSize() > [metalBuffer->GetMTLBuffer() length] ||
+                    [metalBuffer->GetMTLBuffer() storageMode] == MTLStorageModePrivate)
                 {
                     return nullptr;
                 }
                 return [metalBuffer->GetMTLBuffer() contents];
             }
 
-            void MetalDevice::UnmapBuffer(IRHIBuffer* /*buffer*/)
-            {
-            }
+            void MetalDevice::UnmapBuffer(IRHIBuffer* /*buffer*/) {}
 
             void MetalDevice::UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset)
             {
                 auto* metalBuffer = dynamic_cast<MetalBuffer*>(buffer);
-                if (metalBuffer == nullptr || data == nullptr ||
-                    !IsBufferRangeValid(metalBuffer->GetSize(), offset, size))
+                if (metalBuffer == nullptr || !metalBuffer->IsValid() ||
+                    !Validation::ValidUpdate(metalBuffer->GetSize(), offset, size, data))
                 {
                     return;
                 }
 
-                uint8_t* base = reinterpret_cast<uint8_t*>([metalBuffer->GetMTLBuffer() contents]);
+                uint8_t* base = static_cast<uint8_t*>(MapBuffer(metalBuffer));
                 if (base == nullptr)
                 {
                     return; // Private storage has no CPU mapping.
                 }
                 std::memcpy(base + offset, data, size);
+                if ([metalBuffer->GetMTLBuffer() storageMode] == MTLStorageModeManaged)
+                {
+                    [metalBuffer->GetMTLBuffer() didModifyRange:NSMakeRange(offset, size)];
+                }
             }
 
             void MetalDevice::UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel,
@@ -1192,15 +1261,36 @@ namespace Spark
                     return;
                 }
 
-                MTLRegion region = MTLRegionMake2D(0, 0, metalTexture->GetWidth(), metalTexture->GetHeight());
-                const NSUInteger bytesPerPixel = 4;
-                const NSUInteger bytesPerRow = metalTexture->GetWidth() * bytesPerPixel;
-                [metalTexture->GetMTLTexture() replaceRegion:region
-                                                 mipmapLevel:mipLevel
-                                                       slice:arraySlice
-                                                   withBytes:data
-                                                 bytesPerRow:bytesPerRow
-                                               bytesPerImage:bytesPerRow * metalTexture->GetHeight()];
+                id<MTLTexture> nativeTexture = metalTexture->GetMTLTexture();
+                const auto& desc = metalTexture->GetDesc();
+                if (nativeTexture == nil || nativeTexture.storageMode == MTLStorageModePrivate ||
+                    mipLevel >= desc.mipLevels || mipLevel >= 32)
+                {
+                    return;
+                }
+                const auto layout = GetTextureUploadLayout(desc, mipLevel);
+                const bool volume = desc.type == RHITextureType::Texture3D;
+                const uint32_t slices = volume ? std::max(1u, desc.depth >> mipLevel) : desc.arraySize;
+                const bool fullVolume = volume && arraySlice == ALL_DEPTH_SLICES;
+                if (fullVolume)
+                {
+                    arraySlice = 0;
+                }
+                const uint32_t planes = fullVolume ? slices : 1;
+                const auto uploadBytes = layout.ByteSize(planes);
+                if (arraySlice >= slices || !uploadBytes || uploadBytes > std::numeric_limits<NSUInteger>::max() ||
+                    desc.sampleCount != 1)
+                {
+                    return;
+                }
+                MTLRegion region = MTLRegionMake3D(0, 0, volume ? arraySlice : 0, layout.width, layout.height,
+                                                   planes);
+                const NSUInteger bytesPerRow = static_cast<NSUInteger>(layout.rowBytes);
+                [nativeTexture replaceRegion:region
+                                 mipmapLevel:mipLevel
+                                       slice:(volume ? 0 : arraySlice)withBytes:data
+                                 bytesPerRow:bytesPerRow
+                               bytesPerImage:static_cast<NSUInteger>(layout.ByteSize())];
             }
 
             IRHICommandList* MetalDevice::GetImmediateCommandList()
@@ -1233,9 +1323,7 @@ namespace Spark
                 ResetStatistics();
             }
 
-            void MetalDevice::EndFrame()
-            {
-            }
+            void MetalDevice::EndFrame() {}
 
             void MetalDevice::WaitForIdle()
             {
@@ -1264,7 +1352,7 @@ namespace Spark
             }
 
             MetalComputePipelineState* MetalDevice::CreateComputePipeline(MetalShader* computeShader,
-                                                                           const std::string& debugName)
+                                                                          const std::string& debugName)
             {
                 if (computeShader == nullptr)
                 {
@@ -1272,49 +1360,53 @@ namespace Spark
                 }
 
                 NSError* error = nil;
-                id<MTLComputePipelineState> state = [m_device.Get()
-                    newComputePipelineStateWithFunction:computeShader->GetMTLFunction()
-                                                  error:&error];
-                if (state == nil)
+                auto state = ObjCHandle<id<MTLComputePipelineState>>::Adopt(
+                    [m_device.Get() newComputePipelineStateWithFunction:computeShader->GetMTLFunction() error:&error]);
+                if (!state)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "Metal compute pipeline failed: %s",
                                     error != nil ? error.localizedDescription.UTF8String : "unknown error");
                     return nullptr;
                 }
 
-                return new MetalComputePipelineState(state, debugName);
+                m_computePipelines.push_back(std::make_unique<MetalComputePipelineState>(state.Get(), debugName));
+                return m_computePipelines.back().get();
             }
 
-            MetalArgumentBuffer* MetalDevice::CreateArgumentBuffer(id<MTLFunction> function,
-                                                                    uint32_t bufferIndex,
-                                                                    uint32_t maxEntries)
+            MetalArgumentBuffer* MetalDevice::CreateArgumentBuffer(id<MTLFunction> function, uint32_t bufferIndex,
+                                                                   uint32_t maxEntries)
             {
                 if (function == nil)
                 {
                     return nullptr;
                 }
 
-                id<MTLArgumentEncoder> encoder = [function newArgumentEncoderWithBufferIndex:bufferIndex];
-                if (encoder == nil)
+                auto encoder =
+                    ObjCHandle<id<MTLArgumentEncoder>>::Adopt([function newArgumentEncoderWithBufferIndex:bufferIndex]);
+                if (!encoder)
                 {
                     return nullptr;
                 }
 
-                id<MTLBuffer> argumentBuffer = [m_device.Get() newBufferWithLength:encoder.encodedLength
-                                                                            options:MTLResourceStorageModeShared];
-                if (argumentBuffer == nil)
+                auto argumentBuffer =
+                    ObjCHandle<id<MTLBuffer>>::Adopt([m_device.Get() newBufferWithLength:encoder.Get().encodedLength
+                                                                                 options:MTLResourceStorageModeShared]);
+                if (!argumentBuffer)
                 {
                     return nullptr;
                 }
 
-                return new MetalArgumentBuffer(argumentBuffer, encoder, maxEntries);
+                m_argumentBuffers.push_back(
+                    std::make_unique<MetalArgumentBuffer>(argumentBuffer.Get(), encoder.Get(), maxEntries));
+                return m_argumentBuffers.back().get();
             }
 
             void MetalDevice::DetectFeatures()
             {
                 m_metalFeatures.maxBufferLength = static_cast<uint32_t>(
                     std::min<NSUInteger>(m_device.Get().maxBufferLength, std::numeric_limits<uint32_t>::max()));
-                m_metalFeatures.maxThreadgroupMemoryLength = static_cast<uint32_t>(m_device.Get().maxThreadgroupMemoryLength);
+                m_metalFeatures.maxThreadgroupMemoryLength =
+                    static_cast<uint32_t>(m_device.Get().maxThreadgroupMemoryLength);
 
 #if defined(MTLGPUFamilyApple7)
                 m_metalFeatures.appleGPUFamily7 = [m_device.Get() supportsFamily:MTLGPUFamilyApple7];

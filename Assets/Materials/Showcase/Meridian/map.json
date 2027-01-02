@@ -1,0 +1,10 @@
+{
+  "name": "map",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/Showcase/Meridian/map.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.88
+}

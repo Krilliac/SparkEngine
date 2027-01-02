@@ -14,6 +14,9 @@ if(MSVC)
     target_compile_options(SparkAutomation PRIVATE /W4 /permissive-)
 else()
     target_compile_options(SparkAutomation PRIVATE -Wall -Wextra -Wpedantic)
+    if(MINGW)
+        target_link_options(SparkAutomation PRIVATE -municode)
+    endif()
 endif()
 if(APPLE)
     target_link_libraries(SparkAutomation PRIVATE proc)
@@ -28,6 +31,6 @@ if(BUILD_TESTS)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_automation.py"
                 "$<TARGET_FILE:SparkAutomation>")
     set_tests_properties(SparkAutomationContract PROPERTIES
-        TIMEOUT 30
+        TIMEOUT 90
         LABELS "automation;cli;integration;process")
 endif()

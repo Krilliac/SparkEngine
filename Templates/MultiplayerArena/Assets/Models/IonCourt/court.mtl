@@ -1,0 +1,29 @@
+# Ion Court | solid faceted diffuse palette
+
+newmtl IC_coal
+Kd 0.0627451 0.0901961 0.1607843
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_floor
+Kd 0.0941176 0.145098 0.2352941
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_line
+Kd 0.2705882 0.345098 0.454902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_panel
+Kd 0.1137255 0.1803922 0.2745098
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

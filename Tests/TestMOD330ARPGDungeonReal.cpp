@@ -606,8 +606,22 @@ TEST(ARPGDungeon_HudRoundTripsThroughSaveRestart)
 
         Spark::UI::UISystem ui;
         ui.Initialize(1280, 720);
+        // A real reload initializes the replacement before unloading the old
+        // module. Both panels have the same public name during that interval.
+        ARPGHud outgoing;
+        ASSERT_TRUE(outgoing.Initialize(&ui));
+        auto* oldPanel = ui.GetCanvas().FindWidget(ARPGHud::PanelName);
+        ASSERT_TRUE(oldPanel != nullptr);
         ARPGHud hud;
         ASSERT_TRUE(hud.Initialize(&ui));
+        outgoing.Shutdown();
+        auto* activePanel = ui.GetCanvas().FindWidget(ARPGHud::PanelName);
+        ASSERT_TRUE(activePanel != nullptr);
+        EXPECT_TRUE(activePanel != oldPanel);
+        ARPGHud aborted;
+        ASSERT_TRUE(aborted.Initialize(&ui));
+        aborted.Shutdown();
+        ASSERT_TRUE(ui.GetCanvas().FindWidget(ARPGHud::PanelName) == activePanel);
         savedModel = BuildHudModel(run->encounter, run->dungeon, run->skills);
         hud.Apply(savedModel);
         savedWidgets = CaptureHud(ui);

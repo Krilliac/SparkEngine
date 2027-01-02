@@ -30,11 +30,11 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
-using SOCKET = int;
-constexpr SOCKET INVALID_SOCKET = -1;
-constexpr int SOCKET_ERROR = -1;
 #ifndef SPARK_HAS_CLOSESOCKET_SHIM
 #define SPARK_HAS_CLOSESOCKET_SHIM 1
+using SOCKET = int;
+inline constexpr SOCKET INVALID_SOCKET = -1;
+inline constexpr int SOCKET_ERROR = -1;
 inline int closesocket(SOCKET s)
 {
     return ::close(s);
@@ -42,11 +42,13 @@ inline int closesocket(SOCKET s)
 #endif
 #endif // SPARK_PLATFORM_WINDOWS
 
-#include <cstring>
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <climits>
+#include <cstring>
 #include <memory>
+#include <mutex>
 
 namespace Spark::Net
 {
@@ -65,28 +67,42 @@ namespace Spark::Net
       public:
         WinsockScope()
         {
-            if (s_refCount.fetch_add(1, std::memory_order_acq_rel) == 0)
+            std::lock_guard<std::mutex> lock(s_mutex);
+            if (s_refCount == 0)
             {
                 WSADATA data{};
                 const int rc = ::WSAStartup(MAKEWORD(2, 2), &data);
-                s_lastError.store(rc, std::memory_order_release);
+                s_lastError = rc;
+                s_initialized = (rc == 0);
+            }
+            if (s_initialized)
+            {
+                ++s_refCount;
+                m_acquired = true;
             }
         }
         ~WinsockScope()
         {
-            if (s_refCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
+            if (!m_acquired)
+                return;
+            std::lock_guard<std::mutex> lock(s_mutex);
+            if (s_refCount > 0 && --s_refCount == 0 && s_initialized)
             {
                 ::WSACleanup();
+                s_initialized = false;
             }
         }
         WinsockScope(const WinsockScope&) = delete;
         WinsockScope& operator=(const WinsockScope&) = delete;
 
-        bool Ok() const { return s_lastError.load(std::memory_order_acquire) == 0; }
+        bool Ok() const { return m_acquired; }
 
       private:
-        inline static std::atomic<int> s_refCount{0};
-        inline static std::atomic<int> s_lastError{0};
+        bool m_acquired = false;
+        inline static std::mutex s_mutex;
+        inline static int s_refCount = 0;
+        inline static int s_lastError = 0;
+        inline static bool s_initialized = false;
     };
 #endif
 
@@ -109,7 +125,9 @@ namespace Spark::Net
         bool Initialize(uint16_t port) override
         {
             if (m_socket != INVALID_SOCKET)
+            {
                 return true; // Already initialised
+            }
             if (!m_endpointPolicy.IsValid())
             {
                 SPARK_LOG_ERROR(Spark::LogCategory::Network, "UDPTransport startup rejected: %s",
@@ -134,6 +152,7 @@ namespace Spark::Net
             m_socket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
             if (m_socket == INVALID_SOCKET)
             {
+                Shutdown();
                 return false;
             }
 
@@ -144,6 +163,12 @@ namespace Spark::Net
             {
                 Shutdown();
                 return false;
+            }
+            const BOOL exclusiveAddr = TRUE;
+            if (setsockopt(m_socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusiveAddr),
+                           sizeof(exclusiveAddr)) == SOCKET_ERROR)
+            {
+                SPARK_LOG_WARN(Spark::LogCategory::Network, "UDPTransport: failed to set SO_EXCLUSIVEADDRUSE");
             }
 #else
             int flags = fcntl(m_socket, F_GETFL, 0);
@@ -202,17 +227,23 @@ namespace Spark::Net
 
         bool Send(const uint8_t* data, size_t size, const std::string& address, uint16_t port) override
         {
-            if (m_socket == INVALID_SOCKET || data == nullptr || size == 0)
+            if (m_socket == INVALID_SOCKET || data == nullptr || size == 0 || size > static_cast<size_t>(INT_MAX))
+            {
                 return false;
+            }
 
             sockaddr_in dest{};
             dest.sin_family = AF_INET;
             dest.sin_port = htons(port);
 
             if (inet_pton(AF_INET, address.c_str(), &dest.sin_addr) != 1)
+            {
                 return false;
+            }
             if (!m_endpointPolicy.AllowsPeerAddress(ntohl(dest.sin_addr.s_addr)))
+            {
                 return false;
+            }
 
             int sent = sendto(m_socket, reinterpret_cast<const char*>(data), static_cast<int>(size), 0,
                               reinterpret_cast<const sockaddr*>(&dest), sizeof(dest));
@@ -222,8 +253,11 @@ namespace Spark::Net
 
         int Receive(uint8_t* buffer, size_t bufferSize, std::string& fromAddress, uint16_t& fromPort) override
         {
-            if (m_socket == INVALID_SOCKET)
+            if (m_socket == INVALID_SOCKET || buffer == nullptr || bufferSize == 0 ||
+                bufferSize > static_cast<size_t>(INT_MAX))
+            {
                 return -1;
+            }
 
             sockaddr_in senderAddr{};
             socklen_t senderLen = sizeof(senderAddr);
@@ -232,7 +266,9 @@ namespace Spark::Net
                                     reinterpret_cast<sockaddr*>(&senderAddr), &senderLen);
 
             if (received <= 0)
+            {
                 return received;
+            }
             if (senderAddr.sin_family != AF_INET ||
                 !m_endpointPolicy.AllowsPeerAddress(ntohl(senderAddr.sin_addr.s_addr)))
             {

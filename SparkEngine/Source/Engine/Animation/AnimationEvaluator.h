@@ -20,6 +20,22 @@
 
 namespace Spark::Animation
 {
+    namespace Detail
+    {
+        // q and -q encode the same rotation. Keep both inputs to each slerp
+        // in one hemisphere, including on platforms using the math stubs.
+        inline DirectX::XMVECTOR AlignHemisphere(DirectX::XMVECTOR reference, DirectX::XMVECTOR value) noexcept
+        {
+            DirectX::XMFLOAT4 a{}, b{};
+            DirectX::XMStoreFloat4(&a, reference);
+            DirectX::XMStoreFloat4(&b, value);
+            if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0f)
+            {
+                return DirectX::XMVectorSet(-b.x, -b.y, -b.z, -b.w);
+            }
+            return value;
+        }
+    } // namespace Detail
 
     /**
  * @class AnimationEvaluator
@@ -56,7 +72,7 @@ namespace Spark::Animation
         /**
      * @brief Linearly blend two sets of local bone transforms.
      *
-     * Component-wise LERP on matrices. Used for cross-fading between two states
+     * TRS interpolation with shortest-arc quaternion SLERP. Used for cross-fading between two states
      * or blending two animation layers.
      *
      * @param a            Source pose (blend factor 0).
@@ -66,6 +82,21 @@ namespace Spark::Animation
      */
         static void BlendTransforms(const std::vector<XMFLOAT4X4>& a, const std::vector<XMFLOAT4X4>& b,
                                     float blendFactor, std::vector<XMFLOAT4X4>& outResult);
+
+        /**
+     * @brief Blend an arbitrary set of weighted bone poses safely.
+     *
+     * Clamps negative or non-finite weights to 0.0f, normalizes positive weights so
+     * they sum to 1.0f, and preserves `basePose` when total positive weight <= 1e-6f.
+     *
+     * @param basePose   Fallback/bind pose preserved when total weight is zero or invalid.
+     * @param poses      Candidate local bone poses.
+     * @param weights    Per-pose weights (may be unnormalized, negative, zero, or non-finite).
+     * @param outResult  Output blended local transforms.
+     */
+        static void BlendWeightedTransforms(const std::vector<XMFLOAT4X4>& basePose,
+                                            const std::vector<std::vector<XMFLOAT4X4>>& poses,
+                                            const std::vector<float>& weights, std::vector<XMFLOAT4X4>& outResult);
 
         /**
      * @brief Compute final GPU-ready skinning matrices from local bone transforms.

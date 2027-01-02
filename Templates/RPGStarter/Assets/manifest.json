@@ -22,78 +22,6 @@
       "sha256": "cff07b4f7d1ace3adce0e4b13f59bf208815fb5325764f968498f9d556a3ac4f"
     },
     {
-      "path": "Models/hero.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "d207e47f34013c3254c3dcfa7a0dfc125796a12cc779dd6829af4a400fc9ac04"
-    },
-    {
-      "path": "Models/hero.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "ce4b35cca36d5768b594277b39b98d42b57ccb3a503bca29d0230741cc7ba1b4"
-    },
-    {
-      "path": "Models/lost_relic.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "127c6d17fa87ab10cf4d4233b131e3099594072330178973532b7f55d6e5e6a1"
-    },
-    {
-      "path": "Models/lost_relic.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "eba3618e75ad1a216e831edf9fa74444ecac56dc4ae76102122d41d4067b0001"
-    },
-    {
-      "path": "Models/training_warden.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "6fcef8f4dc8f96c11a2f99d6e426ceaee6d91cda988e2713a520caa075ff0897"
-    },
-    {
-      "path": "Models/training_warden.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "8f42b2e513c229978c4f38a88aae75bcdbe2e6a0d75f677230eeadcfc51d4ae5"
-    },
-    {
-      "path": "Models/village_elder.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "a1284df41e88e9008732b218a81534c88feb85e7e42170a2242bf3ed7f269e1f"
-    },
-    {
-      "path": "Models/village_elder.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "57e7887b6ff132c5c57b2948b65bdef7594a487f4a502d81509cdb976df9d099"
-    },
-    {
-      "path": "Models/village_house_a.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "6ad792cad2fba10e405b738e75054789c7da911afa840dde4106cdbdb7d7e6f6"
-    },
-    {
-      "path": "Models/village_house_a.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "6cf63b0ccc017843fc643312700d3055404fb1ee8ad36c749666e022da650028"
-    },
-    {
-      "path": "Models/village_house_b.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "7728ea5095f5fea54b8d6762a9ac30918f1f659f203bdd5033fc12b94b409291"
-    },
-    {
-      "path": "Models/village_house_b.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "2b3132e4bc7efde82535780dd8f850994a697d16e52c374e1b01be716ff78c4b"
-    },
-    {
       "path": "Models/village_ground.obj",
       "kind": "triangulated Wavefront OBJ village ground, road, and quest plaza",
       "origin": "SparkEngine repository-authored showcase environment",
@@ -104,8 +32,572 @@
       "kind": "Wavefront material color library for the village environment",
       "origin": "SparkEngine repository-authored showcase environment",
       "sha256": "fe4d485ef46413da78b6543793b6ae07db3610cdfed3c410d813b4c1836d0c4e"
+    },
+    {
+      "path": "Models/hero.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "327fc51d547b7447eafd96a631463f0c9da16c686a543a46074cadc88b799bab"
+    },
+    {
+      "path": "Models/hero.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "00b3d6c22cf0b1209e8cac9223935f86c6403083a4a7532a186df92f5dfa4d6d"
+    },
+    {
+      "path": "Models/lost_relic.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "57d2041eaae7669f0396d7efdef0be48c97cab864dd3b91cd20835b1d3fb273a"
+    },
+    {
+      "path": "Models/lost_relic.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "d9ec2c966160f9e889939bddd8397b28e0d32aed0966e24208f15c2daa7727ea"
+    },
+    {
+      "path": "Models/training_warden.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "adc853a3f15b657255e8ee764a092fcdc7d4289a2047e2587e4bb5df8e3905e5"
+    },
+    {
+      "path": "Models/training_warden.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "d192366a30e6a816087f9d97acc1e649b5296a3bba73a4554fbdc79846766f15"
+    },
+    {
+      "path": "Models/village_elder.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "11321d66a0e51c5d11e94f62f190bda5a94a40f081f6d0d383926922c7f5d071"
+    },
+    {
+      "path": "Models/village_elder.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "6f1a863c38afc479166ebcc82e1d595487d4dcaf0004e24f4ee4e782d63d34d7"
+    },
+    {
+      "path": "Models/village_house_a.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "7c5108778c7c86f9561dfc5a21d90ec7bebdb87e4d0e5fdd100b742b9bce3f18"
+    },
+    {
+      "path": "Models/village_house_a.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "9c9442f7806c59ec7b705e2601271d345ac5874b89ebbeb970305d65fa3ef9cf"
+    },
+    {
+      "path": "Models/village_house_b.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "c89aa1b530ee8661f318b2672bc0c86b8ec17bd7e38db8edc878acd440c0ed6c"
+    },
+    {
+      "path": "Models/village_house_b.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "a661c56a10d243e35914c708be0d8b1c6eed366202ba3d642b8f72210b76bcf5"
+    },
+    {
+      "path": "Materials/ciderwake.json",
+      "kind": "PBR material descriptor",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/export_village.py",
+      "sha256": "f4e1fc13f0a259f7a5f0357f5ef341a60dcaf4588b8dfc5e0070c0c1432758ab"
+    },
+    {
+      "path": "Models/Ciderwake/altar.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "258ca523aa96dcb4575fe632aa1c04cd756226fdb36e19be929c477336d194b9"
+    },
+    {
+      "path": "Models/Ciderwake/altar.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "a95006cf8860ecdaffb0f1b3237829b66f63d4e1533d53d42644c0affe567aa1"
+    },
+    {
+      "path": "Models/Ciderwake/bakery.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "31f5cb40383ac56fcca860f916f19c6949bb138616fc8190c675e4261c69621d"
+    },
+    {
+      "path": "Models/Ciderwake/bakery.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "cd8f6d9866b793afdf7ea54f52c1422788daa2307dc17668dc177e685d49dc71"
+    },
+    {
+      "path": "Models/Ciderwake/cider_star.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "2b19375d2ba0a7cc291605acd580259ac1db0596ba7cdb01c91cd942b0a2acd9"
+    },
+    {
+      "path": "Models/Ciderwake/cider_star.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "d4923928117be6fa4ace015c9603d4bb1fae2d6743acab9e3871bd0260bba7ba"
+    },
+    {
+      "path": "Models/Ciderwake/elder.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "b9c4102909737279d9b6e95711551ad2630450353281ff690d6f82a1ef39b43d"
+    },
+    {
+      "path": "Models/Ciderwake/elder.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "9852eec2919f11493397db991e47c603405524653204923f4f30b7a4cfa4ff36"
+    },
+    {
+      "path": "Models/Ciderwake/factor.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "a0aca0a51000850be0fc627c4788088f04f904b20b3a9f7b7dbd1b5e6cc8d392"
+    },
+    {
+      "path": "Models/Ciderwake/factor.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "ff700a36d3347a26eba3624b315faf640a9ec3a80310c4ff664a3cde412dcc13"
+    },
+    {
+      "path": "Models/Ciderwake/inn.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "a6de90ea06b00428a406ccad8f0106b83fa1e2fa8723a48630b8ae0408b57289"
+    },
+    {
+      "path": "Models/Ciderwake/inn.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "b4458d9b47a3d491a3328c08d0f79de70887acca122410c0aebef871b9570f03"
+    },
+    {
+      "path": "Models/Ciderwake/orchard.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "c7a2f94d9f9d7982e758e16a2aa8abab9942b188bf03b5acd044b561f10aa389"
+    },
+    {
+      "path": "Models/Ciderwake/orchard.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "c04e6876e86fd655e7306a8ef9632dc8273ace17f3626e6e78cfdcf7ecfc07f4"
+    },
+    {
+      "path": "Models/Ciderwake/pip.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "50ee5bbe747309c2e9221cfaedb068461530b36c9a4f79b30f71787b54b9fcff"
+    },
+    {
+      "path": "Models/Ciderwake/pip.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "de2c84187f18a4181ae24c06e7c0e5028362c5de73b4b25fd37cc95de395d310"
+    },
+    {
+      "path": "Models/Ciderwake/sentry.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "b4e570cc2a660fa5e657c05a88c2957e4a503d89586201c818ba6167ccff0338"
+    },
+    {
+      "path": "Models/Ciderwake/sentry.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "9984c36a95580c3b95486f2a7f05524617769167bc68b9a7357d0f32c36f9758"
+    },
+    {
+      "path": "Models/Ciderwake/shelter.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "2dfea45931ac65be63cfb180d4da9c82ab27b73ae28c09b9092cf3f9ea3ad09e"
+    },
+    {
+      "path": "Models/Ciderwake/shelter.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "1dc693205bce36117ec63414fb52cb0a86adca7312910224b6531361bc793b3d"
+    },
+    {
+      "path": "Models/Ciderwake/stall.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "7b183e56be1248417cf28c10d9b4422ed7a4b53b3afeb59623d3c9df47f6fed0"
+    },
+    {
+      "path": "Models/Ciderwake/stall.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "9fe2bcd78eb37faa8869eee5fe0ec47b61a147c5bc59629ebaf1bd1f8fd28c38"
+    },
+    {
+      "path": "Models/Ciderwake/valley.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "6cf4d3843b419cd839f45bd0505c0b072d4d99be1c5bee193d06e752a2715425"
+    },
+    {
+      "path": "Models/Ciderwake/valley.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "b6ba603aaa2c74c890a763837de22ef5abeff48c215d5ad08e100c5e5afe2883"
+    },
+    {
+      "path": "Models/Ciderwake/warden.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "68982ba3d1b1a3c9f0b5ae7e20356b298d4bc37b3ab15490dae6d9ba74595e80"
+    },
+    {
+      "path": "Models/Ciderwake/warden.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "109e1fb7e9bde2d05de8b5381d6511e5d23d2e4b6eb85fe6917db461488657d3"
+    },
+    {
+      "path": "Textures/Ciderwake/vale.png",
+      "kind": "terrain and sky atlas",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/surface.py",
+      "sha256": "7743e3fc92e92e2264378263623b92f2594ff01fb648b7d0b8eb7ad4d53409a6"
+    },
+    {
+      "path": "Textures/Ciderwake/vale_n.png",
+      "kind": "terrain normal map",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/surface.py",
+      "sha256": "d73415b63bb016576f6941e9d52e57e09052b6aee8411af7438a496991640d5f"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/bell.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "e3e4fd605e3f0dfe1f367a298655333c5210ea399261d161f47995c1c66cdc52"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/bell.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "bda029eddc545e9750fbb7e751fd20c2ed807d3b7359b326fb408c8defc101b0"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/blade.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "610d2a72a85545c3c60e5e52ec29d22993094503e28f2287cdff5acc5c696cf6"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/blade.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "bfa52d145ed42eaf74d3319f42f11548837b26304522754178d1d13259f5647b"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/boater.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "cb6de39cf9ed665c1b7cca273dafeeca97d5301020d82937fb2a9990c462eecd"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/boater.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "45d9684c7068328f04620c011822314f1bec8aebe18b8fa35cd6abb9aab0cabb"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/buckler.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "995d1f92573b471f3ac9a2a571205c66264493561d20cd34a0824402f9df87df"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/buckler.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "3fddbbe2664a7dfc040dc2b902ecbe4fb02f11e86dfc06b25621c44a66300f60"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/cap.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "8aee43b46dfef2d0367b3390ebb7b8d2d7293c898662ee1fc94bb4d6e3b586cf"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/cap.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "b154104a00aaadaf4720e185741dc1834cedbf8579fc8ab7792ed705c4d5b75c"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/cape.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "a59d6dd939f69d045f277992183de3793b76de17d0e71fe0bb1319c0ec7ec4d7"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/cape.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "f9b49928c18b1e0429c62f60cfef4ab76159ef03d9145f08cbdbba53ca3d74d1"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/cider_star.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "2e951c477a765f9935529672e8bc3318941674a600ee36b9d2263dcdc3b26024"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/cider_star.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "397560e38a3284a65f77d59f9371e1c40bbc6cc0da117f3a4efb2701a14adf9e"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/contact.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "37567870757d8af591a1d9b3b80c9fda8c655823c05a0288e1b7c32abaa51d35"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/contact.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "81ade4f721d7391e96459efa734d428181a137121dd62e817f17e5cf647bdbec"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/elder.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "99d006e2bb1cf67d0da42efeae28ae24d8282df369d8b45cf1b97b34632b65c4"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/elder.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "72bbf9f11f1e7451dadb7eebc06faf15a912362bd023afb136a0337d06c4398c"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/factor.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "af2adb106c1541f6d4f741e812d14048192e85b197c0d369cad136d82e0ad9db"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/factor.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "5b81245bf5e12b8a1951e44fd6e34b8772f80a298f66de654afe08a353499f95"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/finial.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "1c176eeb73f844235e96ebae6b7e87203af575f3e4dd277d97342750d8519353"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/finial.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "96ea74ec65ff3096ee0b4d85e56d86df33e7abfafae29445c2188e10c6532d7e"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/gauntlet.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "10971175ad6a22b715bc43e7a47716127ee42dfb17be803f0141d8ccac2d484d"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/gauntlet.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "4b3e796a37279974ee5a4d0492936b69fde00f448f31cb49b3d877dc79b40342"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/greeting.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "aff907327ad8cb99d30d97e91f2e20a8672d9acce54d13dedeb1eec8c15ec892"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/greeting.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "14559cffe699eb0cea2d1af087b5de987130775c7f438cbc07239942d292b0cd"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/left_boot.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "37612d9283e22947f6c0fe84b0b6b6338aa7a8e704e0afb7c067b3cf26de618d"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/left_boot.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "0104133e4bdfa5161c54fc70c7b7ee44ad98f9f86db38a9d09cc99df2ee71c49"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/left_leg.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "63bb6b7f90ba2c28b91c3a84bbd45617976a9fc43999b72f96d95c2f362bb68f"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/left_leg.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "60ca006c0c8e59ce66457342e01aad8ee45c0696f28530afad94fd05694869d1"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/mallet.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "42abd341539ad6d615bda9e2e6040834ab98b9599ef12c87b75036bd4ffbe8f3"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/mallet.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "a463e101b975a9c435ef8e2628d23412af242e22cab54a48cebd4c465cb780b4"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/needle.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "46f810e3e826bbe302f340373b6fbdc24784ee7ea6f19a961a35885e517b64fc"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/needle.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "8281f340946696be3d205410ab0aa7cce84886b325af1539fc57942c8337aa34"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/pip.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "567234a330d74e7cece6f023f36b1c993aa7bbaa1b9b37fef1bb82b38cce3cd1"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/pip.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "82a594c25e46936a025423cb90208e846c08c86c6d111b338fc91e08739da6fd"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/pulse.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "8026a23ed088d2e6644cf3c6255f373c36eefdd00304f449ea8536550cfd5a80"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/pulse.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "695e59bb49c26029a9f9764ac2423b36a13b1624f7d5b456fa77c195820bf2cd"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/right_boot.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "37612d9283e22947f6c0fe84b0b6b6338aa7a8e704e0afb7c067b3cf26de618d"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/right_boot.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "fa08059b742bf30db4078be94c6b5ea51fcd406928211d461e289a1030b2d183"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/right_leg.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "63bb6b7f90ba2c28b91c3a84bbd45617976a9fc43999b72f96d95c2f362bb68f"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/right_leg.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "034956cb5d1a06dab53668f7133f17493e5103974b8235140d2d32e6ca909017"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/star.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "4ca798239afd29965cff9e139837a88682b177d086444a7d8728f5eb9bb7224d"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/star.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "7a45736271f9d1dab0ba09b167e162f6668320bbd68faecca3343b565a68c853"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/thorn.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "da031748bedb592814acb6e0f4d7f304c51b2f392dd07d43379049af371f470e"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/thorn.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "181f81e4dfbf13ef6e17a4f4ecd06bb31c53105146252ca77191c977d44f3e01"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/warden.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "3a9913c95c4b8ef54718de5a3f25f57f11f04e88466fabc840718fa46f5a7588"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/warden.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "271b52280852e7a3d5b42f46309768da46842be9ab72df1b4f04b0da0f936ced"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/windfall.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "abaea9a1cc4f57d2ec3019ecaced51744fabb81c1a2d39952aa58ba8c52443d0"
+    },
+    {
+      "path": "Models/Ciderwake/Fair/windfall.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "8e810fba5725a35f59c249018c9e0d68e3fdd8e6c6ddb2e5309b0eda6d14e53f"
+    },
+    {
+      "path": "Textures/Ciderwake/applebell.png",
+      "kind": "original HUD artwork, lettering and controls atlas",
+      "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
+      "sha256": "fc5a3d03031c2771b62a68ee886c9c87374e4aa952dc2e7e862ffa69bb784a61"
+    },
+    {
+      "path": "Audio/Showcase/spell.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "315e398a84723504d8f6c1ea09dc2313475aaca29f923946d6d5ade5a0998fd9"
+    },
+    {
+      "path": "Audio/Showcase/harvest.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "5077c390b5cd0117b4877518666b975de6e18ecc8718ecd1eb8d750061272b0d"
     }
   ],
   "enginePrimitives": [],
-  "notes": "The reflected scene uses repository-original authored OBJ/MTL models, including a color-blocked village road and quest plaza; the atlas provides complementary UI and sprite art."
+  "notes": "Ciderwake uses its own terrain and sky atlas, cast and village models. Original Wavefront assets, HUD sheet and reference atlas remain available."
 }

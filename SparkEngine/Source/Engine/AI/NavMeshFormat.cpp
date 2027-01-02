@@ -8,10 +8,13 @@
 
 #include "NavMesh.h"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <format>
 #include <istream>
+#include <limits>
 #include <utility>
 
 namespace Spark::AI
@@ -238,7 +241,10 @@ namespace Spark::AI
         return true;
     }
 
-    void RebuildTriangleAdjacency(NavMeshData& navMesh)
+    // Game-thread helper borrowing the mesh. Temporary hashes and edge vectors are owned
+    // locally, with O(V + T log T) work for ordinary manifold meshes.
+    static void RebuildAdjacency(NavMeshData& navMesh, double weldDistSq, double cellSize,
+                                 bool oppositeEdgeSlots = false)
     {
         for (auto& tri : navMesh.triangles)
         {
@@ -247,51 +253,241 @@ namespace Spark::AI
             tri.neighborTriangles[2] = UINT32_MAX;
         }
 
+        const size_t triCount = navMesh.triangles.size();
         const size_t vertexCount = navMesh.vertices.size();
-        for (size_t i = 0; i < navMesh.triangles.size(); ++i)
+        if (triCount < 2 || vertexCount < 3)
         {
-            for (size_t j = i + 1; j < navMesh.triangles.size(); ++j)
+            return;
+        }
+
+        // Spatial vertex welding within the requested squared tolerance using a 3D cell hash
+        // so shared edges across unwelded triangle soup resolve in O(V + T log T) instead of O(T^2).
+        // Quantize in double and saturate before converting to int32_t. Leave one cell of
+        // headroom at either end so the neighbor offsets remain representable (S4-MED-04).
+        const double kInvCellSize = 1.0 / cellSize;
+
+        struct CellKey
+        {
+            int32_t x = 0;
+            int32_t y = 0;
+            int32_t z = 0;
+            uint32_t farX = 0;
+            uint32_t farY = 0;
+            uint32_t farZ = 0;
+            bool operator==(const CellKey&) const = default;
+        };
+        struct CellHash
+        {
+            size_t operator()(const CellKey& k) const noexcept
             {
-                int shared = 0;
-                for (const uint32_t viIdx : navMesh.triangles[i].indices)
+                uint64_t h = static_cast<uint64_t>(k.x) * 73856093ULL;
+                h ^= static_cast<uint64_t>(k.y) * 19349663ULL;
+                h ^= static_cast<uint64_t>(k.z) * 83492791ULL;
+                h ^= static_cast<uint64_t>(k.farX) * 2654435761ULL;
+                h ^= static_cast<uint64_t>(k.farY) * 2246822519ULL;
+                h ^= static_cast<uint64_t>(k.farZ) * 3266489917ULL;
+                return static_cast<size_t>(h);
+            }
+        };
+
+        std::unordered_map<CellKey, std::vector<uint32_t>, CellHash> cellReps;
+        cellReps.reserve(vertexCount);
+        std::vector<uint32_t> canonicalVertex(vertexCount, UINT32_MAX);
+        std::vector<XMFLOAT3> repPositions;
+        repPositions.reserve(vertexCount);
+
+        auto quantizeCell = [kInvCellSize](float coord) noexcept -> int32_t
+        {
+            const double scaled = std::floor(static_cast<double>(coord) * kInvCellSize);
+            if (!std::isfinite(scaled))
+            {
+                return 0;
+            }
+            constexpr auto kMinCell = static_cast<double>(std::numeric_limits<int32_t>::min() + 1);
+            constexpr auto kMaxCell = static_cast<double>(std::numeric_limits<int32_t>::max() - 1);
+            return static_cast<int32_t>(std::clamp(scaled, kMinCell, kMaxCell));
+        };
+
+        for (size_t v = 0; v < vertexCount; ++v)
+        {
+            const XMFLOAT3& pos = navMesh.vertices[v].position;
+            // Keep the existing soup coordinate limit. Beyond it the source
+            // float spacing is already too coarse to establish reliable portals.
+            constexpr float kMaxWeldCoord = 1.0e7f;
+            if (!IsFinite(pos) || std::abs(pos.x) > kMaxWeldCoord || std::abs(pos.y) > kMaxWeldCoord ||
+                std::abs(pos.z) > kMaxWeldCoord)
+            {
+                continue;
+            }
+            const int32_t cx = quantizeCell(pos.x);
+            const int32_t cy = quantizeCell(pos.y);
+            const int32_t cz = quantizeCell(pos.z);
+            // Beyond the clamped range, float spacing already exceeds the weld tolerance.
+            // Keep those axis values distinct so distant vertices do not form one quadratic bucket.
+            const auto farAxis = [](int32_t cell, float coordinate)
+            {
+                return cell == std::numeric_limits<int32_t>::min() + 1 ||
+                               cell == std::numeric_limits<int32_t>::max() - 1
+                           ? std::bit_cast<uint32_t>(coordinate)
+                           : 0u;
+            };
+            const uint32_t farX = farAxis(cx, pos.x);
+            const uint32_t farY = farAxis(cy, pos.y);
+            const uint32_t farZ = farAxis(cz, pos.z);
+
+            uint32_t matchedRep = UINT32_MAX;
+            for (int32_t dx = -1; dx <= 1 && matchedRep == UINT32_MAX; ++dx)
+            {
+                for (int32_t dy = -1; dy <= 1 && matchedRep == UINT32_MAX; ++dy)
                 {
-                    for (const uint32_t vjIdx : navMesh.triangles[j].indices)
+                    for (int32_t dz = -1; dz <= 1 && matchedRep == UINT32_MAX; ++dz)
                     {
-                        if (viIdx >= vertexCount || vjIdx >= vertexCount)
+                        auto it = cellReps.find(CellKey{cx + dx, cy + dy, cz + dz, farX, farY, farZ});
+                        if (it == cellReps.end())
                         {
                             continue;
                         }
-                        const auto& vi = navMesh.vertices[viIdx].position;
-                        const auto& vj = navMesh.vertices[vjIdx].position;
-                        const float dx = vi.x - vj.x, dy = vi.y - vj.y, dz = vi.z - vj.z;
-                        if (dx * dx + dy * dy + dz * dz < 0.001f)
+                        for (uint32_t repId : it->second)
                         {
-                            shared++;
+                            const XMFLOAT3& rp = repPositions[repId];
+                            const double px = static_cast<double>(pos.x) - static_cast<double>(rp.x);
+                            const double py = static_cast<double>(pos.y) - static_cast<double>(rp.y);
+                            const double pz = static_cast<double>(pos.z) - static_cast<double>(rp.z);
+                            if (px * px + py * py + pz * pz < weldDistSq)
+                            {
+                                matchedRep = repId;
+                                break;
+                            }
                         }
                     }
                 }
-                if (shared < 2)
+            }
+
+            if (matchedRep == UINT32_MAX)
+            {
+                matchedRep = static_cast<uint32_t>(repPositions.size());
+                repPositions.push_back(pos);
+                cellReps[CellKey{cx, cy, cz, farX, farY, farZ}].push_back(matchedRep);
+            }
+            canonicalVertex[v] = matchedRep;
+        }
+
+        // Emit undirected canonical edges for every triangle
+        struct EdgeRecord
+        {
+            uint64_t edgeKey = 0;
+            uint32_t triIdx = 0;
+            uint32_t oppositeVertex = 0;
+            bool operator<(const EdgeRecord& o) const noexcept
+            {
+                return edgeKey != o.edgeKey ? edgeKey < o.edgeKey : triIdx < o.triIdx;
+            }
+        };
+        std::vector<EdgeRecord> edges;
+        edges.reserve(triCount * 3);
+
+        for (size_t t = 0; t < triCount; ++t)
+        {
+            const auto& idx = navMesh.triangles[t].indices;
+            if (idx[0] >= vertexCount || idx[1] >= vertexCount || idx[2] >= vertexCount)
+            {
+                continue;
+            }
+            const uint32_t c[3] = {canonicalVertex[idx[0]], canonicalVertex[idx[1]], canonicalVertex[idx[2]]};
+            if (c[0] == UINT32_MAX || c[1] == UINT32_MAX || c[2] == UINT32_MAX)
+            {
+                continue;
+            }
+
+            for (int e = 0; e < 3; ++e)
+            {
+                const uint32_t a = c[e];
+                const uint32_t b = c[(e + 1) % 3];
+                if (a == b)
                 {
                     continue;
                 }
-                for (uint32_t& link : navMesh.triangles[i].neighborTriangles)
+                const uint32_t lo = (a < b) ? a : b;
+                const uint32_t hi = (a < b) ? b : a;
+                const uint64_t key = (static_cast<uint64_t>(lo) << 32) | static_cast<uint64_t>(hi);
+                edges.push_back({key, static_cast<uint32_t>(t), static_cast<uint32_t>((e + 2) % 3)});
+            }
+        }
+
+        std::sort(edges.begin(), edges.end());
+
+        // Collect unique adjacent triangle pairs (i < j) in deterministic lexicographical order
+        std::vector<std::pair<uint32_t, uint32_t>> adjacentPairs;
+        adjacentPairs.reserve(triCount * 2);
+
+        size_t runStart = 0;
+        while (runStart < edges.size())
+        {
+            size_t runEnd = runStart + 1;
+            while (runEnd < edges.size() && edges[runEnd].edgeKey == edges[runStart].edgeKey)
+            {
+                ++runEnd;
+            }
+            for (size_t a = runStart; a < runEnd; ++a)
+            {
+                for (size_t b = a + 1; b < runEnd; ++b)
                 {
-                    if (link == UINT32_MAX)
+                    if (edges[a].triIdx != edges[b].triIdx)
                     {
-                        link = static_cast<uint32_t>(j);
-                        break;
-                    }
-                }
-                for (uint32_t& link : navMesh.triangles[j].neighborTriangles)
-                {
-                    if (link == UINT32_MAX)
-                    {
-                        link = static_cast<uint32_t>(i);
-                        break;
+                        if (oppositeEdgeSlots)
+                        {
+                            auto& aLink = navMesh.triangles[edges[a].triIdx].neighborTriangles[edges[a].oppositeVertex];
+                            auto& bLink = navMesh.triangles[edges[b].triIdx].neighborTriangles[edges[b].oppositeVertex];
+                            if (aLink == UINT32_MAX && bLink == UINT32_MAX)
+                            {
+                                aLink = edges[b].triIdx;
+                                bLink = edges[a].triIdx;
+                            }
+                        }
+                        else
+                        {
+                            adjacentPairs.emplace_back(edges[a].triIdx, edges[b].triIdx);
+                        }
                     }
                 }
             }
+            runStart = runEnd;
         }
+
+        std::sort(adjacentPairs.begin(), adjacentPairs.end());
+        adjacentPairs.erase(std::unique(adjacentPairs.begin(), adjacentPairs.end()), adjacentPairs.end());
+
+        for (const auto& [i, j] : adjacentPairs)
+        {
+            for (uint32_t& link : navMesh.triangles[i].neighborTriangles)
+            {
+                if (link == UINT32_MAX)
+                {
+                    link = j;
+                    break;
+                }
+            }
+            for (uint32_t& link : navMesh.triangles[j].neighborTriangles)
+            {
+                if (link == UINT32_MAX)
+                {
+                    link = i;
+                    break;
+                }
+            }
+        }
+    }
+
+    void RebuildTriangleAdjacency(NavMeshData& navMesh)
+    {
+        RebuildAdjacency(navMesh, 0.001, 0.032);
+    }
+
+    // Carved polygon edges can be much closer than the legacy soup weld tolerance.
+    // Implementation seam for NavMeshObstacles.cpp, intentionally absent from the public API.
+    void RebuildCarvedAdjacency(NavMeshData& navMesh)
+    {
+        RebuildAdjacency(navMesh, 1.0e-10, 0.000011, true);
     }
 
 } // namespace Spark::AI

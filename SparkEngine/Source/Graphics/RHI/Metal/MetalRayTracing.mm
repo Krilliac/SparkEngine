@@ -58,10 +58,9 @@ namespace Spark::RHI::Metal
         {
             if (!flag.test_and_set(std::memory_order_relaxed))
             {
-                SPARK_LOG_WARN(Spark::LogCategory::Graphics, "%s",
-                               (std::string("MetalRayTracing: ") + pass +
-                                " not yet dispatching — falling back to SDFGI")
-                                   .c_str());
+                SPARK_LOG_WARN(
+                    Spark::LogCategory::Graphics, "%s",
+                    (std::string("MetalRayTracing: ") + pass + " not yet dispatching — falling back to SDFGI").c_str());
             }
         }
 
@@ -344,9 +343,9 @@ namespace Spark::RHI::Metal
         // and index MTLBuffers that were uploaded during CreateBLAS.
         struct BLASEntry
         {
-            id<MTLAccelerationStructure> mtlAS = nil;
-            id<MTLBuffer> vertexBuffer = nil;
-            id<MTLBuffer> indexBuffer = nil;
+            ObjCHandle<id<MTLAccelerationStructure>> mtlAS;
+            ObjCHandle<id<MTLBuffer>> vertexBuffer;
+            ObjCHandle<id<MTLBuffer>> indexBuffer;
             BLASGeometry geom{};
             bool live = false;
         };
@@ -391,15 +390,15 @@ namespace Spark::RHI::Metal
         id<MTLTexture> ToMTLTexture(Spark::RHI::IRHITexture* rhi)
         {
             if (!rhi)
+            {
                 return nil;
+            }
             auto* metal = dynamic_cast<MetalTexture*>(rhi);
             return metal ? metal->GetMTLTexture() : nil;
         }
     } // namespace
 
-    MetalRayTracingSystem::MetalRayTracingSystem() : m_impl(std::make_unique<Impl>())
-    {
-    }
+    MetalRayTracingSystem::MetalRayTracingSystem() : m_impl(std::make_unique<Impl>()) {}
 
     MetalRayTracingSystem::~MetalRayTracingSystem()
     {
@@ -409,7 +408,9 @@ namespace Spark::RHI::Metal
     bool MetalRayTracingSystem::Initialize(MetalDevice* device)
     {
         if (!device)
+        {
             return false;
+        }
 
         m_impl->device = device;
         m_impl->mtlDevice = device->GetMTLDevice();
@@ -432,8 +433,7 @@ namespace Spark::RHI::Metal
         }
         else
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Graphics,
-                           "MetalRayTracing: macOS 12+ required — falling back to SDFGI");
+            SPARK_LOG_INFO(Spark::LogCategory::Graphics, "MetalRayTracing: macOS 12+ required — falling back to SDFGI");
             m_available = false;
             return false;
         }
@@ -455,10 +455,13 @@ namespace Spark::RHI::Metal
             return false;
         }
 
-        auto makePSO = [&](NSString* name) -> id<MTLComputePipelineState> {
+        auto makePSO = [&](NSString* name) -> id<MTLComputePipelineState>
+        {
             id<MTLFunction> fn = [m_impl->library newFunctionWithName:name];
             if (!fn)
+            {
                 return nil;
+            }
             NSError* psoErr = nil;
             return [m_impl->mtlDevice newComputePipelineStateWithFunction:fn error:&psoErr];
         };
@@ -488,15 +491,10 @@ namespace Spark::RHI::Metal
     void MetalRayTracingSystem::Shutdown()
     {
         if (!m_impl)
-            return;
-
-        for (auto& e : m_impl->blas)
         {
-            e.mtlAS = nil;
-            e.vertexBuffer = nil;
-            e.indexBuffer = nil;
-            e.live = false;
+            return;
         }
+
         m_impl->blas.clear();
         m_impl->tlas = nil;
         m_impl->instanceBuffer = nil;
@@ -515,68 +513,98 @@ namespace Spark::RHI::Metal
         m_available = false;
     }
 
+    static MTLPrimitiveAccelerationStructureDescriptor* MakeBlasDescriptor(const BLASGeometry& geometry,
+                                                                           id<MTLBuffer> vertices,
+                                                                           id<MTLBuffer> indices, bool allowUpdate)
+        API_AVAILABLE(macos(12.0))
+    {
+        auto* triangles = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+        triangles.vertexBuffer = vertices;
+        triangles.vertexStride = geometry.vertexStride;
+        triangles.opaque = geometry.isOpaque;
+        if (indices)
+        {
+            triangles.indexBuffer = indices;
+            triangles.indexType = MTLIndexTypeUInt32;
+        }
+        triangles.triangleCount = (indices ? geometry.indexCount : geometry.vertexCount) / 3;
+
+        auto* descriptor = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+        descriptor.geometryDescriptors = @[ triangles ];
+        descriptor.usage = allowUpdate ? MTLAccelerationStructureUsageRefit : MTLAccelerationStructureUsageNone;
+        return descriptor;
+    }
+
     uint32_t MetalRayTracingSystem::CreateBLAS(const BLASGeometry& geometry)
     {
-        if (!m_impl->mtlDevice || !m_impl->commandQueue)
+        uint64_t vbBytes = 0;
+        uint64_t ibBytes = 0;
+        if (!m_impl->mtlDevice || !m_impl->commandQueue || !geometry.vertexData ||
+            (geometry.indexCount && !geometry.indexData) ||
+            (geometry.indexCount ? geometry.indexCount : geometry.vertexCount) < 3 ||
+            !ComputeCheckedMetalBlasByteSizes(geometry.vertexCount, geometry.vertexStride, geometry.indexCount, vbBytes,
+                                              ibBytes) ||
+            vbBytes > m_impl->mtlDevice.maxBufferLength || ibBytes > m_impl->mtlDevice.maxBufferLength)
+        {
             return UINT32_MAX;
-        if (!geometry.vertexData || !geometry.indexData || geometry.indexCount < 3)
-            return UINT32_MAX;
+        }
 
         if (@available(macOS 12.0, *))
         {
-            // Upload vertex + index data to device-private buffers.
-            const NSUInteger vbBytes = geometry.vertexCount * geometry.vertexStride;
-            const NSUInteger ibBytes = geometry.indexCount * sizeof(uint32_t);
-
-            id<MTLBuffer> vb = [m_impl->mtlDevice newBufferWithBytes:geometry.vertexData
-                                                              length:vbBytes
-                                                             options:MTLResourceStorageModeShared];
-            id<MTLBuffer> ib = [m_impl->mtlDevice newBufferWithBytes:geometry.indexData
-                                                              length:ibBytes
-                                                             options:MTLResourceStorageModeShared];
-            if (!vb || !ib)
-                return UINT32_MAX;
-
-            MTLAccelerationStructureTriangleGeometryDescriptor* geoDesc =
-                [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
-            geoDesc.vertexBuffer = vb;
-            geoDesc.vertexBufferOffset = 0;
-            geoDesc.vertexStride = geometry.vertexStride;
-            geoDesc.indexBuffer = ib;
-            geoDesc.indexBufferOffset = 0;
-            geoDesc.indexType = MTLIndexTypeUInt32;
-            geoDesc.triangleCount = geometry.indexCount / 3;
-            geoDesc.opaque = geometry.isOpaque;
-
-            MTLPrimitiveAccelerationStructureDescriptor* asDesc =
-                [MTLPrimitiveAccelerationStructureDescriptor descriptor];
-            asDesc.geometryDescriptors = @[ geoDesc ];
-            asDesc.usage = geometry.allowUpdate ? MTLAccelerationStructureUsageRefit
-                                                : MTLAccelerationStructureUsageNone;
-
-            MTLAccelerationStructureSizes sizes =
-                [m_impl->mtlDevice accelerationStructureSizesWithDescriptor:asDesc];
-            id<MTLAccelerationStructure> as =
-                [m_impl->mtlDevice newAccelerationStructureWithSize:sizes.accelerationStructureSize];
-            id<MTLBuffer> scratch = [m_impl->mtlDevice newBufferWithLength:sizes.buildScratchBufferSize
-                                                                   options:MTLResourceStorageModePrivate];
-            if (!as || !scratch)
-                return UINT32_MAX;
-
-            id<MTLCommandBuffer> cmdBuf = [m_impl->commandQueue commandBuffer];
-            id<MTLAccelerationStructureCommandEncoder> enc = [cmdBuf accelerationStructureCommandEncoder];
-            [enc buildAccelerationStructure:as descriptor:asDesc scratchBuffer:scratch scratchBufferOffset:0];
-            [enc endEncoding];
-            [cmdBuf commit];
-            [cmdBuf waitUntilCompleted];
-
             Impl::BLASEntry entry{};
-            entry.mtlAS = as;
-            entry.vertexBuffer = vb;
-            entry.indexBuffer = ib;
+            entry.vertexBuffer =
+                ObjCHandle<id<MTLBuffer>>::Adopt([m_impl->mtlDevice newBufferWithBytes:geometry.vertexData
+                                                                                length:vbBytes
+                                                                               options:MTLResourceStorageModeShared]);
+            if (ibBytes)
+            {
+                entry.indexBuffer = ObjCHandle<id<MTLBuffer>>::Adopt([m_impl->mtlDevice
+                    newBufferWithBytes:geometry.indexData
+                                length:ibBytes
+                               options:MTLResourceStorageModeShared]);
+            }
+            if (!entry.vertexBuffer || (ibBytes && !entry.indexBuffer))
+            {
+                return UINT32_MAX;
+            }
+
+            auto* asDesc =
+                MakeBlasDescriptor(geometry, entry.vertexBuffer.Get(), entry.indexBuffer.Get(), geometry.allowUpdate);
+            const auto sizes = [m_impl->mtlDevice accelerationStructureSizesWithDescriptor:asDesc];
+            entry.mtlAS = ObjCHandle<id<MTLAccelerationStructure>>::Adopt(
+                [m_impl->mtlDevice newAccelerationStructureWithSize:sizes.accelerationStructureSize]);
+            auto scratch =
+                ObjCHandle<id<MTLBuffer>>::Adopt([m_impl->mtlDevice newBufferWithLength:sizes.buildScratchBufferSize
+                                                                                options:MTLResourceStorageModePrivate]);
+            if (!entry.mtlAS || !scratch)
+            {
+                return UINT32_MAX;
+            }
+
+            id<MTLCommandBuffer> cmd = [m_impl->commandQueue commandBuffer];
+            id<MTLAccelerationStructureCommandEncoder> enc = [cmd accelerationStructureCommandEncoder];
+            if (!enc)
+            {
+                return UINT32_MAX;
+            }
+            [enc buildAccelerationStructure:entry.mtlAS.Get()
+                                 descriptor:asDesc
+                              scratchBuffer:scratch.Get()
+                        scratchBufferOffset:0];
+            [enc endEncoding];
+            [cmd commit];
+            [cmd waitUntilCompleted];
+            if (cmd.status != MTLCommandBufferStatusCompleted)
+            {
+                return UINT32_MAX;
+            }
+
             entry.geom = geometry;
+            // The caller owns the upload pointers only until this call returns.
+            entry.geom.vertexData = nullptr;
+            entry.geom.indexData = nullptr;
             entry.live = true;
-            m_impl->blas.push_back(entry);
+            m_impl->blas.push_back(std::move(entry));
             return static_cast<uint32_t>(m_impl->blas.size() - 1);
         }
         return UINT32_MAX;
@@ -584,49 +612,105 @@ namespace Spark::RHI::Metal
 
     void MetalRayTracingSystem::UpdateBLAS(uint32_t blasIndex, const BLASGeometry& geometry)
     {
-        if (blasIndex >= m_impl->blas.size())
-            return;
-
-        // Refit path: upload new vertex data into the existing buffer and
-        // re-encode with `refitAccelerationStructure:`. If the index count
-        // changed we cannot refit — destroy and rebuild.
-        auto& e = m_impl->blas[blasIndex];
-        if (e.geom.vertexCount != geometry.vertexCount || e.geom.indexCount != geometry.indexCount ||
-            e.geom.vertexStride != geometry.vertexStride)
+        if (blasIndex >= m_impl->blas.size() || !m_impl->mtlDevice || !m_impl->commandQueue)
         {
-            DestroyBLAS(blasIndex);
-            // Caller should CreateBLAS anew; refit with mismatched sizes is unsafe.
             return;
         }
+        auto& e = m_impl->blas[blasIndex];
+        uint64_t vbBytes = 0;
+        uint64_t ibBytes = 0;
+        if (!e.live || !geometry.vertexData || (geometry.indexCount && !geometry.indexData) ||
+            !ComputeCheckedMetalBlasByteSizes(geometry.vertexCount, geometry.vertexStride, geometry.indexCount, vbBytes,
+                                              ibBytes) ||
+            e.geom.vertexCount != geometry.vertexCount || e.geom.indexCount != geometry.indexCount ||
+            e.geom.vertexStride != geometry.vertexStride || vbBytes > e.vertexBuffer.Get().length ||
+            ibBytes > e.indexBuffer.Get().length)
+        {
+            // Preserve the existing BLAS on a malformed upload or a layout change.
+            return;
+        }
+
         if (@available(macOS 12.0, *))
         {
-            std::memcpy(e.vertexBuffer.contents, geometry.vertexData,
-                        geometry.vertexCount * geometry.vertexStride);
-            std::memcpy(e.indexBuffer.contents, geometry.indexData, geometry.indexCount * sizeof(uint32_t));
-            e.geom = geometry;
-            e.live = true;
+            // Whether this AS supports refit was fixed by its original build.
+            auto* asDesc = MakeBlasDescriptor(geometry, e.vertexBuffer.Get(), e.indexBuffer.Get(), e.geom.allowUpdate);
+            const auto sizes = [m_impl->mtlDevice accelerationStructureSizesWithDescriptor:asDesc];
+            const NSUInteger scratchBytes =
+                e.geom.allowUpdate ? sizes.refitScratchBufferSize : sizes.buildScratchBufferSize;
+            if (sizes.accelerationStructureSize > e.mtlAS.Get().size)
+            {
+                return;
+            }
+            // A zero-size refit uses nil rather than a zero-length allocation.
+            ObjCHandle<id<MTLBuffer>> scratch;
+            if (scratchBytes != 0)
+            {
+                scratch = ObjCHandle<id<MTLBuffer>>::Adopt(
+                    [m_impl->mtlDevice newBufferWithLength:scratchBytes options:MTLResourceStorageModePrivate]);
+                if (!scratch)
+                {
+                    return;
+                }
+            }
+
+            id<MTLCommandBuffer> cmd = [m_impl->commandQueue commandBuffer];
+            id<MTLAccelerationStructureCommandEncoder> enc = [cmd accelerationStructureCommandEncoder];
+            if (!enc)
+            {
+                return;
+            }
+            std::memcpy(e.vertexBuffer.Get().contents, geometry.vertexData, vbBytes);
+            if (ibBytes)
+            {
+                std::memcpy(e.indexBuffer.Get().contents, geometry.indexData, ibBytes);
+            }
+
+            if (!e.geom.allowUpdate)
+            {
+                [enc buildAccelerationStructure:e.mtlAS.Get()
+                                     descriptor:asDesc
+                                  scratchBuffer:scratch.Get()
+                            scratchBufferOffset:0];
+            }
+            else
+            {
+                [enc refitAccelerationStructure:e.mtlAS.Get()
+                                     descriptor:asDesc
+                                    destination:e.mtlAS.Get()
+                                  scratchBuffer:scratch.Get()
+                            scratchBufferOffset:0];
+            }
+            [enc endEncoding];
+            [cmd commit];
+            // Like CreateBLAS, finish before another CPU update can overwrite shared inputs.
+            [cmd waitUntilCompleted];
+            if (cmd.status != MTLCommandBufferStatusCompleted)
+            {
+                DestroyBLAS(blasIndex);
+                return;
+            }
+            e.geom.isOpaque = geometry.isOpaque;
         }
     }
 
     void MetalRayTracingSystem::DestroyBLAS(uint32_t blasIndex)
     {
-        if (blasIndex >= m_impl->blas.size())
-            return;
-        auto& e = m_impl->blas[blasIndex];
-        e.mtlAS = nil;
-        e.vertexBuffer = nil;
-        e.indexBuffer = nil;
-        e.live = false;
+        if (blasIndex < m_impl->blas.size())
+        {
+            m_impl->blas[blasIndex] = {};
+        }
     }
 
     void MetalRayTracingSystem::BuildTLAS(const std::vector<TLASInstance>& instances)
     {
-        m_impl->tlasInstanceCount = static_cast<uint32_t>(instances.size());
+        m_impl->tlasInstanceCount = 0;
         m_impl->tlas = nil;
         m_impl->instanceBuffer = nil;
 
         if (!m_impl->mtlDevice || !m_impl->commandQueue || instances.empty())
+        {
             return;
+        }
 
         if (@available(macOS 12.0, *))
         {
@@ -637,46 +721,67 @@ namespace Spark::RHI::Metal
             id<MTLBuffer> instBuf = [m_impl->mtlDevice newBufferWithLength:stride * instances.size()
                                                                    options:MTLResourceStorageModeShared];
             if (!instBuf)
+            {
                 return;
+            }
 
             auto* raw = static_cast<MTLAccelerationStructureInstanceDescriptor*>(instBuf.contents);
             NSMutableArray<id<MTLAccelerationStructure>>* blasList =
                 [NSMutableArray arrayWithCapacity:m_impl->blas.size()];
-            for (auto& e : m_impl->blas)
-                [blasList addObject:(e.mtlAS ? e.mtlAS : (id<MTLAccelerationStructure>)[NSNull null])];
+            std::vector<uint32_t> blasIndices(m_impl->blas.size(), UINT32_MAX);
+            for (size_t i = 0; i < m_impl->blas.size(); ++i)
+            {
+                if (m_impl->blas[i].mtlAS)
+                {
+                    blasIndices[i] = static_cast<uint32_t>(blasList.count);
+                    [blasList addObject:m_impl->blas[i].mtlAS.Get()];
+                }
+            }
 
+            NSUInteger instanceCount = 0;
             for (size_t i = 0; i < instances.size(); ++i)
             {
                 const auto& in = instances[i];
-                MTLAccelerationStructureInstanceDescriptor& d = raw[i];
-                // Metal stores transforms column-major 3x4.
+                if (in.blasIndex >= blasIndices.size() || blasIndices[in.blasIndex] == UINT32_MAX)
+                {
+                    continue;
+                }
+                MTLAccelerationStructureInstanceDescriptor& d = raw[instanceCount++];
+                d = {};
+                // TLASInstance stores row-major 3x4, while Metal stores packed columns.
                 for (int c = 0; c < 4; ++c)
                 {
-                    d.transformationMatrix.columns[c][0] = in.transform[c * 3 + 0];
-                    d.transformationMatrix.columns[c][1] = in.transform[c * 3 + 1];
-                    d.transformationMatrix.columns[c][2] = in.transform[c * 3 + 2];
+                    d.transformationMatrix.columns[c][0] = in.transform[c];
+                    d.transformationMatrix.columns[c][1] = in.transform[4 + c];
+                    d.transformationMatrix.columns[c][2] = in.transform[8 + c];
                 }
                 d.options = in.instanceMask == 0xFF ? MTLAccelerationStructureInstanceOptionOpaque
                                                     : MTLAccelerationStructureInstanceOptionNone;
                 d.mask = in.instanceMask;
                 d.intersectionFunctionTableOffset = in.hitGroupIndex;
-                d.accelerationStructureIndex = in.blasIndex;
+                d.accelerationStructureIndex = blasIndices[in.blasIndex];
+            }
+            if (instanceCount == 0)
+            {
+                return;
             }
 
             MTLInstanceAccelerationStructureDescriptor* tlasDesc =
                 [MTLInstanceAccelerationStructureDescriptor descriptor];
-            tlasDesc.instanceCount = static_cast<NSUInteger>(instances.size());
+            m_impl->tlasInstanceCount = static_cast<uint32_t>(instanceCount);
+            tlasDesc.instanceCount = instanceCount;
             tlasDesc.instanceDescriptorBuffer = instBuf;
             tlasDesc.instancedAccelerationStructures = blasList;
 
-            MTLAccelerationStructureSizes sizes =
-                [m_impl->mtlDevice accelerationStructureSizesWithDescriptor:tlasDesc];
+            MTLAccelerationStructureSizes sizes = [m_impl->mtlDevice accelerationStructureSizesWithDescriptor:tlasDesc];
             id<MTLAccelerationStructure> tlas =
                 [m_impl->mtlDevice newAccelerationStructureWithSize:sizes.accelerationStructureSize];
             id<MTLBuffer> scratch = [m_impl->mtlDevice newBufferWithLength:sizes.buildScratchBufferSize
                                                                    options:MTLResourceStorageModePrivate];
             if (!tlas || !scratch)
+            {
                 return;
+            }
 
             id<MTLCommandBuffer> cmdBuf = [m_impl->commandQueue commandBuffer];
             id<MTLAccelerationStructureCommandEncoder> enc = [cmdBuf accelerationStructureCommandEncoder];
@@ -709,16 +814,15 @@ namespace Spark::RHI::Metal
         m_impl->frame = params;
     }
 
-    void MetalRayTracingSystem::SetInputTextures(Spark::RHI::IRHITexture* depth,
-                                                 Spark::RHI::IRHITexture* normals)
+    void MetalRayTracingSystem::SetInputTextures(Spark::RHI::IRHITexture* depth, Spark::RHI::IRHITexture* normals)
     {
         m_impl->depthTex = ToMTLTexture(depth);
         m_impl->normalTex = ToMTLTexture(normals);
     }
 
     void MetalRayTracingSystem::SetOutputTextures(Spark::RHI::IRHITexture* shadows,
-                                                  Spark::RHI::IRHITexture* reflections,
-                                                  Spark::RHI::IRHITexture* ao, Spark::RHI::IRHITexture* gi)
+                                                  Spark::RHI::IRHITexture* reflections, Spark::RHI::IRHITexture* ao,
+                                                  Spark::RHI::IRHITexture* gi)
     {
         m_impl->outShadows = ToMTLTexture(shadows);
         m_impl->outReflections = ToMTLTexture(reflections);
@@ -740,8 +844,8 @@ namespace Spark::RHI::Metal
     static bool EncodeTracePass(id<MTLCommandQueue> queue, id<MTLComputePipelineState> pso,
                                 id<MTLAccelerationStructure> tlas, const FrameParams& params,
                                 id<MTLBuffer> materialBuffer, uint32_t materialCount, id<MTLTexture> depthTex,
-                                id<MTLTexture> normalTex, id<MTLTexture> outTex,
-                                std::atomic_flag& missingWarnFlag, const char* passName)
+                                id<MTLTexture> normalTex, id<MTLTexture> outTex, std::atomic_flag& missingWarnFlag,
+                                const char* passName)
     {
         if (!queue || !pso || !tlas || !outTex)
         {
@@ -758,12 +862,18 @@ namespace Spark::RHI::Metal
             // Materials slot 2 is optional (nil allowed); count slot 3
             // always present so the kernel can branch on it.
             if (materialBuffer)
+            {
                 [enc setBuffer:materialBuffer offset:0 atIndex:2];
+            }
             [enc setBytes:&materialCount length:sizeof(uint32_t) atIndex:3];
             if (depthTex)
+            {
                 [enc setTexture:depthTex atIndex:0];
+            }
             if (normalTex)
+            {
                 [enc setTexture:normalTex atIndex:1];
+            }
             [enc setTexture:outTex atIndex:2];
 
             MTLSize tgroup = MTLSizeMake(8, 8, 1);
@@ -807,9 +917,9 @@ namespace Spark::RHI::Metal
             WarnOnce(g_warnedAO, "TraceAmbientOcclusion");
             return false;
         }
-        return EncodeTracePass(m_impl->commandQueue, m_impl->psoAO, m_impl->tlas, m_impl->frame,
-                               m_impl->materialBuffer, m_impl->materialCount, m_impl->depthTex, m_impl->normalTex,
-                               m_impl->outAO, g_warnedAO, "TraceAmbientOcclusion");
+        return EncodeTracePass(m_impl->commandQueue, m_impl->psoAO, m_impl->tlas, m_impl->frame, m_impl->materialBuffer,
+                               m_impl->materialCount, m_impl->depthTex, m_impl->normalTex, m_impl->outAO, g_warnedAO,
+                               "TraceAmbientOcclusion");
     }
 
     bool MetalRayTracingSystem::TraceGlobalIllumination()
@@ -819,31 +929,43 @@ namespace Spark::RHI::Metal
             WarnOnce(g_warnedGI, "TraceGlobalIllumination");
             return false;
         }
-        return EncodeTracePass(m_impl->commandQueue, m_impl->psoGI, m_impl->tlas, m_impl->frame,
-                               m_impl->materialBuffer, m_impl->materialCount, m_impl->depthTex, m_impl->normalTex,
-                               m_impl->outGI, g_warnedGI, "TraceGlobalIllumination");
+        return EncodeTracePass(m_impl->commandQueue, m_impl->psoGI, m_impl->tlas, m_impl->frame, m_impl->materialBuffer,
+                               m_impl->materialCount, m_impl->depthTex, m_impl->normalTex, m_impl->outGI, g_warnedGI,
+                               "TraceGlobalIllumination");
     }
 
     TracePass MetalRayTracingSystem::DispatchFrame(TracePass passes)
     {
         uint32_t executed = 0;
         if (Any(passes & TracePass::Reflections) && TraceReflections())
+        {
             executed |= static_cast<uint32_t>(TracePass::Reflections);
+        }
         if (Any(passes & TracePass::Shadows) && TraceShadows())
+        {
             executed |= static_cast<uint32_t>(TracePass::Shadows);
+        }
         if (Any(passes & TracePass::AmbientOcclusion) && TraceAmbientOcclusion())
+        {
             executed |= static_cast<uint32_t>(TracePass::AmbientOcclusion);
+        }
         if (Any(passes & TracePass::GlobalIllumination) && TraceGlobalIllumination())
+        {
             executed |= static_cast<uint32_t>(TracePass::GlobalIllumination);
+        }
         return static_cast<TracePass>(executed);
     }
 
     std::string MetalRayTracingSystem::GetStatusString() const
     {
         if (!m_impl || !m_impl->mtlDevice)
+        {
             return "MetalRT: not initialized";
+        }
         if (!m_available)
+        {
             return "MetalRT: unavailable (device or OS does not support hardware RT)";
+        }
 
         std::string result = "MetalRT: pipelines ready (";
         result += "BLAS=" + std::to_string(m_impl->blas.size());

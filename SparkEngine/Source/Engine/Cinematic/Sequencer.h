@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <Spark/ISequenceService.h>
+
 #include "Core/Platform.h"
 
 #include <algorithm>
@@ -19,6 +21,8 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+class World;
 
 namespace Spark::Audio
 {
@@ -43,13 +47,6 @@ namespace Spark::Cinematic
         Fade
     };
 
-    enum class InterpolationMode
-    {
-        Step,
-        Linear,
-        CubicBezier,
-        CatmullRom
-    };
 
     enum class SequencePlayState
     {
@@ -62,15 +59,6 @@ namespace Spark::Cinematic
     // Keyframe / Cue Structures
     // ============================================================================
 
-    struct CameraKeyframe
-    {
-        float time = 0.0f;
-        XMFLOAT3 position{0, 0, 0};
-        XMFLOAT3 lookAt{0, 0, 0};
-        float fov = 60.0f;
-        float roll = 0.0f;
-        InterpolationMode interpolation = InterpolationMode::CatmullRom;
-    };
 
     struct VectorKeyframe
     {
@@ -86,13 +74,6 @@ namespace Spark::Cinematic
         InterpolationMode interpolation = InterpolationMode::Linear;
     };
 
-    struct FadeKeyframe
-    {
-        float time = 0.0f;
-        float opacity = 0.0f;
-        XMFLOAT3 color{0, 0, 0};
-        InterpolationMode interpolation = InterpolationMode::Linear;
-    };
 
     struct AudioCue
     {
@@ -103,21 +84,6 @@ namespace Spark::Cinematic
         XMFLOAT3 position{0, 0, 0};
     };
 
-    struct EventCue
-    {
-        float time = 0.0f;
-        std::string eventName;
-        std::string parameters;
-    };
-
-    struct SubtitleCue
-    {
-        float startTime = 0.0f;
-        float endTime = 0.0f;
-        std::string text;
-        std::string speaker;
-        XMFLOAT4 color{1.0f, 1.0f, 1.0f, 1.0f};
-    };
 
     // ============================================================================
     // Base Track
@@ -168,6 +134,10 @@ namespace Spark::Cinematic
         XMFLOAT3 EvaluatePosition(float time) const;
         XMFLOAT3 EvaluateRotation(float time) const;
         XMFLOAT3 EvaluateScale(float time) const;
+
+        bool HasPositionKeys() const { return !m_positionKeys.empty(); }
+        bool HasRotationKeys() const { return !m_rotationKeys.empty(); }
+        bool HasScaleKeys() const { return !m_scaleKeys.empty(); }
 
       private:
         std::vector<VectorKeyframe> m_positionKeys;
@@ -284,6 +254,10 @@ namespace Spark::Cinematic
         // Per-frame update
         void Update(float deltaTime);
 
+        /** @brief Bind an ECS World for EntityTransformTrack and EntityPropertyTrack evaluation. */
+        void SetWorld(::World* world) { m_world = world; }
+        ::World* GetWorld() const { return m_world; }
+
         // Event and audio callbacks
         void SetEventCallback(EventCallback callback);
         // Observer callback on the sequencer update thread. Production audio
@@ -309,20 +283,26 @@ namespace Spark::Cinematic
       private:
         friend class SequencerManager;
         void SetAudioDispatchCallback(AudioCallback callback);
+        void FireCuesInRange(float startTime, float endTime, bool inclusiveStart);
+        void EvaluateCameraTrack();
+        void EvaluateEntityTracks();
 
         std::string m_name;
         std::vector<std::unique_ptr<SequencerTrack>> m_tracks;
-        EventCallback m_eventCallback;
-        AudioCallback m_audioCallback;
-        AudioCallback m_audioDispatchCallback;
+        std::shared_ptr<EventCallback> m_eventCallback;
+        std::shared_ptr<AudioCallback> m_audioCallback;
+        std::shared_ptr<AudioCallback> m_audioDispatchCallback;
+        ::World* m_world = nullptr;
 
         SequencePlayState m_playState = SequencePlayState::Stopped;
         float m_currentTime = 0.0f;
         float m_previousTime = 0.0f;
         float m_playbackSpeed = 1.0f;
         bool m_looping = false;
+        bool m_atStartOfPlayback = false;
+        bool m_updating = false;
 
-        // Cached state from last Update()
+        // Cached state from last Update() or SetTime()
         mutable CameraKeyframe m_cachedCamera{};
         mutable bool m_hasCameraState = false;
     };
@@ -331,19 +311,21 @@ namespace Spark::Cinematic
     // SequencerManager (singleton)
     // ============================================================================
 
-    class SequencerManager
+    class SequencerManager : public ISequenceService
     {
       public:
         static SequencerManager& GetInstance();
+        bool RegisterSequence(const SequenceDefinition& definition) override;
+        bool SeekSequence(const std::string& name, float seconds) override;
 
         Sequence* CreateSequence(const std::string& name);
         Sequence* GetSequence(const std::string& name);
         void RemoveSequence(const std::string& name);
 
-        bool PlaySequence(const std::string& name);
-        void StopSequence(const std::string& name);
+        bool PlaySequence(const std::string& name) override;
+        void StopSequence(const std::string& name) override;
         void PauseSequence(const std::string& name);
-        void StopAll();
+        void StopAll() override;
 
         /**
          * @brief Destroy every sequence and discard queued cues while module code is still resident.
@@ -366,6 +348,22 @@ namespace Spark::Cinematic
         void SetAudioBackend(Spark::Audio::IAudioBackend* backend);
 
         /**
+         * @brief Bind an ECS World to all managed sequences for entity track evaluation.
+         */
+        void SetWorld(::World* world)
+        {
+            m_world = world;
+            for (auto& [name, seq] : m_sequences)
+            {
+                if (seq)
+                {
+                    seq->SetWorld(world);
+                }
+            }
+        }
+        ::World* GetWorld() const { return m_world; }
+
+        /**
          * @brief Deliver queued cues to the attached audio service exactly once.
          * [game/update thread] Invoke after any worker Sequencer update joins.
          * With no service, queued cues are consumed silently.
@@ -373,14 +371,18 @@ namespace Spark::Cinematic
         void DispatchPendingAudioCues();
 
         // Console integration
-        std::string Console_ListSequences() const;
-        std::string Console_GetSequenceInfo(const std::string& name) const;
+        std::string Console_ListSequences() const override;
+        std::string Console_GetSequenceInfo(const std::string& name) const override;
 
       private:
         SequencerManager() = default;
         void QueueAudioCue(const AudioCue& cue);
 
-        std::unordered_map<std::string, std::unique_ptr<Sequence>> m_sequences;
+        // Manager owns sequences. Update retains a shared reference across callbacks
+        // which may remove or replace the current entry on the game thread.
+        std::unordered_map<std::string, std::shared_ptr<Sequence>> m_sequences;
+        bool m_updating = false;
+        ::World* m_world = nullptr;                            ///< Non-owning ECS World for entity track evaluation
         Spark::Audio::IAudioBackend* m_audioBackend = nullptr; ///< Non-owning EngineRuntime service
         std::vector<AudioCue> m_pendingAudioCues;
         std::mutex m_audioQueueMutex;

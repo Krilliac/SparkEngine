@@ -24,6 +24,7 @@
 #include "Core/Platform.h"
 #endif // SPARK_PLATFORM_WINDOWS
 
+#include <algorithm>
 #include <vector>
 #include <unordered_map>
 #include <cmath>
@@ -32,6 +33,12 @@
 
 namespace Spark::AI
 {
+    /// Pure, allocation-free validation shared by perception entry points.
+    inline bool IsFinitePerceptionPosition(const XMFLOAT3& value)
+    {
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    }
+
 
     // ============================================================================
     // Perception Memory
@@ -53,6 +60,11 @@ namespace Spark::AI
         /// @param currentTime   Current world time
         inline void Update(const XMFLOAT3& position, float currentTime)
         {
+            if (!IsFinitePerceptionPosition(position) || !std::isfinite(currentTime))
+            {
+                confidence = 0.0f;
+                return;
+            }
             lastSeenPosition = position;
             lastSeenTime = currentTime;
             confidence = 1.0f;
@@ -63,16 +75,24 @@ namespace Spark::AI
         /// @param decayRate    Confidence units lost per second (e.g. 0.1 = full decay in 10s)
         inline void Decay(float currentTime, float decayRate)
         {
-            float elapsed = currentTime - lastSeenTime;
-            confidence = 1.0f - (elapsed * decayRate);
-            if (confidence < 0.0f)
+            if (!std::isfinite(currentTime) || !std::isfinite(lastSeenTime) || !std::isfinite(decayRate) ||
+                decayRate < 0.0f || !IsFinitePerceptionPosition(lastSeenPosition))
+            {
                 confidence = 0.0f;
+                return;
+            }
+            const double elapsed = std::max(0.0, static_cast<double>(currentTime) - lastSeenTime);
+            confidence = static_cast<float>(std::max(0.0, 1.0 - elapsed * decayRate));
         }
 
         /// Whether this memory is still considered valid
         /// @param minConfidence  Minimum confidence threshold
         /// @return True if confidence is at or above the threshold
-        inline bool IsValid(float minConfidence = 0.05f) const { return confidence >= minConfidence; }
+        inline bool IsValid(float minConfidence = 0.05f) const
+        {
+            return IsFinitePerceptionPosition(lastSeenPosition) && std::isfinite(lastSeenTime) &&
+                   std::isfinite(confidence) && std::isfinite(minConfidence) && confidence >= minConfidence;
+        }
     };
 
     // ============================================================================
@@ -112,6 +132,10 @@ namespace Spark::AI
         /// Record a fresh observation for an entity
         inline void Remember(PerceptionEntityID entityId, const XMFLOAT3& position, float currentTime)
         {
+            if (!IsFinitePerceptionPosition(position) || !std::isfinite(currentTime))
+            {
+                return;
+            }
             memories[entityId].Update(position, currentTime);
         }
 
@@ -138,7 +162,9 @@ namespace Spark::AI
         {
             auto it = memories.find(entityId);
             if (it != memories.end())
+            {
                 return &it->second;
+            }
             return nullptr;
         }
 
@@ -196,8 +222,10 @@ namespace Spark::AI
             inline XMFLOAT3 Normalize(const XMFLOAT3& v)
             {
                 float len = Length(v);
-                if (len < 1e-6f)
+                if (!IsFinitePerceptionPosition(v) || !std::isfinite(len) || len < 1e-6f)
+                {
                     return XMFLOAT3(0.0f, 0.0f, 0.0f);
+                }
                 float inv = 1.0f / len;
                 return XMFLOAT3(v.x * inv, v.y * inv, v.z * inv);
             }
@@ -224,35 +252,33 @@ namespace Spark::AI
         inline bool CanSee(const XMFLOAT3& observerPos, const XMFLOAT3& observerForward, const XMFLOAT3& targetPos,
                            float fovDegrees, float maxRange)
         {
-            XMFLOAT3 toTarget = Detail::Sub(targetPos, observerPos);
-            float distSq = Detail::LengthSq(toTarget);
-
-            // Range check (squared to avoid sqrt)
-            if (distSq > maxRange * maxRange)
+            if (!IsFinitePerceptionPosition(observerPos) || !IsFinitePerceptionPosition(observerForward) ||
+                !IsFinitePerceptionPosition(targetPos) || !std::isfinite(maxRange) || maxRange <= 0.0f ||
+                !std::isfinite(fovDegrees) || fovDegrees <= 0.0f || fovDegrees > 360.0f)
+            {
                 return false;
+            }
 
-            // Zero distance means the target is at the observer position -- always visible
-            if (distSq < 1e-12f)
+            // Double intermediates keep finite float endpoints from overflowing on subtraction or squaring.
+            const double dx = static_cast<double>(targetPos.x) - observerPos.x;
+            const double dy = static_cast<double>(targetPos.y) - observerPos.y;
+            const double dz = static_cast<double>(targetPos.z) - observerPos.z;
+            const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double forwardLength = std::sqrt(static_cast<double>(observerForward.x) * observerForward.x +
+                                                   static_cast<double>(observerForward.y) * observerForward.y +
+                                                   static_cast<double>(observerForward.z) * observerForward.z);
+            if (distance > maxRange || forwardLength < 1e-6)
+            {
+                return false;
+            }
+            if (distance < 1e-6 || fovDegrees == 360.0f)
+            {
                 return true;
-
-            // Normalize direction to target
-            float dist = std::sqrt(distSq);
-            XMFLOAT3 dirToTarget(toTarget.x / dist, toTarget.y / dist, toTarget.z / dist);
-
-            // Compute angle between forward and direction to target via dot product
-            float dot = Detail::Dot(observerForward, dirToTarget);
-
-            // Clamp to [-1, 1] to handle floating-point imprecision
-            if (dot > 1.0f)
-                dot = 1.0f;
-            if (dot < -1.0f)
-                dot = -1.0f;
-
-            float halfFOVRad = (fovDegrees * 0.5f) * (XM_PI / 180.0f);
-
-            // Compare cosines to avoid acos (cos is monotonically decreasing on [0, pi])
-            // Target is in FOV if cos(angle) >= cos(halfFOV)
-            return dot >= std::cos(halfFOVRad);
+            }
+            const double dot =
+                (observerForward.x * dx + observerForward.y * dy + observerForward.z * dz) / (distance * forwardLength);
+            const double halfFOVRad = static_cast<double>(fovDegrees) * (XM_PI / 360.0);
+            return std::clamp(dot, -1.0, 1.0) >= std::cos(halfFOVRad);
         }
 
         /// Hearing check: determine whether a listener can hear a sound.
@@ -266,9 +292,15 @@ namespace Spark::AI
         /// @return True if the listener is within the sound's audible radius
         inline bool CanHear(const XMFLOAT3& listenerPos, const XMFLOAT3& soundPos, float soundRadius)
         {
-            XMFLOAT3 diff = Detail::Sub(listenerPos, soundPos);
-            float distSq = Detail::LengthSq(diff);
-            return distSq <= soundRadius * soundRadius;
+            if (!IsFinitePerceptionPosition(listenerPos) || !IsFinitePerceptionPosition(soundPos) ||
+                !std::isfinite(soundRadius) || soundRadius <= 0.0f)
+            {
+                return false;
+            }
+            const double dx = static_cast<double>(listenerPos.x) - soundPos.x;
+            const double dy = static_cast<double>(listenerPos.y) - soundPos.y;
+            const double dz = static_cast<double>(listenerPos.z) - soundPos.z;
+            return dx * dx + dy * dy + dz * dz <= static_cast<double>(soundRadius) * soundRadius;
         }
 
         /// Extended hearing check that also returns an attenuation factor.
@@ -281,20 +313,15 @@ namespace Spark::AI
         inline bool CanHearWithLoudness(const XMFLOAT3& listenerPos, const XMFLOAT3& soundPos, float soundRadius,
                                         float& loudness)
         {
-            XMFLOAT3 diff = Detail::Sub(listenerPos, soundPos);
-            float distSq = Detail::LengthSq(diff);
-            float radiusSq = soundRadius * soundRadius;
-
-            if (distSq > radiusSq)
+            loudness = 0.0f;
+            if (!CanHear(listenerPos, soundPos, soundRadius))
             {
-                loudness = 0.0f;
                 return false;
             }
-
-            float dist = std::sqrt(distSq);
-            loudness = 1.0f - (dist / (soundRadius + 1e-6f));
-            if (loudness < 0.0f)
-                loudness = 0.0f;
+            const double dx = static_cast<double>(listenerPos.x) - soundPos.x;
+            const double dy = static_cast<double>(listenerPos.y) - soundPos.y;
+            const double dz = static_cast<double>(listenerPos.z) - soundPos.z;
+            loudness = static_cast<float>(std::max(0.0, 1.0 - std::sqrt(dx * dx + dy * dy + dz * dz) / soundRadius));
             return true;
         }
 
@@ -321,6 +348,10 @@ namespace Spark::AI
                                      const std::vector<float>& soundRadii = {},
                                      const std::vector<PerceptionEntityID>& soundSourceIds = {})
         {
+            if (!IsFinitePerceptionPosition(observerPos) || !std::isfinite(currentTime))
+            {
+                return;
+            }
             // --- Sight checks ---
             for (size_t i = 0; i < targetIds.size() && i < targetPositions.size(); ++i)
             {
@@ -333,13 +364,18 @@ namespace Spark::AI
             // --- Hearing checks ---
             size_t soundCount = soundPositions.size();
             if (soundRadii.size() < soundCount)
+            {
                 soundCount = soundRadii.size();
+            }
             if (soundSourceIds.size() < soundCount)
+            {
                 soundCount = soundSourceIds.size();
+            }
 
             for (size_t i = 0; i < soundCount; ++i)
             {
-                if (CanHear(observerPos, soundPositions[i], soundRadii[i]))
+                if (std::isfinite(component.hearingRange) && std::isfinite(soundRadii[i]) &&
+                    CanHear(observerPos, soundPositions[i], std::min(soundRadii[i], component.hearingRange)))
                 {
                     // We record the sound origin as the perceived position
                     component.Remember(soundSourceIds[i], soundPositions[i], currentTime);
@@ -390,12 +426,24 @@ namespace Spark::AI
                 m_octree.Clear();
                 m_positions.clear();
 
+                if (!std::isfinite(halfExtent) || halfExtent < 0.0f)
+                {
+                    return;
+                }
                 size_t count = (ids.size() < positions.size()) ? ids.size() : positions.size();
                 for (size_t i = 0; i < count; ++i)
                 {
+                    if (!IsFinitePerceptionPosition(positions[i]))
+                    {
+                        continue;
+                    }
                     Graphics::AABB aabb;
                     aabb.min = {positions[i].x - halfExtent, positions[i].y - halfExtent, positions[i].z - halfExtent};
                     aabb.max = {positions[i].x + halfExtent, positions[i].y + halfExtent, positions[i].z + halfExtent};
+                    if (!IsFinitePerceptionPosition(aabb.min) || !IsFinitePerceptionPosition(aabb.max))
+                    {
+                        continue;
+                    }
                     m_octree.Insert(ids[i], aabb);
                     m_positions[ids[i]] = positions[i];
                 }
@@ -404,6 +452,10 @@ namespace Spark::AI
             /// Query entities within a sphere (used for hearing range checks).
             std::vector<PerceptionEntityID> QuerySphere(const DirectX::XMFLOAT3& center, float radius) const
             {
+                if (!IsFinitePerceptionPosition(center) || !std::isfinite(radius) || radius <= 0.0f)
+                {
+                    return {};
+                }
                 return m_octree.QuerySphere(center, radius);
             }
 
@@ -441,19 +493,25 @@ namespace Spark::AI
                                             const DirectX::XMFLOAT3& observerForward, float currentTime,
                                             const SpatialPerceptionIndex& spatialIndex)
         {
+            if (!IsFinitePerceptionPosition(observerPos) || !std::isfinite(currentTime))
+            {
+                return;
+            }
             // Use the larger of sight range and hearing range as the query radius
             // to capture all potentially perceivable entities in one query.
-            float queryRadius =
-                (component.sightRange > component.hearingRange) ? component.sightRange : component.hearingRange;
+            const float queryRadius = std::max(std::isfinite(component.sightRange) ? component.sightRange : 0.0f,
+                                               std::isfinite(component.hearingRange) ? component.hearingRange : 0.0f);
 
             // Broad-phase: query the octree for entities within the query sphere
             auto candidates = spatialIndex.QuerySphere(observerPos, queryRadius);
 
             for (const auto& candidateId : candidates)
             {
-                DirectX::XMFLOAT3 targetPos;
+                DirectX::XMFLOAT3 targetPos{};
                 if (!spatialIndex.GetPosition(candidateId, targetPos))
+                {
                     continue;
+                }
 
                 // Hearing check (sphere test — candidate is already within queryRadius,
                 // but we need to verify against the actual hearing range)

@@ -1,6 +1,8 @@
 #include "PathSecurity.h"
 
 #include <cstdlib>
+#include <algorithm>
+#include <cctype>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -24,6 +26,11 @@ namespace SparkBuild::PathSecurity
 {
     namespace
     {
+        bool ValidPinPath(const fs::path& path)
+        {
+            return !path.empty() && path.native().find(fs::path::value_type{}) == fs::path::string_type::npos;
+        }
+
 #ifdef SPARK_PLATFORM_WINDOWS
         constexpr char kPathListSeparator = ';';
 #else
@@ -100,12 +107,27 @@ namespace SparkBuild::PathSecurity
 
     bool IsBareProgramName(const std::string& program)
     {
-        if (program.empty() || program == "." || program == "..")
+        if (program.empty() || program == "." || program == ".." || program.find('\0') != std::string::npos)
         {
             return false;
         }
 #ifdef SPARK_PLATFORM_WINDOWS
-        return program.find_first_of("/\\:") == std::string::npos;
+        if (program.find_first_of("/\\:\"<>|?*") != std::string::npos || program.back() == '.' || program.back() == ' ')
+            return false;
+        for (const unsigned char character : program)
+        {
+            if (character < 32)
+                return false;
+        }
+        std::string stem = program.substr(0, program.find('.'));
+        while (!stem.empty() && stem.back() == ' ')
+            stem.pop_back();
+        std::transform(stem.begin(), stem.end(), stem.begin(),
+                       [](unsigned char character) { return static_cast<char>(std::toupper(character)); });
+        return stem != "CON" && stem != "PRN" && stem != "AUX" && stem != "NUL" && stem != "CONIN$" &&
+               stem != "CONOUT$" &&
+               !(stem.size() == 4 && (stem.compare(0, 3, "COM") == 0 || stem.compare(0, 3, "LPT") == 0) &&
+                 stem[3] >= '1' && stem[3] <= '9');
 #else
         return program.find('/') == std::string::npos;
 #endif
@@ -113,7 +135,7 @@ namespace SparkBuild::PathSecurity
 
     std::string ResolveExecutableIn(const std::string& program, const std::string& searchPath)
     {
-        if (!IsBareProgramName(program))
+        if (!IsBareProgramName(program) || searchPath.find('\0') != std::string::npos)
         {
             return {};
         }
@@ -206,6 +228,11 @@ namespace SparkBuild::PathSecurity
     bool PathPin::Open(const fs::path& path, Kind kind, std::string& error)
     {
         Close();
+        if (!ValidPinPath(path))
+        {
+            error = "invalid path for pin";
+            return false;
+        }
         const bool directory = kind == Kind::Directory;
         // FILE_READ_DATA (FILE_LIST_DIRECTORY for a directory) is required for
         // the share mode to be enforced: an attribute-only open records none.
@@ -228,7 +255,8 @@ namespace SparkBuild::PathSecurity
         DWORD attributes = 0;
         const bool identified = QueryIdentity(handle, volume, fileIndex, attributes);
         const bool isDirectory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-        if (!identified || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || isDirectory != directory)
+        if (!identified || ::GetFileType(handle) != FILE_TYPE_DISK ||
+            (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || isDirectory != directory)
         {
             ::CloseHandle(handle);
             error = "'" + path.string() + "' is a link, a reparse point, or not a " +
@@ -244,7 +272,7 @@ namespace SparkBuild::PathSecurity
 
     bool PathPin::StillNames(const fs::path& path) const
     {
-        if (m_handle == nullptr)
+        if (m_handle == nullptr || !ValidPinPath(path))
         {
             return false;
         }
@@ -273,8 +301,14 @@ namespace SparkBuild::PathSecurity
     bool PathPin::Open(const fs::path& path, Kind kind, std::string& error)
     {
         Close();
+        if (!ValidPinPath(path))
+        {
+            error = "invalid path for pin";
+            return false;
+        }
         const bool directory = kind == Kind::Directory;
-        const int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | (directory ? O_DIRECTORY : 0);
+        // A FIFO must fail its type check without blocking on a writer.
+        const int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | (directory ? O_DIRECTORY : 0);
         const int fd = ::open(path.c_str(), flags);
         if (fd < 0)
         {
@@ -301,7 +335,7 @@ namespace SparkBuild::PathSecurity
 
     bool PathPin::StillNames(const fs::path& path) const
     {
-        if (m_fd < 0)
+        if (m_fd < 0 || !ValidPinPath(path))
         {
             return false;
         }

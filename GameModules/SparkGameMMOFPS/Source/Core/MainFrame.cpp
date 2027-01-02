@@ -13,6 +13,9 @@
 #include "Core/SparkGameMMOFPS.h"
 #include "Core/TFFixedStep.h"
 
+#include <algorithm>
+#include <cmath>
+
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
 #endif
@@ -74,8 +77,13 @@
 
 void TerrafrontModule::OnUpdate(float dt)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(dt) || dt <= 0.0f)
+    {
         return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    dt = (std::min)(dt, kMaxFrameDeltaSeconds);
 
     m_data->Update(dt);
     m_world->Update(dt);
@@ -130,8 +138,13 @@ void TerrafrontModule::OnUpdate(float dt)
 
 void TerrafrontModule::OnFixedUpdate(float fdt)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(fdt) || fdt <= 0.0f)
+    {
         return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    fdt = (std::min)(fdt, kMaxFrameDeltaSeconds);
 
     // Authoritative simulation runs on the fixed step. The shared scheduler is
     // production-linked and regression-tested, including damage/shield regen.
@@ -145,10 +158,18 @@ void TerrafrontModule::OnRender()
     // just clears). TFWorldSetup issues the full BeginFrame / scene + ECS
     // draws / EndFrame; keep rendering while paused so the window presents.
     if (m_initialized)
+    {
         m_world->RenderWorld();
+    }
 }
 
-void TerrafrontModule::OnResize(int, int) {}
+void TerrafrontModule::OnResize(int width, int height)
+{
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
+}
 
 void TerrafrontModule::OnPause()
 {

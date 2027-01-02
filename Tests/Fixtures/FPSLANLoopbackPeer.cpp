@@ -449,16 +449,16 @@ namespace
             }
 
             case Phase::Settle:
-                if (peer && RoundFinished(system, selfId, *self, *peer))
+            case Phase::Done:
+                if (m_phase == Phase::Settle && peer && RoundFinished(system, selfId, *self, *peer))
                 {
                     Emit("event=done id={}", selfId);
                     m_phase = Phase::Done;
-                    return IdleInput(*self);
                 }
+                // Report completion once, but keep holding the post until the coordinator quits.
+                // A late server correction can move a client off its predicted final position
+                // while the other client is still waiting to see the round converge.
                 return HoldPost(*self, m_role == Role::Shooter ? kShooterPost : kTargetReturnPost);
-
-            case Phase::Done:
-                return IdleInput(*self);
             }
             return std::unexpected(std::string("unknown phase"));
         }

@@ -6,6 +6,8 @@
 #include "CollaborationService.h"
 #include "OrchestratorIdentity.h"
 #include "OrchestrationService.h"
+#include "ServiceFileIO.h"
+#include "ServiceValidation.h"
 
 #include <cstdlib>
 #include <array>
@@ -117,6 +119,152 @@ namespace
     bool IsError(const Spark::Daemon::ServiceResponse& response)
     {
         return response.messageType == static_cast<uint16_t>(Spark::Daemon::ControlMessage::ErrorResponse);
+    }
+
+    void TestServiceValidationAndPinnedReads(const std::filesystem::path& scratch)
+    {
+        uint64_t value = 17;
+        Check(!Spark::Daemon::ParseScaledUnsigned("-1", 1, value) && value == 17,
+              "unsigned CLI parser rejects signs without changing the output");
+        Check(!Spark::Daemon::ParseScaledUnsigned("12tail", 1, value), "unsigned CLI parser rejects trailing text");
+        Check(!Spark::Daemon::ParseScaledUnsigned("18446744073709551615", 1024 * 1024, value),
+              "cache megabyte conversion rejects multiplication overflow");
+        Check(Spark::Daemon::ParseScaledUnsigned("16", 1024 * 1024, value) && value == 16 * 1024 * 1024,
+              "valid cache megabytes are converted exactly");
+        Check(!Spark::Daemon::IsValidAssetKey(std::string("bad\0key", 7)) && !Spark::Daemon::IsValidAssetKey("") &&
+                  Spark::Daemon::IsValidAssetKey("Textures/brick.png"),
+              "asset keys reject empty and control-bearing values while preserving logical paths");
+        const std::vector<uint8_t> empty;
+        Spark::Daemon::Wire::Reader reader(empty);
+        Check(!reader.CanHold(1, 0), "zero-width record check rejects without division by zero");
+
+        const auto file = scratch / "bounded-read.bin";
+        {
+            std::ofstream output(file, std::ios::binary);
+            output << "bounded";
+        }
+        std::vector<uint8_t> bytes{0xff};
+        Check(!Spark::Daemon::ReadServiceFile(file, 6, bytes) && bytes == std::vector<uint8_t>{0xff},
+              "oversized file read leaves the caller's output untouched");
+        Check(Spark::Daemon::ReadServiceFile(file, 7, bytes) && std::string(bytes.begin(), bytes.end()) == "bounded",
+              "verified regular file reads its exact bounded contents");
+        std::error_code error;
+        const auto alias = scratch / "bounded-read-alias.bin";
+        std::filesystem::create_hard_link(file, alias, error);
+        Check(!error, "bounded file-read hard-link fixture is created");
+        if (!error)
+        {
+            bytes = {0xff};
+            Check(!Spark::Daemon::ReadServiceFile(alias, 7, bytes) && bytes == std::vector<uint8_t>{0xff},
+                  "verified file reader refuses a multiply linked file without publishing output");
+            std::filesystem::remove(alias, error);
+        }
+        Check(!Spark::Daemon::ReadServiceFile(scratch, 7, bytes), "verified file reader refuses directories");
+    }
+
+    void TestExpiredCollaborationCapabilityCannotRefreshItself()
+    {
+        Spark::Daemon::CollaborationConfig config;
+        config.peerTimeout = std::chrono::seconds(5);
+        Spark::Daemon::CollaborationService service(config);
+        auto response = *service.HandleMessage(
+            static_cast<uint16_t>(Spark::Daemon::CollaborationMessage::CreateSessionRequest), CreatePayload("expiry"));
+        Check(!IsError(response), "expiry test creates a collaboration session");
+        std::vector<uint8_t> payload;
+        Spark::Daemon::EncodeJoinRequest("expiry", "alice", payload);
+        response = *service.HandleMessage(
+            static_cast<uint16_t>(Spark::Daemon::CollaborationMessage::JoinSessionRequest), payload);
+        uint32_t peerId = 0;
+        std::string token;
+        Check(Spark::Daemon::DecodeJoinResponse(response.payload, peerId, token), "expiry test joins the first peer");
+        Spark::Daemon::CollaborationAuth oldAuth{"expiry", peerId, token};
+        Spark::Daemon::EncodeAuthString(oldAuth, "node", Spark::Daemon::kMaximumNodeIdLength, payload);
+        response = *service.HandleMessage(
+            static_cast<uint16_t>(Spark::Daemon::CollaborationMessage::AcquireLockRequest), payload);
+        bool acquired = false;
+        Check(Spark::Daemon::DecodeBoolean(response.payload, acquired) && acquired, "expiring peer owns the node lock");
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(5100));
+        Spark::Daemon::EncodeAuthString(oldAuth, "back", Spark::Daemon::kMaximumPresenceLength, payload);
+        response = *service.HandleMessage(static_cast<uint16_t>(Spark::Daemon::CollaborationMessage::PresenceRequest),
+                                          payload);
+        Check(IsError(response), "an expired peer capability cannot revive itself by sending presence");
+
+        Spark::Daemon::EncodeJoinRequest("expiry", "bob", payload);
+        response = *service.HandleMessage(
+            static_cast<uint16_t>(Spark::Daemon::CollaborationMessage::JoinSessionRequest), payload);
+        Check(Spark::Daemon::DecodeJoinResponse(response.payload, peerId, token), "a fresh peer can join after expiry");
+        Spark::Daemon::CollaborationAuth freshAuth{"expiry", peerId, token};
+        Spark::Daemon::EncodeAuthString(freshAuth, "node", Spark::Daemon::kMaximumNodeIdLength, payload);
+        response = *service.HandleMessage(
+            static_cast<uint16_t>(Spark::Daemon::CollaborationMessage::AcquireLockRequest), payload);
+        acquired = false;
+        Check(Spark::Daemon::DecodeBoolean(response.payload, acquired) && acquired,
+              "expiry releases the stale peer's lock for a fresh capability");
+
+        const std::string invalidNode("node\0other", 10);
+        Spark::Daemon::EncodeAuthString(freshAuth, invalidNode, Spark::Daemon::kMaximumNodeIdLength, payload);
+        response = *service.HandleMessage(
+            static_cast<uint16_t>(Spark::Daemon::CollaborationMessage::AcquireLockRequest), payload);
+        Check(IsError(response), "collaboration node names containing NUL are refused");
+    }
+
+    void TestCorruptJournalBlocksMutations(const std::filesystem::path& executable,
+                                           const std::filesystem::path& scratch)
+    {
+        const auto journal = scratch / "corrupt-mutation.state";
+        constexpr std::string_view corrupt = "not-an-orchestration-snapshot";
+        {
+            std::ofstream output(journal, std::ios::binary);
+            output << corrupt;
+        }
+        Spark::Daemon::OrchestrationConfig config;
+        config.allowedExecutableRoots = {executable.parent_path()};
+        config.journalPath = journal;
+        {
+            Spark::Daemon::OrchestrationService service(config);
+            Spark::Daemon::ProcessDefinition definition;
+            definition.id = "blocked";
+            definition.executable = executable.string();
+            definition.workingDirectory = executable.parent_path().string();
+            std::vector<uint8_t> payload;
+            Spark::Daemon::EncodeProcessDefinition({"corrupt-client", 1}, definition, payload);
+            const auto response = *service.HandleMessage(
+                static_cast<uint16_t>(Spark::Daemon::OrchestrationMessage::DefineRequest), payload);
+            Check(IsError(response) && service.Snapshot().empty(),
+                  "corrupt durable replay history prevents new mutations from resetting the journal");
+        }
+        std::ifstream input(journal, std::ios::binary);
+        const std::string after((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        Check(after == corrupt, "shutdown preserves corrupt journal evidence instead of overwriting it");
+    }
+
+    void TestSupervisorRejectsEmbeddedNul(const std::filesystem::path& executable)
+    {
+        Spark::Daemon::OrchestrationConfig config;
+        config.allowedExecutableRoots = {executable.parent_path()};
+        Spark::Daemon::OrchestrationService service(config);
+        for (int field = 0; field < 3; ++field)
+        {
+            Spark::Daemon::ProcessDefinition definition;
+            definition.id = "nul-child";
+            definition.executable = executable.string();
+            definition.workingDirectory = executable.parent_path().string();
+            definition.arguments = {"--supervised-child"};
+            if (field == 0)
+                definition.executable += std::string("\0suffix", 7);
+            else if (field == 1)
+                definition.workingDirectory += std::string("\0suffix", 7);
+            else
+                definition.arguments.front() += std::string("\0suffix", 7);
+            std::vector<uint8_t> payload;
+            Spark::Daemon::EncodeProcessDefinition({"nul-client", static_cast<uint64_t>(field + 1)}, definition,
+                                                   payload);
+            const auto response = *service.HandleMessage(
+                static_cast<uint16_t>(Spark::Daemon::OrchestrationMessage::DefineRequest), payload);
+            Check(IsError(response), "supervisor rejects native paths or arguments that would truncate at NUL");
+        }
+        Check(service.Snapshot().empty(), "invalid process strings never publish a process definition");
     }
 
     void TestStrictProcessCodec()
@@ -543,6 +691,9 @@ namespace
         auto duplicateProcess = valid;
         duplicateProcess.processes.push_back(process);
         refusesAndPreserves(duplicateProcess, "journal refuses two records for one process id");
+        auto mismatchedIdentity = valid;
+        mismatchedIdentity.processes.front().status.id = "another-process";
+        refusesAndPreserves(mismatchedIdentity, "journal refuses mismatched definition and status identifiers");
         auto duplicateClient = valid;
         duplicateClient.mutations.push_back(committed);
         duplicateClient.mutations.back().sequence = 8;
@@ -838,10 +989,14 @@ int main(int argc, char** argv)
         ("spark-daemon-tests-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(scratch);
     TestStrictProcessCodec();
+    TestServiceValidationAndPinnedReads(scratch);
     TestWireDecodersRejectCountsThePayloadCannotHold();
     TestCollaborationCapabilitiesAndLocks();
+    TestExpiredCollaborationCapabilityCannotRefreshItself();
     TestCollaborationSnapshotByteBudget();
     TestSupervisorFailClosedConfiguration();
+    TestCorruptJournalBlocksMutations(executable, scratch);
+    TestSupervisorRejectsEmbeddedNul(executable);
     TestSupervisorRevalidatesExecutableAtLaunch(executable, scratch);
     TestJournalTornTailAndStalePid(scratch, executable);
     TestJournalWriteBoundsPreservePublishedSnapshot(scratch);

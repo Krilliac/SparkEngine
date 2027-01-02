@@ -361,7 +361,7 @@ namespace Spark::Net
                 if (msg.sensitive)
                     buf.SecureReset();
             });
-        buf.WriteUint32(0x5350524B); // Magic
+        buf.WriteUint32(NETWORK_PACKET_MAGIC);
         buf.WriteUint16(static_cast<uint16_t>(msg.type));
         // Sensitivity is deliberately process-local ownership metadata. Keep
         // the version-1 channel byte byte-for-byte compatible with older peers.
@@ -391,7 +391,7 @@ namespace Spark::Net
 
         // Minimum header: magic(4) + type(2) + channel(1) + sender(4) + seq(4) + timestamp(4) + payloadLen(4) = 23;
         // a ReliableOrdered message adds its 4-byte ordered sequence before the payload.
-        if (length < NETWORK_WIRE_HEADER_SIZE)
+        if (!data || length < NETWORK_WIRE_HEADER_SIZE)
         {
             SPARK_LOG_WARN(Spark::LogCategory::Network, "Packet too small (%zu bytes, need %zu minimum)", length,
                            NETWORK_WIRE_HEADER_SIZE);
@@ -409,9 +409,10 @@ namespace Spark::Net
         const auto clearWireCopy = Spark::MakeScopeExit([&buf] { buf.SecureReset(); });
 
         uint32_t magic = buf.ReadUint32();
-        if (magic != 0x5350524B)
+        if (magic != NETWORK_PACKET_MAGIC)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Network, "Invalid packet magic 0x%08X (expected 0x5350524B)", magic);
+            SPARK_LOG_WARN(Spark::LogCategory::Network, "Invalid packet magic 0x%08X (expected 0x%08X)", magic,
+                           NETWORK_PACKET_MAGIC);
             return false;
         }
 
@@ -442,6 +443,10 @@ namespace Spark::Net
         if (outMsg.channel == ChannelType::ReliableOrdered)
         {
             outMsg.orderedSequence = buf.ReadUint32();
+            if (outMsg.orderedSequence == 0 || outMsg.sequence == 0)
+            {
+                return false;
+            }
         }
         if (buf.HasError())
         {
@@ -676,7 +681,7 @@ namespace Spark::Net
         m_reconnectNextRetryTime = 0.0f;
     }
 
-    std::function<void()> NetworkManager::TryAutoReconnect(float deltaTime)
+    std::function<void()> NetworkManager::TryAutoReconnect(float /*deltaTime*/)
     {
         if (!m_autoReconnect.enabled || !m_wasConnected)
             return {};
@@ -723,7 +728,11 @@ namespace Spark::Net
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
         SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "Network", 0.0);
 
-        SPARK_WARN_IF(Spark::LogCategory::Network, deltaTime < 0.0f, "Negative deltaTime in NetworkManager::Update");
+        // A poisoned server clock would invalidate every subsequent snapshot.
+        if (!std::isfinite(deltaTime) || deltaTime < 0.0f || !std::isfinite(m_serverTime + deltaTime))
+        {
+            return;
+        }
 
         // Auto-reconnect: when disconnected and auto-reconnect enabled, try to reconnect
         auto currentRole = GetRole(); // thread-safe read
@@ -856,7 +865,7 @@ namespace Spark::Net
 
         // Dispatch queued messages to handlers
         {
-            std::queue<NetworkMessage> toDispatch;
+            std::deque<NetworkMessage> toDispatch;
             {
                 std::lock_guard<std::mutex> lock(m_queueMutex);
                 std::swap(toDispatch, m_incomingQueue);
@@ -869,7 +878,7 @@ namespace Spark::Net
                 if (msg.ownerLifecycleEpoch != 0 && msg.ownerLifecycleEpoch != updateLifecycleEpoch)
                 {
                     m_droppedIncomingMessages.fetch_add(1, std::memory_order_relaxed);
-                    toDispatch.pop();
+                    toDispatch.pop_front();
                     continue;
                 }
 
@@ -880,7 +889,7 @@ namespace Spark::Net
                 if (!isDispatchableSender(msg))
                 {
                     m_droppedIncomingMessages.fetch_add(1, std::memory_order_relaxed);
-                    toDispatch.pop();
+                    toDispatch.pop_front();
                     continue;
                 }
 
@@ -889,7 +898,7 @@ namespace Spark::Net
                 {
                     HandleAck(msg);
                     m_stats.packetsReceived++;
-                    toDispatch.pop();
+                    toDispatch.pop_front();
                     continue;
                 }
 
@@ -898,80 +907,11 @@ namespace Spark::Net
                 // bookkeeping must never be shared across senders.
                 const ClientID peerKey = GetIncomingPeerKey(msg);
 
-                // Duplicate detection for reliable messages
-                if (msg.channel != ChannelType::Unreliable && msg.sequence > 0)
+                if (msg.channel != ChannelType::Unreliable && !AcceptReliableMessage(peerKey, msg))
                 {
-                    PeerState& peer = GetPeerState(peerKey);
-                    if (IsDuplicateSequence(peer, msg.sequence))
-                    {
-                        // Already received — send ACK again but don't dispatch
-                        RecordReceivedSequence(peer, msg.sequence);
-                        m_stats.packetsReceived++;
-                        toDispatch.pop();
-                        continue;
-                    }
-                    // Ordered recording is deferred until the message is accepted
-                    // below — a sequence dropped by a full reorder buffer must not
-                    // be ACKed, or the sender stops retransmitting and the ordered
-                    // channel wedges on the gap forever.
-                    if (msg.channel != ChannelType::ReliableOrdered || msg.orderedSequence == 0)
-                    {
-                        RecordReceivedSequence(peer, msg.sequence);
-                    }
-                }
-
-                // Ordered delivery: ReliableOrdered messages are ordered by their own
-                // ordered-stream sequence, never by the reliability sequence, which
-                // Reliable traffic to the same peer also consumes.
-                if (msg.channel == ChannelType::ReliableOrdered && msg.orderedSequence > 0)
-                {
-                    PeerState& peer = GetPeerState(peerKey);
-                    if (msg.orderedSequence != peer.expectedOrderedSequence)
-                    {
-                        // Already delivered (a late copy under a new reliability
-                        // sequence): ACK it so the sender stops, but never buffer
-                        // it — it would wait for a sequence that never recurs.
-                        if (IsSequenceNewer(peer.expectedOrderedSequence, msg.orderedSequence))
-                        {
-                            if (msg.sequence > 0)
-                            {
-                                RecordReceivedSequence(peer, msg.sequence);
-                            }
-                            m_stats.packetsReceived++;
-                            toDispatch.pop();
-                            continue;
-                        }
-                        // Bound the reorder buffer so a peer that never sends the
-                        // expected sequence (always leaving a gap) cannot grow this
-                        // map without limit — a remote memory-exhaustion DoS.
-                        // Overwriting an already-buffered sequence is fine; only a
-                        // *new* out-of-order sequence past the cap is dropped.
-                        if (peer.orderedBuffer.size() >= kMaxQueuedMessages &&
-                            !peer.orderedBuffer.contains(msg.orderedSequence))
-                        {
-                            m_droppedIncomingMessages.fetch_add(1, std::memory_order_relaxed);
-                            SPARK_LOG_WARN(Spark::LogCategory::Network,
-                                           "Ordered reorder buffer full (%zu) — dropping out-of-order sequence %u",
-                                           peer.orderedBuffer.size(), static_cast<unsigned>(msg.orderedSequence));
-                            toDispatch.pop();
-                            continue;
-                        }
-                        // Buffer for later delivery
-                        if (msg.sequence > 0)
-                        {
-                            RecordReceivedSequence(peer, msg.sequence);
-                        }
-                        peer.orderedBuffer[msg.orderedSequence] = msg;
-                        m_stats.packetsReceived++;
-                        toDispatch.pop();
-                        continue;
-                    }
-                    // This is the expected sequence — deliver it, then flush buffer
-                    if (msg.sequence > 0)
-                    {
-                        RecordReceivedSequence(peer, msg.sequence);
-                    }
-                    peer.expectedOrderedSequence = NextReliableSequence(peer.expectedOrderedSequence);
+                    m_stats.packetsReceived++;
+                    toDispatch.pop_front();
+                    continue;
                 }
 
                 if (const MessageHandler observer = dispatchMessage(msg))
@@ -986,7 +926,7 @@ namespace Spark::Net
                 // Check channel before popping — msg reference is invalidated by pop()
                 bool wasReliableOrdered = (msg.channel == ChannelType::ReliableOrdered);
                 m_stats.packetsReceived++;
-                toDispatch.pop();
+                toDispatch.pop_front();
 
                 // After delivering an ordered message, flush any buffered
                 // successors from the same peer (by key — the handler above may
@@ -1026,7 +966,6 @@ namespace Spark::Net
         {
             m_ackSendTimer = 0.0f;
             SendAckPacket();
-            PruneReceivedSequences();
         }
 
         // UpdateReplication owns its lock so its property serializers can

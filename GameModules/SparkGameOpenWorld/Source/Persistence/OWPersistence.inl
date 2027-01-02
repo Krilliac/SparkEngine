@@ -35,7 +35,9 @@ namespace OpenWorld
         {
             unsigned raw = 0;
             if (!(input >> raw) || raw > 1)
+            {
                 return false;
+            }
             value = raw != 0;
             return true;
         }
@@ -44,7 +46,9 @@ namespace OpenWorld
         {
             unsigned raw = 0;
             if (!(input >> raw) || raw > std::numeric_limits<uint8_t>::max())
+            {
                 return false;
+            }
             value = static_cast<Enum>(raw);
             return true;
         }
@@ -59,7 +63,9 @@ namespace OpenWorld
         {
             uint64_t raw = 0;
             if (!ReadTag(input, tag) || !(input >> raw) || raw > maximum)
+            {
                 return false;
+            }
             count = static_cast<size_t>(raw);
             return true;
         }
@@ -87,7 +93,7 @@ namespace OpenWorld
         constexpr std::string_view kSnapshotChunkKeyPrefix = "SparkGameOpenWorld.snapshot.";
         constexpr size_t kSnapshotChunkBytes = 60000;
         constexpr size_t kMaxSnapshotChunks = (kMaxSaveBytes + kSnapshotChunkBytes - 1) / kSnapshotChunkBytes;
-        static_assert(kSnapshotChunkBytes <= Spark::SaveRepresentationLimits::maxStringBytes);
+        static_assert(kSnapshotChunkBytes <= std::numeric_limits<uint16_t>::max());
 
         std::string SnapshotChunkKey(size_t index)
         {
@@ -99,8 +105,10 @@ namespace OpenWorld
             const size_t chunkCount = (payload.size() + kSnapshotChunkBytes - 1) / kSnapshotChunkBytes;
             outState[std::string(kSnapshotChunkCountKey)] = std::to_string(chunkCount);
             for (size_t index = 0; index < chunkCount; ++index)
+            {
                 outState[SnapshotChunkKey(index)] =
                     std::string(payload.substr(index * kSnapshotChunkBytes, kSnapshotChunkBytes));
+            }
         }
 
         enum class EmbeddedSnapshot
@@ -115,7 +123,9 @@ namespace OpenWorld
         {
             const auto countIt = state.find(std::string(kSnapshotChunkCountKey));
             if (countIt == state.end())
+            {
                 return EmbeddedSnapshot::Absent;
+            }
 
             size_t chunkCount = 0;
             const std::string& countText = countIt->second;
@@ -123,7 +133,9 @@ namespace OpenWorld
             const auto parsed = std::from_chars(countText.data(), countEnd, chunkCount);
             if (parsed.ec != std::errc{} || parsed.ptr != countEnd || chunkCount == 0 ||
                 chunkCount > kMaxSnapshotChunks)
+            {
                 return EmbeddedSnapshot::Malformed;
+            }
 
             std::string payload;
             for (size_t index = 0; index < chunkCount; ++index)
@@ -131,7 +143,9 @@ namespace OpenWorld
                 const auto chunk = state.find(SnapshotChunkKey(index));
                 if (chunk == state.end() || chunk->second.empty() || chunk->second.size() > kSnapshotChunkBytes ||
                     payload.size() + chunk->second.size() > kMaxSaveBytes)
+                {
                     return EmbeddedSnapshot::Malformed;
+                }
                 payload += chunk->second;
             }
             outPayload = std::move(payload);
@@ -189,11 +203,16 @@ namespace OpenWorld
 
     void OWEngineSystems::ConfigurePersistence()
     {
-        auto* saveSystem = m_context->GetSaveSystem();
+        auto* saveSystem = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         if (!saveSystem)
+        {
             return;
+        }
 
-        saveSystem->SetMaxAutoSaves(3);
+        if (auto* scene = m_context->GetTemplateSceneService())
+        {
+            scene->ConfigureSaveSystem(saveSystem->GetSaveDirectory(), 3);
+        }
 
         Spark::ModuleLog::Info(m_context, "Open world persistence initialized");
         Spark::ModuleLog::Info(m_context, "[OpenWorld] Versioned gameplay persistence ready");
@@ -203,18 +222,26 @@ namespace OpenWorld
     {
         if (!m_initialized || !m_context || !m_player || !m_exploration || !m_gathering || !m_settlements ||
             !m_wildlife || !m_events)
+        {
             return "Open world persistence is not ready";
+        }
         if (!IsValidSlotName(slotName))
+        {
             return "Invalid save slot name (use 1-64 letters, digits, '_' or '-')";
+        }
 
-        auto* saveSystem = m_context->GetSaveSystem();
+        auto* saveSystem = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         auto* world = m_context->GetWorld();
         if (!saveSystem || !world)
+        {
             return "Save system or world not available";
+        }
 
         const std::string payload = SerializeSnapshot(CaptureSnapshot());
         if (payload.empty() || payload.size() > kMaxSaveBytes)
+        {
             return "Open world state is too large to save";
+        }
 
         // The gameplay snapshot rides inside the engine slot, so the ECS world and the module state commit in
         // one atomic SaveSystem write and share its last-good backup. A separate sidecar committed before or
@@ -230,8 +257,14 @@ namespace OpenWorld
         const auto& playerWorld = m_player->GetWorldState();
         metadata.playerPosition = {playerWorld.posX, playerWorld.posY, playerWorld.posZ};
 
-        if (!saveSystem->Save(slotName, *world, metadata, customState))
+        // These named presentation entities are derived from gameplay. Never serialize them as unowned copies.
+        m_frontier.Close();
+        const bool saved = saveSystem->Save(slotName, *world, metadata, customState);
+        m_frontier.Open(m_context->GetTemplateSceneService(), *m_player, m_context->IsHeadless(), m_context);
+        if (!saved)
+        {
             return "Engine world save failed; previous OpenWorld save was preserved";
+        }
 
         RemoveLegacySidecar(GetModuleSavePath(saveSystem->GetSaveDirectory(), slotName));
         return "Saved OpenWorld game to slot '" + slotName + "'";
@@ -241,16 +274,24 @@ namespace OpenWorld
     {
         if (!m_initialized || !m_context || !m_player || !m_exploration || !m_gathering || !m_settlements ||
             !m_wildlife || !m_events)
+        {
             return "Open world persistence is not ready";
+        }
         if (!IsValidSlotName(slotName))
+        {
             return "Invalid save slot name (use 1-64 letters, digits, '_' or '-')";
+        }
 
-        auto* saveSystem = m_context->GetSaveSystem();
+        auto* saveSystem = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         auto* world = m_context->GetWorld();
         if (!saveSystem || !world)
+        {
             return "Save system or world not available";
+        }
         if (!saveSystem->SaveExists(slotName))
+        {
             return "No save found in slot '" + slotName + "'";
+        }
 
         // Validate the gameplay snapshot from the same engine file SaveSystem is about to restore, before the
         // world is touched. Only a slot with no embedded state falls back to its legacy sidecar.
@@ -267,7 +308,9 @@ namespace OpenWorld
                 return false;
             case EmbeddedSnapshot::Absent:
                 if (!ReadLegacySidecar(legacyPath, slotName, payload, validationError))
+                {
                     return false;
+                }
                 break;
             case EmbeddedSnapshot::Present:
                 break;
@@ -276,14 +319,23 @@ namespace OpenWorld
         };
 
         std::unordered_map<std::string, std::string> customState;
-        if (!saveSystem->Load(slotName, *world, customState, validateModuleState))
+        // Load replaces the registry. Retire session handles before entity IDs can be reused.
+        m_frontier.Close();
+        const bool loaded = saveSystem->Load(slotName, *world, customState, validateModuleState);
+        const bool restored = loaded && RestoreSnapshot(data, validationError);
+        m_frontier.Open(m_context->GetTemplateSceneService(), *m_player, m_context->IsHeadless(), m_context);
+        if (!loaded)
         {
             if (!validationError.empty())
+            {
                 return "OpenWorld save is invalid: " + validationError;
+            }
             return "Engine world load failed; gameplay state was not changed";
         }
-        if (!RestoreSnapshot(data, validationError))
+        if (!restored)
+        {
             return "Engine world loaded, but OpenWorld state restore failed: " + validationError;
+        }
 
         return "Loaded OpenWorld game from slot '" + slotName + "'";
     }
@@ -322,7 +374,9 @@ namespace OpenWorld
     bool OWEngineSystems::RestoreSnapshot(const OWGameSaveData& data, std::string& error)
     {
         if (!ValidateSnapshot(data, error))
+        {
             return false;
+        }
 
         // Every subsystem validates before mutation, so these calls cannot partially
         // apply a well-formed snapshot.
@@ -336,7 +390,9 @@ namespace OpenWorld
     bool OWEngineSystems::IsValidSlotName(const std::string& slotName)
     {
         if (slotName.empty() || slotName.size() > 64)
+        {
             return false;
+        }
         return std::all_of(
             slotName.begin(), slotName.end(), [](char character)
             { return std::isalnum(static_cast<unsigned char>(character)) || character == '_' || character == '-'; });
@@ -369,57 +425,75 @@ namespace OpenWorld
                << player.survivalTickTimer << '\n';
         output << "FAST_TRAVEL " << player.fastTravelPoints.size() << '\n';
         for (const auto& point : player.fastTravelPoints)
+        {
             output << "F " << point.pointId << ' ' << std::quoted(point.name) << ' ' << point.x << ' ' << point.y << ' '
                    << point.z << ' ' << point.regionId << '\n';
+        }
 
         output << "EXPLORATION " << data.exploration.progress.size() << ' ' << data.exploration.totalXPEarned << '\n';
         for (const auto& progress : data.exploration.progress)
+        {
             output << "X " << progress.poiId << ' ' << static_cast<unsigned>(progress.state) << ' '
                    << progress.secretFound << '\n';
+        }
 
         output << "INVENTORY " << data.gathering.inventory.size() << ' ' << data.gathering.totalHarvested << ' '
                << data.gathering.totalCrafted << '\n';
         for (const auto& [type, amount] : data.gathering.inventory)
+        {
             output << "I " << static_cast<unsigned>(type) << ' ' << amount << '\n';
+        }
         output << "RESOURCE_NODES " << data.gathering.nodes.size() << '\n';
         for (const auto& node : data.gathering.nodes)
+        {
             output << "N " << node.nodeId << ' ' << node.currentYield << ' ' << node.respawnTimer << ' '
                    << node.isDepleted << '\n';
+        }
 
         output << "CAMPS " << data.settlements.camps.size() << ' ' << data.settlements.nextCampId << '\n';
         for (const auto& camp : data.settlements.camps)
+        {
             output << "C " << camp.campId << ' ' << std::quoted(camp.name) << ' ' << static_cast<unsigned>(camp.tier)
                    << ' ' << camp.posX << ' ' << camp.posY << ' ' << camp.posZ << ' ' << camp.regionId << ' '
                    << camp.hasCraftingStation << ' ' << camp.hasStorageChest << ' ' << camp.hasCookingFire << ' '
                    << camp.storageCapacity << '\n';
+        }
 
         output << "WILDLIFE " << data.wildlife.animals.size() << ' ' << data.wildlife.nextInstanceId << ' '
                << data.wildlife.respawnTimer << '\n';
         for (const auto& animal : data.wildlife.animals)
+        {
             output << "A " << animal.instanceId << ' ' << static_cast<unsigned>(animal.type) << ' ' << animal.posX
                    << ' ' << animal.posY << ' ' << animal.posZ << ' ' << animal.health << ' '
                    << static_cast<unsigned>(animal.behavior) << ' ' << animal.herdId << ' ' << animal.regionId << ' '
                    << animal.isTamed << ' ' << animal.isAlive << '\n';
+        }
         output << "HERDS " << data.wildlife.herds.size() << ' ' << data.wildlife.nextHerdId << '\n';
         for (const auto& herd : data.wildlife.herds)
         {
             output << "H " << herd.herdId << ' ' << static_cast<unsigned>(herd.type) << ' ' << herd.centerX << ' '
                    << herd.centerZ << ' ' << herd.regionId << ' ' << herd.memberIds.size();
             for (uint32_t memberId : herd.memberIds)
+            {
                 output << ' ' << memberId;
+            }
             output << '\n';
         }
 
         output << "EVENTS " << data.events.activeEvents.size() << ' ' << data.events.nextEventId << ' '
                << data.events.eventCheckTimer << ' ' << data.events.totalEventsCompleted << '\n';
         for (const auto& event : data.events.activeEvents)
+        {
             output << "E " << event.eventId << ' ' << event.templateId << ' ' << std::quoted(event.name) << ' '
                    << static_cast<unsigned>(event.type) << ' ' << static_cast<unsigned>(event.state) << ' '
                    << event.posX << ' ' << event.posZ << ' ' << event.regionId << ' ' << event.timeRemaining << ' '
                    << event.totalDuration << ' ' << event.playerParticipating << '\n';
+        }
         output << "COOLDOWNS " << data.events.cooldowns.size() << '\n';
         for (const auto& [templateId, remaining] : data.events.cooldowns)
+        {
             output << "D " << templateId << ' ' << remaining << '\n';
+        }
         output << "END\n";
 
         std::string serialized = output.str();
@@ -437,25 +511,35 @@ namespace OpenWorld
             return false;
         };
         if (text.empty() || text.size() > kMaxSaveBytes)
+        {
             return fail("save payload size is invalid");
+        }
 
         const size_t headerEnd = text.find('\n');
         const size_t checksumEnd =
             headerEnd == std::string_view::npos ? std::string_view::npos : text.find('\n', headerEnd + 1);
         if (headerEnd == std::string_view::npos || checksumEnd == std::string_view::npos)
+        {
             return fail("save header is truncated");
+        }
 
         std::istringstream input{std::string(text)};
         input.imbue(std::locale::classic());
         OWGameSaveData parsed;
         if (!ReadTag(input, "SPARK_OPEN_WORLD_SAVE") || !(input >> parsed.version))
+        {
             return fail("missing OpenWorld save header");
+        }
         if (parsed.version != kOpenWorldSaveVersion)
+        {
             return fail("unsupported OpenWorld save version");
+        }
         uint64_t storedChecksum = 0;
         if (!ReadTag(input, "CHECKSUM") || !(input >> storedChecksum) ||
             storedChecksum != HashSaveBody(text.substr(checksumEnd + 1)))
+        {
             return fail("OpenWorld save checksum mismatch");
+        }
 
         auto& player = parsed.player;
         auto& survival = player.survival;
@@ -467,11 +551,15 @@ namespace OpenWorld
             !ReadBool(input, world.isSprinting) || !ReadBool(input, world.isSwimming) ||
             !ReadBool(input, world.isClimbing) || !ReadBool(input, world.isInShelter) ||
             !(input >> world.currentRegionId >> player.survivalTickTimer))
+        {
             return fail("invalid player record");
+        }
 
         size_t count = 0;
         if (!ReadCount(input, "FAST_TRAVEL", kMaxFastTravelPoints, count))
+        {
             return fail("invalid fast travel count");
+        }
         player.fastTravelPoints.resize(count);
         for (auto& point : player.fastTravelPoints)
         {
@@ -479,44 +567,62 @@ namespace OpenWorld
                 !(input >> point.pointId >> std::quoted(point.name) >> point.x >> point.y >> point.z >>
                   point.regionId) ||
                 point.name.size() > 128)
+            {
                 return fail("invalid fast travel record");
+            }
         }
 
         if (!ReadTag(input, "EXPLORATION"))
+        {
             return fail("missing exploration record");
+        }
         uint64_t rawCount = 0;
         if (!(input >> rawCount >> parsed.exploration.totalXPEarned) || rawCount > kMaxPOIProgress)
+        {
             return fail("invalid exploration count");
+        }
         parsed.exploration.progress.resize(static_cast<size_t>(rawCount));
         for (auto& progress : parsed.exploration.progress)
         {
             if (!ReadTag(input, "X") || !(input >> progress.poiId) || !ReadEnum(input, progress.state) ||
                 !ReadBool(input, progress.secretFound))
+            {
                 return fail("invalid exploration record");
+            }
         }
 
         if (!ReadTag(input, "INVENTORY") ||
             !(input >> rawCount >> parsed.gathering.totalHarvested >> parsed.gathering.totalCrafted) ||
             rawCount > kMaxResources)
+        {
             return fail("invalid inventory count");
+        }
         parsed.gathering.inventory.resize(static_cast<size_t>(rawCount));
         for (auto& [type, amount] : parsed.gathering.inventory)
         {
             if (!ReadTag(input, "I") || !ReadEnum(input, type) || !(input >> amount))
+            {
                 return fail("invalid inventory record");
+            }
         }
         if (!ReadCount(input, "RESOURCE_NODES", kMaxResourceNodes, count))
+        {
             return fail("invalid resource node count");
+        }
         parsed.gathering.nodes.resize(count);
         for (auto& node : parsed.gathering.nodes)
         {
             if (!ReadTag(input, "N") || !(input >> node.nodeId >> node.currentYield >> node.respawnTimer) ||
                 !ReadBool(input, node.isDepleted))
+            {
                 return fail("invalid resource node record");
+            }
         }
 
         if (!ReadTag(input, "CAMPS") || !(input >> rawCount >> parsed.settlements.nextCampId) || rawCount > kMaxCamps)
+        {
             return fail("invalid camp count");
+        }
         parsed.settlements.camps.resize(static_cast<size_t>(rawCount));
         for (auto& camp : parsed.settlements.camps)
         {
@@ -524,13 +630,17 @@ namespace OpenWorld
                 !ReadEnum(input, camp.tier) || !(input >> camp.posX >> camp.posY >> camp.posZ >> camp.regionId) ||
                 !ReadBool(input, camp.hasCraftingStation) || !ReadBool(input, camp.hasStorageChest) ||
                 !ReadBool(input, camp.hasCookingFire) || !(input >> camp.storageCapacity) || camp.name.size() > 128)
+            {
                 return fail("invalid player camp record");
+            }
         }
 
         if (!ReadTag(input, "WILDLIFE") ||
             !(input >> rawCount >> parsed.wildlife.nextInstanceId >> parsed.wildlife.respawnTimer) ||
             rawCount > kMaxAnimals)
+        {
             return fail("invalid wildlife count");
+        }
         parsed.wildlife.animals.resize(static_cast<size_t>(rawCount));
         for (auto& animal : parsed.wildlife.animals)
         {
@@ -538,10 +648,14 @@ namespace OpenWorld
                 !(input >> animal.posX >> animal.posY >> animal.posZ >> animal.health) ||
                 !ReadEnum(input, animal.behavior) || !(input >> animal.herdId >> animal.regionId) ||
                 !ReadBool(input, animal.isTamed) || !ReadBool(input, animal.isAlive))
+            {
                 return fail("invalid wildlife animal record");
+            }
         }
         if (!ReadTag(input, "HERDS") || !(input >> rawCount >> parsed.wildlife.nextHerdId) || rawCount > kMaxHerds)
+        {
             return fail("invalid wildlife herd count");
+        }
         parsed.wildlife.herds.resize(static_cast<size_t>(rawCount));
         for (auto& herd : parsed.wildlife.herds)
         {
@@ -549,12 +663,16 @@ namespace OpenWorld
             if (!ReadTag(input, "H") || !(input >> herd.herdId) || !ReadEnum(input, herd.type) ||
                 !(input >> herd.centerX >> herd.centerZ >> herd.regionId >> memberCount) ||
                 memberCount > kMaxHerdMembers)
+            {
                 return fail("invalid wildlife herd record");
+            }
             herd.memberIds.resize(static_cast<size_t>(memberCount));
             for (uint32_t& memberId : herd.memberIds)
             {
                 if (!(input >> memberId))
+                {
                     return fail("invalid wildlife herd membership");
+                }
             }
         }
 
@@ -562,7 +680,9 @@ namespace OpenWorld
             !(input >> rawCount >> parsed.events.nextEventId >> parsed.events.eventCheckTimer >>
               parsed.events.totalEventsCompleted) ||
             rawCount > kMaxEvents)
+        {
             return fail("invalid dynamic event count");
+        }
         parsed.events.activeEvents.resize(static_cast<size_t>(rawCount));
         for (auto& event : parsed.events.activeEvents)
         {
@@ -570,18 +690,26 @@ namespace OpenWorld
                 !ReadEnum(input, event.type) || !ReadEnum(input, event.state) ||
                 !(input >> event.posX >> event.posZ >> event.regionId >> event.timeRemaining >> event.totalDuration) ||
                 !ReadBool(input, event.playerParticipating) || event.name.size() > 128)
+            {
                 return fail("invalid active world event record");
+            }
         }
         if (!ReadCount(input, "COOLDOWNS", kMaxCooldowns, count))
+        {
             return fail("invalid event cooldown count");
+        }
         parsed.events.cooldowns.resize(count);
         for (auto& [templateId, remaining] : parsed.events.cooldowns)
         {
             if (!ReadTag(input, "D") || !(input >> templateId >> remaining))
+            {
                 return fail("invalid event cooldown record");
+            }
         }
         if (!ReadTag(input, "END") || !HasOnlyTrailingWhitespace(input))
+        {
             return fail("unexpected trailing or missing save data");
+        }
 
         outData = std::move(parsed);
         error.clear();

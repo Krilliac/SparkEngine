@@ -12,10 +12,10 @@
 #include "Game/TFPlayerSystem.h"
 #include "Game/TFSquadSystemInternal.h"
 #include "Net/TFServerSim.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -69,7 +69,7 @@ namespace Terrafront
             ServerSetWaypoint(sender, msg);
             break;
         default:
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] squads: player %u sent unknown SquadOp %u", sender, msg.op);
+            Spark::ModuleLog::Warn("[TF] squads: player {} sent unknown SquadOp {}", sender, msg.op);
             break;
         }
     }
@@ -168,8 +168,7 @@ namespace Terrafront
         SendEchoTo(sender, MakeEcho(SquadOp::Create, id, sender));
         if (m_events)
             m_events->Fire(EvSquadChanged{id, sender, true});
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad %u created by player %u (%s)", id, sender,
-                       FactionTag(faction));
+        Spark::ModuleLog::Info("[TF] squad {} created by player {} ({})", id, sender, FactionTag(faction));
     }
 
     void TFSquadSystem::ServerInvite(PlayerId sender, PlayerId target)
@@ -189,7 +188,7 @@ namespace Terrafront
 
         m_invites[target] = squad->id; // latest invite wins
         SendEchoTo(target, MakeEcho(SquadOp::Invite, squad->id, sender));
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad %u: player %u invited %u", squad->id, sender, target);
+        Spark::ModuleLog::Info("[TF] squad {}: player {} invited {}", squad->id, sender, target);
     }
 
     void TFSquadSystem::ServerAccept(PlayerId sender)
@@ -227,8 +226,8 @@ namespace Terrafront
 
         if (m_events)
             m_events->Fire(EvSquadChanged{id, sender, true});
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad %u: player %u joined (%zu/%u)", id, sender,
-                       squad->members.size(), kMaxSquadSize);
+        Spark::ModuleLog::Info("[TF] squad {}: player {} joined ({}/{})", id, sender, squad->members.size(),
+                               kMaxSquadSize);
     }
 
     void TFSquadSystem::ServerKickOrLeave(PlayerId sender, PlayerId target, SquadOp op)
@@ -261,7 +260,7 @@ namespace Terrafront
 
         squad->leader = target;
         EchoToMembers(*squad, MakeEcho(SquadOp::Promote, squad->id, target));
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad %u: player %u promoted to leader", squad->id, target);
+        Spark::ModuleLog::Info("[TF] squad {}: player {} promoted to leader", squad->id, target);
     }
 
     void TFSquadSystem::ServerSetWaypoint(PlayerId sender, const TF_SquadMsg& msg)
@@ -330,8 +329,8 @@ namespace Terrafront
             squad->wp[2] = echo.wpZ;
             squad->wpRegion = echo.regionId;
             EchoWaypointToMembers(*squad, echo);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad %u: waypoint set (%.0f %.0f %.0f) by player %u",
-                           squad->id, echo.wpX, echo.wpY, echo.wpZ, sender);
+            Spark::ModuleLog::Info("[TF] squad {}: waypoint set ({:.0f} {:.0f} {:.0f}) by player {}", squad->id,
+                                   echo.wpX, echo.wpY, echo.wpZ, sender);
             break;
 
         case SquadWpOp::Clear:
@@ -340,7 +339,7 @@ namespace Terrafront
             squad->hasWaypoint = false;
             squad->wpRegion = kInvalidRegion;
             EchoWaypointToMembers(*squad, echo);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad %u: waypoint cleared by player %u", squad->id, sender);
+            Spark::ModuleLog::Info("[TF] squad {}: waypoint cleared by player {}", squad->id, sender);
             break;
 
         case SquadWpOp::Request:
@@ -352,8 +351,7 @@ namespace Terrafront
             break;
 
         default:
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] squads: player %u sent unknown SquadWpOp %u", sender,
-                           msg.op);
+            Spark::ModuleLog::Warn("[TF] squads: player {} sent unknown SquadWpOp {}", sender, msg.op);
             break;
         }
     }
@@ -379,14 +377,13 @@ namespace Terrafront
         if (squad->members.empty())
         {
             m_squads.erase(id);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad %u disbanded", id);
+            Spark::ModuleLog::Info("[TF] squad {} disbanded", id);
         }
         else if (squad->leader == player)
         {
             squad->leader = squad->members.front(); // auto-promote oldest member
             EchoToMembers(*squad, MakeEcho(SquadOp::Promote, id, squad->leader));
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squad %u: leader left — player %u promoted", id,
-                           squad->leader);
+            Spark::ModuleLog::Info("[TF] squad {}: leader left — player {} promoted", id, squad->leader);
         }
 
         if (m_events)
@@ -396,26 +393,32 @@ namespace Terrafront
     void TFSquadSystem::SweepDisconnected()
     {
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return;
-        const auto& clients = nm.GetClients();
+        const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(nm);
 
         std::vector<PlayerId> gone;
         for (const auto& [player, squad] : m_squadOf)
         {
             (void)squad;
-            if (player != m_ctx->localPlayer && !clients.contains(player))
+            if (player != m_ctx->localPlayer &&
+                std::ranges::find(clients, player, &Spark::Net::NativeClientInfo::id) == clients.end())
                 gone.push_back(player);
         }
         for (const PlayerId player : gone)
         {
             RemoveFromSquad(player, SquadOp::Leave);
             m_spawnCdUntil.erase(player);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] squads: player %u disconnected — removed", player);
+            Spark::ModuleLog::Info("[TF] squads: player {} disconnected — removed", player);
         }
-        std::erase_if(m_invites, [&clients, this](const auto& kv)
-                      { return kv.first != m_ctx->localPlayer && !clients.contains(kv.first); });
+        std::erase_if(m_invites,
+                      [&clients, this](const auto& kv)
+                      {
+                          return kv.first != m_ctx->localPlayer &&
+                                 std::ranges::find(clients, kv.first, &Spark::Net::NativeClientInfo::id) ==
+                                     clients.end();
+                      });
 #endif
     }
 

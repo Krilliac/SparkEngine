@@ -304,13 +304,14 @@ With the layer active, `D3D12Device`:
   discard occurred, otherwise "clean".
 
 **Validation evidence (RHI-225).** CTest `D3D12_Validation` (Windows MSVC,
-`D3D12_Validation_*`, exact count 5, labels `d3d12;d3d12-validation`) runs
+`D3D12_Validation_*`, exact count 6, labels `d3d12;d3d12-validation`) runs
 `Tests/TestRHI225D3D12ValidationReal.cpp` with the debug layer and GPU-based
 validation on whichever adapter `D3D12Device` selects (hardware, or WARP on a
 GPU-less host):
 
 | Test | Declared scope |
 |------|----------------|
+| `D3D12_Validation_ReadBackBufferCopiesToCPU` | Creates a CPU-readable READBACK heap, verifies two fenced copies and remapping, and checks invalid descriptors and the read-only update guard |
 | `D3D12_Validation_TriangleFrameIsClean` | HLSL VS/PS compiled through `CreateShader`, PSO without depth, dynamic vertex buffer, render-target transitions, clear, draw and a READBACK copy, recorded twice into the reset immediate list; the centre pixel must be the triangle colour, so an empty frame cannot pass |
 | `D3D12_Validation_ConstantBufferColorDrawIsClean` | A pixel shader reading its colour from `cbuffer` b0, bound with `SetConstantBuffer`; the centre pixel must equal the constant-buffer colour exactly |
 | `D3D12_Validation_SampledTextureDrawIsClean` | A 4x4 texture uploaded with `UpdateTexture`, bound with `SetShaderResource` and a point `SetSampler`, drawn on a full-target quad; all 16 texel blocks must read back exactly, and after `WaitForIdle` every table page must be free again |

@@ -10,89 +10,210 @@
 #include <cfloat>
 #include <cmath>
 #include <iostream>
+#include <numeric>
 
 using namespace DirectX;
+
+namespace
+{
+    constexpr float kMinVectorLengthSq = 1.0e-12f;
+
+    bool IsFiniteVec3(const XMFLOAT3& v) noexcept
+    {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    }
+
+    bool IsFiniteMatrix(const XMMATRIX& m) noexcept
+    {
+        XMFLOAT4X4 stored{};
+        XMStoreFloat4x4(&stored, m);
+        for (const auto& row : stored.m)
+        {
+            for (float value : row)
+            {
+                if (!std::isfinite(value))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    bool IsValidBox(const BoundingBox& box) noexcept
+    {
+        return IsFiniteVec3(box.Min) && IsFiniteVec3(box.Max) && box.Min.x <= box.Max.x && box.Min.y <= box.Max.y &&
+               box.Min.z <= box.Max.z;
+    }
+
+    bool IsValidSphere(const BoundingSphere& sphere) noexcept
+    {
+        return IsFiniteVec3(sphere.Center) && std::isfinite(sphere.Radius) && sphere.Radius >= 0.0f;
+    }
+
+    bool TryNormalizeVec3(const XMFLOAT3& v, XMFLOAT3& outUnit, float& outLength) noexcept
+    {
+        if (!IsFiniteVec3(v))
+        {
+            return false;
+        }
+        const double lenSq =
+            static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y + static_cast<double>(v.z) * v.z;
+        if (!std::isfinite(lenSq) || lenSq <= static_cast<double>(kMinVectorLengthSq))
+        {
+            return false;
+        }
+        const double len = std::sqrt(lenSq);
+        const double invLen = 1.0 / len;
+        outUnit = XMFLOAT3(static_cast<float>(v.x * invLen), static_cast<float>(v.y * invLen),
+                           static_cast<float>(v.z * invLen));
+        outLength = static_cast<float>(len);
+        return IsFiniteVec3(outUnit) && std::isfinite(outLength);
+    }
+} // namespace
 
 // BoundingBox methods
 XMFLOAT3 BoundingBox::GetCenter() const
 {
-    return XMFLOAT3((Min.x + Max.x) * 0.5f, (Min.y + Max.y) * 0.5f, (Min.z + Max.z) * 0.5f);
+    if (!IsFiniteVec3(Min) || !IsFiniteVec3(Max))
+    {
+        return {0.0f, 0.0f, 0.0f};
+    }
+    return {std::midpoint(Min.x, Max.x), std::midpoint(Min.y, Max.y), std::midpoint(Min.z, Max.z)};
 }
 
 XMFLOAT3 BoundingBox::GetExtents() const
 {
-    return XMFLOAT3((Max.x - Min.x) * 0.5f, (Max.y - Min.y) * 0.5f, (Max.z - Min.z) * 0.5f);
+    if (!IsValidBox(*this))
+    {
+        return {0.0f, 0.0f, 0.0f};
+    }
+    return {static_cast<float>((static_cast<double>(Max.x) - Min.x) * 0.5),
+            static_cast<float>((static_cast<double>(Max.y) - Min.y) * 0.5),
+            static_cast<float>((static_cast<double>(Max.z) - Min.z) * 0.5)};
 }
 
 void BoundingBox::Transform(const XMMATRIX& transform)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
+    if (!IsValidBox(*this) || !IsFiniteMatrix(transform))
+    {
+        return;
+    }
 
     XMFLOAT3 corners[8] = {{Min.x, Min.y, Min.z}, {Max.x, Min.y, Min.z}, {Min.x, Max.y, Min.z}, {Max.x, Max.y, Min.z},
                            {Min.x, Min.y, Max.z}, {Max.x, Min.y, Max.z}, {Min.x, Max.y, Max.z}, {Max.x, Max.y, Max.z}};
 
-    Min = XMFLOAT3(FLT_MAX, FLT_MAX, FLT_MAX);
-    Max = XMFLOAT3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
+    XMFLOAT3 nextMin(FLT_MAX, FLT_MAX, FLT_MAX);
+    XMFLOAT3 nextMax(-FLT_MAX, -FLT_MAX, -FLT_MAX);
 
-    for (int i = 0; i < 8; ++i)
+    for (const auto& corner : corners)
     {
-        XMVECTOR v = XMLoadFloat3(&corners[i]);
+        XMVECTOR v = XMLoadFloat3(&corner);
         v = XMVector3Transform(v, transform);
-        XMFLOAT3 t;
+        XMFLOAT3 t{};
         XMStoreFloat3(&t, v);
+        if (!IsFiniteVec3(t))
+        {
+            return;
+        }
 
-        Min.x = std::min(Min.x, t.x);
-        Min.y = std::min(Min.y, t.y);
-        Min.z = std::min(Min.z, t.z);
-        Max.x = std::max(Max.x, t.x);
-        Max.y = std::max(Max.y, t.y);
-        Max.z = std::max(Max.z, t.z);
+        nextMin.x = std::min(nextMin.x, t.x);
+        nextMin.y = std::min(nextMin.y, t.y);
+        nextMin.z = std::min(nextMin.z, t.z);
+        nextMax.x = std::max(nextMax.x, t.x);
+        nextMax.y = std::max(nextMax.y, t.y);
+        nextMax.z = std::max(nextMax.z, t.z);
     }
+
+    Min = nextMin;
+    Max = nextMax;
 }
 
 // BoundingSphere methods
 void BoundingSphere::Transform(const XMMATRIX& transform)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
+    if (!IsFiniteVec3(Center) || !std::isfinite(Radius) || !IsFiniteMatrix(transform))
+    {
+        return;
+    }
 
     XMVECTOR c = XMLoadFloat3(&Center);
     c = XMVector3Transform(c, transform);
-    XMStoreFloat3(&Center, c);
+    XMFLOAT3 nextCenter{};
+    XMStoreFloat3(&nextCenter, c);
+    if (!IsFiniteVec3(nextCenter))
+    {
+        return;
+    }
 
     float sx = XMVectorGetX(XMVector3Length(transform.r[0]));
     float sy = XMVectorGetX(XMVector3Length(transform.r[1]));
     float sz = XMVectorGetX(XMVector3Length(transform.r[2]));
     float scale = std::max({sx, sy, sz});
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Physics, scale > 0.0f, "Non-positive scale");
-    Radius *= scale;
+    SPARK_WARN_IF(Spark::LogCategory::Physics, !std::isfinite(scale) || scale <= 0.0f, "Invalid sphere scale");
+    if (!std::isfinite(scale) || scale <= 0.0f)
+    {
+        return;
+    }
+    const float nextRadius = Radius * scale;
+    if (!std::isfinite(nextRadius) || nextRadius < 0.0f)
+    {
+        return;
+    }
+    Center = nextCenter;
+    Radius = nextRadius;
 }
 
 // Ray methods
 XMFLOAT3 Ray::GetPoint(float t) const
 {
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Physics, std::isfinite(t), "Invalid ray parameter");
-    return XMFLOAT3(Origin.x + Direction.x * t, Origin.y + Direction.y * t, Origin.z + Direction.z * t);
+    SPARK_WARN_IF(Spark::LogCategory::Physics, !std::isfinite(t), "Invalid ray parameter");
+    if (!std::isfinite(t) || !IsFiniteVec3(Origin) || !IsFiniteVec3(Direction))
+    {
+        return IsFiniteVec3(Origin) ? Origin : XMFLOAT3(0.0f, 0.0f, 0.0f);
+    }
+    // Evaluate before narrowing so finite cancellation survives large products.
+    const double x = static_cast<double>(Origin.x) + static_cast<double>(Direction.x) * t;
+    const double y = static_cast<double>(Origin.y) + static_cast<double>(Direction.y) * t;
+    const double z = static_cast<double>(Origin.z) + static_cast<double>(Direction.z) * t;
+    if (std::abs(x) > FLT_MAX || std::abs(y) > FLT_MAX || std::abs(z) > FLT_MAX)
+    {
+        return Origin;
+    }
+    return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
 }
 
 // Sphere-vs-Sphere
 bool CollisionSystem::SphereVsSphere(const BoundingSphere& a, const BoundingSphere& b)
 {
+    if (!IsValidSphere(a) || !IsValidSphere(b))
+    {
+        return false;
+    }
     XMVECTOR c1 = XMLoadFloat3(&a.Center);
     XMVECTOR c2 = XMLoadFloat3(&b.Center);
     float rSum = a.Radius + b.Radius;
     float dist = XMVectorGetX(XMVector3Length(c1 - c2));
-    return dist <= rSum;
+    return std::isfinite(dist) && std::isfinite(rSum) && dist <= rSum;
 }
 
 bool CollisionSystem::SphereVsSphere(const BoundingSphere& a, const BoundingSphere& b, ContactManifold& m)
 {
+    m = ContactManifold{};
+    if (!IsValidSphere(a) || !IsValidSphere(b))
+    {
+        return false;
+    }
+
     XMVECTOR c1 = XMLoadFloat3(&a.Center);
     XMVECTOR c2 = XMLoadFloat3(&b.Center);
     XMVECTOR delta = c2 - c1;
     float dist = XMVectorGetX(XMVector3Length(delta));
     float rSum = a.Radius + b.Radius;
 
-    if (dist <= rSum)
+    if (std::isfinite(dist) && std::isfinite(rSum) && dist <= rSum)
     {
         m.ContactCount = 1;
         m.PenetrationDepth = rSum - dist;
@@ -107,7 +228,7 @@ bool CollisionSystem::SphereVsSphere(const BoundingSphere& a, const BoundingSphe
         {
             SPARK_LOG_WARN(Spark::LogCategory::Physics,
                            "SphereVsSphere: near-zero distance between centers, using fallback normal");
-            m.Normal = XMFLOAT3(1, 0, 0);
+            m.Normal = XMFLOAT3(1.0f, 0.0f, 0.0f);
             m.ContactPoints[0] = a.Center;
         }
         SPARK_LOG_DEBUG(Spark::LogCategory::Physics, "SphereVsSphere collision: penetration=%.4f", m.PenetrationDepth);
@@ -119,16 +240,24 @@ bool CollisionSystem::SphereVsSphere(const BoundingSphere& a, const BoundingSphe
 // Sphere-vs-Box
 bool CollisionSystem::SphereVsBox(const BoundingSphere& s, const BoundingBox& b)
 {
+    if (!IsValidSphere(s) || !IsValidBox(b))
+    {
+        return false;
+    }
     XMFLOAT3 cp = ClosestPointOnBox(s.Center, b);
     XMVECTOR c = XMLoadFloat3(&s.Center);
     XMVECTOR p = XMLoadFloat3(&cp);
     float dist = XMVectorGetX(XMVector3Length(c - p));
-    return dist <= s.Radius;
+    return std::isfinite(dist) && dist <= s.Radius;
 }
 
 // Box-vs-Box
 bool CollisionSystem::BoxVsBox(const BoundingBox& a, const BoundingBox& b)
 {
+    if (!IsValidBox(a) || !IsValidBox(b))
+    {
+        return false;
+    }
     return (a.Min.x <= b.Max.x && a.Max.x >= b.Min.x) && (a.Min.y <= b.Max.y && a.Max.y >= b.Min.y) &&
            (a.Min.z <= b.Max.z && a.Max.z >= b.Min.z);
 }
@@ -136,99 +265,248 @@ bool CollisionSystem::BoxVsBox(const BoundingBox& a, const BoundingBox& b)
 // Ray-vs-Sphere
 CollisionResult CollisionSystem::RayVsSphere(const Ray& ray, const BoundingSphere& sphere)
 {
-    CollisionResult res;
+    CollisionResult res{};
+    if (!IsFiniteVec3(ray.Origin) || !IsValidSphere(sphere))
+    {
+        return res;
+    }
+
+    XMFLOAT3 unitDir{};
+    float dirLen = 0.0f;
+    if (!TryNormalizeVec3(ray.Direction, unitDir, dirLen))
+    {
+        return res;
+    }
+
     XMVECTOR o = XMLoadFloat3(&ray.Origin);
-    XMVECTOR d = XMVector3Normalize(XMLoadFloat3(&ray.Direction));
+    XMVECTOR d = XMLoadFloat3(&unitDir);
     XMVECTOR c = XMLoadFloat3(&sphere.Center);
     XMVECTOR oc = XMVectorSubtract(o, c);
 
     float a = XMVectorGetX(XMVector3Dot(d, d));
+    if (!std::isfinite(a) || a <= kMinVectorLengthSq)
+    {
+        return res;
+    }
+
     float b = 2.0f * XMVectorGetX(XMVector3Dot(oc, d));
     float cc = XMVectorGetX(XMVector3Dot(oc, oc)) - sphere.Radius * sphere.Radius;
-    float disc = b * b - 4 * a * cc;
-    if (disc < 0.0f)
+    float disc = b * b - 4.0f * a * cc;
+    if (!std::isfinite(disc) || disc < 0.0f)
+    {
         return res;
+    }
 
     float sq = sqrtf(disc);
-    float t0 = (-b - sq) / (2 * a);
-    float t1 = (-b + sq) / (2 * a);
+    float t0 = (-b - sq) / (2.0f * a);
+    float t1 = (-b + sq) / (2.0f * a);
     float t = (t0 > 0.0f) ? t0 : t1;
-    if (t < 0.0f)
+    if (!std::isfinite(t) || t < 0.0f)
+    {
         return res;
+    }
+
+    XMVECTOR pt = XMVectorAdd(o, XMVectorScale(d, t));
+    XMFLOAT3 hitPt{};
+    XMStoreFloat3(&hitPt, pt);
+    if (!IsFiniteVec3(hitPt))
+    {
+        return res;
+    }
 
     res.Hit = true;
     res.Distance = t;
-    XMVECTOR pt = XMVectorAdd(o, XMVectorScale(d, t));
-    XMStoreFloat3(&res.Point, pt);
-    XMVECTOR n = XMVector3Normalize(XMVectorSubtract(pt, c));
-    XMStoreFloat3(&res.Normal, n);
+    res.Point = hitPt;
+
+    XMFLOAT3 diff(hitPt.x - sphere.Center.x, hitPt.y - sphere.Center.y, hitPt.z - sphere.Center.z);
+    XMFLOAT3 hitNormal{};
+    float normalLen = 0.0f;
+    if (TryNormalizeVec3(diff, hitNormal, normalLen))
+    {
+        res.Normal = hitNormal;
+    }
+    else
+    {
+        res.Normal = XMFLOAT3(-unitDir.x, -unitDir.y, -unitDir.z);
+    }
     return res;
 }
 
 // Ray-vs-Box
 CollisionResult CollisionSystem::RayVsBox(const Ray& ray, const BoundingBox& box)
 {
-    CollisionResult res;
-    XMVECTOR o = XMLoadFloat3(&ray.Origin);
-    XMVECTOR d = XMVector3Normalize(XMLoadFloat3(&ray.Direction));
-    // Manual component intersection
-    float ox = ray.Origin.x, oy = ray.Origin.y, oz = ray.Origin.z;
-    float dx = ray.Direction.x, dy = ray.Direction.y, dz = ray.Direction.z;
-    constexpr float epsilon = 1e-8f;
-    float invX = (fabsf(dx) > epsilon) ? (1.0f / dx) : ((dx >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-    float invY = (fabsf(dy) > epsilon) ? (1.0f / dy) : ((dy >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-    float invZ = (fabsf(dz) > epsilon) ? (1.0f / dz) : ((dz >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-
-    float t1x = (box.Min.x - ox) * invX;
-    float t2x = (box.Max.x - ox) * invX;
-    float tminx = std::min(t1x, t2x), tmaxx = std::max(t1x, t2x);
-
-    float t1y = (box.Min.y - oy) * invY;
-    float t2y = (box.Max.y - oy) * invY;
-    float tminy = std::min(t1y, t2y), tmaxy = std::max(t1y, t2y);
-
-    float t1z = (box.Min.z - oz) * invZ;
-    float t2z = (box.Max.z - oz) * invZ;
-    float tminz = std::min(t1z, t2z), tmaxz = std::max(t1z, t2z);
-
-    float tmin = std::max({tminx, tminy, tminz, 0.0f});
-    float tmax = std::min({tmaxx, tmaxy, tmaxz, FLT_MAX});
-    if (tmin > tmax)
+    CollisionResult res{};
+    if (!IsFiniteVec3(ray.Origin) || !IsValidBox(box))
+    {
         return res;
+    }
+
+    XMFLOAT3 unitDir{};
+    float dirLen = 0.0f;
+    if (!TryNormalizeVec3(ray.Direction, unitDir, dirLen))
+    {
+        return res;
+    }
+
+    const float dx = unitDir.x;
+    const float dy = unitDir.y;
+    const float dz = unitDir.z;
+
+    const float ox = ray.Origin.x;
+    const float oy = ray.Origin.y;
+    const float oz = ray.Origin.z;
+
+    constexpr float epsilon = 1e-8f;
+    float tminx = -FLT_MAX;
+    float tmaxx = FLT_MAX;
+    if (fabsf(dx) > epsilon)
+    {
+        float invX = 1.0f / dx;
+        float t1 = (box.Min.x - ox) * invX;
+        float t2 = (box.Max.x - ox) * invX;
+        tminx = std::min(t1, t2);
+        tmaxx = std::max(t1, t2);
+    }
+    else if (ox < box.Min.x || ox > box.Max.x)
+    {
+        return res;
+    }
+
+    float tminy = -FLT_MAX;
+    float tmaxy = FLT_MAX;
+    if (fabsf(dy) > epsilon)
+    {
+        float invY = 1.0f / dy;
+        float t1 = (box.Min.y - oy) * invY;
+        float t2 = (box.Max.y - oy) * invY;
+        tminy = std::min(t1, t2);
+        tmaxy = std::max(t1, t2);
+    }
+    else if (oy < box.Min.y || oy > box.Max.y)
+    {
+        return res;
+    }
+
+    float tminz = -FLT_MAX;
+    float tmaxz = FLT_MAX;
+    if (fabsf(dz) > epsilon)
+    {
+        float invZ = 1.0f / dz;
+        float t1 = (box.Min.z - oz) * invZ;
+        float t2 = (box.Max.z - oz) * invZ;
+        tminz = std::min(t1, t2);
+        tmaxz = std::max(t1, t2);
+    }
+    else if (oz < box.Min.z || oz > box.Max.z)
+    {
+        return res;
+    }
+
+    const float tEnter = std::max({tminx, tminy, tminz});
+    const float tExit = std::min({tmaxx, tmaxy, tmaxz});
+    if (!std::isfinite(tEnter) || !std::isfinite(tExit) || tEnter > tExit || tExit < 0.0f)
+    {
+        return res;
+    }
+
+    const float tHit = std::max(tEnter, 0.0f);
+    const XMFLOAT3 hitPoint(ox + dx * tHit, oy + dy * tHit, oz + dz * tHit);
+    if (!std::isfinite(tHit) || !IsFiniteVec3(hitPoint))
+    {
+        return res;
+    }
 
     res.Hit = true;
-    res.Distance = tmin;
-    XMVECTOR pt = XMVectorAdd(o, XMVectorScale(d, tmin));
-    XMStoreFloat3(&res.Point, pt);
-    XMFLOAT3 center = box.GetCenter();
-    XMVECTOR cen = XMLoadFloat3(&center);
-    XMVECTOR n = XMVector3Normalize(XMVectorSubtract(pt, cen));
-    XMStoreFloat3(&res.Normal, n);
+    res.Distance = tHit;
+    res.Point = hitPoint;
+
+    // True AABB slab face normal (outward axis-aligned unit normal of the hit face)
+    if (tEnter >= 0.0f)
+    {
+        if (tminx >= tminy && tminx >= tminz)
+        {
+            res.Normal = XMFLOAT3((dx > 0.0f) ? -1.0f : 1.0f, 0.0f, 0.0f);
+        }
+        else if (tminy >= tminx && tminy >= tminz)
+        {
+            res.Normal = XMFLOAT3(0.0f, (dy > 0.0f) ? -1.0f : 1.0f, 0.0f);
+        }
+        else
+        {
+            res.Normal = XMFLOAT3(0.0f, 0.0f, (dz > 0.0f) ? -1.0f : 1.0f);
+        }
+    }
+    else
+    {
+        // Origin inside box: point normal outward along nearest face to origin
+        XMFLOAT3 center = box.GetCenter();
+        XMFLOAT3 extents = box.GetExtents();
+        float penX = extents.x - fabsf(ox - center.x);
+        float penY = extents.y - fabsf(oy - center.y);
+        float penZ = extents.z - fabsf(oz - center.z);
+        if (penX <= penY && penX <= penZ)
+        {
+            res.Normal = XMFLOAT3((ox >= center.x) ? 1.0f : -1.0f, 0.0f, 0.0f);
+        }
+        else if (penY <= penX && penY <= penZ)
+        {
+            res.Normal = XMFLOAT3(0.0f, (oy >= center.y) ? 1.0f : -1.0f, 0.0f);
+        }
+        else
+        {
+            res.Normal = XMFLOAT3(0.0f, 0.0f, (oz >= center.z) ? 1.0f : -1.0f);
+        }
+    }
     return res;
 }
 
 // Ray-vs-Plane
 CollisionResult CollisionSystem::RayVsPlane(const Ray& ray, const XMFLOAT3& pp, const XMFLOAT3& pn)
 {
-    CollisionResult res;
+    CollisionResult res{};
+    if (!IsFiniteVec3(ray.Origin) || !IsFiniteVec3(pp))
+    {
+        return res;
+    }
+
+    XMFLOAT3 unitDir{};
+    float dirLen = 0.0f;
+    XMFLOAT3 unitNormal{};
+    float normalLen = 0.0f;
+    if (!TryNormalizeVec3(ray.Direction, unitDir, dirLen) || !TryNormalizeVec3(pn, unitNormal, normalLen))
+    {
+        return res;
+    }
+
     XMVECTOR o = XMLoadFloat3(&ray.Origin);
-    XMVECTOR d = XMVector3Normalize(XMLoadFloat3(&ray.Direction));
+    XMVECTOR d = XMLoadFloat3(&unitDir);
     XMVECTOR p = XMLoadFloat3(&pp);
-    XMVECTOR n = XMVector3Normalize(XMLoadFloat3(&pn));
+    XMVECTOR n = XMLoadFloat3(&unitNormal);
 
     float denom = XMVectorGetX(XMVector3Dot(d, n));
-    if (fabs(denom) < 1e-6f)
+    if (!std::isfinite(denom) || std::fabs(denom) < 1e-6f)
+    {
         return res;
+    }
     float num = XMVectorGetX(XMVector3Dot(XMVectorSubtract(p, o), n));
     float t = num / denom;
-    if (t < 0.0f)
+    if (!std::isfinite(t) || t < 0.0f)
+    {
         return res;
+    }
+
+    XMVECTOR pt = XMVectorAdd(o, XMVectorScale(d, t));
+    XMFLOAT3 hitPt{};
+    XMStoreFloat3(&hitPt, pt);
+    if (!IsFiniteVec3(hitPt))
+    {
+        return res;
+    }
 
     res.Hit = true;
     res.Distance = t;
-    XMStoreFloat3(&res.Normal, n);
-    XMVECTOR pt = XMVectorAdd(o, XMVectorScale(d, t));
-    XMStoreFloat3(&res.Point, pt);
+    res.Normal = unitNormal;
+    res.Point = hitPt;
     return res;
 }
 
@@ -236,38 +514,74 @@ CollisionResult CollisionSystem::RayVsPlane(const Ray& ray, const XMFLOAT3& pp, 
 CollisionResult CollisionSystem::RayVsTriangle(const Ray& ray, const XMFLOAT3& v0, const XMFLOAT3& v1,
                                                const XMFLOAT3& v2)
 {
-    CollisionResult res;
+    CollisionResult res{};
+    if (!IsFiniteVec3(ray.Origin) || !IsFiniteVec3(v0) || !IsFiniteVec3(v1) || !IsFiniteVec3(v2))
+    {
+        return res;
+    }
+
+    XMFLOAT3 unitDir{};
+    float dirLen = 0.0f;
+    if (!TryNormalizeVec3(ray.Direction, unitDir, dirLen))
+    {
+        return res;
+    }
+
     XMVECTOR o = XMLoadFloat3(&ray.Origin);
-    XMVECTOR d = XMVector3Normalize(XMLoadFloat3(&ray.Direction));
-    XMVECTOR p0 = XMLoadFloat3(&v0), p1 = XMLoadFloat3(&v1), p2 = XMLoadFloat3(&v2);
+    XMVECTOR d = XMLoadFloat3(&unitDir);
+    XMVECTOR p0 = XMLoadFloat3(&v0);
+    XMVECTOR p1 = XMLoadFloat3(&v1);
+    XMVECTOR p2 = XMLoadFloat3(&v2);
     XMVECTOR e1 = XMVectorSubtract(p1, p0);
     XMVECTOR e2 = XMVectorSubtract(p2, p0);
 
+    XMVECTOR faceCross = XMVector3Cross(e1, e2);
+    float faceCrossLenSq = XMVectorGetX(XMVector3LengthSq(faceCross));
+    if (!std::isfinite(faceCrossLenSq) || faceCrossLenSq <= kMinVectorLengthSq)
+    {
+        return res;
+    }
+
     XMVECTOR h = XMVector3Cross(d, e2);
     float a = XMVectorGetX(XMVector3Dot(e1, h));
-    if (fabs(a) < 1e-6f)
+    if (!std::isfinite(a) || std::fabs(a) < 1e-6f)
+    {
         return res;
+    }
 
     float f = 1.0f / a;
     XMVECTOR s = XMVectorSubtract(o, p0);
     float u = f * XMVectorGetX(XMVector3Dot(s, h));
-    if (u < 0.0f || u > 1.0f)
+    if (!std::isfinite(u) || u < 0.0f || u > 1.0f)
+    {
         return res;
+    }
 
     XMVECTOR q = XMVector3Cross(s, e1);
     float v = f * XMVectorGetX(XMVector3Dot(d, q));
-    if (v < 0.0f || u + v > 1.0f)
+    if (!std::isfinite(v) || v < 0.0f || u + v > 1.0f)
+    {
         return res;
+    }
 
     float t = f * XMVectorGetX(XMVector3Dot(e2, q));
-    if (t <= 1e-6f)
+    if (!std::isfinite(t) || t <= 1e-6f)
+    {
         return res;
+    }
+
+    XMVECTOR pt = XMVectorAdd(o, XMVectorScale(d, t));
+    XMFLOAT3 hitPt{};
+    XMStoreFloat3(&hitPt, pt);
+    if (!IsFiniteVec3(hitPt))
+    {
+        return res;
+    }
 
     res.Hit = true;
     res.Distance = t;
-    XMVECTOR pt = XMVectorAdd(o, XMVectorScale(d, t));
-    XMStoreFloat3(&res.Point, pt);
-    XMVECTOR nrm = XMVector3Normalize(XMVector3Cross(e1, e2));
+    res.Point = hitPt;
+    XMVECTOR nrm = XMVector3Normalize(faceCross);
     XMStoreFloat3(&res.Normal, nrm);
     return res;
 }
@@ -275,39 +589,65 @@ CollisionResult CollisionSystem::RayVsTriangle(const Ray& ray, const XMFLOAT3& v
 // Utility
 XMFLOAT3 CollisionSystem::ClosestPointOnBox(const XMFLOAT3& pt, const BoundingBox& b)
 {
-    return XMFLOAT3(std::clamp(pt.x, b.Min.x, b.Max.x), std::clamp(pt.y, b.Min.y, b.Max.y),
-                    std::clamp(pt.z, b.Min.z, b.Max.z));
+    if (!IsFiniteVec3(pt) || !IsValidBox(b))
+    {
+        return IsValidBox(b) ? b.GetCenter() : XMFLOAT3(0.0f, 0.0f, 0.0f);
+    }
+    return {std::clamp(pt.x, b.Min.x, b.Max.x), std::clamp(pt.y, b.Min.y, b.Max.y), std::clamp(pt.z, b.Min.z, b.Max.z)};
 }
 
 XMFLOAT3 CollisionSystem::ClosestPointOnSphere(const XMFLOAT3& pt, const BoundingSphere& s)
 {
-    XMVECTOR c = XMLoadFloat3(&s.Center);
-    XMVECTOR p = XMLoadFloat3(&pt);
-    XMVECTOR dir = XMVector3Normalize(XMVectorSubtract(p, c));
-    XMVECTOR cp = XMVectorAdd(c, XMVectorScale(dir, s.Radius));
-    XMFLOAT3 out;
-    XMStoreFloat3(&out, cp);
-    return out;
+    if (!IsFiniteVec3(pt) || !IsValidSphere(s))
+    {
+        return IsValidSphere(s) ? s.Center : XMFLOAT3(0.0f, 0.0f, 0.0f);
+    }
+    const float dx = pt.x - s.Center.x;
+    const float dy = pt.y - s.Center.y;
+    const float dz = pt.z - s.Center.z;
+    const float lenSq = dx * dx + dy * dy + dz * dz;
+    if (!std::isfinite(lenSq) || lenSq < kMinVectorLengthSq)
+    {
+        return {s.Center.x + s.Radius, s.Center.y, s.Center.z};
+    }
+    const float invLen = s.Radius / sqrtf(lenSq);
+    return {s.Center.x + dx * invLen, s.Center.y + dy * invLen, s.Center.z + dz * invLen};
 }
 
 float CollisionSystem::DistancePointToPlane(const XMFLOAT3& pt, const XMFLOAT3& pp, const XMFLOAT3& pn)
 {
+    XMFLOAT3 unitNormal{};
+    float normalLen = 0.0f;
+    if (!IsFiniteVec3(pt) || !IsFiniteVec3(pp) || !TryNormalizeVec3(pn, unitNormal, normalLen))
+    {
+        return 0.0f;
+    }
     XMVECTOR p = XMLoadFloat3(&pt);
     XMVECTOR p0 = XMLoadFloat3(&pp);
-    XMVECTOR n = XMVector3Normalize(XMLoadFloat3(&pn));
+    XMVECTOR n = XMLoadFloat3(&unitNormal);
     return XMVectorGetX(XMVector3Dot(XMVectorSubtract(p, p0), n));
 }
 
 bool CollisionSystem::PointInSphere(const XMFLOAT3& pt, const BoundingSphere& s)
 {
+    if (!IsFiniteVec3(pt) || !IsValidSphere(s))
+    {
+        return false;
+    }
     float dx = pt.x - s.Center.x;
     float dy = pt.y - s.Center.y;
     float dz = pt.z - s.Center.z;
-    return (dx * dx + dy * dy + dz * dz) <= (s.Radius * s.Radius);
+    const float distSq = dx * dx + dy * dy + dz * dz;
+    const float radSq = s.Radius * s.Radius;
+    return std::isfinite(distSq) && std::isfinite(radSq) && distSq <= radSq;
 }
 
 bool CollisionSystem::PointInBox(const XMFLOAT3& pt, const BoundingBox& b)
 {
+    if (!IsFiniteVec3(pt) || !IsValidBox(b))
+    {
+        return false;
+    }
     return (pt.x >= b.Min.x && pt.x <= b.Max.x) && (pt.y >= b.Min.y && pt.y <= b.Max.y) &&
            (pt.z >= b.Min.z && pt.z <= b.Max.z);
 }
@@ -315,41 +655,76 @@ bool CollisionSystem::PointInBox(const XMFLOAT3& pt, const BoundingBox& b)
 // Vector helpers
 float CollisionSystem::Vector3Length(const XMFLOAT3& v)
 {
-    return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+    if (!IsFiniteVec3(v))
+    {
+        return 0.0f;
+    }
+    const double lenSq =
+        static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y + static_cast<double>(v.z) * v.z;
+    return std::isfinite(lenSq) ? static_cast<float>(std::sqrt(lenSq)) : 0.0f;
 }
 
 float CollisionSystem::Vector3LengthSquared(const XMFLOAT3& v)
 {
-    return v.x * v.x + v.y * v.y + v.z * v.z;
+    if (!IsFiniteVec3(v))
+    {
+        return 0.0f;
+    }
+    const float lenSq = v.x * v.x + v.y * v.y + v.z * v.z;
+    return std::isfinite(lenSq) ? lenSq : 0.0f;
 }
 
 XMFLOAT3 CollisionSystem::Vector3Normalize(const XMFLOAT3& v)
 {
-    float len = Vector3Length(v);
-    if (len > 0.0f)
-        return XMFLOAT3(v.x / len, v.y / len, v.z / len);
-    return XMFLOAT3(0, 0, 0);
+    XMFLOAT3 unit{};
+    float len = 0.0f;
+    if (TryNormalizeVec3(v, unit, len))
+    {
+        return unit;
+    }
+    return {0.0f, 0.0f, 0.0f};
 }
 
 float CollisionSystem::Vector3Dot(const XMFLOAT3& a, const XMFLOAT3& b)
 {
+    if (!IsFiniteVec3(a) || !IsFiniteVec3(b))
+    {
+        return 0.0f;
+    }
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
 XMFLOAT3 CollisionSystem::Vector3Cross(const XMFLOAT3& a, const XMFLOAT3& b)
 {
-    return XMFLOAT3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+    if (!IsFiniteVec3(a) || !IsFiniteVec3(b))
+    {
+        return {0.0f, 0.0f, 0.0f};
+    }
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 
 XMFLOAT3 CollisionSystem::Vector3Reflect(const XMFLOAT3& i, const XMFLOAT3& n)
 {
+    if (!IsFiniteVec3(i) || !IsFiniteVec3(n))
+    {
+        return {0.0f, 0.0f, 0.0f};
+    }
     float d = Vector3Dot(i, n);
-    return XMFLOAT3(i.x - 2.0f * d * n.x, i.y - 2.0f * d * n.y, i.z - 2.0f * d * n.z);
+    return {i.x - 2.0f * d * n.x, i.y - 2.0f * d * n.y, i.z - 2.0f * d * n.z};
 }
 
 XMFLOAT3 CollisionSystem::Vector3Lerp(const XMFLOAT3& a, const XMFLOAT3& b, float t)
 {
-    return XMFLOAT3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+    if (!IsFiniteVec3(a) || !IsFiniteVec3(b))
+    {
+        return IsFiniteVec3(a) ? a : XMFLOAT3(0.0f, 0.0f, 0.0f);
+    }
+    if (!std::isfinite(t))
+    {
+        return a;
+    }
+    const XMFLOAT3 result(std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t), std::lerp(a.z, b.z, t));
+    return IsFiniteVec3(result) ? result : a;
 }
 
 // ============================================================================
@@ -358,6 +733,12 @@ XMFLOAT3 CollisionSystem::Vector3Lerp(const XMFLOAT3& a, const XMFLOAT3& b, floa
 
 bool CollisionSystem::SphereVsBox(const BoundingSphere& sphere, const BoundingBox& box, ContactManifold& m)
 {
+    m = ContactManifold{};
+    if (!IsValidSphere(sphere) || !IsValidBox(box))
+    {
+        return false;
+    }
+
     XMFLOAT3 closest = ClosestPointOnBox(sphere.Center, box);
 
     float dx = sphere.Center.x - closest.x;
@@ -366,8 +747,10 @@ bool CollisionSystem::SphereVsBox(const BoundingSphere& sphere, const BoundingBo
     float distSq = dx * dx + dy * dy + dz * dz;
     float radiusSq = sphere.Radius * sphere.Radius;
 
-    if (distSq > radiusSq)
+    if (!std::isfinite(distSq) || !std::isfinite(radiusSq) || distSq > radiusSq)
+    {
         return false;
+    }
 
     float dist = sqrtf(distSq);
 
@@ -419,9 +802,12 @@ bool CollisionSystem::SphereVsBox(const BoundingSphere& sphere, const BoundingBo
 
 bool CollisionSystem::BoxVsBox(const BoundingBox& a, const BoundingBox& b, ContactManifold& m)
 {
+    m = ContactManifold{};
     // First check if they overlap at all
     if (!BoxVsBox(a, b))
+    {
         return false;
+    }
 
     XMFLOAT3 centerA = a.GetCenter();
     XMFLOAT3 centerB = b.GetCenter();
@@ -472,8 +858,13 @@ bool CollisionSystem::BoxVsBox(const BoundingBox& a, const BoundingBox& b, Conta
 CollisionResult CollisionSystem::SweepSphereVsSphere(const BoundingSphere& moving, const XMFLOAT3& velocity,
                                                      const BoundingSphere& target, float& hitTime)
 {
-    CollisionResult result;
+    CollisionResult result{};
     hitTime = 0.0f;
+
+    if (!IsValidSphere(moving) || !IsFiniteVec3(velocity) || !IsValidSphere(target))
+    {
+        return result;
+    }
 
     // Reduce to ray vs expanded sphere: expand target by moving's radius
     float expandedRadius = moving.Radius + target.Radius;
@@ -484,11 +875,15 @@ CollisionResult CollisionSystem::SweepSphereVsSphere(const BoundingSphere& movin
     float dz = moving.Center.z - target.Center.z;
 
     float a = velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z;
+    if (!std::isfinite(a))
+    {
+        return result;
+    }
     if (a < 1e-10f)
     {
         // Not moving; check static overlap
         float distSq = dx * dx + dy * dy + dz * dz;
-        if (distSq <= expandedRadius * expandedRadius)
+        if (std::isfinite(distSq) && distSq <= expandedRadius * expandedRadius)
         {
             result.Hit = true;
             result.Distance = 0.0f;
@@ -512,8 +907,10 @@ CollisionResult CollisionSystem::SweepSphereVsSphere(const BoundingSphere& movin
     float c = dx * dx + dy * dy + dz * dz - expandedRadius * expandedRadius;
 
     float discriminant = b * b - 4.0f * a * c;
-    if (discriminant < 0.0f)
+    if (!std::isfinite(discriminant) || discriminant < 0.0f)
+    {
         return result;
+    }
 
     float sqrtDisc = sqrtf(discriminant);
     float t0 = (-b - sqrtDisc) / (2.0f * a);
@@ -522,17 +919,23 @@ CollisionResult CollisionSystem::SweepSphereVsSphere(const BoundingSphere& movin
     // We want the earliest intersection in [0, 1]
     float t = -1.0f;
     if (t0 >= 0.0f && t0 <= 1.0f)
+    {
         t = t0;
+    }
     else if (t1 >= 0.0f && t1 <= 1.0f)
+    {
         t = t1;
+    }
     else if (t0 < 0.0f && t1 > 1.0f)
     {
         // Overlapping throughout the sweep
         t = 0.0f;
     }
 
-    if (t < 0.0f)
+    if (!std::isfinite(t) || t < 0.0f)
+    {
         return result;
+    }
 
     hitTime = t;
     result.Hit = true;
@@ -546,7 +949,7 @@ CollisionResult CollisionSystem::SweepSphereVsSphere(const BoundingSphere& movin
     float ny = hitCenter.y - target.Center.y;
     float nz = hitCenter.z - target.Center.z;
     float nLen = sqrtf(nx * nx + ny * ny + nz * nz);
-    if (nLen > 1e-5f)
+    if (std::isfinite(nLen) && nLen > 1e-5f)
     {
         result.Normal = XMFLOAT3(nx / nLen, ny / nLen, nz / nLen);
     }
@@ -570,22 +973,20 @@ CollisionResult CollisionSystem::SweepSphereVsSphere(const BoundingSphere& movin
 CollisionResult CollisionSystem::SweepSphereVsBox(const BoundingSphere& moving, const XMFLOAT3& velocity,
                                                   const BoundingBox& target, float& hitTime)
 {
-    CollisionResult result;
+    CollisionResult result{};
     hitTime = 0.0f;
 
-    // Minkowski expansion: expand box by sphere radius, then ray-test from sphere center
-    BoundingBox expanded(
-        XMFLOAT3(target.Min.x - moving.Radius, target.Min.y - moving.Radius, target.Min.z - moving.Radius),
-        XMFLOAT3(target.Max.x + moving.Radius, target.Max.y + moving.Radius, target.Max.z + moving.Radius));
-
-    Ray ray(moving.Center, velocity);
-    CollisionResult rayHit = RayVsBox(ray, expanded);
-
-    if (!rayHit.Hit)
+    if (!IsValidSphere(moving) || !IsFiniteVec3(velocity) || !IsValidBox(target))
+    {
         return result;
+    }
 
     // Compute parametric t along velocity vector
     float velLenSq = velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z;
+    if (!std::isfinite(velLenSq))
+    {
+        return result;
+    }
     if (velLenSq < 1e-10f)
     {
         // Static test
@@ -600,11 +1001,26 @@ CollisionResult CollisionSystem::SweepSphereVsBox(const BoundingSphere& moving, 
         return result;
     }
 
+    // Minkowski expansion: expand box by sphere radius, then ray-test from sphere center
+    BoundingBox expanded(
+        XMFLOAT3(target.Min.x - moving.Radius, target.Min.y - moving.Radius, target.Min.z - moving.Radius),
+        XMFLOAT3(target.Max.x + moving.Radius, target.Max.y + moving.Radius, target.Max.z + moving.Radius));
+
+    Ray ray(moving.Center, velocity);
+    CollisionResult rayHit = RayVsBox(ray, expanded);
+
+    if (!rayHit.Hit)
+    {
+        return result;
+    }
+
     float velLen = sqrtf(velLenSq);
     float t = rayHit.Distance / velLen;
 
-    if (t < 0.0f || t > 1.0f)
+    if (!std::isfinite(t) || t < 0.0f || t > 1.0f)
+    {
         return result;
+    }
 
     hitTime = t;
     result.Hit = true;
@@ -622,7 +1038,7 @@ CollisionResult CollisionSystem::SweepSphereVsBox(const BoundingSphere& moving, 
     float ny = hitCenter.y - result.Point.y;
     float nz = hitCenter.z - result.Point.z;
     float nLen = sqrtf(nx * nx + ny * ny + nz * nz);
-    if (nLen > 1e-5f)
+    if (std::isfinite(nLen) && nLen > 1e-5f)
     {
         result.Normal = XMFLOAT3(nx / nLen, ny / nLen, nz / nLen);
     }
@@ -637,74 +1053,60 @@ CollisionResult CollisionSystem::SweepSphereVsBox(const BoundingSphere& moving, 
 CollisionResult CollisionSystem::SweepBoxVsBox(const BoundingBox& moving, const XMFLOAT3& velocity,
                                                const BoundingBox& target, float& hitTime)
 {
-    CollisionResult result;
+    CollisionResult result{};
     hitTime = 0.0f;
+
+    if (!IsValidBox(moving) || !IsFiniteVec3(velocity) || !IsValidBox(target))
+    {
+        return result;
+    }
+
+    const float velLenSq = velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z;
+    if (!std::isfinite(velLenSq))
+    {
+        return result;
+    }
+    if (velLenSq < 1e-10f)
+    {
+        ContactManifold manifold{};
+        if (BoxVsBox(moving, target, manifold))
+        {
+            result.Hit = true;
+            result.Distance = 0.0f;
+            result.Point = manifold.ContactPoints[0];
+            // Manifold normal points A -> B (moving -> target); sweep surface normal opposes moving box
+            result.Normal = XMFLOAT3(-manifold.Normal.x, -manifold.Normal.y, -manifold.Normal.z);
+            hitTime = 0.0f;
+        }
+        return result;
+    }
 
     // Minkowski sum: expand the target box by the moving box's half-extents
     XMFLOAT3 movExt = moving.GetExtents();
     BoundingBox expanded(XMFLOAT3(target.Min.x - movExt.x, target.Min.y - movExt.y, target.Min.z - movExt.z),
                          XMFLOAT3(target.Max.x + movExt.x, target.Max.y + movExt.y, target.Max.z + movExt.z));
 
-    // Ray from moving box center along velocity against expanded box
-    XMFLOAT3 movCenter = moving.GetCenter();
-
-    constexpr float epsilon = 1e-8f;
-    float invX = (std::abs(velocity.x) > epsilon) ? (1.0f / velocity.x)
-                                                  : ((velocity.x >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-    float invY = (std::abs(velocity.y) > epsilon) ? (1.0f / velocity.y)
-                                                  : ((velocity.y >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-    float invZ = (std::abs(velocity.z) > epsilon) ? (1.0f / velocity.z)
-                                                  : ((velocity.z >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-
-    float t1x = (expanded.Min.x - movCenter.x) * invX;
-    float t2x = (expanded.Max.x - movCenter.x) * invX;
-    float tMinX = std::min(t1x, t2x);
-    float tMaxX = std::max(t1x, t2x);
-
-    float t1y = (expanded.Min.y - movCenter.y) * invY;
-    float t2y = (expanded.Max.y - movCenter.y) * invY;
-    float tMinY = std::min(t1y, t2y);
-    float tMaxY = std::max(t1y, t2y);
-
-    float t1z = (expanded.Min.z - movCenter.z) * invZ;
-    float t2z = (expanded.Max.z - movCenter.z) * invZ;
-    float tMinZ = std::min(t1z, t2z);
-    float tMaxZ = std::max(t1z, t2z);
-
-    float tEnter = std::max({tMinX, tMinY, tMinZ});
-    float tExit = std::min({tMaxX, tMaxY, tMaxZ});
-
-    // No intersection or entirely behind
-    if (tEnter > tExit || tExit < 0.0f || tEnter > 1.0f)
+    Ray ray(moving.GetCenter(), velocity);
+    CollisionResult rayHit = RayVsBox(ray, expanded);
+    if (!rayHit.Hit)
+    {
         return result;
+    }
 
-    // If tEnter < 0, boxes are already overlapping
-    float t = std::max(tEnter, 0.0f);
+    const float velLen = sqrtf(velLenSq);
+    const float t = rayHit.Distance / velLen;
+    if (!std::isfinite(t) || t < 0.0f || t > 1.0f)
+    {
+        return result;
+    }
 
     hitTime = t;
     result.Hit = true;
+    result.Distance = rayHit.Distance;
+    result.Normal = rayHit.Normal;
 
-    // Compute contact point: center of moving box at hit time
-    XMFLOAT3 hitCenter(movCenter.x + velocity.x * t, movCenter.y + velocity.y * t, movCenter.z + velocity.z * t);
-
-    result.Point = hitCenter;
-
-    // Determine the normal based on which axis had the latest entry
-    float velLen = sqrtf(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
-    result.Distance = t * velLen;
-
-    if (tMinX >= tMinY && tMinX >= tMinZ)
-    {
-        result.Normal = XMFLOAT3((velocity.x > 0.0f) ? -1.0f : 1.0f, 0.0f, 0.0f);
-    }
-    else if (tMinY >= tMinX && tMinY >= tMinZ)
-    {
-        result.Normal = XMFLOAT3(0.0f, (velocity.y > 0.0f) ? -1.0f : 1.0f, 0.0f);
-    }
-    else
-    {
-        result.Normal = XMFLOAT3(0.0f, 0.0f, (velocity.z > 0.0f) ? -1.0f : 1.0f);
-    }
-
+    const XMFLOAT3 movCenter = moving.GetCenter();
+    const XMFLOAT3 hitCenter(movCenter.x + velocity.x * t, movCenter.y + velocity.y * t, movCenter.z + velocity.z * t);
+    result.Point = ClosestPointOnBox(hitCenter, target);
     return result;
 }

@@ -176,6 +176,8 @@ namespace Spark::Physics
     /**
  * @class ClothSimulation
  * @brief Manages all cloth and soft body instances.
+ * @note Game-thread owned. Instances own their particle, constraint and collider storage.
+ *       Creation allocates grid storage. Updates reuse that storage without allocating.
  */
     class ClothSimulation
     {
@@ -186,7 +188,9 @@ namespace Spark::Physics
         /**
      * @brief Create a new cloth instance from a descriptor.
      * @param desc Cloth configuration.
-     * @return Handle to the cloth instance.
+     * @return Handle to the cloth instance, or zero for invalid/unrepresentable geometry or exhausted IDs.
+     * @note Spacing and mass must be positive and finite, stiffness/damping must be in [0, 1],
+     *       and solverIterations must be in [0, 128]. Zero skips constraint solving.
      */
         uint32_t CreateCloth(const ClothDescriptor& desc);
 
@@ -227,7 +231,8 @@ namespace Spark::Physics
 
         /**
      * @brief Update all cloth simulations.
-     * @param deltaTime Frame time in seconds.
+     * @param deltaTime Frame time in seconds. Non-finite ticks and values <= 1e-8 are ignored.
+     *                  Catch-up is capped at 0.1 seconds per update.
      */
         void Update(float deltaTime);
 
@@ -255,7 +260,6 @@ namespace Spark::Physics
 
       private:
         void SimulateCloth(ClothInstance& cloth, float deltaTime);
-        void ApplyForces(ClothInstance& cloth, float deltaTime);
         void SolveConstraints(ClothInstance& cloth);
         void HandleCollisions(ClothInstance& cloth);
         void IntegratePositions(ClothInstance& cloth, float deltaTime);

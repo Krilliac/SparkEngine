@@ -111,6 +111,7 @@ namespace MMO
         bool RestoreGuilds(std::vector<Guild> guilds, uint32_t nextGuildId, std::string* error);
 
       private:
+        static void AppendLog(Guild& guild, std::string entry);
         Guild* GetGuildMut(uint32_t guildId);
         void SetDefaultPermissions(Guild& guild);
         GuildPermission GetRankPerms(const Guild& guild, GuildRank rank) const;

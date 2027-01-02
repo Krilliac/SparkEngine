@@ -16,13 +16,13 @@
 #include "World/TFTravelSystemInternal.h"
 #include "World/TFWorldSetup.h"
 
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeInput.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -69,20 +69,21 @@ namespace Terrafront
             return;
         m_menuOpen = open;
         // TFMapScreen/vehicle-shop pattern: an open menu owns the mouse.
-        InputManager* input = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetInput() : nullptr;
-        if (!input)
+        InputManager* rawInput = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetInput() : nullptr;
+        if (!rawInput)
             return;
+        const Spark::NativeInput input(*rawInput);
         if (open)
         {
-            if (input->IsMouseCaptured())
-                input->CaptureMouse(false);
+            if (input.IsMouseCaptured())
+                input.CaptureMouse(false);
         }
         else
         {
             float pos[3];
             bool alive = false;
             if (LocalPawn(pos, alive) && alive)
-                input->CaptureMouse(true);
+                input.CaptureMouse(true);
         }
     }
 
@@ -202,13 +203,13 @@ namespace Terrafront
         {
             std::snprintf(m_lastTravelMsg, sizeof(m_lastTravelMsg), "No server hosting %s", name.c_str());
             TFUiSounds_Play(m_ctx, TFUiBleep::Deny); // W10 audio-wave-2
-            Spark::SimpleConsole::GetInstance().LogWarning(std::string("[TF] continent hop refused: no server for ") +
-                                                           name);
+            Spark::NativeDiagnostics::ConsoleLogWarning(
+                m_ctx ? m_ctx->engine : nullptr, std::string("[TF] continent hop refused: no server for ") + name);
             return;
         }
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] continent hop -> %s (%s:%u, server-verified)", name.c_str(),
-                       host.c_str(), static_cast<unsigned>(port));
+        Spark::ModuleLog::Info("[TF] continent hop -> {} ({}:{}, server-verified)", name, host,
+                               static_cast<unsigned>(port));
 
         // Best-effort teardown of the CURRENT connection before dialing the new
         // one. TFClientNet::Disconnect() resets TF-level client state + ctx.role
@@ -223,9 +224,9 @@ namespace Terrafront
             m_ctx->clientNet->Disconnect();
 #ifdef ENABLE_NETWORKING
         {
-            auto& nm = Spark::Net::NetworkManager::GetInstance();
-            if (nm.IsInitialized())
-                nm.Disconnect();
+            auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+            if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::None)
+                Spark::Net::NativeNetwork::InstanceDisconnect(nm);
         }
 #endif
 
@@ -266,14 +267,15 @@ namespace Terrafront
             std::snprintf(m_lastTravelMsg, sizeof(m_lastTravelMsg), "Traveling to %s...", TFTravel_MapName(rep.mapId));
             TFUiSounds_Play(m_ctx, TFUiBleep::Confirm); // W10 audio-wave-2
             SetMenuOpen(false);
-            Spark::SimpleConsole::GetInstance().LogInfo(std::string("[TF] travel accepted -> ") +
-                                                        TFTravel_MapName(rep.mapId));
+            Spark::NativeDiagnostics::ConsoleLogInfo(
+                m_ctx ? m_ctx->engine : nullptr, std::string("[TF] travel accepted -> ") + TFTravel_MapName(rep.mapId));
         }
         else
         {
             std::snprintf(m_lastTravelMsg, sizeof(m_lastTravelMsg), "Travel refused: %s", kReasons[r]);
             TFUiSounds_Play(m_ctx, TFUiBleep::Deny); // W10 audio-wave-2
-            Spark::SimpleConsole::GetInstance().LogWarning(std::string("[TF] travel refused: ") + kReasons[r]);
+            Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx ? m_ctx->engine : nullptr,
+                                                        std::string("[TF] travel refused: ") + kReasons[r]);
         }
     }
 

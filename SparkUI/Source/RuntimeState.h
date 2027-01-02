@@ -34,6 +34,8 @@ namespace Spark::Ui::Detail
         Tokens pendingTokens; ///< Theme switched while a frame was open; applied by BeginFrameScale.
         bool hasPendingTokens = false;
         bool reduceMotion = false;
+        bool statusLabels = false;
+        bool statusPatterns = false;
         std::vector<PropertyGridFrame> grids;
         std::vector<bool> cardClicked; ///< One entry per open card: clicked this frame.
     };

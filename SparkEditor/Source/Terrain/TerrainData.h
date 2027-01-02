@@ -51,7 +51,7 @@ namespace SparkEditor
     {
         float radius = 50.0f;
         float strength = 0.5f;
-        float falloff = 0.5f;
+        float falloff = 1.f; ///< Fraction of radius that fades to zero. One feathers the entire brush.
         float spacing = 0.1f;
 
         enum FalloffType
@@ -92,6 +92,25 @@ namespace SparkEditor
         bool SaveToImage(const std::string& filePath) const;
     };
 
+    // Layer storage can be recreated at the same address, including by a direct data edit.
+    // Copying paint settings must not transfer permission to replay another layer's history.
+    struct TerrainLayerLifetime
+    {
+        struct Token
+        {
+        };
+        std::shared_ptr<const Token> token = std::make_shared<Token>();
+        TerrainLayerLifetime() = default;
+        TerrainLayerLifetime(const TerrainLayerLifetime&) {}
+        TerrainLayerLifetime& operator=(const TerrainLayerLifetime& other)
+        {
+            if (this != &other)
+            {
+                token = std::make_shared<Token>();
+            }
+            return *this;
+        }
+    };
     /// Terrain texture layer
     struct TerrainTextureLayer
     {
@@ -113,6 +132,7 @@ namespace SparkEditor
         float placementStrength = 1.0f;
         bool isVisible = true;
         bool isLocked = false;
+        TerrainLayerLifetime lifetime;
     };
 
     /// Terrain detail mesh (grass, rocks, etc.)
@@ -172,7 +192,11 @@ namespace SparkEditor
         std::vector<uint8_t> undoData;
         std::vector<uint8_t> redoData;
         std::string description;
-        XMFLOAT4 affectedRegion;
+        XMFLOAT4 affectedRegion{};
+        int channel = -1;
+        int resolution = 0;
+        std::weak_ptr<const TerrainLayerLifetime::Token> layer;
+        std::vector<uint8_t> changedMask; ///< One bit per texel, including holes inside the brush footprint.
     };
 
 } // namespace SparkEditor

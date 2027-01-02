@@ -4,9 +4,10 @@
  */
 
 #include "MMOCharacterSystem.h"
-#include "Utils/ContainerUtils.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ContainerUtils.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/StringUtils.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -24,11 +25,11 @@ namespace MMO
         m_context = context;
         RegisterDefaultRaces();
         RegisterDefaultClasses();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO character system initialized: %zu races, %zu classes",
-                       m_races.size(), m_classes.size());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Character system initialized (" +
-                                                    std::to_string(m_races.size()) + " races, " +
-                                                    std::to_string(m_classes.size()) + " classes)");
+        Spark::ModuleLog::Info(m_context, "MMO character system initialized: {} races, {} classes", m_races.size(),
+                               m_classes.size());
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Character system initialized (" +
+                                                                std::to_string(m_races.size()) + " races, " +
+                                                                std::to_string(m_classes.size()) + " classes)");
         return true;
     }
 
@@ -36,6 +37,55 @@ namespace MMO
     {
         m_characters.clear();
         m_accountCharacters.clear();
+        m_persistence = nullptr;
+    }
+
+    void MMOCharacterSystem::SetPersistence(MMOPersistenceSystem* persistence)
+    {
+        m_persistence = persistence;
+        if (m_persistence && m_persistence->IsInitialized())
+        {
+            (void)RestoreFromPersistence();
+        }
+    }
+
+    size_t MMOCharacterSystem::RestoreFromPersistence()
+    {
+        if (!m_persistence || !m_persistence->IsInitialized())
+        {
+            return 0;
+        }
+
+        size_t restored = 0;
+        for (const CharacterSaveData& rec : m_persistence->ListAllCharacters())
+        {
+            if (rec.characterId == 0 || rec.accountId == 0 || rec.name.empty())
+            {
+                continue;
+            }
+            if (m_characters.contains(rec.characterId))
+            {
+                continue;
+            }
+
+            CharacterSummary summary;
+            summary.characterId = rec.characterId;
+            summary.name = rec.name;
+            summary.level = std::max(rec.level, 1);
+            summary.areaId = rec.areaId != 0 ? rec.areaId : 1u;
+            summary.areaName = (summary.areaId == 1) ? "TownSquare" : "Wilderness";
+            summary.playTimeHours = rec.playTime / 3600.0f;
+            summary.lastPlayed = rec.lastLogin;
+
+            m_characters[rec.characterId] = std::move(summary);
+            auto& acctChars = m_accountCharacters[rec.accountId];
+            if (std::find(acctChars.begin(), acctChars.end(), rec.characterId) == acctChars.end())
+            {
+                acctChars.push_back(rec.characterId);
+            }
+            ++restored;
+        }
+        return restored;
     }
 
     void MMOCharacterSystem::RegisterDefaultRaces()
@@ -177,7 +227,9 @@ namespace MMO
         for (const auto& race : m_races)
         {
             if (race.id == id)
+            {
                 return &race;
+            }
         }
         return nullptr;
     }
@@ -187,7 +239,9 @@ namespace MMO
         for (const auto& cls : m_classes)
         {
             if (cls.id == id)
+            {
                 return &cls;
+            }
         }
         return nullptr;
     }
@@ -196,7 +250,9 @@ namespace MMO
     {
         const auto* raceDef = GetRace(race);
         if (!raceDef)
+        {
             return false;
+        }
         return Spark::ContainerUtils::Contains(raceDef->allowedClasses, classId);
     }
 
@@ -250,10 +306,13 @@ namespace MMO
 
     bool MMOCharacterSystem::IsNameAvailable(const std::string& name) const
     {
+        const std::string lowered = Spark::StringUtils::ToLower(name);
         for (const auto& [id, ch] : m_characters)
         {
-            if (ch.name == name)
+            if (Spark::StringUtils::ToLower(ch.name) == lowered)
+            {
                 return false;
+            }
         }
         return true;
     }
@@ -264,12 +323,14 @@ namespace MMO
 
         // Validate name
         if (!ValidateName(request.name, result.errorMessage))
+        {
             return result;
+        }
 
         // Validate race/class
         if (!IsValidCombination(request.race, request.classId))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "Invalid race/class combination for character creation");
+            Spark::ModuleLog::Warn(m_context, "Invalid race/class combination for character creation");
             result.errorMessage = "Invalid race/class combination";
             return result;
         }
@@ -288,6 +349,17 @@ namespace MMO
         {
             result.errorMessage = "Character id allocation failed";
             return result;
+        }
+
+        if (m_persistence && m_persistence->IsInitialized())
+        {
+            CharacterSaveData initialSave = BuildNewCharacterData(accountId, request);
+            initialSave.characterId = characterId;
+            if (!m_persistence->SaveCharacterSync(initialSave))
+            {
+                result.errorMessage = "Character persistence failed";
+                return result;
+            }
         }
 
         CharacterSummary summary;
@@ -313,10 +385,10 @@ namespace MMO
         result.characterId = id;
 
         const auto* classDef = GetClass(request.classId);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Character created: %s (ID %u)", request.name.c_str(), id);
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Character created: " + request.name + " (" +
-                                                    (raceDef ? raceDef->name : "?") + " " +
-                                                    (classDef ? classDef->name : "?") + ")");
+        Spark::ModuleLog::Info(m_context, "Character created: {} (ID {})", request.name, id);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Character created: " + request.name + " (" +
+                                                                (raceDef ? raceDef->name : "?") + " " +
+                                                                (classDef ? classDef->name : "?") + ")");
         return result;
     }
 
@@ -324,19 +396,22 @@ namespace MMO
     {
         auto acctIt = m_accountCharacters.find(accountId);
         if (acctIt == m_accountCharacters.end())
+        {
             return false;
+        }
 
         auto& charIds = acctIt->second;
         auto it = std::find(charIds.begin(), charIds.end(), characterId);
         if (it == charIds.end())
+        {
             return false;
+        }
 
         // Records exist once the character has been saved; deleting an unsaved
         // character's (absent) records is a no-op that still succeeds.
         if (m_persistence && m_persistence->IsInitialized() && !m_persistence->DeleteCharacter(characterId))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "Character %u not deleted: persistence delete failed",
-                            characterId);
+            Spark::ModuleLog::Error(m_context, "Character {} not deleted: persistence delete failed", characterId);
             return false;
         }
 
@@ -345,9 +420,8 @@ namespace MMO
         auto charIt = m_characters.find(characterId);
         if (charIt != m_characters.end())
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "Character deleted: %s (ID %u)", charIt->second.name.c_str(),
-                           characterId);
-            Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Character deleted: " + charIt->second.name);
+            Spark::ModuleLog::Info(m_context, "Character deleted: {} (ID {})", charIt->second.name, characterId);
+            Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Character deleted: " + charIt->second.name);
             m_characters.erase(charIt);
         }
         return true;
@@ -358,13 +432,17 @@ namespace MMO
         std::vector<CharacterSummary> result;
         auto it = m_accountCharacters.find(accountId);
         if (it == m_accountCharacters.end())
+        {
             return result;
+        }
 
         for (uint32_t charId : it->second)
         {
             auto cit = m_characters.find(charId);
             if (cit != m_characters.end())
+            {
                 result.push_back(cit->second);
+            }
         }
         return result;
     }
@@ -384,7 +462,9 @@ namespace MMO
         const auto* classDef = GetClass(classId);
 
         if (raceDef)
+        {
             stats = raceDef->baseStats;
+        }
 
         if (classDef)
         {
@@ -441,7 +521,9 @@ namespace MMO
     {
         auto chars = GetCharacters(accountId);
         if (chars.empty())
+        {
             return "No characters found for account " + std::to_string(accountId);
+        }
 
         std::ostringstream ss;
         ss << "Characters for account " << accountId << ":\n";

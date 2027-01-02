@@ -12,6 +12,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.240000,0.400800,0.514400",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -38,6 +39,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.934400,0.888800,0.820800",
             "castShadows": "true",
             "emissive": "0.100000",
             "materialPath": "",
@@ -65,7 +67,7 @@
         {
           "fields": {
             "castShadows": "true",
-            "color": "0.720000,0.860000,1.000000",
+            "color": "0.762000,0.872000,0.979000",
             "intensity": "1.300000",
             "range": "24.000000",
             "shadowMapResolution": "1024",
@@ -84,8 +86,8 @@
       "components": [
         {
           "fields": {
-            "position": "6.000000,3.500000,-7.000000",
-            "rotation": "17.000000,-32.000000,0.000000",
+            "position": "6.500000,4.500000,-8.500000",
+            "rotation": "21.000000,-35.000000,0.000000",
             "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
@@ -108,14 +110,15 @@
       "components": [
         {
           "fields": {
-            "position": "0.000000,0.190000,0.000000",
+            "position": "1.600000,0.190000,0.000000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "4.200000,0.120000,0.120000"
+            "scale": "3.200000,0.120000,0.120000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "0.955200,0.408800,0.441200",
             "castShadows": "false",
             "emissive": "0.100000",
             "materialPath": "",
@@ -142,6 +145,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.580800,0.826400,0.671600",
             "castShadows": "false",
             "emissive": "0.100000",
             "materialPath": "",
@@ -160,14 +164,15 @@
       "components": [
         {
           "fields": {
-            "position": "0.000000,0.190000,0.000000",
+            "position": "0.000000,0.190000,1.600000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "0.120000,0.120000,4.200000"
+            "scale": "0.120000,0.120000,3.200000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "0.369600,0.660000,0.960800",
             "castShadows": "false",
             "emissive": "0.100000",
             "materialPath": "",
@@ -194,6 +199,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.891200,0.910400,0.792000",
             "castShadows": "true",
             "emissive": "0.080000",
             "materialPath": "",

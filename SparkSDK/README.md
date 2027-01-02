@@ -7,6 +7,44 @@ against an installed engine package.
 
 ## Consume an installed SDK
 
+For Windows game modules, install the smaller `game-sdk` component from
+the matching engine build. It includes public headers, module CMake helpers,
+`SparkRuntime.dll` and its import library. An engine checkout and the static
+tool archive are unnecessary for the consumer.
+
+```powershell
+cmake --install <engine-build> --prefix <spark-sdk> --config Release --component game-sdk
+```
+
+Use `find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)`
+and `spark_add_game_module` in the Windows consumer. Deploy the game DLL and
+its generated `.sparkabi` file beside a matching host and `SparkRuntime.dll`.
+Install the runtime and samples separately to obtain the player and assets.
+
+### Build the public scene templates
+
+SDK ABI v17 publishes utility, JSON and area networking headers and extends
+the native input, graphics, physics, networking and diagnostics bridges. The
+99 context slots retain their order. Rebuild modules and sidecars with the host.
+
+The public `GameModules` component supports ten standalone [templates](../Templates/README.md),
+including `Cinematic`, and eleven game modules. The installed SDK verifier accepts
+these 21 targets by name. With a matching engine build and a fresh scratch
+directory, run the default pair (`EmptyProject` and `SparkGameFPS`) from the
+repository root.
+
+```powershell
+SparkAutomation --verify-installed-game-sdk --engine-build-dir <engine-build> --repo-root . `
+    --scratch-dir <scratch> --config Release --json-report <scratch>/report.json --junit-report <scratch>/report.xml
+```
+
+Append `--module Cinematic` to build just the Skyrail Express template, or
+repeat `--module` to select multiple targets. An explicit list replaces the
+default pair. These checks verify binaries and sidecars. Running a scene
+requires a matching host.
+
+### Full development package
+
 Install the `sdk` component together with its declared `runtime` dependency
 from a configured engine build, then point a standalone project at its CMake
 package directory. CPack resolves component dependencies; direct CMake installs
@@ -78,14 +116,30 @@ before releasing module state or its context. Code without the context at hand
 can use `Spark::ModuleLog::Bind(context)` from `OnLoad` (unbind at the end of
 `OnUnload`) and the context-free `ModuleLog` helpers. ARPG, RPG, Racing,
 OpenWorld, RTS, Platformer and FPS use these public services for commands and
-logging; FPS implementation files still depend on other private engine systems.
+logging.
 The bound context is borrowed: stop module worker callbacks before unbinding it;
 an atomic pointer does not extend the host context's lifetime. The SDK-only
 package consumers check binding across translation units and separate shared
 libraries. FPS's always-on preconditions also use this logger, with a stderr
 diagnostic and unconditional termination even when the logger is unavailable.
-Engine fault isolation and other concrete service implementations remain private
-dependencies; this migration does not certify a complete SDK-only FPS build.
+
+### Build SparkGameFPS against an installed SDK
+
+From a checkout containing the FPS sample, set `SPARK_PREFIX` to the matching
+installed SDK prefix and use the same compiler and configuration as the host.
+
+```sh
+cmake -S GameModules/SparkGameFPS -B build/installed-fps -DCMAKE_PREFIX_PATH="$SPARK_PREFIX"
+cmake --build build/installed-fps --config Release --target SparkGameFPS
+```
+
+The standalone build compiles the production sources with the module headers
+and a copy of the installed `include/Spark` tree. The separate link step uses
+the package's exported targets and writes the module's `.sparkabi` sidecar.
+Windows modules link the `Spark::SparkRuntime` import target and share the
+player's engine services. The optional editor and ImGui integration remain
+available in-tree. The full development package still provides the static
+engine library for tools and tests.
 
 ### Changing the SDK ABI (maintainers)
 

@@ -82,6 +82,7 @@ namespace SparkEditor
 
         // Entity statistics, measured from the World registry.
         int m_totalEntities = 0;
+        char m_componentQuery[96]{};
         std::unordered_map<std::string, int> m_componentCounts;
 
         // Render statistics, reported by the viewport renderer.

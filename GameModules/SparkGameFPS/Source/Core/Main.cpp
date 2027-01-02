@@ -28,15 +28,17 @@
 #include <Spark/EventSystem.h>
 #include <Spark/IConsole.h>
 #include <Spark/ModuleLog.h>
-#include "Audio/MusicManager.h"
-#include "Engine/Destruction/DestructionSystem.h"
-#include "Engine/Dialogue/DialogueSystem.h"
-#include "Engine/SaveSystem/SaveSystem.h"
-#include "Engine/Cinematic/Sequencer.h"
-#include "Engine/Replay/ReplaySystem.h"
+#include <Spark/IMusicService.h>
+#include <Spark/IDestructionService.h>
+#include <Spark/IDialogueService.h>
+#include <Spark/ISaveService.h>
+#include <Spark/ISequenceService.h>
+#include <Spark/IReplayService.h>
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleRegistry.h>
 
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <utility>
 
@@ -109,6 +111,10 @@ bool SparkGameModule::OnLoad(Spark::IEngineContext* context)
         FPS_LOG_ERROR("{}: 'context' must not be null", __func__);
         return false;
     }
+    if (m_initialized || m_context != nullptr)
+    {
+        Shutdown();
+    }
     m_context = context;
     // Every FPS_LOG_*/FPS_CONSOLE call (Core/FPSLog.h) reaches the host through this context until
     // Shutdown or a failed load unbinds it.
@@ -125,7 +131,7 @@ bool SparkGameModule::OnLoad(Spark::IEngineContext* context)
             // misleading evidence.
             if (context->GetGraphics() != nullptr || context->GetInput() != nullptr || context->GetWorld() == nullptr ||
                 context->GetTimer() == nullptr || context->GetEventBus() == nullptr ||
-                context->GetSaveSystem() == nullptr || context->GetFileCache() == nullptr ||
+                context->GetSaveService() == nullptr || context->GetFileCache() == nullptr ||
                 context->GetAssetRegistry() == nullptr)
             {
                 FPS_LOG_ERROR("SparkGameFPS headless context is missing required CPU-only services or exposes a "
@@ -139,6 +145,7 @@ bool SparkGameModule::OnLoad(Spark::IEngineContext* context)
             // data, respawn table and match rules, all without a render path.
             if (!LoadHeadlessArena())
             {
+                ShutdownHeadlessArena();
                 m_context = nullptr;
                 Spark::ModuleLog::Bind(nullptr);
                 return false;
@@ -199,52 +206,78 @@ void SparkGameModule::OnUnload()
 
 void SparkGameModule::OnUpdate(float deltaTime)
 {
+    if (!m_initialized || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
+        return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+
     if (m_headlessMode && m_headlessRespawn)
     {
-        m_headlessRespawn->Update(deltaTime);
-        m_headlessMode->Update(deltaTime);
+        m_headlessRespawn->Update(clampedDelta);
+        m_headlessMode->Update(clampedDelta);
         ++m_headlessArenaTicks;
-        m_headlessPlayTime += deltaTime;
+        m_headlessPlayTime += clampedDelta;
         return;
     }
 
     if (g_game && !g_game->IsPaused())
-        g_game->Update(deltaTime);
+    {
+        g_game->Update(clampedDelta);
+    }
 }
 
 void SparkGameModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    if (!g_game || g_game->IsPaused())
+    if (!m_initialized || !g_game || g_game->IsPaused() || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
         return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(fixedDeltaTime, kMaxFrameDeltaSeconds);
 
     // Vehicle motion is owned by the fixed-timestep path in SDK-v2 modules.
     if (auto* vehicleSystem = g_game->GetVehicleSystem())
-        vehicleSystem->Update(fixedDeltaTime);
+    {
+        vehicleSystem->Update(clampedDelta);
+    }
 }
 
 void SparkGameModule::OnRender()
 {
-    if (g_game)
+    if (m_initialized && g_game)
+    {
         g_game->Render();
+    }
 }
 
 void SparkGameModule::OnPause()
 {
-    if (g_game)
+    if (m_initialized && g_game)
+    {
         g_game->Pause();
+    }
 }
 
 void SparkGameModule::OnResume()
 {
-    if (g_game)
+    if (m_initialized && g_game)
+    {
         g_game->Resume();
+    }
 }
 
 void SparkGameModule::OnImGui()
 {
-    if (!g_game)
+    if (!m_initialized || !g_game)
+    {
         return;
+    }
 
+    g_game->RenderHUD();
     g_game->RenderDebugUI();
 }
 
@@ -345,8 +378,11 @@ bool SparkGameModule::InitializeFromContext()
 
 void SparkGameModule::Shutdown()
 {
-    if (!m_initialized)
+    if (!m_initialized && m_context == nullptr && g_game == nullptr && !m_headlessMode && !m_headlessRespawn &&
+        !m_headlessProgression && m_registeredConsoleCommands.empty() && !m_weatherAdapter)
+    {
         return;
+    }
 
     FPS_LOG_INFO("Shutting down SparkGameFPS module");
 
@@ -381,10 +417,12 @@ void SparkGameModule::Shutdown()
 
 void SparkGameModule::OnResize(int width, int height)
 {
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
     // Rendering resolution is owned by the engine's GraphicsEngine; the module
     // keeps no resolution-dependent state of its own.
-    (void)width;
-    (void)height;
 }
 
 // ===================================================================================
@@ -808,7 +846,7 @@ void SparkGameModule::RegisterGameConsoleCommands()
 
     console.RegisterCommand(
         "audio_volume",
-        [](const std::vector<std::string>& args) -> std::string
+        [context](const std::vector<std::string>& args) -> std::string
         {
             if (args.size() < 2)
                 return "Usage: audio_volume <master|sfx|music> <0.0-1.0>";
@@ -818,13 +856,17 @@ void SparkGameModule::RegisterGameConsoleCommands()
                 return "Invalid volume value: " + args[1];
             }
             const float vol = *parsedVolume;
-            auto& mixer = Spark::Audio::AudioBusMixer::GetInstance();
+            auto* mixer = context ? context->GetMusicService() : nullptr;
+            if (!mixer)
+            {
+                return "Music service not available";
+            }
             if (args[0] == "master")
-                mixer.SetBusVolume(Spark::Audio::AudioBus::Master, vol);
+                mixer->SetBusVolume(Spark::Audio::AudioBus::Master, vol);
             else if (args[0] == "sfx")
-                mixer.SetBusVolume(Spark::Audio::AudioBus::SFX, vol);
+                mixer->SetBusVolume(Spark::Audio::AudioBus::SFX, vol);
             else if (args[0] == "music")
-                mixer.SetBusVolume(Spark::Audio::AudioBus::Music, vol);
+                mixer->SetBusVolume(Spark::Audio::AudioBus::Music, vol);
             else
                 return "Unknown bus: " + args[0];
             return args[0] + " volume set to " + std::to_string(vol);
@@ -883,7 +925,7 @@ void SparkGameModule::RegisterGameConsoleCommands()
         [game](const std::vector<std::string>&) -> std::string
         {
             auto* context = game ? game->GetEngineContext() : nullptr;
-            auto* saveSystem = context ? context->GetSaveSystem() : nullptr;
+            auto* saveSystem = context ? context->GetSaveService() : nullptr;
             if (!saveSystem)
                 return "Save system unavailable";
             auto slots = saveSystem->GetSaveSlots();
@@ -906,21 +948,25 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             if (args.empty())
                 return "Usage: dialogue_start <tree_id>";
-            auto* dialogue = context ? context->GetDialogue() : nullptr;
+            auto* dialogue = context ? context->GetDialogueService() : nullptr;
             if (!dialogue)
                 return "DialogueSystem not available";
-            dialogue->StartConversation(args[0]);
-            return "Started dialogue: " + args[0];
+            return dialogue->StartConversation(args[0]) ? "Started dialogue: " + args[0]
+                                                        : "Dialogue not found: " + args[0];
         },
         "Start a dialogue conversation (dialogue_start <tree_id>)");
 
     console.RegisterCommand(
         "destroy",
-        [game](const std::vector<std::string>& args) -> std::string
+        [context](const std::vector<std::string>& args) -> std::string
         {
             if (args.empty())
                 return "Usage: destroy <entity_id>";
-            auto& destruction = Spark::DestructionSystem::GetInstance();
+            auto* destruction = context ? context->GetDestructionService() : nullptr;
+            if (!destruction)
+            {
+                return "Destruction system not available";
+            }
             uint32_t entityId;
             try
             {
@@ -930,7 +976,7 @@ void SparkGameModule::RegisterGameConsoleCommands()
             {
                 return "Invalid entity ID: " + args[0];
             }
-            destruction.ForceDestroy(entityId, 50.0f);
+            destruction->ForceDestroy(entityId, 50.0f);
             return "Force-destroyed entity " + args[0];
         },
         "Force-destroy a destructible entity (destroy <entity_id>)");
@@ -940,61 +986,91 @@ void SparkGameModule::RegisterGameConsoleCommands()
     // -------------------------------------------------------------------------
 
     console.RegisterCommand(
-        "seq_list", [](const std::vector<std::string>&) -> std::string
-        { return Spark::Cinematic::SequencerManager::GetInstance().Console_ListSequences(); },
+        "seq_list",
+        [context](const std::vector<std::string>&) -> std::string
+        {
+            auto* mgr = context ? context->GetSequenceService() : nullptr;
+            if (!mgr)
+            {
+                return "Sequence service not available";
+            }
+            return mgr->Console_ListSequences();
+        },
         "List all cinematic sequences");
 
     console.RegisterCommand(
         "seq_info",
-        [](const std::vector<std::string>& args) -> std::string
+        [context](const std::vector<std::string>& args) -> std::string
         {
+            auto* mgr = context ? context->GetSequenceService() : nullptr;
+            if (!mgr)
+            {
+                return "Sequence service not available";
+            }
+
             if (args.empty())
                 return "Usage: seq_info <name>";
-            return Spark::Cinematic::SequencerManager::GetInstance().Console_GetSequenceInfo(args[0]);
+            return mgr->Console_GetSequenceInfo(args[0]);
         },
         "Show detailed info about a sequence");
 
     console.RegisterCommand(
         "seq_play",
-        [](const std::vector<std::string>& args) -> std::string
+        [context](const std::vector<std::string>& args) -> std::string
         {
+            auto* mgr = context ? context->GetSequenceService() : nullptr;
+            if (!mgr)
+            {
+                return "Sequence service not available";
+            }
+
             if (args.empty())
                 return "Usage: seq_play <name>";
-            auto& mgr = Spark::Cinematic::SequencerManager::GetInstance();
-            return mgr.PlaySequence(args[0]) ? "Playing sequence: " + args[0] : "Sequence not found: " + args[0];
+            return mgr->PlaySequence(args[0]) ? "Playing sequence: " + args[0] : "Sequence not found: " + args[0];
         },
         "Play a cinematic sequence by name");
 
     console.RegisterCommand(
         "seq_stop",
-        [](const std::vector<std::string>& args) -> std::string
+        [context](const std::vector<std::string>& args) -> std::string
         {
-            auto& mgr = Spark::Cinematic::SequencerManager::GetInstance();
+            auto* mgr = context ? context->GetSequenceService() : nullptr;
+            if (!mgr)
+            {
+                return "Sequence service not available";
+            }
+
             if (args.empty())
             {
-                mgr.StopAll();
+                mgr->StopAll();
                 return "All sequences stopped";
             }
-            mgr.StopSequence(args[0]);
+            mgr->StopSequence(args[0]);
             return "Stopped sequence: " + args[0];
         },
         "Stop a sequence (or all if no name given)");
 
     console.RegisterCommand(
         "seq_time",
-        [](const std::vector<std::string>& args) -> std::string
+        [context](const std::vector<std::string>& args) -> std::string
         {
+            auto* mgr = context ? context->GetSequenceService() : nullptr;
+            if (!mgr)
+            {
+                return "Sequence service not available";
+            }
+
             if (args.size() < 2)
                 return "Usage: seq_time <name> <seconds>";
-            auto* seq = Spark::Cinematic::SequencerManager::GetInstance().GetSequence(args[0]);
-            if (!seq)
-                return "Sequence not found: " + args[0];
             const std::optional<float> seconds = SparkFPS::ConsolePolicy::ParseFiniteFloat(args[1]);
             if (!seconds)
             {
                 return "Invalid time value: " + args[1];
             }
-            seq->SetTime(*seconds);
+            if (!mgr->SeekSequence(args[0], *seconds))
+            {
+                return "Sequence not found: " + args[0];
+            }
             return "Seeked " + args[0] + " to " + args[1] + "s";
         },
         "Seek a sequence to a specific time");
@@ -1004,71 +1080,122 @@ void SparkGameModule::RegisterGameConsoleCommands()
     // -------------------------------------------------------------------------
 
     console.RegisterCommand(
-        "replay_status", [](const std::vector<std::string>&) -> std::string
-        { return Spark::ReplaySystem::GetInstance().Console_GetStatus(); }, "Show replay recording/playback status");
+        "replay_status",
+        [context](const std::vector<std::string>&) -> std::string
+        {
+            auto* replay = context ? context->GetReplayService() : nullptr;
+            if (!replay)
+            {
+                return "Replay service not available";
+            }
+            return replay->Console_GetStatus();
+        },
+        "Show replay recording/playback status");
 
     console.RegisterCommand(
         "replay_start",
-        [](const std::vector<std::string>&) -> std::string
+        [context](const std::vector<std::string>&) -> std::string
         {
-            Spark::ReplaySystem::GetInstance().StartRecording();
+            auto* replay = context ? context->GetReplayService() : nullptr;
+            if (!replay)
+            {
+                return "Replay service not available";
+            }
+
+            replay->StartRecording();
             return "Replay recording started";
         },
         "Start recording a replay");
 
     console.RegisterCommand(
         "replay_stop",
-        [](const std::vector<std::string>&) -> std::string
+        [context](const std::vector<std::string>&) -> std::string
         {
-            Spark::ReplaySystem::GetInstance().StopRecording();
+            auto* replay = context ? context->GetReplayService() : nullptr;
+            if (!replay)
+            {
+                return "Replay service not available";
+            }
+
+            replay->StopRecording();
             return "Replay recording stopped";
         },
         "Stop recording");
 
     console.RegisterCommand(
         "replay_save",
-        [](const std::vector<std::string>& args) -> std::string
+        [context](const std::vector<std::string>& args) -> std::string
         {
+            auto* replay = context ? context->GetReplayService() : nullptr;
+            if (!replay)
+            {
+                return "Replay service not available";
+            }
+
             if (args.empty())
                 return "Usage: replay_save <filepath>";
-            bool ok = Spark::ReplaySystem::GetInstance().SaveToFile(args[0]);
+            bool ok = replay->SaveToFile(args[0]);
             return ok ? "Replay saved to " + args[0] : "Failed to save replay";
         },
         "Save replay to file");
 
     console.RegisterCommand(
         "replay_load",
-        [](const std::vector<std::string>& args) -> std::string
+        [context](const std::vector<std::string>& args) -> std::string
         {
+            auto* replay = context ? context->GetReplayService() : nullptr;
+            if (!replay)
+            {
+                return "Replay service not available";
+            }
+
             if (args.empty())
                 return "Usage: replay_load <filepath>";
-            bool ok = Spark::ReplaySystem::GetInstance().LoadFromFile(args[0]);
+            bool ok = replay->LoadFromFile(args[0]);
             return ok ? "Replay loaded from " + args[0] : "Failed to load replay";
         },
         "Load replay from file");
 
     console.RegisterCommand(
         "replay_play",
-        [](const std::vector<std::string>&) -> std::string
+        [context](const std::vector<std::string>&) -> std::string
         {
-            Spark::ReplaySystem::GetInstance().StartPlayback();
+            auto* replay = context ? context->GetReplayService() : nullptr;
+            if (!replay)
+            {
+                return "Replay service not available";
+            }
+
+            replay->StartPlayback();
             return "Replay playback started";
         },
         "Start replay playback");
 
     console.RegisterCommand(
         "replay_pause",
-        [](const std::vector<std::string>&) -> std::string
+        [context](const std::vector<std::string>&) -> std::string
         {
-            Spark::ReplaySystem::GetInstance().PausePlayback();
+            auto* replay = context ? context->GetReplayService() : nullptr;
+            if (!replay)
+            {
+                return "Replay service not available";
+            }
+
+            replay->PausePlayback();
             return "Replay playback paused";
         },
         "Pause replay playback");
 
     console.RegisterCommand(
         "replay_seek",
-        [](const std::vector<std::string>& args) -> std::string
+        [context](const std::vector<std::string>& args) -> std::string
         {
+            auto* replay = context ? context->GetReplayService() : nullptr;
+            if (!replay)
+            {
+                return "Replay service not available";
+            }
+
             if (args.empty())
                 return "Usage: replay_seek <seconds>";
             const std::optional<float> t = SparkFPS::ConsolePolicy::ParseFiniteFloat(args[0]);
@@ -1076,15 +1203,21 @@ void SparkGameModule::RegisterGameConsoleCommands()
             {
                 return "Invalid time value: " + args[0];
             }
-            Spark::ReplaySystem::GetInstance().SeekTo(*t);
+            replay->SeekTo(*t);
             return "Seeked to " + args[0] + "s";
         },
         "Seek replay to time");
 
     console.RegisterCommand(
         "replay_speed",
-        [](const std::vector<std::string>& args) -> std::string
+        [context](const std::vector<std::string>& args) -> std::string
         {
+            auto* replay = context ? context->GetReplayService() : nullptr;
+            if (!replay)
+            {
+                return "Replay service not available";
+            }
+
             if (args.empty())
                 return "Usage: replay_speed <multiplier>";
             const std::optional<float> speed = SparkFPS::ConsolePolicy::ParseFiniteFloat(args[0]);
@@ -1092,7 +1225,7 @@ void SparkGameModule::RegisterGameConsoleCommands()
             {
                 return "Invalid speed value: " + args[0];
             }
-            Spark::ReplaySystem::GetInstance().SetPlaybackSpeed(*speed);
+            replay->SetPlaybackSpeed(*speed);
             return "Playback speed set to " + std::to_string(*speed) + "x";
         },
         "Set replay playback speed");

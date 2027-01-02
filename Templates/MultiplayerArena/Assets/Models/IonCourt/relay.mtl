@@ -1,0 +1,29 @@
+# Ion Court | solid faceted diffuse palette
+
+newmtl IC_gold
+Kd 1 0.7686275 0.3137255
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_ink
+Kd 0.027451 0.0509804 0.1058824
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_lemon
+Kd 1 0.9372549 0.5960784
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_steel
+Kd 0.2588235 0.3254902 0.4666667
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

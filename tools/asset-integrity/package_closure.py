@@ -17,8 +17,9 @@ closure is derived, never hand-listed:
 3. The profile definition adds reviewed seeds (startup branding, the asset
    README), each with a reason.
 4. References are expanded transitively: ``.scene`` files through their
-   ``key=value`` properties (``model=<name>`` resolves below ``Models/``) and
-   material/data ``.json`` files through their string values.
+   ``key=value`` properties (``model=<name>`` resolves below ``Models/``),
+   material/data JSON files through string values, and Wavefront OBJ files
+   through their model-relative material libraries.
 
 A literal is a reference when its first path component names a top-level
 manifest directory ignoring case, after backslashes become ``/`` and a leading
@@ -35,16 +36,17 @@ The closure covers the literal asset paths the scanned code names; paths the
 runtime composes at run time from non-literal parts are outside it until a
 runtime smoke on the shipping backend confirms the set.
 
-OBJ ``mtllib`` directives are not followed: the engine and FPS OBJ loaders
-never open MTL files, so an MTL file is not a runtime dependency.
+OBJ mtllib directives follow the engine's confined OBJ reader and bundled
+tinyobjloader. MTL sidecars provide diffuse colors. The basic renderer
+does not open MTL texture names, so these libraries are leaves.
 """
 from __future__ import annotations
 
 import functools
 import json
 import re
-from pathlib import Path
-from typing import Any, Iterable
+from pathlib import Path, PurePosixPath
+from typing import Any, Callable, Iterable
 
 
 PROFILE_DEFINITIONS_RELATIVE = Path("tools/asset-integrity/package-profiles.json")
@@ -305,6 +307,76 @@ def _json_references(value: Any, top_level: frozenset[str]) -> Iterable[str]:
             yield from _json_references(item, top_level)
 
 
+def _mtllib_names(text: str) -> Iterable[str]:
+    """Match tinyobjloader SplitString(text, ' ', '\\') after the first delimiter."""
+    token = []
+    escaped = False
+    for char in text:
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+            continue
+        elif char == " ":
+            if token:
+                yield "".join(token)
+                token.clear()
+            continue
+        token.append(char)
+    if token:
+        yield "".join(token)
+
+
+def _obj_libraries(
+    relative: str, data: bytes, entries: dict[str, Any], folded: dict[str, str]
+) -> Iterable[tuple[str, str]]:
+    """Select the material libraries tinyobjloader opens from this package.
+
+    Each directive tries names in order until a new file loads. Already loaded
+    names satisfy the directive but do not stop the search for another library.
+    Only a declared file can exist in the package. A case mismatch cannot be a
+    portable fallback, and an unresolved directive is a packaging error.
+    """
+    directory = PurePosixPath(relative).parent
+    loaded: set[str] = set()
+    # Scan only the directives as UTF-8. A legacy comment need not be UTF-8.
+    # Match safeGetline's CR, CRLF and LF without retaining all geometry lines.
+    lines = re.finditer(rb"([^\r\n]*)(?:\r\n?|\n|\Z)", data)
+    for number, line in enumerate(lines, 1):
+        raw = line.group(1)
+        if number == 1:
+            raw = raw.removeprefix(b"\xef\xbb\xbf")
+        raw = raw.lstrip(b" \t")
+        if not raw.startswith((b"mtllib ", b"mtllib\t")):
+            continue
+        location = f"{relative}:{number}"
+        try:
+            arguments = raw[7:].decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ClosureError(f"{location}: invalid UTF-8 in mtllib") from exc
+        found = False
+        for name in _mtllib_names(arguments):
+            if name in loaded:
+                found = True
+                continue
+            path = PurePosixPath(name)
+            if (not path.parts or path.is_absolute() or ".." in path.parts or "\\" in name
+                    or ":" in name or "\0" in name or name.endswith(("/", "/."))):
+                raise ClosureError(f"{location}: invalid OBJ-relative mtllib {name!r}")
+            reference = (directory / path).as_posix()
+            if reference not in entries:
+                declared = folded.get(reference.casefold())
+                if declared:
+                    raise ClosureError(f"{location}: mtllib {reference!r} differs in case from {declared!r}")
+                continue
+            yield location, reference
+            loaded.add(name)
+            found = True
+            break
+        if not found:
+            raise ClosureError(f"{location}: no declared material library for mtllib {arguments!r}")
+
+
 def _file_references(asset_root: Path, relative: str, top_level: frozenset[str]) -> list[tuple[str, str]]:
     """Return ``(location, reference)`` pairs for an asset whose format carries references."""
     suffix = Path(relative).suffix.lower()
@@ -321,15 +393,16 @@ def _file_references(asset_root: Path, relative: str, top_level: frozenset[str])
 
 
 def derive_closure(
-    repo_root: Path, manifest: dict[str, Any], profile: str
+    repo_root: Path, manifest: dict[str, Any], profile: str, *,
+    read_wavefront: Callable[[str, dict[str, Any]], bytes],
 ) -> tuple[dict[str, list[str]], list[Path]]:
     """Return ``({asset path: [why it is included]}, inputs)`` for ``profile``.
 
     ``manifest`` is the loaded reviewed source manifest whose root is
     ``<repo_root>/<manifest["root"]>``. ``inputs`` lists the files read other
     than C/C++ sources (profile definition, module inventory, scenes,
-    materials) plus every scanned module and engine source *directory*, so a
-    build system can re-derive the closure when an input changes or a source
+    materials, models and their selected libraries) plus every scanned
+    module and engine source *directory*, so a build system can re-derive the closure when an input changes or a source
     file is added or removed without treating every engine source edit as a
     configure input. Raises ``ClosureError`` with every unresolved reference
     and every NOASSERTION closure entry listed.
@@ -386,12 +459,31 @@ def derive_closure(
         else:
             include(seed_path, why)
 
+    # The material reader never treats a library as another model or scene,
+    # even if its file name happens to end in .obj or .json. Keep leaves out
+    # of the ordinary expansion queue. Sources and ordinary references still
+    # expand independently if they name the same path.
+    libraries: dict[str, list[str]] = {}
     while pending:
         current = pending.pop()
-        if Path(current).suffix.lower() in REFERENCE_SUFFIXES:
+        suffix = Path(current).suffix.lower()
+        if suffix == ".obj":
+            inputs.append(asset_root / current)
+            geometry = read_wavefront(current, entries[current])
+            for location, reference in _obj_libraries(current, geometry, entries, folded_entries):
+                if reference not in libraries:
+                    read_wavefront(reference, entries[reference])
+                    inputs.append(asset_root / reference)
+                    libraries[reference] = []
+                libraries[reference].append(location)
+            continue
+        if suffix in REFERENCE_SUFFIXES:
             inputs.append(asset_root / current)
         for location, reference in _file_references(asset_root, current, top_level):
             include(reference, location)
+
+    for reference, locations in libraries.items():
+        reasons.setdefault(reference, []).extend(locations)
 
     for path in sorted(unshipped):
         if path in entries:

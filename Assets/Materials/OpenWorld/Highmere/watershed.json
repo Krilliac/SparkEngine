@@ -1,0 +1,10 @@
+{
+  "name": "watershed",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/OpenWorld/Highmere/watershed.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.89
+}

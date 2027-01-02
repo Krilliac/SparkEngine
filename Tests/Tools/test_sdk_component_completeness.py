@@ -19,6 +19,9 @@ REQUIRED_FILES = (
     "include/Spark/IModule.h",
     "include/Spark/ModuleABI.h",
     "include/Spark/IWeatherService.h",
+    "include/Spark/ITemplateSceneService.h",
+    "include/Spark/TemplateHud.h",
+    "include/Spark/TemplateSceneBindings.h",
     "lib/cmake/SparkEngine/SparkEngineConfig.cmake",
     "lib/cmake/SparkEngine/SparkEngineConfigVersion.cmake",
     "lib/cmake/SparkEngine/SparkEngineTargets.cmake",
@@ -55,7 +58,7 @@ class SdkComponentCompletenessTests(unittest.TestCase):
                 )
             elif relative.endswith("MIGRATION.md"):
                 path.write_text(
-                    "## Current version: SDK ABI v11\nThere is no N-1 module load\n",
+                    "## Current version: SDK ABI v17\nThere is no N-1 module load\n",
                     encoding="utf-8",
                 )
             else:
@@ -157,7 +160,7 @@ class SdkComponentCompletenessTests(unittest.TestCase):
 
             for relative, token in (
                 ("share/SparkEngine/sdk/API-REFERENCE.md", "## Module lifecycle"),
-                ("share/SparkEngine/sdk/MIGRATION.md", "## Current version: SDK ABI v11"),
+                ("share/SparkEngine/sdk/MIGRATION.md", "## Current version: SDK ABI v17"),
             ):
                 with self.subTest(missing_documentation=relative):
                     path = source / relative

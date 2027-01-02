@@ -27,6 +27,7 @@
 
 #include "TestFramework.h"
 #include "Graphics/DynamicQualityScaler.h"
+#include "Graphics/RenderDimensions.h"
 
 #include <cstdint>
 
@@ -179,6 +180,13 @@ TEST(DynamicQualityScalerPhaseBB_AboveTargetRaisesScale)
 
 TEST(DynamicQualityScalerPhaseBB_GetRenderDimensionsScalesInput)
 {
+    using Spark::Graphics::ScaleRenderDimension;
+    EXPECT_EQ(ScaleRenderDimension(1920u, 0.7f), 1344u);
+    // The first product exceeds float range, but only the final dimensions should be clamped.
+    volatile float largeScale = 0x1p127f;
+    EXPECT_EQ(ScaleRenderDimension(2u, largeScale, 0x1p-126f), 4u);
+    EXPECT_EQ(ScaleRenderDimension(2u, largeScale), UINT32_MAX);
+
     ResetScaler();
     auto& s = Spark::Graphics::DynamicQualityScaler::GetInstance();
 

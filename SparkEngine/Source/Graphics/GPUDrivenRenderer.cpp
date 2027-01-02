@@ -35,7 +35,7 @@ namespace Spark::Graphics
     {
         if (m_initialized)
             return true;
-        if (!device || !context || maxInstances == 0)
+        if (!device || !context || maxInstances == 0 || maxInstances > UINT32_MAX / sizeof(GPUInstanceAABB))
             return false;
 
         m_device = device;
@@ -104,6 +104,13 @@ namespace Spark::Graphics
         if (FAILED(hr))
             return false;
 
+        cbDesc.ByteWidth = 16;
+        hr = device->CreateBuffer(&cbDesc, nullptr, m_hiZConstantBuffer.GetAddressOf());
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
         m_initialized = true;
         SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                        "GPUDrivenRenderer initialized: maxInstances=%u, cull + HiZ shaders compiled", maxInstances);
@@ -116,7 +123,7 @@ namespace Spark::Graphics
 
     void GPUDrivenRenderer::BeginFrame(ID3D11ShaderResourceView* depthSRV, uint32_t width, uint32_t height)
     {
-        if (!m_initialized || !depthSRV)
+        if (!m_initialized || !depthSRV || width == 0 || height == 0)
             return;
 
         // Recreate HiZ resources if the depth buffer size changed
@@ -131,15 +138,40 @@ namespace Spark::Graphics
         // Build each mip: mip 0 copies depth, higher mips downsample (max of 2x2)
         for (int mip = 0; mip < m_hiZMipCount; ++mip)
         {
-            ID3D11ShaderResourceView* inputSRV = (mip == 0) ? depthSRV : m_hiZSRV.Get();
+            const uint32_t dstW = std::max(1u, m_hiZWidth >> mip);
+            const uint32_t dstH = std::max(1u, m_hiZHeight >> mip);
+            const uint32_t srcW = mip == 0 ? width : std::max(1u, m_hiZWidth >> (mip - 1));
+            const uint32_t srcH = mip == 0 ? height : std::max(1u, m_hiZHeight >> (mip - 1));
+            struct alignas(16) HiZConstants
+            {
+                uint32_t srcMipDimensions[2];
+                float texelSize[2];
+            };
+            static_assert(sizeof(HiZConstants) == 16);
+            const HiZConstants constants{{srcW, srcH}, {1.0f / srcW, 1.0f / srcH}};
+            D3D11_MAPPED_SUBRESOURCE mapped = {};
+            if (FAILED(m_context->Map(m_hiZConstantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+            {
+                return;
+            }
+            std::memcpy(mapped.pData, &constants, sizeof(constants));
+            m_context->Unmap(m_hiZConstantBuffer.Get(), 0);
+            ID3D11Buffer* constantBuffer = m_hiZConstantBuffer.Get();
+            m_context->CSSetConstantBuffers(0, 1, &constantBuffer);
+            if (mip > 0)
+            {
+                // The previous dispatch has unbound its UAV. Read the completed mip
+                // from a separate resource while writing the next HiZ subresource.
+                m_context->CopySubresourceRegion(m_hiZScratchTexture.Get(), static_cast<UINT>(mip - 1), 0, 0, 0,
+                                                 m_hiZTexture.Get(), static_cast<UINT>(mip - 1), nullptr);
+            }
+            ID3D11ShaderResourceView* inputSRV = (mip == 0) ? depthSRV : m_hiZMipSRVs[mip - 1].Get();
             ID3D11UnorderedAccessView* outputUAV = m_hiZMipUAVs[mip].Get();
             m_context->CSSetShaderResources(0, 1, &inputSRV);
             m_context->CSSetUnorderedAccessViews(0, 1, &outputUAV, nullptr);
             m_context->CSSetShader(m_hiZBuildShader.Get(), nullptr, 0);
 
-            uint32_t mw = std::max(1u, m_hiZWidth >> mip);
-            uint32_t mh = std::max(1u, m_hiZHeight >> mip);
-            m_context->Dispatch((mw + 7) / 8, (mh + 7) / 8, 1);
+            m_context->Dispatch((dstW + 7) / 8, (dstH + 7) / 8, 1);
 
             // Unbind so the output can be read as input on the next mip
             ID3D11ShaderResourceView* nullSRV = nullptr;
@@ -390,12 +422,20 @@ namespace Spark::Graphics
     bool GPUDrivenRenderer::CreateHiZResources(uint32_t width, uint32_t height)
     {
         m_hiZTexture.Reset();
+        m_hiZScratchTexture.Reset();
         m_hiZSRV.Reset();
         for (int i = 0; i < kMaxHiZMips; ++i)
+        {
             m_hiZMipUAVs[i].Reset();
+            m_hiZMipSRVs[i].Reset();
+        }
 
-        m_hiZWidth = width;
-        m_hiZHeight = height;
+        if (width == 0 || height == 0)
+        {
+            return false;
+        }
+        m_hiZWidth = 0;
+        m_hiZHeight = 0;
         m_hiZMipCount = 1 + static_cast<int>(std::floor(std::log2(std::max(width, height))));
         m_hiZMipCount = std::min(m_hiZMipCount, kMaxHiZMips);
 
@@ -410,6 +450,9 @@ namespace Spark::Graphics
         texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
         if (FAILED(m_device->CreateTexture2D(&texDesc, nullptr, m_hiZTexture.GetAddressOf())))
             return false;
+        texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(m_device->CreateTexture2D(&texDesc, nullptr, m_hiZScratchTexture.GetAddressOf())))
+            return false;
 
         D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
         srvDesc.Format = DXGI_FORMAT_R32_FLOAT;
@@ -420,6 +463,13 @@ namespace Spark::Graphics
 
         for (int mip = 0; mip < m_hiZMipCount; ++mip)
         {
+            srvDesc.Texture2D.MostDetailedMip = static_cast<UINT>(mip);
+            srvDesc.Texture2D.MipLevels = 1;
+            if (FAILED(m_device->CreateShaderResourceView(m_hiZScratchTexture.Get(), &srvDesc,
+                                                          m_hiZMipSRVs[mip].GetAddressOf())))
+            {
+                return false;
+            }
             D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
             uavDesc.Format = DXGI_FORMAT_R32_FLOAT;
             uavDesc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
@@ -428,6 +478,8 @@ namespace Spark::Graphics
                                                            m_hiZMipUAVs[mip].GetAddressOf())))
                 return false;
         }
+        m_hiZWidth = width;
+        m_hiZHeight = height;
         return true;
     }
 
@@ -450,10 +502,15 @@ namespace Spark::Graphics
         m_indirectArgsBuffer.Reset();
         m_indirectArgsUAV.Reset();
         m_cullConstantBuffer.Reset();
+        m_hiZConstantBuffer.Reset();
         m_hiZTexture.Reset();
+        m_hiZScratchTexture.Reset();
         m_hiZSRV.Reset();
         for (int i = 0; i < kMaxHiZMips; ++i)
+        {
             m_hiZMipUAVs[i].Reset();
+            m_hiZMipSRVs[i].Reset();
+        }
         m_device = nullptr;
         m_context = nullptr;
         m_hiZMipCount = 0;

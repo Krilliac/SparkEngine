@@ -118,9 +118,25 @@ namespace Spark::Graphics
 
         // ---- Effect Enable/Disable ----
 
-        void SetEffectEnabled(PostProcessPass pass, bool enabled) { m_passEnabled[static_cast<int>(pass)] = enabled; }
+        void SetEffectEnabled(PostProcessPass pass, bool enabled)
+        {
+            if (pass >= PostProcessPass::GTAO && pass < PostProcessPass::Count)
+            {
+                m_passEnabled[static_cast<int>(pass)] = enabled;
+            }
+        }
 
-        bool IsEffectEnabled(PostProcessPass pass) const { return m_passEnabled[static_cast<int>(pass)]; }
+        /// Commit edits per effect before consuming them, including on the Linux RHI path.
+        bool ValidateSettings() noexcept;
+        uint32_t GetWidth() const noexcept { return m_width; }
+        uint32_t GetHeight() const noexcept { return m_height; }
+        float GetCurrentExposure() const noexcept { return m_currentExposure; }
+
+        bool IsEffectEnabled(PostProcessPass pass) const
+        {
+            return pass >= PostProcessPass::GTAO && pass < PostProcessPass::Count &&
+                   m_passEnabled[static_cast<int>(pass)];
+        }
 
         int GetActivePassCount() const { return m_activePassCount; }
 
@@ -301,10 +317,35 @@ namespace Spark::Graphics
          */
         uint32_t GetConstantBufferRingPeakUsage() const;
 
-        void Console_SetExposure(float value) { m_lightShaftSettings.exposure = value; }
+        void Console_SetExposure(float value)
+        {
+            if (std::isfinite(value) && value >= 0.0f)
+            {
+                m_lightShaftSettings.exposure = std::min(value, 65504.0f);
+            }
+        }
 
         /** @brief Set the D3D11 device and context for GPU execution */
         void SetDevice(ID3D11Device* device, ID3D11DeviceContext* context);
+
+#ifdef SPARK_PLATFORM_WINDOWS
+        /// Retain a 3D SDR grading LUT. A null view disables sampling.
+        bool SetColorGradingLUT(ID3D11ShaderResourceView* lut) noexcept
+        {
+            if (lut)
+            {
+                D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
+                lut->GetDesc(&desc);
+                if (desc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE3D)
+                {
+                    return false;
+                }
+            }
+            m_colorLUT = lut;
+            return true;
+        }
+#endif
+
 
         /** @brief Set the borrowed scene depth SRV for this frame */
         void SetDepthSRV(ID3D11ShaderResourceView* depthSRV) { m_depthSRV = depthSRV; }
@@ -361,6 +402,16 @@ namespace Spark::Graphics
         float m_passTimings[static_cast<int>(PostProcessPass::Count)] = {};
 
         // Per-effect settings
+        // Mutable inspector references are drafts. Never upload a partially invalid edit.
+        BloomSettings m_validBloom;
+        AutoExposureSettings m_validExposure;
+        TonemappingSettings m_validTone;
+        ColorGradingSettings m_validGrade;
+        VignetteSettings m_validVignette;
+        ChromaticAberrationSettings m_validChromAb;
+        FilmGrainSettings m_validGrain;
+        LightShaftSettings m_validShafts;
+
         BloomSettings m_bloomSettings;
         GTAOSettings m_gtaoSettings;
         // SSAOTemporalFilter is an all-CPU orphan, so it is owned unconditionally.
@@ -398,6 +449,7 @@ namespace Spark::Graphics
         float m_currentExposure = 1.0f;
 
         // GPU resources
+        ComPtr<ID3D11ShaderResourceView> m_colorLUT;
         ID3D11Device* m_device = nullptr;
         ID3D11DeviceContext* m_context = nullptr;
         ID3D11ShaderResourceView* m_depthSRV = nullptr;

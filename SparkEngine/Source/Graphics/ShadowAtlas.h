@@ -62,6 +62,10 @@ namespace Spark::Graphics
      * Subdivides a square depth texture into variable-size tiles.
      * Higher-priority lights get larger tiles. Tiles persist across
      * frames for temporal stability (only re-rendered when stale).
+     * Render-thread only; owns CPU storage and its GPU texture. GetTile returns
+     * a borrowed pointer invalidated by allocation, release or reinitialization.
+     * Requests can allocate when storage grows; exhaustion scans reuse storage.
+     * Light ID zero is valid. A repeated ID retains its existing tile size.
      */
     class ShadowAtlas
     {
@@ -120,6 +124,7 @@ namespace Spark::Graphics
         bool IsRegionFree(uint32_t gx, uint32_t gy, uint32_t cells) const;
         void MarkRegion(uint32_t gx, uint32_t gy, uint32_t cells, bool used);
         void FreeTile(uint32_t index);
+        bool AllocateRegion(uint32_t lightId, float priority, uint32_t gx, uint32_t gy, uint32_t cellsNeeded);
         bool EvictAndAllocate(uint32_t lightId, float priority, uint32_t cellsNeeded);
 
         bool m_initialized = false;

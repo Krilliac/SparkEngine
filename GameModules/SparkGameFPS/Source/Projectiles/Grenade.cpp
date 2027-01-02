@@ -1,9 +1,9 @@
 #include "Grenade.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
-// Grenade.cpp
+#include <Spark/NativeTypes.h>
+#include <algorithm>
 #include "Core/FPSAssert.h"
-#include "Physics/PhysicsSystem.h"
+#include <Spark/NativePhysics.h>
 
 using DirectX::XMFLOAT3;
 using DirectX::XMMATRIX;
@@ -19,8 +19,9 @@ Grenade::Grenade() : m_fuseTime(3.0f), m_explosionRadius(8.0f), m_hasExploded(fa
     m_speed = 15.0f;
     m_maxLifeTime = 5.0f;
 
-    // Enable gravity
-    SetGravity(true, 1.0f);
+    // Enable gravity and realistic lob drag
+    SetGravity(true, 1.15f);
+    SetDragFactor(0.988f);
 
     // Scale grenade
     XMFLOAT3 scale{0.3f, 0.3f, 0.3f};
@@ -72,6 +73,7 @@ void Grenade::Fire(const XMFLOAT3& startPosition, const XMFLOAT3& direction, flo
 {
     FPS_LOG_DEBUG("Grenade thrown: fuse={:.1f}s, radius={:.1f}", m_fuseTime, m_explosionRadius);
     m_hasExploded = false;
+    m_bounceCount = 0;
     Projectile::Fire(startPosition, direction, speed);
 }
 
@@ -83,8 +85,30 @@ void Grenade::OnHit(GameObject* target)
 
 void Grenade::OnHitWorld(const XMFLOAT3& hitPoint, const XMFLOAT3& normal)
 {
-    (void)hitPoint;
-    (void)normal;
+    if (m_bounceCount < m_maxBounces && m_lifeTime < m_fuseTime)
+    {
+        ++m_bounceCount;
+        // Reflect velocity across surface normal with restitution damping (Quake/Titanfall pipe bounce)
+        const float nx = std::isfinite(normal.x) ? normal.x : 0.0f;
+        const float ny = std::isfinite(normal.y) ? normal.y : 1.0f;
+        const float nz = std::isfinite(normal.z) ? normal.z : 0.0f;
+        const float vDotN = m_velocity.x * nx + m_velocity.y * ny + m_velocity.z * nz;
+        if (vDotN < 0.0f)
+        {
+            constexpr float kRestitution = 0.48f;
+            constexpr float kTangentialRetention = 0.72f;
+            const float rx = m_velocity.x - 2.0f * vDotN * nx;
+            const float ry = m_velocity.y - 2.0f * vDotN * ny;
+            const float rz = m_velocity.z - 2.0f * vDotN * nz;
+            m_velocity.x = rx * kTangentialRetention;
+            m_velocity.y = ry * kRestitution;
+            m_velocity.z = rz * kTangentialRetention;
+        }
+        XMFLOAT3 corrected = std::isfinite(hitPoint.y) ? hitPoint : GetPosition();
+        corrected.y = std::max(0.05f, corrected.y);
+        SetPosition(corrected);
+        return;
+    }
     Explode();
 }
 
@@ -96,12 +120,13 @@ void Grenade::Explode()
 
     XMFLOAT3 position = GetPosition();
     FPS_LOG_INFO("Grenade detonated at ({:.1f}, {:.1f}, {:.1f})", position.x, position.y, position.z);
+    RecordDetonation(position, m_explosionRadius, /*quadraticFalloff*/ true);
 
     // Apply area damage to all physics bodies within explosion radius
     if (m_physicsSystem)
     {
         std::vector<PhysicsBody*> hitBodies;
-        if (m_physicsSystem->SphereOverlap(position, m_explosionRadius, hitBodies))
+        if (Spark::NativePhysics(*m_physicsSystem).SphereOverlap(position, m_explosionRadius, hitBodies))
         {
             for (PhysicsBody* body : hitBodies)
             {
@@ -109,7 +134,7 @@ void Grenade::Explode()
                     continue;
 
                 // Calculate distance-based damage falloff (grenades have larger radius, higher damage)
-                XMFLOAT3 bodyPos = body->GetPosition();
+                XMFLOAT3 bodyPos = Spark::NativePhysics::GetPosition(*body);
                 float dx = bodyPos.x - position.x;
                 float dy = bodyPos.y - position.y;
                 float dz = bodyPos.z - position.z;
@@ -127,7 +152,7 @@ void Grenade::Explode()
                     XMFLOAT3 impulseDir = {(dx / distance) * impulseStrength,
                                            (dy / distance + 0.7f) * impulseStrength, // Higher upward bias than rocket
                                            (dz / distance) * impulseStrength};
-                    body->ApplyImpulse(impulseDir);
+                    Spark::NativePhysics::ApplyImpulse(*body, impulseDir);
                 }
             }
         }

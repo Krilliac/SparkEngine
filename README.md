@@ -4,6 +4,18 @@ A C++23 source-available 3D game engine with multiple graphics backends behind a
 
 Website: [sparkengine.dev](https://sparkengine.dev/)
 
+## Watch Spark Engine in motion
+
+| [Genesis · Homecoming](docs/showcase/Genesis.mp4) | [Cinderfall · Flashpoint](docs/showcase/Cinderfall.mp4) |
+| :--- | :--- |
+| [![Fly from orbit through a mountain pass to a lakeside forest](docs/showcase/Genesis.gif)](docs/showcase/Genesis.mp4) | [![A collapsing core sends a shockwave through a volcanic basin](docs/showcase/Cinderfall.gif)](docs/showcase/Cinderfall.mp4) |
+| **60 seconds** · Follow a continuous descent through clouds, a port city and a forest. [Explore the streaming demo](Examples/Genesis/) | **24 seconds** · Watch pillars shatter and falling debris kick up lava and steam. [Explore the destruction demo](Examples/Cinderfall/) |
+
+Select a preview for the full MP4 with stereo sound. Cinderfall includes a bright flash and a loud impact. Both films were captured in Spark Engine. The previews are silent excerpts.
+
+[Build the showcase projects](Examples/README.md) · [Compare the demos](docs/TechnicalShowcase.md) · [Explore the editable starters](#live-template-showcase)
+
+
 MinGW/Wine is experimental; its advisory CI lane runs only on manual
 `workflow_dispatch`. It targets CPU rendering for GPU-less servers and AI agents
 in both the engine and editor. Current runtime proof is pending; the last
@@ -118,8 +130,8 @@ or certified by `stable-v1`.
 
 ## Live Template Showcase
 
-These are direct 1904×1041 captures from the current SparkEngine runtime. Each
-project also has alternate wide and detail views under
+These 1904×1041 runtime captures cover the nine projects shown below.
+Their alternate wide and detail views are under
 [`docs/images/model-pipeline`](docs/images/model-pipeline/).
 
 | First Person | Third Person | Top Down |
@@ -208,12 +220,13 @@ Scene hierarchy, Inspector, Asset browser, Game viewport, Gizmos (translate/rota
 
 ### Game Module Templates
 
-Nine in-tree template projects load as `.dll`/`.so` modules at runtime. All nine templates are outside `stable-v1`. Separately, `GameModules/SparkGameFPS` is the blocked in-profile slice. Its installed public entrypoint consumer and source-boundary contract now pass, but the complete production DLL still uses private engine headers and links `SparkEngineLib`; clean-machine and exact-SHA hosted SDK-only proof remain open:
+Ten in-tree template projects load as `.dll`/`.so` modules at runtime. All ten templates are outside `stable-v1`. Separately, `GameModules/SparkGameFPS` is the blocked in-profile slice. Its installed public entrypoint consumer and source-boundary contract now pass, but the complete production DLL still uses private engine headers and links `SparkEngineLib`; clean-machine and exact-SHA hosted SDK-only proof remain open:
 
 | Template | Highlights |
 |---|---|
 | Empty Project | Clean authoring world plus an explicit runtime-origin preview |
 | Blank 3D | Camera controls, material studies, reusable primitive stage |
+| [Cinematic](Templates/Cinematic/) | Skyrail Express, a 24-second flight from engine start to landing with synchronized sound and editable camera tracks |
 | FPS Starter | Weapons, damage, ammo, crosshair, target range |
 | Third Person Starter | Character movement, pickups, portal objectives |
 | Top Down Starter | Click-to-move combat, enemies, arena objectives |
@@ -226,7 +239,7 @@ Nine in-tree template projects load as `.dll`/`.so` modules at runtime. All nine
 
 ## Quality Assurance
 
-**Tests:** 8,649 test definitions across 744 files covering core utilities, ECS, physics, AI, animation, networking, gameplay, graphics, editor, and the other engine subsystems.
+**Tests:** 11,560 test definitions across 860 files covering core utilities, ECS, physics, AI, animation, networking, gameplay, graphics, editor, and the other engine subsystems.
 
 ```bash
 ctest --test-dir build -C Release --output-on-failure --no-tests=error
@@ -394,7 +407,7 @@ SparkEngine/
 ├── SparkEditor/Source/    64 *Panel.h classes, collaboration
 ├── SparkConsole/src/      Standalone debug console
 ├── GameModules/           11 in-tree module directories
-├── Tests/                 8,649 test definitions, 744 files
+├── Tests/                 11,560 test definitions, 860 files
 ├── wiki/                  206 Markdown pages excluding _Sidebar.md (inventory only)
 └── docs/                  API reference, guides
 ```

@@ -7,8 +7,8 @@
  */
 #include "Game/TFPingSystem.h"
 
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
+#include <Spark/NativeGraphics.h>
+#include <Spark/Mesh.h>
 
 #include <algorithm>
 #include <cmath>
@@ -43,24 +43,25 @@ namespace Terrafront
     {
         using namespace DirectX;
 
-        if (!m_initialized || !gfx || !gfx->GetDevice() || !gfx->GetContext() || m_clientPings.empty())
+        if (!m_initialized || !gfx || !Spark::NativeGraphics(*gfx).GetDevice() ||
+            !Spark::NativeGraphics(*gfx).GetContext() || m_clientPings.empty())
             return;
 
         if (!m_quad)
         {
             m_quad = std::make_unique<Mesh>();
-            m_quad->Initialize(gfx->GetDevice(), gfx->GetContext());
+            m_quad->Initialize(Spark::NativeGraphics(*gfx).GetDevice(), Spark::NativeGraphics(*gfx).GetContext());
             m_quad->CreatePlane(1.0f, 1.0f); // XZ plane, +Y normal, 0..1 UVs
         }
         if (!m_quad || m_quad->GetIndexCount() == 0)
             return;
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
+        ID3D11DeviceContext* dc = Spark::NativeGraphics(*gfx).GetContext();
 
-        gfx->SetBasicShaders();
-        gfx->SetBasicTexture(nullptr); // default 1x1 white; the color below is the marker tint
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Additive);
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::ReadOnly);
+        Spark::NativeGraphics(*gfx).SetBasicShaders();
+        Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr); // default 1x1 white; the color below is the marker tint
+        Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Additive);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::ReadOnly);
 
         // Billboard basis from inv(view) rows (TFGroundFx / TFGrenadeSystem boom
         // recipe), with the plane's local X/Z axes rotated 45 deg inside the
@@ -98,15 +99,15 @@ namespace Terrafront
             bb.r[2] = axisZ;
             bb.r[3] = XMVectorSetW(anchor, 1.0f);
 
-            gfx->UpdateBasicConstants(bb, view, proj, XMFLOAT4(col[0] * 2.2f, col[1] * 2.2f, col[2] * 2.2f, 1.0f),
-                                      XMFLOAT2(1.0f, 1.0f), /*emissive*/ 1.0f, /*alpha*/ 0.85f * fade,
-                                      XMFLOAT2(0.0f, 0.0f));
+            Spark::NativeGraphics(*gfx).UpdateBasicConstants(
+                bb, view, proj, XMFLOAT4(col[0] * 2.2f, col[1] * 2.2f, col[2] * 2.2f, 1.0f), XMFLOAT2(1.0f, 1.0f),
+                /*emissive*/ 1.0f, /*alpha*/ 0.85f * fade, XMFLOAT2(0.0f, 0.0f));
             m_quad->Render(dc);
         }
 
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::Default);
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Opaque);
-        gfx->SetBasicTexture(nullptr);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+        Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+        Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr);
     }
 
 } // namespace Terrafront

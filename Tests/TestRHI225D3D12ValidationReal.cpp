@@ -415,6 +415,77 @@ TEST(D3D12_Validation_SampledTextureDrawIsClean)
     device.Shutdown();
 }
 
+TEST(D3D12_Validation_ReadBackBufferCopiesToCPU)
+{
+    D3D12Device device;
+    InitializeValidated(device);
+    {
+        // Copy different halves into the same destination. Stale data from a previous
+        // mapping or a skipped copy cannot satisfy both reads.
+        constexpr uint32_t payload[] = {0x10203040u, 0xFEDCBA98u, 0xAA55AA55u, 0x80000001u,
+                                        0x89ABCDEFu, 0x13579BDFu, 0x55AA55AAu, 0x7FFFFFFEu};
+        constexpr size_t bytes = sizeof(payload) / 2;
+        RHIBufferDesc src;
+        src.size = sizeof(payload);
+        src.usage = RHIBufferUsage::CopySrc;
+        src.access = RHIBufferAccess::Dynamic;
+        src.initialData = payload;
+        src.debugName = "RHI225CopySource";
+        auto upload = device.CreateBuffer(src);
+        ASSERT_TRUE(upload != nullptr && upload->IsValid());
+
+        RHIBufferDesc dst;
+        dst.size = bytes;
+        dst.usage = RHIBufferUsage::CopyDst;
+        dst.access = RHIBufferAccess::ReadBack;
+        dst.debugName = "RHI225ReadBack";
+        auto readback = device.CreateBuffer(dst);
+        ASSERT_TRUE(readback != nullptr && readback->IsValid());
+        auto* destination = static_cast<ID3D12Resource*>(readback->GetNativeHandle());
+        auto* source = static_cast<ID3D12Resource*>(upload->GetNativeHandle());
+        ASSERT_TRUE(destination != nullptr && source != nullptr);
+        D3D12_HEAP_PROPERTIES heap = {};
+        ASSERT_TRUE(SUCCEEDED(destination->GetHeapProperties(&heap, nullptr)));
+        ASSERT_EQ(heap.Type, D3D12_HEAP_TYPE_READBACK);
+
+        for (size_t offset = 0; offset < sizeof(payload); offset += bytes)
+        {
+            device.BeginFrame();
+            auto* cmd = static_cast<D3D12CommandList*>(device.GetImmediateCommandList());
+            cmd->Begin();
+            cmd->GetCommandList()->CopyBufferRegion(destination, 0, source, offset, bytes);
+            cmd->End();
+            device.ExecuteCommandList(cmd);
+            device.WaitForIdle();
+            device.EndFrame();
+
+            const void* mapped = device.MapBuffer(readback.get());
+            ASSERT_TRUE(mapped != nullptr);
+            EXPECT_TRUE(device.MapBuffer(readback.get()) == mapped);
+            const auto* expected = reinterpret_cast<const uint8_t*>(payload) + offset;
+            EXPECT_EQ(std::memcmp(mapped, expected, bytes), 0);
+            device.UnmapBuffer(readback.get());
+
+            // The CPU update path must not overwrite data produced by the GPU.
+            constexpr uint32_t poison = 0xDEADBEEFu;
+            device.UpdateBuffer(readback.get(), &poison, sizeof(poison), 0);
+            mapped = device.MapBuffer(readback.get());
+            ASSERT_TRUE(mapped != nullptr);
+            EXPECT_EQ(std::memcmp(mapped, expected, bytes), 0);
+            device.UnmapBuffer(readback.get());
+        }
+
+        dst.initialData = payload;
+        EXPECT_TRUE(device.CreateBuffer(dst) == nullptr);
+        dst.initialData = nullptr;
+        dst.usage = RHIBufferUsage::CopyDst | RHIBufferUsage::Vertex;
+        EXPECT_TRUE(device.CreateBuffer(dst) == nullptr);
+        EXPECT_TRUE(SUCCEEDED(device.GetD3D12Device()->GetDeviceRemovedReason()));
+        ExpectClean(device);
+    }
+    device.Shutdown();
+}
+
 TEST(D3D12_Validation_ResourceChurnIsClean)
 {
     D3D12Device device;

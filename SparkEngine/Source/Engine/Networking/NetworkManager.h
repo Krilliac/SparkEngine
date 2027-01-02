@@ -19,9 +19,12 @@
  */
 
 #pragma once
+
+#include <Spark/NetworkStats.h>
 #include "../../Core/Platform.h"
 #include "NetworkBindPolicy.h"
 #include "NetworkClientId.h"
+#include <Spark/NetworkMessage.h>
 #include "Spark/ServiceInterfaces.h"
 
 #ifdef SPARK_PLATFORM_WINDOWS
@@ -41,9 +44,12 @@
 #include <chrono>
 #include <atomic>
 #include <array>
+#include <bitset>
+#include "NetworkSequence.h"
+#include "NetworkWireLimits.h"
 #include "NetworkInterpolation.h"
 #include "NetworkTrustStore.h"
-#include "NetworkWireLimits.h"
+#include "GatewayWireProtocol.h"
 #include "PacketValidator.h"
 
 #ifdef ENABLE_NETWORKING
@@ -60,11 +66,11 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
-using SOCKET = int;
-constexpr SOCKET INVALID_SOCKET = -1;
-constexpr int SOCKET_ERROR = -1;
 #ifndef SPARK_HAS_CLOSESOCKET_SHIM
 #define SPARK_HAS_CLOSESOCKET_SHIM 1
+using SOCKET = int;
+inline constexpr SOCKET INVALID_SOCKET = -1;
+inline constexpr int SOCKET_ERROR = -1;
 inline int closesocket(SOCKET s)
 {
     return ::close(s);
@@ -89,16 +95,7 @@ namespace Spark::Net
     // Network Types
     // ============================================================================
 
-    using SequenceNumber = uint32_t;
     using NetworkTime = float;
-
-    /// Successor of a reliable-channel sequence. Reliable streams start at 1 and a
-    /// sequence of 0 is never tracked (it bypasses dedup, ACK and ordering), so a
-    /// stream that runs past 0xFFFFFFFF continues at 1 instead of emitting 0.
-    [[nodiscard]] constexpr SequenceNumber NextReliableSequence(SequenceNumber sequence) noexcept
-    {
-        return sequence == 0xFFFFFFFFu ? 1u : sequence + 1u;
-    }
 
     /// Return @p next and advance it with NextReliableSequence.
     [[nodiscard]] constexpr SequenceNumber TakeReliableSequence(SequenceNumber& next) noexcept
@@ -112,7 +109,7 @@ namespace Spark::Net
     /// including across the uint32 wrap (half-range window).
     [[nodiscard]] constexpr bool IsSequenceNewer(SequenceNumber lhs, SequenceNumber rhs) noexcept
     {
-        return lhs != rhs && static_cast<uint32_t>(lhs - rhs) < 0x80000000u;
+        return SeqGreaterThan32(lhs, rhs);
     }
 
     constexpr uint16_t DEFAULT_PORT = 27015;
@@ -122,24 +119,6 @@ namespace Spark::Net
     /// [1, MAX_SERVER_CLIENTS] is a configuration error, never a runtime abort.
     constexpr int MAX_SERVER_CLIENTS = 256;
 
-    /// Magic that opens every Connect payload ("SPNH", Spark network handshake). A Connect
-    /// without it predates protocol negotiation and is rejected as ProtocolMissing.
-    constexpr uint32_t NETWORK_HANDSHAKE_MAGIC = 0x484E5053;
-
-    /// Session protocol version carried in Connect (inside the ClientHello, so it is bound into
-    /// the signed handshake transcript) and echoed in ConnectAccepted. Peers must match exactly;
-    /// bump it on every incompatible wire change (docs/specs/networking-wire-format.md).
-    /// Version 2 (NET-100): every datagram is framed, and everything but the handshake is sealed.
-    /// Version 3: a ReliableOrdered message carries its own ordered-stream sequence after the fixed
-    /// header, so ordered delivery no longer shares the per-peer reliability/ACK sequence.
-    constexpr uint16_t NETWORK_PROTOCOL_VERSION = 3;
-
-    /// Outer frame kind, the first byte of every v2 datagram (NET-100).
-    /// Handshake frames carry only Connect, ConnectAccepted and ConnectRejected in plaintext;
-    /// every other message travels in a Sealed frame: [0x02][SecureChannel packet], whose
-    /// plaintext is the serialized message and whose associated data is the frame-kind byte.
-    constexpr uint8_t NETWORK_FRAME_HANDSHAKE = 0x01;
-    constexpr uint8_t NETWORK_FRAME_SEALED = 0x02;
 
     /// Send-key rotation policy for a SecureChannel (NET-100 nonce discipline). A sender rotates
     /// after this many sealed packets or this much session time, whichever comes first; once the
@@ -162,13 +141,6 @@ namespace Spark::Net
         HandshakeAuthFailed = 9     ///< Client-side: bad signature, weak key, or unusable trust store
     };
 
-    enum class ChannelType
-    {
-        Unreliable,     ///< Fire and forget (movement, position updates)
-        Reliable,       ///< Guaranteed delivery with ordering (chat, state changes)
-        ReliableOrdered ///< Guaranteed delivery in order (important game events)
-    };
-
     enum class NetworkRole
     {
         None,
@@ -182,90 +154,6 @@ namespace Spark::Net
         NetworkEndpointPolicy endpointPolicy{};
         bool active = false;
         bool allowAdvertisement = false;
-    };
-
-    enum class ConnectionState
-    {
-        Disconnected,
-        Connecting,
-        Connected,
-        Disconnecting,
-        Securing ///< Server-side: handshake answered, waiting for the client's sealed ClientFinished
-    };
-
-    // ============================================================================
-    // Network Messages
-    // ============================================================================
-
-    enum class MessageType : uint16_t
-    {
-        // Connection
-        Connect = 1,
-        ConnectAccepted,
-        ConnectRejected,
-        Disconnect,
-        Heartbeat,
-
-        // Reliability
-        Ack, ///< Acknowledges receipt of reliable messages (carries sequence + bitfield)
-
-        // Replication
-        EntitySpawn,
-        EntityDestroy,
-        EntityStateUpdate,
-        EntityRPC,
-
-        // Input
-        ClientInput,
-        InputAck,
-
-        // Game
-        ChatMessage,
-        GameStateSync,
-        MatchStart,
-        MatchEnd,
-        PlayerRespawn,
-        ScoreUpdate,
-
-        // Delta replication acknowledgement — client echo of the last applied
-        // delta sequence. Deltas number their own per-connection sequence space
-        // (DeltaSnapshotManager), distinct from the reliable-channel sequences
-        // acknowledged by MessageType::Ack; the two must never be mixed.
-        DeltaAck,
-
-        // NET-100: first sealed client message; carries the player name and completes admission.
-        ClientFinished,
-
-        // Custom
-        UserDefined = 1000
-    };
-
-    struct NetworkMessage
-    {
-        NetworkMessage() = default;
-        NetworkMessage(const NetworkMessage&) = default;
-        NetworkMessage(NetworkMessage&& other) noexcept;
-        NetworkMessage& operator=(const NetworkMessage& other);
-        NetworkMessage& operator=(NetworkMessage&& other) noexcept;
-        ~NetworkMessage();
-
-        /** Promptly overwrite an owned sensitive payload and revoke its sensitive marker. */
-        void ClearSensitivePayload() noexcept;
-
-        MessageType type = MessageType::UserDefined;   ///< What kind of network event this message represents.
-        ChannelType channel = ChannelType::Unreliable; ///< Delivery guarantee (reliable ordered, unreliable, etc.).
-        ClientID senderID = INVALID_CLIENT; ///< Client that originated this message (INVALID on server-sent).
-        SequenceNumber sequence = 0;        ///< Reliability/ACK sequence (Reliable and ReliableOrdered); 0 = untracked.
-        /// Ordered-stream sequence (ReliableOrdered only, on the wire after the fixed header). Each
-        /// peer and direction numbers its ordered stream from 1, independently of @ref sequence;
-        /// 0 = deliver without ordering.
-        SequenceNumber orderedSequence = 0;
-        std::vector<uint8_t> payload; ///< Raw serialized message body.
-        float timestamp = 0.0f;       ///< Server time when the message was created (seconds).
-        bool sensitive = false;       ///< Sensitive-payload ownership marker; never serialized onto the network.
-        bool localOnly =
-            false; ///< Refuse transmission to non-loopback destinations; never serialized onto the network.
-        uint64_t ownerLifecycleEpoch = 0; ///< Owning connection lifecycle; process-local and never serialized.
     };
 
     // ============================================================================
@@ -299,7 +187,7 @@ namespace Spark::Net
         bool IsValid() const { return !m_error; }
 
         /// @brief Check if buffer can satisfy a read of `bytes` without overrun
-        bool CanRead(size_t bytes) const { return !m_error && (m_readPos + bytes <= m_data.size()); }
+        bool CanRead(size_t bytes) const { return !m_error && bytes <= RemainingBytes(); }
 
         void Reset()
         {
@@ -407,20 +295,6 @@ namespace Spark::Net
     // Lag Compensation
     // ============================================================================
 
-    struct HistorySnapshot
-    {
-        float timestamp; ///< Server time this snapshot was recorded.
-        struct EntityState
-        {
-            uint32_t networkID; ///< Network ID of the entity in this state.
-            XMFLOAT3 position;  ///< World-space position at snapshot time.
-            XMFLOAT3 rotation;  ///< Euler rotation at snapshot time.
-            XMFLOAT3 boundsMin; ///< AABB minimum for hitbox rewinding.
-            XMFLOAT3 boundsMax; ///< AABB maximum for hitbox rewinding.
-        };
-        std::vector<EntityState> entities; ///< All entity states captured this frame.
-    };
-
     class LagCompensator
     {
       public:
@@ -460,43 +334,6 @@ namespace Spark::Net
     // Network Statistics
     // ============================================================================
 
-    struct NetworkStats
-    {
-        float ping = 0.0f;            ///< Round-trip time in ms
-        float jitter = 0.0f;          ///< Ping variance in ms
-        float packetLoss = 0.0f;      ///< 0.0 - 1.0
-        uint64_t bytesSent = 0;       ///< Total bytes transmitted since connection.
-        uint64_t bytesReceived = 0;   ///< Total bytes received since connection.
-        uint32_t packetsSent = 0;     ///< Total UDP packets sent.
-        uint32_t packetsReceived = 0; ///< Total UDP packets received.
-        uint32_t packetsDropped = 0;  ///< Packets detected as lost (sequence gaps).
-        uint32_t correctionCount = 0; ///< Number of client prediction corrections observed.
-        uint32_t fullEntitySyncs = 0; ///< Initial full snapshots sent to admitted clients.
-        float bandwidthUp = 0.0f;     ///< KB/s
-        float bandwidthDown = 0.0f;   ///< KB/s
-
-        /// NET-100: sealed frames dropped by SecureChannel::Open, indexed by OpenResult
-        /// (Malformed, UnsupportedVersion, UnknownKeyEpoch, AuthenticationFailed, Replayed; [0] unused).
-        std::array<uint32_t, 6> securityDrops{};
-        uint64_t sealedFramesSent = 0;           ///< Successfully sent keyed non-handshake frames
-        uint64_t sealedFramesReceived = 0;       ///< Authenticated and decoded non-handshake frames
-        uint32_t plaintextFramesDropped = 0;     ///< Unframed, unknown-kind or out-of-state plaintext frames refused
-        uint32_t unsealedSendsRefused = 0;       ///< Outgoing non-handshake messages with no SecureChannel to seal them
-        uint32_t keyRotations = 0;               ///< Send-key rotations performed
-        uint32_t handshakeFailures = 0;          ///< Handshakes refused or abandoned (either role)
-        uint32_t handshakeResponsesComputed = 0; ///< Server: ClientHellos that reached RespondToClientHello
-        uint32_t connectsRateLimited = 0;        ///< Server: unadmitted Connects dropped by ConnectRateLimiter
-        uint32_t unadmittedSendsRefused = 0;     ///< Server: non-handshake sends refused to a non-Connected slot
-
-        /// OPS-110: message-queue occupancy, read live by NetworkManager::GetStats (never part of a
-        /// diagnostics snapshot). Depths are the queue sizes when the stats were read; peaks are the
-        /// largest size since Initialize. Unreliable traffic is capped at kMaxQueuedMessages but
-        /// reliable traffic is not, so a peak that keeps rising across a soak is unbounded growth.
-        size_t incomingQueueDepth = 0;
-        size_t outgoingQueueDepth = 0;
-        size_t incomingQueuePeak = 0;
-        size_t outgoingQueuePeak = 0;
-    };
 
     // ============================================================================
     // Client Connection Info
@@ -510,6 +347,7 @@ namespace Spark::Net
         NetworkStats stats;                                    ///< Per-client network statistics.
         float lastHeartbeatTime = 0.0f;                        ///< Server time of most recent heartbeat (for timeout).
         uint32_t playerEntityNetworkID = 0;                    ///< Network ID of this client's player entity.
+        std::string address;                                   ///< Peer IPv4 address captured on connect.
     };
 
     // ============================================================================
@@ -524,9 +362,21 @@ namespace Spark::Net
       public:
         static NetworkManager& GetInstance();
 
-        /// Upper bound on queued Unreliable messages per direction. A hostile or buggy peer that
-        /// spams packets cannot grow the queues past it; reliable traffic is never dropped here.
+        /// Per-direction queue cap, checked before assigning or acknowledging a sequence.
         static constexpr size_t kMaxQueuedMessages = 4096;
+
+        // The receive history includes the entire outstanding sender window, plus room
+        // for the skipped zero at wrap. A missing ordered message always bypasses the cap.
+        static constexpr size_t kReliableWindow = MAX_UNACKED_RELIABLE_MESSAGES * 2;
+        static constexpr size_t kOrderedWindow = MAX_UNACKED_RELIABLE_MESSAGES;
+
+        /// Maximum concurrent unauthenticated Securing handshakes tolerated on a server.
+        /// Older Securing slots are evicted when full while Connected < m_maxClients so
+        /// unauthenticated handshakes cannot starve player capacity.
+        static constexpr size_t kMaxPendingHandshakes = 16;
+
+        /// Short timeout (seconds) for an unauthenticated Securing handshake to finish.
+        static constexpr float kSecuringHandshakeTimeout = 3.0f;
 
         /// Initialize the networking subsystem (platform sockets).
         /// Must be called before StartServer() or Connect().
@@ -899,6 +749,9 @@ namespace Spark::Net
         NetworkManager(const NetworkManager&) = delete;
         NetworkManager& operator=(const NetworkManager&) = delete;
 
+        friend struct Wave8NetworkingAccess;
+        bool TryDeserializeEntityState(NetBuffer& inBuffer, bool exactFrame);
+
         friend struct NetworkManagerClientIdTestAccess;
         friend struct NetworkManagerEndpointLifecycleTestAccess;
         friend struct NetworkManagerTransportSecurityTestAccess;
@@ -915,7 +768,7 @@ namespace Spark::Net
         void FlushOutgoingQueue();
         void HandleRetransmissions();
         /// Requires m_apiMutex and no narrower subsystem lock to be held.
-        void DiscardClientLifecycleTraffic(uint64_t lifecycleEpoch);
+        void DiscardLifecycleTraffic(uint64_t lifecycleEpoch);
         std::vector<ClientID> GetConnectedClientIDs() const;
         /// Caller must not hold m_apiMutex: owns its own acquisition so property
         /// serializers run with the lock completely released. Returns false when
@@ -923,9 +776,6 @@ namespace Spark::Net
         bool UpdateReplication(float deltaTime, uint64_t lifecycleEpoch);
         void UpdateHeartbeat(float deltaTime);
         ClientID PrepareNextClientID();
-        ClientID HandleConnect(const NetworkMessage& msg);
-        /// Send a typed ConnectRejected to a pre-registered pending endpoint and forget that endpoint.
-        void RejectPendingConnect(ClientID pendingID, ConnectRejectReason reason, const std::string& text);
         /// Client-side: fail a Connecting handshake closed (state, socket, and queued lifecycle traffic).
         void AbandonClientHandshake(ConnectRejectReason reason, std::string text);
         /// Client-side: verify ConnectAccepted's ServerHello against the configured trust, install the
@@ -983,6 +833,12 @@ namespace Spark::Net
          */
         bool SendFrameTo(ClientID peerKey, const std::vector<uint8_t>& serialized, const sockaddr_in& addr,
                          bool localOnly);
+
+        /// Server: handle a v2 Connect datagram directly against senderAddr without pre-inserting into m_clientAddresses/m_peers.
+        ClientID HandleConnect(const NetworkMessage& msg, const sockaddr_in& senderAddr);
+
+        /// Server: send an unreliable typed ConnectRejected directly to senderAddr without touching m_peers/m_clientAddresses.
+        void RejectPendingConnect(const sockaddr_in& senderAddr, ConnectRejectReason reason, const std::string& text);
 
         /// Server: answer an unframed (pre-v2) Connect with an unframed typed ConnectRejected it can parse.
         void SendLegacyRejection(const sockaddr_in& addr, const NetworkMessage& legacyConnect);
@@ -1067,11 +923,11 @@ namespace Spark::Net
         ClientID m_nextClientID = 1;
         int m_maxClients = 32;
 
-        // Messages (Unreliable traffic is bounded by kMaxQueuedMessages).
+        // Messages (bounded by kMaxQueuedMessages).
         std::atomic<uint64_t> m_droppedIncomingMessages{0};
         std::atomic<uint64_t> m_droppedOutgoingMessages{0};
         std::queue<NetworkMessage> m_outgoingQueue;
-        std::queue<NetworkMessage> m_incomingQueue;
+        std::deque<NetworkMessage> m_incomingQueue;
         size_t m_outgoingQueuePeak = 0; ///< Largest m_outgoingQueue size since Initialize (guarded by m_queueMutex).
         size_t m_incomingQueuePeak = 0; ///< Largest m_incomingQueue size since Initialize (guarded by m_queueMutex).
         // Protocol handlers run first and are never exposed to application code.
@@ -1127,9 +983,9 @@ namespace Spark::Net
             std::unordered_map<SequenceNumber, int> retransmitCounts;           ///< Per-message retries (backoff)
 
             // Incoming reliable stream (messages this peer sent us)
-            SequenceNumber remoteSequenceHighest = 0; ///< Highest reliable sequence received
-            uint32_t ackBitfield = 0;                 ///< Bitfield for sequences (highest-1) to (highest-32)
-            std::unordered_map<SequenceNumber, float> receivedSequences;      ///< seq → receive time (dedup)
+            SequenceNumber remoteSequenceHighest = 0;       ///< Highest reliable sequence received
+            std::bitset<kReliableWindow> receivedSequences; ///< Bit n records highest - n (including bit zero).
+            size_t orderedBytes = 0;
             SequenceNumber expectedOrderedSequence = 1;                       ///< Next ordered sequence to deliver
             std::unordered_map<SequenceNumber, NetworkMessage> orderedBuffer; ///< Keyed by ordered sequence
         };
@@ -1166,9 +1022,8 @@ namespace Spark::Net
         std::vector<ClientID> CheckConnectionTimeouts();
 
         // ACK pacing — per-peer highest-sequence/bitfield state lives in PeerState.
-        float m_ackSendTimer = 0.0f;                        ///< Accumulate before sending ACKs
-        static constexpr float ACK_SEND_INTERVAL = 0.033f;  ///< ~30 Hz ACK rate
-        static constexpr float RECEIVED_SEQ_EXPIRY = 30.0f; ///< Prune received-sequence dedup entries after 30s
+        float m_ackSendTimer = 0.0f;                       ///< Accumulate before sending ACKs
+        static constexpr float ACK_SEND_INTERVAL = 0.033f; ///< ~30 Hz ACK rate
 
         /// Process an incoming ACK: remove acknowledged messages from the
         /// sending peer's unacked map (never another peer's)
@@ -1177,18 +1032,14 @@ namespace Spark::Net
         /// Send one cumulative ACK packet per peer, covering only that peer's sequences
         void SendAckPacket();
 
-        /// Check for duplicate reliable message from this peer
-        bool IsDuplicateSequence(const PeerState& peer, SequenceNumber seq) const;
+        void SendPeerAck(ClientID peerKey, SequenceNumber sequence, uint32_t bits);
 
-        /// Record a reliable sequence received from this peer and update its ACK bitfield
-        void RecordReceivedSequence(PeerState& peer, SequenceNumber seq);
+        /// Returns true only for immediate dispatch. Held packets are acknowledged only after admission.
+        bool AcceptReliableMessage(ClientID peerKey, const NetworkMessage& msg);
 
         /// Detach the next in-sequence buffered message for a peer. Dispatch is
         /// performed by Update after m_apiMutex is released.
         bool PopNextOrderedMessage(ClientID peerKey, NetworkMessage& outMessage);
-
-        /// Prune old entries from every peer's received-sequence dedup map
-        void PruneReceivedSequences();
 
         // Replication
         mutable std::mutex m_replicationMutex; ///< Protects m_replicatedEntities

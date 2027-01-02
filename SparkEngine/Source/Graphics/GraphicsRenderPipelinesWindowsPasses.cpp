@@ -316,14 +316,10 @@ void GraphicsEngine::CullObjects(const std::vector<GameObject*>& objects, const 
 
         const XMFLOAT3 objPos = obj->GetPosition();
         const XMFLOAT3 scale = obj->GetScale();
-        // Mesh keeps CPU vertices private and exposes no local bounds; GameObject
-        // exposes no bounds either. Until that API exists, retain the legacy
-        // five-unit envelope and expand it for scale (never shrink it). This is
-        // conservative for the existing unit primitives, not certified arbitrary
-        // imported geometry. Computing mesh bounds by GPU readback here is not
-        // viable.
-        const float scaleFactor = std::max({1.0f, std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z)});
-        const float boundingRadius = 5.0f * scaleFactor;
+        const float scaleFactor = std::max({std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z)});
+        const Mesh* mesh = obj->GetMesh();
+        const float localRadius = mesh ? Spark::Graphics::GetUploadedMeshBoundsRadius(*mesh) : 5.0f;
+        const float boundingRadius = std::isfinite(localRadius) ? localRadius * scaleFactor : localRadius;
         const bool isVisible =
             Spark::Graphics::D3D11RenderMath::SphereIntersects(frustumPlanes, objPos, boundingRadius);
 

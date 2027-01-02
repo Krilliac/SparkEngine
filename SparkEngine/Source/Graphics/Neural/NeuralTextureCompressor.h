@@ -33,6 +33,7 @@
 
 #include <cstdint>
 #include <string>
+#include <limits>
 #include <vector>
 
 namespace Spark::Graphics::Neural
@@ -67,11 +68,32 @@ namespace Spark::Graphics::Neural
             {
                 return 0;
             }
-            return blockWeights.size() * blockWeights[0].size() * sizeof(float);
+            size_t total = 0;
+            for (const auto& block : blockWeights)
+            {
+                if (block.size() > (std::numeric_limits<size_t>::max() - total) / sizeof(float))
+                {
+                    return 0;
+                }
+                total += block.size() * sizeof(float);
+            }
+            return total;
         }
 
         /** @brief Original uncompressed size in bytes. */
-        size_t GetOriginalSize() const { return static_cast<size_t>(header.width) * header.height * header.channels; }
+        size_t GetOriginalSize() const
+        {
+            if (header.height != 0 && header.width > std::numeric_limits<size_t>::max() / header.height)
+            {
+                return 0;
+            }
+            const size_t pixels = static_cast<size_t>(header.width) * header.height;
+            if (header.channels != 0 && pixels > std::numeric_limits<size_t>::max() / header.channels)
+            {
+                return 0;
+            }
+            return pixels * header.channels;
+        }
 
         /** @brief Compression ratio (compressed / original). */
         float GetCompressionRatio() const
@@ -134,6 +156,8 @@ namespace Spark::Graphics::Neural
       private:
         /** @brief Build the MLP architecture for a block. */
         NetworkDesc BuildBlockNetwork(const NTCOptions& options) const;
+
+        bool ValidateHeader(const NTEXHeader& hdr, NetworkDesc& desc) const;
 
         /** @brief Compute positional encoding for UV coordinates. */
         std::vector<float> EncodePosition(float u, float v, uint32_t numFrequencies) const;

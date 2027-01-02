@@ -19,10 +19,24 @@ using namespace DirectX;
 #include <vector>
 #include <string>
 #include <future>
-
+#include <cstdint>
+#include <cmath>
+#include <limits>
 
 namespace SparkEditor
 {
+
+    /// Pure, allocation-free bounds check. Values are borrowed and safe to validate on any thread.
+    inline bool IsValidStreamingBounds(const XMFLOAT3& center, const XMFLOAT3& size)
+    {
+        const auto validAxis = [](float origin, float extent)
+        {
+            return std::isfinite(origin) && std::isfinite(extent) && extent > 0.0f &&
+                   std::abs(static_cast<double>(origin)) + static_cast<double>(extent) * 0.5 <=
+                       (std::numeric_limits<float>::max)();
+        };
+        return validAxis(center.x, size.x) && validAxis(center.y, size.y) && validAxis(center.z, size.z);
+    }
 
     /**
  * @brief Level streaming state
@@ -90,6 +104,28 @@ namespace SparkEditor
         // Dependencies
         std::vector<std::string> dependencies; ///< Tiles this tile depends on
         std::vector<std::string> dependents;   ///< Tiles that depend on this tile
+
+        /// Read-only authoring validation. Does not inspect or wait for the owned loading future.
+        bool HasValidAuthoringData() const
+        {
+            if (name.empty() || name.size() > 4096 || filePath.size() > 4096 ||
+                !IsValidStreamingBounds(worldPosition, worldSize) || !std::isfinite(tileCoordinates.x) ||
+                !std::isfinite(tileCoordinates.y) || !std::isfinite(streamingDistance) ||
+                !std::isfinite(unloadingDistance) || streamingDistance < 0.0f || unloadingDistance <= streamingDistance)
+            {
+                return false;
+            }
+            float previous = -1.0f;
+            for (float distance : lodDistances)
+            {
+                if (!std::isfinite(distance) || distance < 0.0f || distance < previous)
+                {
+                    return false;
+                }
+                previous = distance;
+            }
+            return lodDistances.size() <= static_cast<size_t>(LODLevel::LOD_COUNT);
+        }
 
         // Visibility and culling
         bool isVisible = true;                    ///< Whether tile is visible

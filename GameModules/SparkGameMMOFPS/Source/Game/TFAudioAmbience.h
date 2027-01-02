@@ -29,14 +29,9 @@
  *    0x54F4 (the server excludes the shooter and only SENDS to remote
  *    clients); their path stays the in-process ServerHandleFire hook.
  *
- * ## AudioEngine usage contract (Audio/AudioEngine.h)
- * PlaySound(name, volume, pitch, loop) returns an AudioSource* from a reused
- * pool; per-source volume is only applied at play time, so the crossfade
- * writes src->Voice->SetVolume() directly each frame (mirroring PlaySound's
- * volume * sfx * master scaling). Pool slots can be stolen back by
- * StopAllSounds()/scene changes, so every held pointer is REVALIDATED each
- * frame (IsPlaying + IsLooping + Sound == GetSound(path)) before use and the
- * bed is lazily restarted when the check fails.
+ * AudioPlaySound returns an opaque handle into a reusable pool. Revalidate
+ * identity and looping state before changing volume or stopping a voice.
+ * Crossfades apply the live SFX and master mix each frame.
  */
 #pragma once
 
@@ -50,7 +45,6 @@
 #include <unordered_set>
 
 class AudioEngine;
-struct AudioSource;
 
 namespace Terrafront
 {
@@ -84,14 +78,15 @@ namespace Terrafront
         /// One looping ambient bed (sanctuary hum / continent wind).
         struct Bed
         {
-            std::string path;             ///< Assets-relative wav path (doubles as the sound-cache key)
-            ::AudioSource* src = nullptr; ///< held looping source (revalidated every frame, see file header)
-            float vol = 0.0f;             ///< current faded volume (pre master/sfx scaling)
+            std::string path;    ///< Assets-relative wav path (doubles as the sound-cache key)
+            void* src = nullptr; ///< held looping source (revalidated every frame, see file header)
+            float vol = 0.0f;    ///< current faded volume (pre master/sfx scaling)
         };
 
         ::AudioEngine* Audio() const;
         bool ListenerXZ(float& outX, float& outZ) const;
         void EnsureLoaded(::AudioEngine& audio, const std::string& assetPath);
+        void FadeBed(::AudioEngine& audio, Bed& bed, float target, float step);
         void UpdateBeds(::AudioEngine& audio, bool inSanctuary, float dt);
         void UpdateOneShots(::AudioEngine& audio, bool inSanctuary);
         void StopBeds();

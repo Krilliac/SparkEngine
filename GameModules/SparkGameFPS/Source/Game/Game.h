@@ -12,10 +12,13 @@
  */
 
 #pragma once
+#include <Spark/NativeInput.h>
+#include <Spark/NativeGraphics.h>
+
 
 #include "Spark/SparkExport.h"
 #include "Spark/IEngineContext.h"
-#include "Core/framework.h" // XMFLOAT3, XMMATRIX, HRESULT
+#include <Spark/NativeTypes.h>
 #include "ClassSystem.h"
 #include "VehicleSystem.h"
 #include "GravitySystem.h"
@@ -31,7 +34,7 @@
 #include "LootSystem.h"
 #include "FPSLocalProfile.h"
 #include "FPSArenaAutopilot.h"
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NetworkStats.h>
 #include "Game/FPSWeatherPort.h"
 #include "Game/FPSWeatherIntegration.h"
 #include <memory>
@@ -70,7 +73,7 @@ namespace Spark
 #include <Spark/CubeObject.h>
 #include <Spark/PlaneObject.h>
 #include <Spark/SphereObject.h>
-#include "SceneManager/SceneManager.h"
+class SceneManager;
 
 using SparkEditor::PlayerClass;
 
@@ -484,6 +487,9 @@ class SPARK_GAME_API Game
     /** @brief Build a human-readable snapshot of the live arena state. */
     [[nodiscard]] std::string GetStatusString() const;
 
+    /** @brief Render the player-facing tactical HUD and pause/loadout overlay. */
+    void RenderHUD();
+
     /** @brief Render the editor-facing arena controls and live status panel. */
     void RenderDebugUI();
 
@@ -651,6 +657,11 @@ class SPARK_GAME_API Game
     void BeginInputObservation() noexcept;
     void RecordInputObservation(const char* phase) noexcept;
     void EndInputObservation() noexcept;
+    void RecordArenaObservation() noexcept;
+    bool m_arenaTrace = false;
+    unsigned int m_arenaSamples = 0;
+    int m_previousArenaKeys = -1;
+    SparkFPS::ArenaLoopTally m_previousArenaTally{};
     bool m_inputObservationChecked = false;
     bool m_inputObservationEnabled = false;
     bool m_inputObservationFailed = false;
@@ -673,6 +684,9 @@ class SPARK_GAME_API Game
 
     /// @brief Step the arena autopilot when enabled and fire when it is on target.
     void UpdateArenaAutopilot(float dt);
+
+    /// @brief Synchronize live player spread, radar blips, and interaction prompts to HUDSystem.
+    void SyncHUDTelemetry();
 
     /**
      * @brief Create initial test objects for the scene
@@ -710,8 +724,10 @@ class SPARK_GAME_API Game
     Spark::IEngineContext* m_engineContext{nullptr}; ///< SDK v2 engine context
     SparkGameFPS::FPSWeatherIntegration m_weatherIntegration;
     bool m_engineSystemsInitialized{false}; ///< SDK-v2 services were wired after context attachment
-    GraphicsEngine* m_graphics{nullptr};    ///< Reference to graphics engine
-    InputManager* m_input{nullptr};         ///< Reference to input manager
+    Spark::NativeGraphics NativeRenderer() const { return Spark::NativeGraphics(*m_graphics); }
+    GraphicsEngine* m_graphics{nullptr}; ///< Reference to graphics engine
+    Spark::NativeInput NativeControls() const { return Spark::NativeInput(*m_input); }
+    InputManager* m_input{nullptr}; ///< Reference to input manager
 
     // Sub-systems owned by Game (unified system - no separate shader management)
     std::unique_ptr<SparkEngineCamera> m_camera;       ///< First-person camera system
@@ -760,6 +776,7 @@ class SPARK_GAME_API Game
 #endif
 
     // Scene objects
+    std::unique_ptr<Mesh> m_rangeBackdrop; ///< Visual-only layer for the built-in arena, outside gameplay IDs.
     std::vector<std::unique_ptr<GameObject>> m_gameObjects; ///< All game objects in the scene
     std::vector<Enemy*> m_enemies;                          ///< Non-owning refs to enemies in m_gameObjects
 

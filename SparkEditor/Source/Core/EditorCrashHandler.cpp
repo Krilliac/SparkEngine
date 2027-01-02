@@ -216,11 +216,26 @@ namespace SparkEditor
         m_sessionStartTime = std::chrono::steady_clock::now();
 
 #ifdef _WIN32
+        const int directoryLength =
+            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, crashDirectory.c_str(), -1, nullptr, 0);
+        if (directoryLength <= 0)
+        {
+            m_initialized = false;
+            return false;
+        }
+        m_crashDirectoryWide.resize(static_cast<size_t>(directoryLength));
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, crashDirectory.c_str(), -1, m_crashDirectoryWide.data(),
+                                directoryLength) != directoryLength)
+        {
+            m_initialized = false;
+            return false;
+        }
+        m_crashDirectoryWide.pop_back();
         // Without this the whole Windows crash path below (ExceptionFilter ->
         // HandleCrashInternal -> dump/log) is unreachable and the
         // editor dies through the default OS handler with nothing written.
         std::error_code directoryError;
-        std::filesystem::create_directories(m_crashDirectory, directoryError);
+        std::filesystem::create_directories(m_crashDirectoryWide, directoryError);
         if (directoryError)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Editor, "EditorCrashHandler: cannot create crash directory '%s': %s",
@@ -302,6 +317,7 @@ namespace SparkEditor
         RestorePosixSignalHandlers();
         CloseEmergencyCrashLog();
 #endif
+        m_crashCallback = {};
         std::cout << "EditorCrashHandler shutdown complete\n";
     }
 
@@ -370,10 +386,10 @@ namespace SparkEditor
         std::string report = "=== Spark Editor Crash Report ===\n";
         report += "Exception Type: " + crashInfo.exceptionType + "\n";
         report += "Exception Message: " + crashInfo.exceptionMessage + "\n";
+        std::lock_guard<std::mutex> lock(m_operationsMutex);
         report += "Editor State: " + m_currentEditorState + "\n";
 
         report += "\nRecent Operations:\n";
-        std::lock_guard<std::mutex> lock(m_operationsMutex);
         for (const auto& op : m_recentOperations)
         {
             report += "  - " + op + "\n";
@@ -401,7 +417,14 @@ namespace SparkEditor
     {
         if (s_instance)
         {
-            s_instance->HandleCrashInternal(exceptionPointers);
+            try
+            {
+                s_instance->HandleCrashInternal(exceptionPointers);
+            }
+            catch (...)
+            {
+                OutputDebugStringA("[SparkEditor] Detailed crash reporting failed. Durable recovery was retained.\n");
+            }
         }
         return EXCEPTION_EXECUTE_HANDLER;
     }
@@ -423,15 +446,11 @@ namespace SparkEditor
             ~ResetCrashInProgress() { flag.clear(std::memory_order_release); }
         } reset{crashInProgress};
 
-        std::lock_guard<std::mutex> lock(m_statsMutex);
-        m_stats.totalCrashes++;
-
         CrashInfo info;
         info.exceptionPointers = exceptionPointers;
         info.timestamp = std::chrono::system_clock::now();
         info.processId = GetCurrentProcessId();
         info.threadId = GetCurrentThreadId();
-        info.editorState = m_currentEditorState;
 
         // Decode exception type
         if (exceptionPointers && exceptionPointers->ExceptionRecord)
@@ -468,13 +487,6 @@ namespace SparkEditor
             }
             break;
             }
-
-            if (code == EXCEPTION_ACCESS_VIOLATION)
-                m_stats.accessViolations++;
-            else if (code == EXCEPTION_STACK_OVERFLOW)
-                m_stats.stackOverflows++;
-            else
-                m_stats.otherExceptions++;
         }
 
         info.stackTrace = GenerateStackTrace(exceptionPointers);
@@ -482,29 +494,56 @@ namespace SparkEditor
         info.threadInfo = GetThreadInfo();
 
         {
-            std::lock_guard<std::mutex> opsLock(m_operationsMutex);
-            std::string opsStr;
-            for (const auto& op : m_recentOperations)
+            std::unique_lock<std::mutex> opsLock(m_operationsMutex, std::try_to_lock);
+            if (opsLock.owns_lock())
             {
-                opsStr += "  - " + op + "\n";
+                info.editorState = m_currentEditorState;
+                for (const auto& op : m_recentOperations)
+                {
+                    info.lastOperations += "  - " + op + "\n";
+                }
             }
-            info.lastOperations = opsStr;
         }
 
-        m_stats.lastCrash = info.timestamp;
-        m_stats.lastCrashType = info.exceptionType;
+        {
+            // A fault can interrupt either mutex's owner. Never wait for that
+            // owner, and release the lock before invoking external callbacks.
+            std::unique_lock<std::mutex> statsLock(m_statsMutex, std::try_to_lock);
+            if (statsLock.owns_lock())
+            {
+                ++m_stats.totalCrashes;
+                const DWORD code = exceptionPointers && exceptionPointers->ExceptionRecord
+                                       ? exceptionPointers->ExceptionRecord->ExceptionCode
+                                       : 0;
+                if (code == EXCEPTION_ACCESS_VIOLATION)
+                {
+                    ++m_stats.accessViolations;
+                }
+                else if (code == EXCEPTION_STACK_OVERFLOW)
+                {
+                    ++m_stats.stackOverflows;
+                }
+                else
+                {
+                    ++m_stats.otherExceptions;
+                }
+                m_stats.lastCrash = info.timestamp;
+                m_stats.lastCrashType = info.exceptionType;
+            }
+        }
 
         if (!m_crashDirectory.empty())
         {
             try
             {
-                std::filesystem::create_directories(m_crashDirectory);
+                SYSTEMTIME localTime{};
+                GetLocalTime(&localTime);
+                char timeBuf[64]{};
+                snprintf(timeBuf, sizeof(timeBuf), "%04d%02d%02d_%02d%02d%02d", localTime.wYear, localTime.wMonth,
+                         localTime.wDay, localTime.wHour, localTime.wMinute, localTime.wSecond);
 
-                auto time_t = std::chrono::system_clock::to_time_t(info.timestamp);
-                char timeBuf[64];
-                strftime(timeBuf, sizeof(timeBuf), "%Y%m%d_%H%M%S", std::localtime(&time_t));
-
-                std::string dumpPath = m_crashDirectory + "/editor_crash_" + timeBuf + ".dmp";
+                const std::string suffix = std::string("/editor_crash_") + timeBuf + ".dmp";
+                const std::wstring dumpPath = m_crashDirectoryWide + std::wstring(suffix.begin(), suffix.end());
                 std::string logPath = m_crashDirectory + "/editor_crash_" + timeBuf + ".log";
 
                 SaveCrashDump(exceptionPointers, dumpPath);
@@ -517,7 +556,14 @@ namespace SparkEditor
 
         if (m_crashCallback)
         {
-            m_crashCallback(info);
+            try
+            {
+                m_crashCallback(info);
+            }
+            catch (...)
+            {
+                OutputDebugStringA("[SparkEditor] Crash callback failed. Durable recovery was retained.\n");
+            }
         }
     }
 
@@ -665,7 +711,7 @@ namespace SparkEditor
         return static_cast<std::uint32_t>(MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules);
     }
 
-    bool EditorCrashHandler::SaveCrashDump(EXCEPTION_POINTERS* exceptionPointers, const std::string& filePath)
+    bool EditorCrashHandler::SaveCrashDump(EXCEPTION_POINTERS* exceptionPointers, const std::wstring& filePath)
     {
         if (!exceptionPointers)
             return false;
@@ -677,16 +723,11 @@ namespace SparkEditor
             return false;
         }
 
-        std::wstring wpath(filePath.begin(), filePath.end());
-
         HANDLE hFile =
-            CreateFileW(wpath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            CreateFileW(filePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (hFile == INVALID_HANDLE_VALUE)
         {
-            if (m_logger)
-            {
-                m_logger->Log(LogLevel::ERROR_, "CrashHandler", "Failed to create dump file: " + filePath);
-            }
+            OutputDebugStringW(L"[SparkEditor] Failed to create crash dump.\n");
             return false;
         }
 
@@ -701,17 +742,6 @@ namespace SparkEditor
 
         CloseHandle(hFile);
 
-        if (m_logger)
-        {
-            if (success)
-            {
-                m_logger->Log(LogLevel::INFO, "CrashHandler", "Crash dump saved: " + filePath);
-            }
-            else
-            {
-                m_logger->Log(LogLevel::ERROR_, "CrashHandler", "Failed to write crash dump: " + filePath);
-            }
-        }
         return success != FALSE;
     }
 
@@ -833,27 +863,23 @@ namespace SparkEditor
 
     bool EditorCrashHandler::SaveCrashLog(const CrashInfo& crashInfo, const std::string& filePath)
     {
-        SPARK_VALIDATE_RET(Spark::LogCategory::Editor, !filePath.empty(), false);
-        std::ofstream file(filePath);
-        if (!file.is_open())
+        if (filePath.empty())
         {
-            if (m_logger)
-            {
-                m_logger->Log(LogLevel::ERROR_, "CrashHandler", "Failed to create crash log: " + filePath);
-            }
             return false;
         }
-
-        std::string report = GenerateCrashReport(crashInfo);
+        std::ofstream file(std::filesystem::path(std::u8string(filePath.begin(), filePath.end())));
+        if (!file.is_open())
+        {
+            return false;
+        }
 
         file << "================================================================\n";
         file << "         SPARK EDITOR CRASH LOG\n";
         file << "================================================================\n\n";
 
-        auto time_t = std::chrono::system_clock::to_time_t(crashInfo.timestamp);
-        char timeBuf[64];
-        strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M:%S", std::localtime(&time_t));
-        file << "Timestamp  : " << timeBuf << "\n";
+        const auto unixMilliseconds =
+            std::chrono::duration_cast<std::chrono::milliseconds>(crashInfo.timestamp.time_since_epoch()).count();
+        file << "Timestamp (Unix milliseconds): " << unixMilliseconds << "\n";
         file << "Process ID : " << crashInfo.processId << "\n";
         file << "Thread ID  : " << crashInfo.threadId << "\n\n";
 
@@ -873,11 +899,7 @@ namespace SparkEditor
 
         file.close();
 
-        if (m_logger)
-        {
-            m_logger->Log(LogLevel::INFO, "CrashHandler", "Crash log saved: " + filePath);
-        }
-        return true;
+        return file.good();
     }
 
     void EditorCrashHandler::UpdateStats(const CrashInfo& crashInfo)

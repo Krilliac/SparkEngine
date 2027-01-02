@@ -5,8 +5,10 @@
 
 #include "RPGQuestAutopilot.h"
 
-#include "Engine/Gameplay/QuestSystem.h"
 #include "RPGDemoSession.h"
+
+#include "Enums/RPGEnums.h"
+#include <Spark/NativeDiagnostics.h>
 
 #include <utility>
 
@@ -35,9 +37,8 @@ namespace RPG
             return m_outcome;
         }
 
-        const auto state =
-            Spark::Gameplay::QuestSystem::GetInstance().GetQuestState(session.GetPlayerCharacterId(), m_questId);
-        if (state == Spark::Gameplay::QuestState::Completed)
+        const auto state = Spark::NativeDiagnostics::QuestGetState(session.GetPlayerCharacterId(), m_questId);
+        if (state == QuestCode::Completed)
         {
             m_outcome = Outcome::Completed;
             return m_outcome;

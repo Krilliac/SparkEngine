@@ -32,14 +32,27 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "site-data"))
 import module_content  # noqa: E402
 
-MUTATION_MODULE = "SparkGameARPG"
+MUTATION_MODULE = "SparkGameMMO"
 FPS_MODULE = "SparkGameFPS"
+PURE_SDK_GAMEMODULES = (
+    "SparkGame",
+    "SparkGameARPG",
+    "SparkGameFPS",
+    "SparkGameMMO",
+    "SparkGameMMOFPS",
+    "SparkGameOpenWorld",
+    "SparkGamePlatformer",
+    "SparkGameRPG",
+    "SparkGameRTS",
+    "SparkGameRacing",
+    "SparkGameVisualScript",
+)
 LOCATION = "inventory"
 
 # Reviewed one-way ceilings for SparkGameFPS (MOD-310 target: zero). Lower them
 # together with the committed inventory whenever headers or copied files are
 # removed; never raise them.
-FPS_PRIVATE_HEADER_CEILING = 23
+FPS_PRIVATE_HEADER_CEILING = 0
 FPS_COPIED_INFRASTRUCTURE_CEILING = 1
 
 
@@ -150,8 +163,8 @@ class CommittedInventoryTests(unittest.TestCase):
 
     def test_copied_infrastructure_is_measured(self) -> None:
         entry = _committed_entries(ROOT)[MUTATION_MODULE]
-        self.assertEqual([f"GameModules/{MUTATION_MODULE}/Source/Core/ARPGEngineSystems.cpp"], entry["copiedInfrastructureFiles"])
-        self.assertIn("Engine/Coroutine/CoroutineScheduler.h", entry["privateEngineHeaders"])
+        self.assertEqual([f"GameModules/{MUTATION_MODULE}/Source/Core/MMOEngineSystems.cpp"], entry["copiedInfrastructureFiles"])
+        self.assertEqual([], entry["privateEngineHeaders"])
 
 
 class FPSPrivateIncludeRatchetTests(unittest.TestCase):
@@ -214,6 +227,43 @@ class FPSPrivateIncludeRatchetTests(unittest.TestCase):
             "SparkGameFPS dropped copied infrastructure; lower FPS_COPIED_INFRASTRUCTURE_CEILING to lock it in",
         )
 
+    def test_pure_sdk_migrated_gamemodules_have_zero_private_headers(self) -> None:
+        entries = _committed_entries(ROOT)
+        for module_name in PURE_SDK_GAMEMODULES:
+            with self.subTest(module=module_name):
+                entry = entries[module_name]
+                self.assertEqual(0, entry["privateEngineHeaderCount"])
+                self.assertEqual([], entry["privateEngineHeaders"])
+                classified = module_content.classify_module_includes(ROOT, ROOT / "GameModules" / module_name)
+                self.assertEqual(set(), classified["third_party"])
+                self.assertEqual([], classified["outside"])
+                findings = module_content._validate_private_dependencies(
+                    ROOT, ROOT / "GameModules" / module_name, entry, LOCATION
+                )
+                self.assertEqual([], findings)
+
+    def test_pure_sdk_relative_third_party_include_fails_ratchet(self) -> None:
+        temp = tempfile.TemporaryDirectory(prefix="pure-sdk-third-party-ratchet-")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        entry = _committed_entries(ROOT)[FPS_MODULE]
+        module = root / "GameModules" / FPS_MODULE
+        shutil.copytree(ROOT / "GameModules" / FPS_MODULE / "Source", module / "Source")
+        shutil.copytree(ROOT / module_content.SDK_INCLUDE_ROOT, root / module_content.SDK_INCLUDE_ROOT)
+        tp_stub = root / "ThirdParty" / "Utils" / "json" / "nlohmann" / "json.hpp"
+        tp_stub.parent.mkdir(parents=True, exist_ok=True)
+        tp_stub.write_text("#pragma once\n", encoding="utf-8")
+
+        main = module / "Source" / "Core" / "Main.cpp"
+        main.write_text(
+            '#include "../../../../ThirdParty/Utils/json/nlohmann/json.hpp"\n' + main.read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        messages = [
+            message for _, message in module_content._validate_private_dependencies(root, module, entry, LOCATION)
+        ]
+        self.assertTrue(any("ThirdParty/Utils/json/nlohmann/json.hpp" in msg for msg in messages), messages)
+
     def test_fps_gained_header_fails_by_name(self) -> None:
         temp = tempfile.TemporaryDirectory(prefix="fps-private-ratchet-")
         self.addCleanup(temp.cleanup)
@@ -255,8 +305,13 @@ class FPSBuildCouplingTests(unittest.TestCase):
         return module_content._engine_build_coupling(self.module)
 
     def test_committed_inventory_matches_the_fps_cmake(self) -> None:
-        measured = module_content._engine_build_coupling(ROOT / "GameModules" / FPS_MODULE)
-        self.assertEqual(measured, _committed_entries(ROOT)[FPS_MODULE][module_content.ENGINE_BUILD_COUPLING_KEY])
+        committed = _committed_entries(ROOT)
+        for module_name in PURE_SDK_GAMEMODULES:
+            with self.subTest(module=module_name):
+                measured = module_content._engine_build_coupling(ROOT / "GameModules" / module_name)
+                self.assertEqual({"linksSparkEngineLib": False, "engineSourceIncludeDirectory": False}, measured)
+                if module_name == FPS_MODULE:
+                    self.assertEqual(measured, committed[module_name][module_content.ENGINE_BUILD_COUPLING_KEY])
 
     def test_comment_only_mentions_are_ignored(self) -> None:
         coupling = self.measure(
@@ -321,11 +376,18 @@ class RatchetMutationTests(unittest.TestCase):
         shutil.copytree(ROOT / "GameModules" / MUTATION_MODULE / "Source", self.module / "Source")
         shutil.copytree(ROOT / module_content.SDK_INCLUDE_ROOT, self.root / module_content.SDK_INCLUDE_ROOT)
         # Only the engine headers the committed entry names, plus the mutation
-        # target, so the copy stays small and resolution stays exact.
-        for header in self.entry["privateEngineHeaders"] + ["Graphics/Shader.h"]:
+        # targets, so the copy stays small and resolution stays exact.
+        for header in set(self.entry["privateEngineHeaders"]) | {"Engine/AI/AISystem.h", "Graphics/Shader.h"}:
             target = self.root / module_content.ENGINE_PRIVATE_ROOT / header
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / module_content.ENGINE_PRIVATE_ROOT / header, target)
+
+    def _seed_private_headers(self, *headers: str) -> None:
+        main = self._source("Main.cpp")
+        prefix = "".join(f'#include "{header}"\n' for header in headers)
+        main.write_text(prefix + main.read_text(encoding="utf-8"), encoding="utf-8")
+        self.entry["privateEngineHeaders"] = sorted(headers)
+        self.entry["privateEngineHeaderCount"] = len(self.entry["privateEngineHeaders"])
 
     def findings(self) -> list[str]:
         return [message for _, message in module_content._validate_private_dependencies(self.root, self.module, self.entry, LOCATION)]
@@ -345,13 +407,15 @@ class RatchetMutationTests(unittest.TestCase):
         )
 
     def test_unlisting_a_header_without_removing_the_include_fails(self) -> None:
-        header = "Engine/Coroutine/CoroutineScheduler.h"
+        header = "Engine/AI/AISystem.h"
+        self._seed_private_headers(header)
         self.entry["privateEngineHeaders"].remove(header)
         self.entry["privateEngineHeaderCount"] -= 1
         self.assertIn(f"{MUTATION_MODULE} gained engine-private header not listed in its committed inventory: {header}", self.findings())
 
     def test_removed_include_requires_the_list_to_shrink(self) -> None:
-        header = "Engine/Coroutine/CoroutineScheduler.h"
+        header = "Engine/AI/AISystem.h"
+        self._seed_private_headers(header)
         for path in (self.module / "Source").rglob("*"):
             if path.is_file() and path.suffix in module_content.INCLUDE_SOURCE_SUFFIXES:
                 text = path.read_text(encoding="utf-8")
@@ -363,11 +427,12 @@ class RatchetMutationTests(unittest.TestCase):
         self.assertTrue(any("privateEngineHeaderCount" in message for message in self.findings()))
 
     def test_unsorted_list_is_rejected(self) -> None:
+        self._seed_private_headers("Engine/AI/AISystem.h", "Graphics/Shader.h")
         self.entry["privateEngineHeaders"].reverse()
         self.assertTrue(any("must be sorted and unique" in message for message in self.findings()))
 
     def test_new_copied_infrastructure_file_fails(self) -> None:
-        shutil.copy2(self._source("ARPGEngineSystems.cpp"), self._source("ExtraEngineSystems.cpp"))
+        shutil.copy2(self._source("MMOEngineSystems.cpp"), self._source("ExtraEngineSystems.cpp"))
         self.assertTrue(any(message.startswith(f"copiedInfrastructureFiles drift for {MUTATION_MODULE}") for message in self.findings()))
 
     def test_unclassifiable_include_fails(self) -> None:

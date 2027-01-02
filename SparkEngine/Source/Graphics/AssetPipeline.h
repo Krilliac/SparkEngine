@@ -130,6 +130,11 @@ namespace Spark::Graphics::Detail
      */
     bool ImportGLTFMeshAssetData(const std::filesystem::path& path, MeshAssetData& meshData, size_t& boneCount,
                                  std::string& error);
+
+#ifndef SPARK_PLATFORM_WINDOWS
+    /// Convert OBJ corner data into portable RHI vertices, retaining usemtl boundaries and Kd.
+    bool ImportPortableOBJ(const std::filesystem::path& path, MeshAssetData& meshData, std::string& error);
+#endif
 } // namespace Spark::Graphics::Detail
 
 /**
@@ -252,6 +257,10 @@ class MeshAsset : public Asset
     void SetRHIBuffers(std::unique_ptr<Spark::RHI::IRHIBuffer> vb, std::unique_ptr<Spark::RHI::IRHIBuffer> ib);
 
   private:
+#ifndef SPARK_PLATFORM_WINDOWS
+    friend class AssetPipeline;
+    void CommitReload(MeshAsset&& replacement, uint64_t timestamp);
+#endif
     MeshAssetData m_meshData;
     ComPtr<ID3D11Buffer> m_vertexBuffer;
     ComPtr<ID3D11Buffer> m_indexBuffer;

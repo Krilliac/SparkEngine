@@ -14,7 +14,7 @@
 
 #ifdef SPARK_HAS_IMGUI
 
-#include "Spark/UiTheme.h" // Spark::Ui::Sdk::HudFont: the host's HUD face (dynamic, crisp at any size)
+#include <Spark/UiTheme.h> // Spark::Ui::Sdk::HudFont: the host's HUD face (dynamic, crisp at any size)
 
 #include <imgui.h>
 #include <algorithm>
@@ -45,6 +45,61 @@ namespace Terrafront::TFUi
     inline float Px(float logical)
     {
         return logical * UiScale();
+    }
+
+    using Role = Spark::Ui::Sdk::UiRole;
+
+    // Resolve at draw time so theme changes take effect without rebuilding HUD state.
+    // The draw list owns opacity (including pulse, distance and fade animations).
+    inline ImU32 Ink(Role role, int opacity = 255)
+    {
+        using namespace Spark::Ui::Sdk;
+        ImU32 fallback = ImGui::GetColorU32(ImGuiCol_Text);
+        switch (role)
+        {
+        case Role::TextSecondary:
+            fallback = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+            break;
+        case Role::SurfaceOverlay:
+            fallback = ImGui::GetColorU32(ImGuiCol_WindowBg);
+            break;
+        case Role::Accent:
+            fallback = ImGui::GetColorU32(ImGuiCol_HeaderActive);
+            break;
+        case Role::Info:
+            fallback = ImGui::GetColorU32(ImGuiCol_TextLink);
+            break;
+        case Role::Success:
+            fallback = kFallbackSuccess;
+            break;
+        case Role::Warning:
+            fallback = kFallbackWarning;
+            break;
+        case Role::Error:
+            fallback = kFallbackError;
+            break;
+        case Role::TextOnAccent:
+            fallback = kFallbackTextOnAccent;
+            break;
+        default:
+            break;
+        }
+        return (Color(role, fallback) & ~IM_COL32_A_MASK) |
+               (static_cast<ImU32>(std::clamp(opacity, 0, 255)) << IM_COL32_A_SHIFT);
+    }
+
+    inline ImU32 FadedInk(Role role, float alpha)
+    {
+        if (!std::isfinite(alpha))
+            return Ink(role, 0);
+        return Ink(role, static_cast<int>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f));
+    }
+
+    inline ImVec4 Tint(Role role, float alpha = 1.0f)
+    {
+        ImVec4 tint = ImGui::ColorConvertU32ToFloat4(Ink(role));
+        tint.w = alpha;
+        return tint;
     }
 
     inline ImU32 FactionCol(FactionId f, float alpha = 1.0f)

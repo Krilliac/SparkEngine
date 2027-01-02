@@ -100,15 +100,13 @@ int main(int argc, char* argv[])
     for (int i = 1; i < argc; ++i)
     {
         const std::string& arg = arguments[i];
-        auto next = [&](const char* name) -> std::string
+        if ((arg == "--dest" || arg == "--ref" || arg == "--repo") &&
+            (i + 1 >= argc || arguments[i + 1].empty() || arguments[i + 1].starts_with("--") ||
+             arguments[i + 1] == "-h" || !SparkInstaller::IsValidUtf8(arguments[i + 1])))
         {
-            if (i + 1 >= argc)
-            {
-                std::cerr << "error: " << name << " requires a value\n";
-                std::exit(2);
-            }
-            return arguments[++i];
-        };
+            std::cerr << "error: " << arg << " requires a nonempty UTF-8 value\n";
+            return 2;
+        }
 
         if (arg == "--help" || arg == "-h")
         {
@@ -125,11 +123,11 @@ int main(int argc, char* argv[])
         else if (arg == "--headless")
             headless = true;
         else if (arg == "--dest")
-            ctx.destination = next("--dest");
+            ctx.destination = arguments[++i];
         else if (arg == "--ref")
-            ctx.ref = next("--ref");
+            ctx.ref = arguments[++i];
         else if (arg == "--repo")
-            ctx.repoUrl = next("--repo");
+            ctx.repoUrl = arguments[++i];
         else if (arg == "--skip-build")
             ctx.skipBuild = true;
         else if (arg == "--skip-submodules")

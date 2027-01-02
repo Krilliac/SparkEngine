@@ -5,13 +5,13 @@
 
 #include "FPSQuickLoad.h"
 
-#include "Engine/SaveSystem/SaveSystem.h"
+#include <Spark/ISaveService.h>
 
 #include <unordered_map>
 
 namespace Spark
 {
-    FPSQuickLoadStatus LoadSlotWithProfile(SaveSystem& saveSystem, const std::string& slotName, ::World& world,
+    FPSQuickLoadStatus LoadSlotWithProfile(ISaveService& saveSystem, const std::string& slotName, ::World& world,
                                            FPSLocalProfile& outProfile, std::string& outProfileError)
     {
         FPSLocalProfile staged;

@@ -8,8 +8,8 @@
 #include "Persistence/TFJsonStrict.h"
 #include "Persistence/TFSavePaths.h"
 
-#include "Utils/JsonUtils.h"
-#include "Utils/LogMacros.h"
+#include <Spark/JsonUtils.h>
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cctype>
@@ -104,8 +104,8 @@ namespace Terrafront
         std::string lexicalError;
         if (!JsonStrict::ValidateLexemes(text, {}, lexicalError))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] outfit store %s rejected by lexical validation: %s",
-                            SavePaths::Utf8ForLog(m_path).c_str(), lexicalError.c_str());
+            Spark::ModuleLog::Error("[TF] outfit store {} rejected by lexical validation: {}",
+                                    SavePaths::Utf8ForLog(m_path).c_str(), lexicalError.c_str());
             return LoadResult::Corrupt;
         }
 
@@ -117,8 +117,8 @@ namespace Terrafront
         std::string parseError;
         if (!Spark::Json::ParseStrict(text, &root, &parseError))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] outfit store %s rejected by strict JSON parse: %s",
-                            SavePaths::Utf8ForLog(m_path).c_str(), parseError.c_str());
+            Spark::ModuleLog::Error("[TF] outfit store {} rejected by strict JSON parse: {}",
+                                    SavePaths::Utf8ForLog(m_path).c_str(), parseError.c_str());
             return LoadResult::Corrupt;
         }
         if (!root.IsObject())
@@ -134,9 +134,9 @@ namespace Terrafront
             }
             if (schemaVersion > kSchemaVersion)
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                "[TF] outfit store %s uses schema version %u, newer than supported %u; left untouched",
-                                SavePaths::Utf8ForLog(m_path).c_str(), schemaVersion, kSchemaVersion);
+                Spark::ModuleLog::Error(
+                    "[TF] outfit store {} uses schema version {}, newer than supported {}; left untouched",
+                    SavePaths::Utf8ForLog(m_path).c_str(), schemaVersion, kSchemaVersion);
                 return LoadResult::UnsupportedVersion;
             }
         }

@@ -10,10 +10,15 @@
 #pragma once
 
 #include "Data/TFDataTables.h"
-#include "Utils/JsonUtils.h"
+#include <Spark/JsonUtils.h>
+#include "World/TFAssetPaths.h"
 
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Terrafront
@@ -22,6 +27,8 @@ namespace Terrafront
     {
 
         using Spark::Json::Value;
+
+        constexpr std::string_view kDataDirPrefix = "Assets/MMOFPS/Data/";
 
         // Missing-key-tolerant accessors. Value::operator[] logs a warning on type
         // mismatch, so we pre-check HasKey to keep absent optional fields silent.
@@ -40,6 +47,81 @@ namespace Terrafront
         inline std::string GetStr(const Value& o, const char* k, const std::string& def = {})
         {
             return o.HasKey(k) ? o[k].AsString(def) : def;
+        }
+
+        inline bool ReadDataFileText(const std::filesystem::path& resolvedPath, std::string_view displayPath,
+                                     std::string& out, std::string& err)
+        {
+            if (resolvedPath.empty())
+            {
+                err = "cannot resolve confined asset '" + std::string(displayPath) + "'";
+                return false;
+            }
+            std::ifstream f(resolvedPath, std::ios::binary);
+            if (!f.is_open())
+            {
+                err = "cannot open '" + resolvedPath.string() + "'";
+                return false;
+            }
+            std::ostringstream ss;
+            ss << f.rdbuf();
+            out = ss.str();
+            if (out.empty())
+            {
+                err = "'" + std::string(displayPath) + "' is empty";
+                return false;
+            }
+            return true;
+        }
+
+        /// Load + parse one JSON file from Assets/MMOFPS/Data against `contentRoot`; false (with err) on any failure.
+        inline bool LoadDataJsonFile(std::string_view contentRoot, std::string_view file, Value& out, std::string& err)
+        {
+            const std::string declaredPath = std::string(kDataDirPrefix) + std::string(file);
+            const std::filesystem::path resolvedPath = ResolveContentFilesystemPath(contentRoot, declaredPath);
+            std::string text;
+            if (!ReadDataFileText(resolvedPath, declaredPath, text, err))
+                return false;
+            out = Spark::Json::Parse(text);
+            if (!out.IsObject())
+            {
+                err = std::string(file) + ": malformed JSON (parse returned non-object)";
+                return false;
+            }
+            return true;
+        }
+
+        struct ContinentSelection
+        {
+            std::string key;
+            std::string regionsFile;
+            bool matchedCustom = false;
+        };
+
+        inline ContinentSelection ResolveContinentSelectionForRoot(std::string_view contentRoot,
+                                                                   std::string_view requestedContinent)
+        {
+            if (requestedContinent == "cindral_wastes" || requestedContinent.empty())
+                return {"cindral_wastes", "regions.json", false};
+
+            Value root;
+            std::string err;
+            if (LoadDataJsonFile(contentRoot, "continents.json", root, err) && root["continents"].IsArray())
+            {
+                const Value& arr = root["continents"];
+                for (size_t i = 0; i < arr.Size(); ++i)
+                {
+                    const Value& o = arr[i];
+                    if (!o.IsObject() || GetStr(o, "key") != requestedContinent)
+                        continue;
+                    const std::string file = GetStr(o, "regions");
+                    if (!file.empty())
+                    {
+                        return {std::string(requestedContinent), file, true};
+                    }
+                }
+            }
+            return {"cindral_wastes", "regions.json", false};
         }
 
         inline bool ParseFactionTag(const std::string& tag, FactionId& out)

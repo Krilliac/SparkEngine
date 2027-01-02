@@ -78,10 +78,16 @@ class TemporalEffects
      */
     bool Initialize(uint32_t width = 1920, uint32_t height = 1080)
     {
+        if (width == 0 || height == 0)
+        {
+            return false;
+        }
         m_width = width;
         m_height = height;
         m_frameHistory.Clear();
         m_frameIndex = 0;
+        m_currentHistoryIndex = 0;
+        m_lastOutputIndex = 0;
         m_initialized = true;
         return true;
     }
@@ -89,6 +95,22 @@ class TemporalEffects
     /** @brief Shutdown and release resources */
     void Shutdown()
     {
+        for (int i = 0; i < 2; ++i)
+        {
+            m_historyColorSRVs[i].Reset();
+            m_historyColorRTVs[i].Reset();
+            m_historyColorTextures[i].Reset();
+        }
+        m_fullscreenVS.Reset();
+        m_taaResolvePS.Reset();
+        m_motionBlurPS.Reset();
+        m_constantBuffer.Reset();
+        m_linearSampler.Reset();
+        m_pointSampler.Reset();
+        m_currentFrameSRV = nullptr;
+        m_depthSRV = nullptr;
+        m_motionVectorsSRV = nullptr;
+        m_gpuInitialized = false;
         m_frameHistory.Clear();
         m_initialized = false;
     }
@@ -109,9 +131,9 @@ class TemporalEffects
             m_currentJitter = JitterGenerator::GetJitterOffset(m_frameIndex, m_taaSettings.jitterPattern,
                                                                m_taaSettings.jitterSequenceLength);
 
-            // Scale jitter to NDC space
-            m_currentJitterNDC = {m_currentJitter.x * 2.0f / static_cast<float>(m_width),
-                                  m_currentJitter.y * 2.0f / static_cast<float>(m_height)};
+            // Scale jitter to NDC space (guard zero dimensions)
+            m_currentJitterNDC = {(m_width > 0) ? (m_currentJitter.x * 2.0f / static_cast<float>(m_width)) : 0.0f,
+                                  (m_height > 0) ? (m_currentJitter.y * 2.0f / static_cast<float>(m_height)) : 0.0f};
         }
         else
         {
@@ -134,8 +156,13 @@ class TemporalEffects
             XMMATRIX pMat = XMLoadFloat4x4(&projMatrix);
             XMMATRIX vp = XMMatrixMultiply(vMat, pMat);
             XMStoreFloat4x4(&frameData.viewProjMatrix, vp);
-            XMVECTOR det;
+            XMVECTOR det = XMVectorZero();
             XMMATRIX invVP = XMMatrixInverse(&det, vp);
+            const float detVal = XMVectorGetX(det);
+            if (!std::isfinite(detVal) || std::abs(detVal) <= 1.0e-8f)
+            {
+                invVP = XMMatrixIdentity();
+            }
             XMStoreFloat4x4(&frameData.invViewProjMatrix, invVP);
         }
 #else
@@ -178,19 +205,22 @@ class TemporalEffects
     /** @brief Set the motion vectors SRV (RG16F) */
     void SetMotionVectorsSRV(ID3D11ShaderResourceView* srv) { m_motionVectorsSRV = srv; }
 
-    /** @brief Get the TAA-resolved output SRV */
-    ID3D11ShaderResourceView* GetResolvedSRV() const { return m_historyColorSRVs[m_currentHistoryIndex]; }
+    /** @brief Get the most recently rendered TAA / MotionBlur output SRV */
+    ID3D11ShaderResourceView* GetResolvedSRV() const { return m_historyColorSRVs[m_lastOutputIndex].Get(); }
 
-    /** @brief Initialize GPU resources for temporal effects */
-    bool InitializeGPU()
+    /** @brief Create or recreate the ping-pong history color targets at (m_width, m_height) */
+    bool CreateHistoryTargets()
     {
 #ifdef SPARK_PLATFORM_WINDOWS
-        if (!m_device)
+        if (!m_device || m_width == 0 || m_height == 0)
             return false;
 
-        // Create history color buffers (ping-pong)
         for (int i = 0; i < 2; ++i)
         {
+            m_historyColorSRVs[i].Reset();
+            m_historyColorRTVs[i].Reset();
+            m_historyColorTextures[i].Reset();
+
             D3D11_TEXTURE2D_DESC desc = {};
             desc.Width = m_width;
             desc.Height = m_height;
@@ -204,13 +234,32 @@ class TemporalEffects
             HRESULT hr = m_device->CreateTexture2D(&desc, nullptr, &m_historyColorTextures[i]);
             if (FAILED(hr))
                 return false;
-            hr = m_device->CreateRenderTargetView(m_historyColorTextures[i].Get(), nullptr, &m_historyColorRTVs[i]);
+            hr = m_device->CreateRenderTargetView(m_historyColorTextures[i].Get(), nullptr,
+                                                  m_historyColorRTVs[i].GetAddressOf());
             if (FAILED(hr))
                 return false;
-            hr = m_device->CreateShaderResourceView(m_historyColorTextures[i].Get(), nullptr, &m_historyColorSRVs[i]);
+            hr = m_device->CreateShaderResourceView(m_historyColorTextures[i].Get(), nullptr,
+                                                    m_historyColorSRVs[i].GetAddressOf());
             if (FAILED(hr))
                 return false;
         }
+        m_currentHistoryIndex = 0;
+        m_lastOutputIndex = 0;
+        return true;
+#else
+        return false;
+#endif
+    }
+
+    /** @brief Initialize GPU resources for temporal effects */
+    bool InitializeGPU()
+    {
+#ifdef SPARK_PLATFORM_WINDOWS
+        if (!m_device || m_width == 0 || m_height == 0)
+            return false;
+
+        if (!CreateHistoryTargets())
+            return false;
 
         // Create constant buffer
         D3D11_BUFFER_DESC cbDesc = {};
@@ -237,10 +286,11 @@ class TemporalEffects
         if (FAILED(hr))
             return false;
 
-        // Compile TAA resolve shader
+        // Compile TAA resolve and Motion Blur shaders
         CompileTAAShaders();
         CompileMotionBlurShaders();
 
+        m_gpuInitialized = true;
         return true;
 #else
         return false;
@@ -251,43 +301,55 @@ class TemporalEffects
     void Render()
     {
 #ifdef SPARK_PLATFORM_WINDOWS
-        if (!m_context || !m_device)
+        if (!m_context || !m_device || m_width == 0 || m_height == 0 || !m_constantBuffer)
             return;
 
-        // TAA resolve pass
-        if (m_taaSettings.enabled && m_taaResolvePS && m_frameHistory.HasSufficientHistory())
+        ID3D11ShaderResourceView* nullSRVs[4] = {};
+        bool taaResolved = false;
+
+        // Compile shared CB once for TAA / Motion Blur
+        TemporalCB cb = {};
+        cb.screenSize = {static_cast<float>(m_width), static_cast<float>(m_height), 1.0f / static_cast<float>(m_width),
+                         1.0f / static_cast<float>(m_height)};
+        cb.taaParams = {m_taaSettings.historyBlendFactor, m_taaSettings.varianceClipGamma, m_taaSettings.sharpness,
+                        m_taaSettings.ghostingRejectionStrength};
+        cb.jitterOffset = {m_currentJitter.x, m_currentJitter.y, m_currentJitterNDC.x, m_currentJitterNDC.y};
+        cb.motionBlurParams = {m_motionBlurSettings.intensity, static_cast<float>(m_motionBlurSettings.sampleCount),
+                               m_motionBlurSettings.maxBlurRadius, m_motionBlurSettings.velocityScale};
+
+        auto uploadCB = [&]()
         {
-            int prevHistory = 1 - m_currentHistoryIndex;
-            int curHistory = m_currentHistoryIndex;
-
-            // Set render target to current history buffer
-            m_context->OMSetRenderTargets(1, &m_historyColorRTVs[curHistory], nullptr);
-
-            // Compile CB
-            TemporalCB cb = {};
-            cb.screenSize = {static_cast<float>(m_width), static_cast<float>(m_height), 1.0f / m_width,
-                             1.0f / m_height};
-            cb.taaParams = {m_taaSettings.historyBlendFactor, m_taaSettings.varianceClipGamma, m_taaSettings.sharpness,
-                            m_taaSettings.ghostingRejectionStrength};
-            cb.jitterOffset = {m_currentJitter.x, m_currentJitter.y, m_currentJitterNDC.x, m_currentJitterNDC.y};
-            cb.motionBlurParams = {m_motionBlurSettings.intensity, static_cast<float>(m_motionBlurSettings.sampleCount),
-                                   m_motionBlurSettings.maxBlurRadius, m_motionBlurSettings.velocityScale};
-
-            D3D11_MAPPED_SUBRESOURCE mapped;
+            D3D11_MAPPED_SUBRESOURCE mapped = {};
             if (SUCCEEDED(m_context->Map(m_constantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) &&
                 mapped.pData)
             {
                 memcpy(mapped.pData, &cb, sizeof(TemporalCB));
                 m_context->Unmap(m_constantBuffer.Get(), 0);
             }
+        };
+
+        // TAA resolve pass
+        if (m_taaSettings.enabled && m_taaResolvePS && m_fullscreenVS && m_currentFrameSRV &&
+            m_historyColorRTVs[m_currentHistoryIndex] && m_frameHistory.HasSufficientHistory())
+        {
+            const int prevHistory = 1 - m_currentHistoryIndex;
+            const int curHistory = m_currentHistoryIndex;
+
+            // Unbind SRVs before binding RTV to avoid D3D11 RTV/SRV hazard
+            m_context->PSSetShaderResources(0, 4, nullSRVs);
+
+            ID3D11RenderTargetView* rtv = m_historyColorRTVs[curHistory].Get();
+            m_context->OMSetRenderTargets(1, &rtv, nullptr);
+
+            uploadCB();
 
             m_context->VSSetShader(m_fullscreenVS.Get(), nullptr, 0);
             m_context->PSSetShader(m_taaResolvePS.Get(), nullptr, 0);
             m_context->PSSetConstantBuffers(0, 1, m_constantBuffer.GetAddressOf());
 
             // t0 = current frame, t1 = history, t2 = motion vectors, t3 = depth
-            ID3D11ShaderResourceView* srvs[] = {m_currentFrameSRV, m_historyColorSRVs[prevHistory], m_motionVectorsSRV,
-                                                m_depthSRV};
+            ID3D11ShaderResourceView* srvs[] = {m_currentFrameSRV, m_historyColorSRVs[prevHistory].Get(),
+                                                m_motionVectorsSRV, m_depthSRV};
             m_context->PSSetShaderResources(0, 4, srvs);
 
             ID3D11SamplerState* samplers[] = {m_linearSampler.Get(), m_pointSampler.Get()};
@@ -297,15 +359,47 @@ class TemporalEffects
             m_context->IASetInputLayout(nullptr);
             m_context->Draw(3, 0);
 
-            // Swap history index for next frame
+            m_context->PSSetShaderResources(0, 4, nullSRVs);
+            m_lastOutputIndex = curHistory;
             m_currentHistoryIndex = 1 - m_currentHistoryIndex;
+            taaResolved = true;
         }
 
-        // Motion blur pass (after TAA resolve)
-        if (m_motionBlurSettings.enabled && m_motionBlurPS)
+        // Motion blur pass (reads from TAA-resolved output if TAA ran, otherwise m_currentFrameSRV;
+        // note: writes to the spare history buffer only when TAA is off or as post-resolve target,
+        // keeping TAA history intact when TAA is disabled; when TAA also ran, uses the non-resolved slot).
+        ID3D11ShaderResourceView* mbSourceSRV =
+            taaResolved ? m_historyColorSRVs[m_lastOutputIndex].Get() : m_currentFrameSRV;
+        const int mbTargetIndex = taaResolved ? (1 - m_lastOutputIndex) : m_currentHistoryIndex;
+        if (m_motionBlurSettings.enabled && m_motionBlurPS && m_fullscreenVS && mbSourceSRV &&
+            m_historyColorRTVs[mbTargetIndex])
         {
-            // Motion blur reads from the TAA-resolved output
-            // Output goes to the other history buffer or a separate target
+            m_context->PSSetShaderResources(0, 4, nullSRVs);
+
+            ID3D11RenderTargetView* rtv = m_historyColorRTVs[mbTargetIndex].Get();
+            m_context->OMSetRenderTargets(1, &rtv, nullptr);
+
+            if (!taaResolved)
+            {
+                uploadCB();
+            }
+
+            m_context->VSSetShader(m_fullscreenVS.Get(), nullptr, 0);
+            m_context->PSSetShader(m_motionBlurPS.Get(), nullptr, 0);
+            m_context->PSSetConstantBuffers(0, 1, m_constantBuffer.GetAddressOf());
+
+            ID3D11ShaderResourceView* srvs[] = {mbSourceSRV, m_motionVectorsSRV, m_depthSRV};
+            m_context->PSSetShaderResources(0, 3, srvs);
+
+            ID3D11SamplerState* samplers[] = {m_linearSampler.Get(), m_pointSampler.Get()};
+            m_context->PSSetSamplers(0, 2, samplers);
+
+            m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            m_context->IASetInputLayout(nullptr);
+            m_context->Draw(3, 0);
+
+            m_context->PSSetShaderResources(0, 4, nullSRVs);
+            m_lastOutputIndex = mbTargetIndex;
         }
 #endif
     }
@@ -315,9 +409,21 @@ class TemporalEffects
      */
     void Resize(uint32_t width, uint32_t height)
     {
+        if (width == 0 || height == 0)
+        {
+            return;
+        }
+        if (m_width == width && m_height == height)
+        {
+            return;
+        }
         m_width = width;
         m_height = height;
         m_frameHistory.Clear(); // Invalidate history on resize
+        if (m_gpuInitialized)
+        {
+            CreateHistoryTargets();
+        }
     }
 
     // ---- TAA Accessors ----
@@ -332,7 +438,9 @@ class TemporalEffects
     float GetHistoryBlendFactor() const
     {
         if (!m_frameHistory.HasSufficientHistory())
+        {
             return 0.0f;
+        }
         return m_taaSettings.historyBlendFactor;
     }
 
@@ -545,12 +653,12 @@ class TemporalEffects
                 float maxRad = motionBlurParams.z * screenSize.z;
                 velocity = clamp(velocity, -maxRad, maxRad) * motionBlurParams.x;
 
-                int samples = (int)motionBlurParams.y;
+                int samples = clamp((int)motionBlurParams.y, 2, 16);
                 float3 color = sceneTexture.Sample(linearSamp, uv).rgb;
                 float totalWeight = 1.0;
                 float centerDepth = depthBuffer.Sample(pointSamp, uv).r;
 
-                for (int i = 1; i < samples && i < 16; i++) {
+                for (int i = 1; i < samples; i++) {
                     float t = (float)i / (float)(samples - 1) - 0.5;
                     float2 sampleUV = uv + velocity * t;
                     float sampleDepth = depthBuffer.Sample(pointSamp, sampleUV).r;
@@ -587,11 +695,13 @@ class TemporalEffects
 
     // ---- Pipeline state ----
     bool m_initialized = false;    ///< Whether Initialize() completed successfully.
+    bool m_gpuInitialized = false; ///< Whether InitializeGPU() created active GPU targets.
     uint32_t m_width = 1920;       ///< Current render target width (pixels).
     uint32_t m_height = 1080;      ///< Current render target height (pixels).
     uint32_t m_frameIndex = 0;     ///< Monotonic frame counter (drives Halton jitter sequence).
     float m_totalTime = 0.0f;      ///< Accumulated wall-clock time (seconds).
     int m_currentHistoryIndex = 0; ///< Ping-pong index into history color buffers (0 or 1).
+    int m_lastOutputIndex = 0;     ///< Index of the most recently rendered output buffer.
 
     // Per-effect settings
     TAASettings m_taaSettings;
@@ -611,10 +721,10 @@ class TemporalEffects
     ID3D11ShaderResourceView* m_depthSRV = nullptr;         ///< Scene depth buffer for reprojection.
     ID3D11ShaderResourceView* m_motionVectorsSRV = nullptr; ///< Per-pixel motion vectors (G-buffer output).
 
-    // History color buffers (ping-pong for temporal accumulation)
-    ComPtr<ID3D11Texture2D> m_historyColorTextures[2];    ///< Backing textures for TAA history.
-    ID3D11RenderTargetView* m_historyColorRTVs[2] = {};   ///< RTVs for writing resolved TAA output.
-    ID3D11ShaderResourceView* m_historyColorSRVs[2] = {}; ///< SRVs for reading previous frame's result.
+    // History color buffers (ping-pong for temporal accumulation, RAII ComPtr-managed)
+    ComPtr<ID3D11Texture2D> m_historyColorTextures[2];      ///< Backing textures for TAA history.
+    ComPtr<ID3D11RenderTargetView> m_historyColorRTVs[2];   ///< RTVs for writing resolved TAA output.
+    ComPtr<ID3D11ShaderResourceView> m_historyColorSRVs[2]; ///< SRVs for reading previous frame's result.
 
     // Per-pass shaders
     ComPtr<ID3D11VertexShader> m_fullscreenVS; ///< Shared fullscreen triangle vertex shader.

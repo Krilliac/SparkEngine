@@ -274,20 +274,23 @@ TEST(GatewayAreaControl_LiveLoopbackIsIdempotentAndPersistsEpochFence)
     area.area.interServerPort = controlPort;
     LocalAreaControlPlane client(key);
     client.RegisterEndpoint(7, area);
+    client.RegisterEndpoint(8, area);
     // Match the deterministic endpoint derived by RegisterEndpoint.
     LocalAreaControlService service("spark-area-control-" + std::to_string(controlPort), key, state);
     EXPECT_TRUE(service.Start());
     EXPECT_TRUE(client.IsReady());
     LocalAreaControlPlane wrongKey(std::vector<uint8_t>(32, 0x4d));
     wrongKey.RegisterEndpoint(7, area);
+    wrongKey.RegisterEndpoint(8, area);
     EXPECT_FALSE(wrongKey.IsReady());
 
     LocalAreaControlPlane secondClient(key);
     secondClient.RegisterEndpoint(7, area);
-    EXPECT_EQ(static_cast<int>(secondClient.Prepare({"second-client", 1, 7, 7})),
+    secondClient.RegisterEndpoint(8, area);
+    EXPECT_EQ(static_cast<int>(secondClient.Prepare({"second-client", 1, 7, 8})),
               static_cast<int>(HandoffOperationResult::Applied));
 
-    HandoffCommand command{"session-live", 4, 7, 7};
+    HandoffCommand command{"session-live", 4, 7, 8};
     EXPECT_EQ(static_cast<int>(client.Prepare(command)), static_cast<int>(HandoffOperationResult::Applied));
     EXPECT_EQ(static_cast<int>(client.Prepare(command)), static_cast<int>(HandoffOperationResult::Duplicate));
     EXPECT_EQ(static_cast<int>(client.Transfer(command)), static_cast<int>(HandoffOperationResult::Applied));
@@ -298,9 +301,9 @@ TEST(GatewayAreaControl_LiveLoopbackIsIdempotentAndPersistsEpochFence)
 
     LocalAreaControlService restarted("spark-area-control-" + std::to_string(controlPort), key, state);
     EXPECT_TRUE(restarted.Start());
-    HandoffCommand stale{"session-live", 3, 7, 7};
+    HandoffCommand stale{"session-live", 3, 7, 8};
     EXPECT_TRUE(client.Prepare(stale) == HandoffOperationResult::Rejected);
-    HandoffCommand next{"session-live", 5, 7, 7};
+    HandoffCommand next{"session-live", 5, 7, 8};
     EXPECT_TRUE(client.Prepare(next) == HandoffOperationResult::Applied);
     restarted.Stop();
     std::filesystem::remove(state, error);
@@ -350,7 +353,7 @@ TEST(GatewayAreaControl_RejectsWrongKeyMac)
     LocalAreaControlService service(endpoint, key, state);
     ASSERT_TRUE(service.Start());
 
-    const HandoffCommand command{"wrong-key-session", 1, 7, 7};
+    const HandoffCommand command{"wrong-key-session", 1, 7, 8};
     const auto forged =
         ForgeAreaControlFrame(attackerKey, AreaControlPhase::Prepare, command, WallClockMilliseconds(), 0x1001);
     EXPECT_TRUE(SendRawAreaControlFrame(endpoint, AreaControlPhase::Prepare, forged) ==
@@ -383,7 +386,7 @@ TEST(GatewayAreaControl_RejectsStaleAndFutureTimestamp)
     LocalAreaControlService service(endpoint, key, state);
     ASSERT_TRUE(service.Start());
 
-    const HandoffCommand command{"timestamp-session", 1, 7, 7};
+    const HandoffCommand command{"timestamp-session", 1, 7, 8};
     const int64_t now = WallClockMilliseconds();
     const auto stale = ForgeAreaControlFrame(key, AreaControlPhase::Prepare, command, now - 61000, 0x2001);
     const auto future = ForgeAreaControlFrame(key, AreaControlPhase::Prepare, command, now + 61000, 0x2002);
@@ -413,7 +416,7 @@ TEST(GatewayAreaControl_RejectsReplayedNonce)
     LocalAreaControlService service(endpoint, key, state);
     ASSERT_TRUE(service.Start());
 
-    const HandoffCommand command{"replay-session", 1, 7, 7};
+    const HandoffCommand command{"replay-session", 1, 7, 8};
     const auto frame = ForgeAreaControlFrame(key, AreaControlPhase::Prepare, command, WallClockMilliseconds(), 0x3001);
     EXPECT_TRUE(SendRawAreaControlFrame(endpoint, AreaControlPhase::Prepare, frame) == HandoffOperationResult::Applied);
     // Without the nonce ledger the byte-identical frame would reach the fence
@@ -465,7 +468,7 @@ TEST(GatewayAreaControl_AuditRecordOmitsSecrets)
         ASSERT_TRUE(service.Start());
         // A carriage return and spaces in the claimed session must not reach
         // the log verbatim, and the long tail must be truncated.
-        const HandoffCommand command{"audit session\rINJECTED-long-session-tail", 9, 7, 7};
+        const HandoffCommand command{"audit session\rINJECTED-long-session-tail", 9, 7, 8};
         const uint64_t nonce = 987654321987ull;
         std::string forgedMacHex;
         const auto forged = ForgeAreaControlFrame(attackerKey, AreaControlPhase::Commit, command,
@@ -502,7 +505,7 @@ TEST(GatewayAreaControl_RejectsOversizeFrame)
 
     // A genuine frame padded one byte past the body limit: the size check must
     // reject it before decoding, so it is Oversize and not DecodeFailed.
-    const HandoffCommand command{"oversize-session", 1, 7, 7};
+    const HandoffCommand command{"oversize-session", 1, 7, 8};
     auto oversized = ForgeAreaControlFrame(key, AreaControlPhase::Prepare, command, WallClockMilliseconds(), 0x4001);
     oversized.resize(GatewayMaximumBodySize + 1, static_cast<uint8_t>('a'));
     EXPECT_TRUE(SendRawAreaControlFrame(endpoint, AreaControlPhase::Prepare, oversized) ==
@@ -531,7 +534,7 @@ TEST(GatewayAreaControl_RejectsWrongServiceId)
     // before decoding. The reply comes back under the Orchestration service id,
     // which the client rejects as a mismatch, so only the audit counter can say
     // what the service decided.
-    const HandoffCommand command{"wrong-service-session", 1, 7, 7};
+    const HandoffCommand command{"wrong-service-session", 1, 7, 8};
     const auto frame = ForgeAreaControlFrame(key, AreaControlPhase::Prepare, command, WallClockMilliseconds(), 0x5001);
     EXPECT_TRUE(SendRawFrame(endpoint, Spark::Daemon::ServiceId::Asset,
                              static_cast<uint16_t>(AreaControlPhase::Prepare),
@@ -578,7 +581,7 @@ TEST(GatewayAreaControl_RejectsMalformedFrames)
 
     // Every case starts from the fields of one genuine, correctly signed frame
     // and breaks exactly one rule of the wire format.
-    const HandoffCommand command{"malformed-session", 1, 7, 7};
+    const HandoffCommand command{"malformed-session", 1, 7, 8};
     std::string genuineMacHex;
     const auto genuine =
         ForgeAreaControlFrame(key, AreaControlPhase::Prepare, command, WallClockMilliseconds(), 0x6001, &genuineMacHex);
@@ -680,7 +683,7 @@ TEST(GatewayAreaControl_RejectsPhaseMismatch)
     // A correctly signed Prepare delivered under the Commit message type: the
     // frame's routing phase must match the signed phase, and the mismatch is
     // classified before the MAC, freshness or nonce ledger are consulted.
-    const HandoffCommand command{"phase-mismatch-session", 1, 7, 7};
+    const HandoffCommand command{"phase-mismatch-session", 1, 7, 8};
     const auto frame = ForgeAreaControlFrame(key, AreaControlPhase::Prepare, command, WallClockMilliseconds(), 0x7001);
     EXPECT_TRUE(SendRawAreaControlFrame(endpoint, AreaControlPhase::Commit, frame) == HandoffOperationResult::Rejected);
     EXPECT_EQ(service.GetAuditCount(AreaControlAuditReason::PhaseMismatch), 1u);
@@ -710,7 +713,7 @@ TEST(GatewayAreaControl_RejectsOutOfRangeTimestamp)
 
     // Correctly signed timestamps that parse as uint64 but wrap negative when
     // narrowed to int64_t must land outside the freshness window, never inside.
-    const HandoffCommand command{"timestamp-range-session", 1, 7, 7};
+    const HandoffCommand command{"timestamp-range-session", 1, 7, 8};
     const auto wrapsToMinusOne =
         ForgeAreaControlFrameWithTimestampText(key, AreaControlPhase::Prepare, command, "18446744073709551615", 0x8001);
     const auto wrapsToMinimum =
@@ -763,7 +766,7 @@ TEST(GatewayAreaControl_RejectsTruncatedAndOverlongHeaderFrames)
     EXPECT_FALSE(std::filesystem::exists(state));
 
     // The service survives both and still applies a genuine frame.
-    const HandoffCommand command{"truncated-session", 1, 7, 7};
+    const HandoffCommand command{"truncated-session", 1, 7, 8};
     const auto genuine =
         ForgeAreaControlFrame(key, AreaControlPhase::Prepare, command, WallClockMilliseconds(), 0x9001);
     EXPECT_TRUE(SendRawAreaControlFrame(endpoint, AreaControlPhase::Prepare, genuine) ==
@@ -808,7 +811,8 @@ TEST(GatewayAreaControl_RetriesTransientStateReplaceSharingViolation)
     area.area.interServerPort = controlPort;
     LocalAreaControlPlane client(key);
     client.RegisterEndpoint(7, area);
-    const HandoffCommand command{"sharing-retry", 1, 7, 7};
+    client.RegisterEndpoint(8, area);
+    const HandoffCommand command{"sharing-retry", 1, 7, 8};
     EXPECT_TRUE(client.Prepare(command) == HandoffOperationResult::Applied);
     releaseHeld.join();
     service.Stop();
@@ -858,8 +862,9 @@ TEST(GatewayAreaControl_RecoversWhenClientDisconnectsBeforeAccept)
     area.area.interServerPort = controlPort;
     LocalAreaControlPlane client(key);
     client.RegisterEndpoint(7, area);
+    client.RegisterEndpoint(8, area);
     EXPECT_TRUE(client.IsReady());
-    const HandoffCommand command{"preaccept-recovery", 1, 7, 7};
+    const HandoffCommand command{"preaccept-recovery", 1, 7, 8};
     EXPECT_TRUE(client.Prepare(command) == HandoffOperationResult::Applied);
     EXPECT_TRUE(client.Transfer(command) == HandoffOperationResult::Applied);
     EXPECT_TRUE(client.Commit(command) == HandoffOperationResult::Applied);

@@ -55,7 +55,8 @@ namespace Spark::Graphics
     inline float BrickLODSpacing(BrickLOD lod)
     {
         static constexpr float spacings[] = {1.0f, 2.0f, 4.0f};
-        return spacings[static_cast<int>(lod)];
+        const auto index = static_cast<unsigned>(lod);
+        return index < static_cast<unsigned>(BrickLOD::Count) ? spacings[index] : 0.0f;
     }
 
     // =========================================================================
@@ -289,9 +290,11 @@ namespace Spark::Graphics
         bool m_initialized = false;
 
         // GPU resources
-        std::unique_ptr<Spark::RHI::IRHIBuffer> m_gpuBrickBuffer;    ///< Structured buffer for brick probe data
+        Spark::RHI::IRHIDevice* m_gpuOwner = nullptr;             ///< Borrowed device identity for upload validation.
+        std::unique_ptr<Spark::RHI::IRHIBuffer> m_gpuBrickBuffer; ///< Structured buffer for brick probe data
         std::unique_ptr<Spark::RHI::IRHIBuffer> m_gpuConstantBuffer; ///< Constant buffer for volume config
-        uint32_t m_gpuBrickCount = 0;                                ///< Number of bricks in GPU buffer
+        uint32_t m_gpuBrickCapacity = 0;
+        uint32_t m_gpuBrickCount = 0; ///< Number of bricks in GPU buffer
     };
 
 } // namespace Spark::Graphics

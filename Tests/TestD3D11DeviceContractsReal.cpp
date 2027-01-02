@@ -381,12 +381,16 @@ TEST(D3D11DeviceReal_RejectsUnimplementedTextureTypes)
     Spark::RHI::RHITextureDesc desc;
     desc.width = 8;
     desc.height = 8;
-    desc.depth = 8;
-    desc.type = Spark::RHI::RHITextureType::Texture3D;
-    desc.debugName = "ContractTest_Volume";
+    desc.depth = 1;
+    desc.arraySize = 6;
+    desc.type = Spark::RHI::RHITextureType::TextureCubeArray;
+    desc.debugName = "ContractTest_CubeArray";
 
-    // The backend only implements Texture2D — say so instead of silently
-    // creating a 2D texture with the wrong contents.
+    // The backend implements Texture2D, Texture2DArray, and Texture3D — unimplemented
+    // types such as TextureCubeArray and Texture1D must fail closed with nullptr.
+    EXPECT_TRUE(device.CreateTexture(desc) == nullptr);
+    desc.type = Spark::RHI::RHITextureType::Texture1D;
+    desc.arraySize = 1;
     EXPECT_TRUE(device.CreateTexture(desc) == nullptr);
     device.Shutdown();
 }

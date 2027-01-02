@@ -15,6 +15,9 @@
 
 #pragma once
 #include <functional>
+#include <algorithm>
+#include <cmath>
+#include <concepts>
 #include <string>
 #include <vector>
 #include <memory>
@@ -56,11 +59,15 @@ namespace Spark
     class WaitForSeconds : public YieldInstruction
     {
       public:
-        explicit WaitForSeconds(float seconds) : m_target(seconds) {}
+        explicit WaitForSeconds(float seconds) : m_target(std::isfinite(seconds) && seconds > 0.0f ? seconds : 0.0f) {}
 
         bool IsReady(float deltaTime) override
         {
-            m_elapsed += deltaTime;
+            if (std::isfinite(deltaTime) && deltaTime > 0.0f)
+            {
+                m_elapsed = static_cast<float>(
+                    std::min(static_cast<double>(m_target), static_cast<double>(m_elapsed) + deltaTime));
+            }
             return m_elapsed >= m_target;
         }
 
@@ -353,7 +360,8 @@ namespace Spark
          */
         Coroutine& Do(std::function<void()> action)
         {
-            m_steps.push_back({Step::Type::Action, std::move(action), nullptr});
+            m_steps.push_back(
+                {Step::Type::Action, std::make_shared<std::function<void()>>(std::move(action)), nullptr});
             return *this;
         }
 
@@ -414,14 +422,17 @@ namespace Spark
             if (m_cancelled || IsFinished())
                 return;
 
-            while (m_currentStep < static_cast<int>(m_steps.size()))
+            while (!m_cancelled && m_currentStep < static_cast<int>(m_steps.size()))
             {
                 auto& step = m_steps[m_currentStep];
 
                 if (step.type == Step::Type::Action)
                 {
-                    if (step.action)
-                        step.action();
+                    const auto action = step.action;
+                    if (action && *action)
+                    {
+                        (*action)();
+                    }
                     m_currentStep++;
                     // An action may cancel its own coroutine; no later step may run after that.
                     if (m_cancelled)
@@ -450,7 +461,7 @@ namespace Spark
                 Yield
             };
             Type type;
-            std::function<void()> action;
+            std::shared_ptr<std::function<void()>> action;
             std::unique_ptr<YieldInstruction> yield;
         };
 

@@ -45,7 +45,18 @@
 //      including engine-linked validating Vertex construction. Actor layouts
 //      and IEngineContext slots are unchanged; rebuild all modules for the
 //      expanded SDK because module compatibility remains exact-match.
-#define SPARK_SDK_VERSION 11
+// v12: Append six optional module services to IEngineContext. Publish the
+//      canonical behavior tree, movement prediction, camera, network types
+//      and scene types. Add native graphics, input, physics and diagnostics.
+//      All v11 hosts and modules must be rebuilt. Save formats are unchanged.
+// v13: Append GetTemplateSceneService() and ITemplateSceneService for pure game-sdk scene templates.
+// v14: Expand ITemplateSceneService input, visuals and project-root access and add header-only
+// <Spark/TemplateHud.h> for 9/9 pure game-sdk templates.
+// v15: Append live-world entities, cameras, built-in state rules and host services to ITemplateSceneService.
+// v16: Append streaming, audio cue, time-of-day and weather queries to ITemplateSceneService and expand
+// NativePhysics and NativeDiagnostics bridges for 18/20 pure game-sdk modules.
+// v17: Publish header-only utility, JSON, and area-networking SDK contracts and expand NativeInput, NativeGraphics, NativePhysics, NativeNetwork, and NativeDiagnostics bridges for 20/20 (100%) pure game-sdk templates and shipped game modules.
+#define SPARK_SDK_VERSION 17
 
 // Packed engine version for runtime comparisons: 0xMMmmpp
 #define SPARK_ENGINE_VERSION_PACKED                                                                                    \

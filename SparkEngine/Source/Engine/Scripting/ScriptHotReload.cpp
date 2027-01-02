@@ -42,7 +42,18 @@ namespace Spark::Scripting
     {
         ASSERT_MSG(!directory.empty(), "ScriptHotReloadManager::AddWatchDirectory — directory must not be empty");
         SPARK_VALIDATE_NOT_EMPTY(LogCategory::Scripting, directory);
-        m_watchDirs.push_back(directory);
+
+        auto existing = std::find_if(m_watchDirs.begin(), m_watchDirs.end(),
+                                     [&directory](const WatchDirectory& entry) { return entry.path == directory; });
+        if (existing != m_watchDirs.end())
+        {
+            existing->recursive = recursive;
+        }
+        else
+        {
+            m_watchDirs.push_back({directory, recursive});
+        }
+
         if (m_running)
         {
             ScanDirectory(directory, recursive);
@@ -91,7 +102,7 @@ namespace Spark::Scripting
         // Initial scan of all watch directories
         for (const auto& dir : m_watchDirs)
         {
-            ScanDirectory(dir, true);
+            ScanDirectory(dir.path, dir.recursive);
         }
     }
 
@@ -163,7 +174,7 @@ namespace Spark::Scripting
         // Check for new files in watch directories
         for (const auto& dir : m_watchDirs)
         {
-            ScanDirectory(dir, true);
+            ScanDirectory(dir.path, dir.recursive);
         }
 
         // Process debounced changes

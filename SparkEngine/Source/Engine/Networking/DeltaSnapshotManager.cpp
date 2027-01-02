@@ -4,15 +4,19 @@
  */
 
 #include "DeltaSnapshotManager.h"
+#include "NetworkSequence.h"
+#include "NetworkWireLimits.h"
 #include "../../Utils/Validate.h"
 
 #include <algorithm>
+#include <bitset>
 #include <cstring>
 #include <format>
+#include <iterator>
+#include <limits>
 
 namespace Spark::Net
 {
-
     // ========================================================================
     // FNV-1a Hash
     // ========================================================================
@@ -65,9 +69,25 @@ namespace Spark::Net
     // State Recording
     // ========================================================================
 
-    void DeltaSnapshotManager::RecordEntityState(uint32_t entityId, const std::vector<FieldSnapshot>& fields)
+    bool DeltaSnapshotManager::RecordEntityState(uint32_t entityId, const std::vector<FieldSnapshot>& fields)
     {
         std::lock_guard lock(m_mutex);
+
+        // A field index is a byte. Ambiguous or unencodable snapshots must not
+        // replace the previous complete record or produce a partial baseline.
+        std::bitset<256> seen;
+        if (fields.size() > seen.size())
+        {
+            return false;
+        }
+        for (const auto& field : fields)
+        {
+            if (seen.test(field.fieldIndex) || field.serializedValue.size() > (std::numeric_limits<uint16_t>::max)())
+            {
+                return false;
+            }
+            seen.set(field.fieldIndex);
+        }
 
         // Store a copy with hashes precomputed
         auto& stored = m_currentEntityStates[entityId];
@@ -79,19 +99,16 @@ namespace Spark::Net
             FieldSnapshot snapshot;
             snapshot.fieldIndex = field.fieldIndex;
             snapshot.serializedValue = field.serializedValue;
+            snapshot.initialized = true;
 
-            // Compute hash if not already provided
-            if (field.valueHash != 0)
-            {
-                snapshot.valueHash = field.valueHash;
-            }
-            else if (!field.serializedValue.empty())
-            {
-                snapshot.valueHash = ComputeHash(field.serializedValue.data(), field.serializedValue.size());
-            }
+            // Compute hash from raw bytes so empty payloads and hash-0 values remain distinct.
+            snapshot.valueHash = (field.valueHash != 0)
+                                     ? field.valueHash
+                                     : ComputeHash(field.serializedValue.data(), field.serializedValue.size());
 
             stored.push_back(std::move(snapshot));
         }
+        return true;
     }
 
     // ========================================================================
@@ -151,8 +168,10 @@ namespace Spark::Net
                 {
                     if (acked.fieldIndex == current.fieldIndex)
                     {
-                        // Compare by hash for speed
-                        if (acked.valueHash == current.valueHash)
+                        // Require initialized flag plus both hash and exact byte equality
+                        // to prevent hash-0 sentinel or collision suppression.
+                        if (acked.initialized && acked.valueHash == current.valueHash &&
+                            acked.serializedValue == current.serializedValue)
                         {
                             changed = false;
                         }
@@ -173,24 +192,36 @@ namespace Spark::Net
             return {};
         }
 
-        // Assign a sequence number
-        uint32_t sequence = conn.nextSequence++;
+        size_t wireSize = 2 * sizeof(uint32_t) + sizeof(uint16_t);
+        for (const auto* field : changedFields)
+        {
+            const size_t fieldBytes = sizeof(uint8_t) + sizeof(uint16_t) + field->serializedValue.size();
+            if (fieldBytes > MAX_NETWORK_MESSAGE_PAYLOAD_SIZE - wireSize)
+            {
+                return {};
+            }
+            wireSize += fieldBytes;
+        }
 
-        // Build the packet
+        // Assign a non-zero sequence number (0 is reserved for untracked updates).
+        const uint32_t sequence = conn.nextSequence;
+        conn.nextSequence = NextReliableSequence(conn.nextSequence);
+
+        // Build the packet: [uint32 entityId][uint32 sequence][uint16 fieldCount]{...}
         std::vector<uint8_t> packet;
-        packet.reserve(64 + changedFields.size() * 16);
+        packet.reserve(wireSize);
 
         WriteToBuffer(packet, entityId);
         WriteToBuffer(packet, sequence);
 
-        auto fieldCount = static_cast<uint8_t>(changedFields.size());
+        const auto fieldCount = static_cast<uint16_t>(changedFields.size());
         WriteToBuffer(packet, fieldCount);
 
         for (const auto* field : changedFields)
         {
             WriteToBuffer(packet, field->fieldIndex);
 
-            auto dataSize = static_cast<uint16_t>(field->serializedValue.size());
+            const auto dataSize = static_cast<uint16_t>(field->serializedValue.size());
             WriteToBuffer(packet, dataSize);
 
             if (!field->serializedValue.empty())
@@ -212,17 +243,87 @@ namespace Spark::Net
 
         conn.pendingDeltas[sequence] = std::move(pending);
 
-        // Bound per-connection memory: a silent client that never acks must not
-        // grow pendingDeltas without limit. Sequences are monotonic from 1, so
-        // dropping everything older than the window keeps at most
-        // kMaxPendingDeltasPerConnection entries alive.
-        if (conn.pendingDeltas.size() > kMaxPendingDeltasPerConnection)
+        // Bound per-connection memory: drop oldest pending entries (wrap-safe) when
+        // a silent client never echoes DeltaAck.
+        while (conn.pendingDeltas.size() > kMaxPendingDeltasPerConnection)
         {
-            const uint32_t oldestKept = sequence - static_cast<uint32_t>(kMaxPendingDeltasPerConnection);
-            std::erase_if(conn.pendingDeltas, [oldestKept](const auto& pair) { return pair.first <= oldestKept; });
+            auto oldestIt = conn.pendingDeltas.begin();
+            for (auto it = std::next(oldestIt); it != conn.pendingDeltas.end(); ++it)
+            {
+                if (sequence - it->first > sequence - oldestIt->first)
+                {
+                    oldestIt = it;
+                }
+            }
+            conn.pendingDeltas.erase(oldestIt);
         }
 
         return packet;
+    }
+
+    bool DeltaSnapshotManager::GetPendingFields(uint32_t connectionId, uint32_t entityId, size_t propertyCount,
+                                                const std::vector<uint8_t>& record, uint32_t& sequence,
+                                                std::vector<FieldSnapshot>& fields) const
+    {
+        constexpr size_t headerBytes = 2 * sizeof(uint32_t) + sizeof(uint16_t);
+        constexpr size_t fieldHeader = sizeof(uint8_t) + sizeof(uint16_t);
+        if (record.size() < headerBytes || record.size() > MAX_NETWORK_MESSAGE_PAYLOAD_SIZE)
+        {
+            return false;
+        }
+
+        uint32_t id = 0;
+        uint32_t seq = 0;
+        uint16_t count = 0;
+        std::memcpy(&id, record.data(), sizeof(id));
+        std::memcpy(&seq, record.data() + sizeof(id), sizeof(seq));
+        std::memcpy(&count, record.data() + sizeof(id) + sizeof(seq), sizeof(count));
+        if (id != entityId || seq == 0 || count == 0 || count > propertyCount ||
+            count > (record.size() - headerBytes) / fieldHeader)
+        {
+            return false;
+        }
+
+        std::lock_guard lock(m_mutex);
+        const auto connection = m_connections.find(connectionId);
+        if (connection == m_connections.end())
+        {
+            return false;
+        }
+        const auto& pending = connection->second.pendingDeltas;
+        const auto it = pending.find(seq);
+        if (it == pending.end() || it->second.entityId != id || it->second.sentFields.size() != count)
+        {
+            return false;
+        }
+
+        size_t offset = headerBytes;
+        for (const auto& field : it->second.sentFields)
+        {
+            if (record.size() - offset < fieldHeader || record[offset] != field.fieldIndex ||
+                field.fieldIndex >= propertyCount)
+            {
+                return false;
+            }
+            uint16_t length = 0;
+            std::memcpy(&length, record.data() + offset + sizeof(uint8_t), sizeof(length));
+            offset += fieldHeader;
+            const auto& bytes = field.serializedValue;
+            if (length != bytes.size() || length > record.size() - offset ||
+                !std::equal(bytes.begin(), bytes.end(), record.data() + offset))
+            {
+                return false;
+            }
+            offset += length;
+        }
+        if (offset != record.size())
+        {
+            return false;
+        }
+
+        fields = it->second.sentFields;
+        sequence = seq;
+        return true;
     }
 
     // ========================================================================
@@ -249,10 +350,19 @@ namespace Spark::Net
         }
 
         const auto& pending = pendingIt->second;
-        uint32_t entityId = pending.entityId;
+        const uint32_t entityId = pending.entityId;
 
-        // Update the last-acked sequence
-        if (sequence > conn.lastAckedSequence)
+        // Ignore stale or out-of-order ACKs for this entity so its baseline never regresses.
+        const auto lastEntityIt = conn.lastAckedSequenceByEntity.find(entityId);
+        if (lastEntityIt != conn.lastAckedSequenceByEntity.end() && !SeqGreaterThan32(sequence, lastEntityIt->second))
+        {
+            conn.pendingDeltas.erase(pendingIt);
+            return;
+        }
+        conn.lastAckedSequenceByEntity[entityId] = sequence;
+
+        // Update the connection's overall highest acked sequence monotonically.
+        if (conn.lastAckedSequence == 0 || SeqGreaterThan32(sequence, conn.lastAckedSequence))
         {
             conn.lastAckedSequence = sequence;
         }
@@ -270,6 +380,7 @@ namespace Spark::Net
                 {
                     acked.serializedValue = sentField.serializedValue;
                     acked.valueHash = sentField.valueHash;
+                    acked.initialized = true;
                     found = true;
                     break;
                 }
@@ -277,13 +388,19 @@ namespace Spark::Net
 
             if (!found)
             {
-                ackedFields.push_back(sentField);
+                FieldSnapshot copy = sentField;
+                copy.initialized = true;
+                ackedFields.push_back(std::move(copy));
             }
         }
 
-        // Remove all pending deltas up to and including this sequence
-        // (cumulative ack — if seq 5 is acked, seqs 1-4 are implicitly acked too)
-        std::erase_if(conn.pendingDeltas, [sequence](const auto& pair) { return pair.first <= sequence; });
+        // Remove older pending deltas ONLY for this same entityId so sibling entities'
+        // unmerged pending deltas on earlier sequences are preserved.
+        std::erase_if(conn.pendingDeltas,
+                      [entityId, sequence](const auto& pair) {
+                          return pair.second.entityId == entityId &&
+                                 (pair.first == sequence || !SeqGreaterThan32(pair.first, sequence));
+                      });
     }
 
     // ========================================================================

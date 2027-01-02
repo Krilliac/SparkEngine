@@ -6,6 +6,8 @@
  */
 
 #include "ExternalConsoleIntegration.h"
+#include "../Utils/EditorLaunchContext.h"
+#include "../Utils/EditorProcessLaunch.h"
 #include "Utils/Validate.h"
 #include <iostream>
 #include <chrono>
@@ -455,82 +457,15 @@ namespace SparkEditor
 #ifdef _WIN32
         try
         {
-            // Get current executable directory
-            char currentDir[MAX_PATH];
-            DWORD result = GetModuleFileNameA(NULL, currentDir, MAX_PATH);
-            if (result == 0 || result == MAX_PATH)
+            const auto executableDirectory = LaunchContext::PathFromUtf8(GetEditorExecutableDirectory());
+            const auto consolePath = executableDirectory / L"SparkConsole.exe";
+            std::error_code pathError;
+            if (executableDirectory.empty() || !std::filesystem::is_regular_file(consolePath, pathError) || pathError ||
+                !LaunchContext::IsPathWithin(consolePath, executableDirectory))
             {
-                DWORD err = GetLastError();
-                std::cout << "Failed to get module filename (Error: " << err << ")\n";
+                std::cout << "SparkConsole.exe was not found beside the editor executable\n";
                 return false;
             }
-
-            std::string executableDir = std::filesystem::path(currentDir).parent_path().string();
-            std::cout << "SparkEditor executable directory: " << executableDir << "\n";
-
-            // FIXED: Corrected search paths - the console is in the SAME directory as SparkEditor.exe
-            std::vector<std::string> searchPaths = {
-                executableDir + "\\SparkConsole.exe",              // Same directory as SparkEditor.exe (MOST LIKELY)
-                ".\\SparkConsole.exe",                             // Current working directory
-                "SparkConsole.exe",                                // Simple name (PATH lookup)
-                executableDir + "\\..\\bin\\SparkConsole.exe",     // Up one level then bin
-                executableDir + "\\..\\Debug\\SparkConsole.exe",   // Debug build location
-                executableDir + "\\..\\Release\\SparkConsole.exe", // Release build location
-                "bin\\SparkConsole.exe",                           // Relative bin
-                "Debug\\SparkConsole.exe",                         // Relative debug
-                "Release\\SparkConsole.exe"                        // Relative release
-            };
-
-            std::cout << "=== SEARCHING FOR SPARKCONSOLE.EXE ===" << "\n";
-            std::cout << "SparkEditor path: " << currentDir << "\n";
-            std::cout << "Search directory: " << executableDir << "\n";
-
-            std::string consolePath;
-            for (const auto& path : searchPaths)
-            {
-                std::string fullPath;
-                if (std::filesystem::path(path).is_absolute())
-                {
-                    fullPath = path;
-                }
-                else
-                {
-                    // Try relative to executable directory first
-                    fullPath = executableDir + "\\" + path;
-                    if (!std::filesystem::exists(fullPath))
-                    {
-                        // Try relative to current working directory
-                        fullPath = path;
-                    }
-                }
-
-                std::cout << "  Checking: " << fullPath;
-
-                if (std::filesystem::exists(fullPath))
-                {
-                    consolePath = fullPath;
-                    std::cout << " -> FOUND!\n";
-                    break;
-                }
-                else
-                {
-                    std::cout << " -> NOT FOUND\n";
-                }
-            }
-
-            if (consolePath.empty())
-            {
-                std::cout << "=== SPARKCONSOLE.EXE NOT FOUND ===" << "\n";
-                std::cout << "ERROR: SparkConsole.exe not found in any search location" << "\n";
-                std::cout
-                    << "Please ensure SparkConsole.exe is built and located in the same directory as SparkEditor.exe"
-                    << "\n";
-                std::cout << "=================================" << "\n";
-                return false;
-            }
-
-            std::cout << "=== LAUNCHING SPARKCONSOLE.EXE ===" << "\n";
-            std::cout << "Console path: " << consolePath << "\n";
 
             // Create pipes for communication. They start non-inheritable; only
             // the child ends are marked inheritable and handed over through an
@@ -575,8 +510,8 @@ namespace SparkEditor
             }
 
             // Create the console process
-            STARTUPINFOEXA siEx = {};
-            STARTUPINFOA& si = siEx.StartupInfo;
+            STARTUPINFOEXW siEx = {};
+            STARTUPINFOW& si = siEx.StartupInfo;
             si.cb = sizeof(siEx);
             si.hStdError = hChildStdOutWrite;
             si.hStdOutput = hChildStdOutWrite;
@@ -586,13 +521,12 @@ namespace SparkEditor
 
             PROCESS_INFORMATION pi = {};
 
-            std::string commandLine = "\"" + consolePath + "\" --engine-pipe";
+            std::wstring commandLine = L"\"" + consolePath.wstring() + L"\" --engine-pipe";
             DWORD creationFlags = CREATE_NEW_CONSOLE | EXTENDED_STARTUPINFO_PRESENT;
 
-            std::cout << "Creating console process: " << commandLine << "\n";
 
-            BOOL success =
-                CreateProcessA(NULL, commandLine.data(), NULL, NULL, TRUE, creationFlags, NULL, NULL, &si, &pi);
+            BOOL success = CreateProcessW(consolePath.c_str(), commandLine.data(), nullptr, nullptr, TRUE,
+                                          creationFlags, nullptr, executableDirectory.c_str(), &si, &pi);
 
             if (!success)
             {
@@ -635,24 +569,16 @@ namespace SparkEditor
         // Linux: launch SparkConsole via fork/exec with pipe-based IPC
         try
         {
-            // Find SparkConsole binary
-            std::string consolePath;
-            std::vector<std::string> searchPaths = {"./SparkConsole", "../SparkConsole/SparkConsole",
-                                                    "./build/SparkConsole/SparkConsole"};
-            for (const auto& p : searchPaths)
+            const auto executableDirectory = LaunchContext::PathFromUtf8(GetEditorExecutableDirectory());
+            const auto console = executableDirectory / "SparkConsole";
+            std::error_code pathError;
+            if (executableDirectory.empty() || !std::filesystem::is_regular_file(console, pathError) || pathError ||
+                !LaunchContext::IsPathWithin(console, executableDirectory))
             {
-                if (std::filesystem::exists(p))
-                {
-                    consolePath = std::filesystem::absolute(p).string();
-                    break;
-                }
-            }
-
-            if (consolePath.empty())
-            {
-                std::cout << "SparkConsole binary not found on Linux\n";
+                std::cout << "SparkConsole binary was not found beside the editor executable\n";
                 return false;
             }
+            const std::string consolePath = console.string();
 
             int stdinPipe[2];
             int stdoutPipe[2];

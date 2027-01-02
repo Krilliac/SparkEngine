@@ -12,6 +12,8 @@
 #include "Utils/EditorFileRead.h"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -28,6 +30,11 @@ namespace SparkEditor
         constexpr std::string_view kVersionKey = "version";
         constexpr std::string_view kSupportedVersion = "1";
         constexpr std::size_t kMaxNumberChars = 16;
+        // Stable on-disk names, in EditorShortcut order. Never deserialize ordinals or arbitrary key chords.
+        constexpr auto kShortcutKeys = std::to_array<std::string_view>(
+            {"shortcut.play", "shortcut.stop", "shortcut.playControl", "shortcut.saveScene", "shortcut.appearance",
+             "shortcut.undoHistory", "shortcut.assetBrowser", "shortcut.firstPlayableScene"});
+        static_assert(kShortcutKeys.size() == kEditorShortcutCount);
         /// Written by editors such as Notepad ("UTF-8 with BOM") and PowerShell 5 Set-Content -Encoding UTF8.
         constexpr std::string_view kUtf8ByteOrderMark = "\xEF\xBB\xBF";
         /// Backup names tried for a rejected file: <file>.bak, then <file>.bak2 .. <file>.bak9.
@@ -196,25 +203,27 @@ namespace SparkEditor
                     prefs.density = Spark::Ui::Density::Compact;
                 }
             }
-            else if (key == "alwaysShowFocus" || key == "reduceMotion" || key == "showStartPage" ||
-                     key == "showStatusBar")
-            {
-                const std::optional<bool> flag = ParseBool(value);
-                if (!flag)
-                {
-                    return;
-                }
-                bool& field = key == "alwaysShowFocus" ? prefs.alwaysShowFocus
-                              : key == "reduceMotion"  ? prefs.reduceMotion
-                              : key == "showStartPage" ? prefs.showStartPage
-                                                       : prefs.showStatusBar;
-                field = *flag;
-            }
-            else if (key == "lastLayout")
+            else if (key == "lastLayout" || key == "workspacePreset")
             {
                 if (IsStorableText(value, kMaxEditorPreferencePathBytes))
                 {
-                    prefs.lastLayout.assign(value);
+                    (key == "lastLayout" ? prefs.lastLayout : prefs.workspacePreset).assign(value);
+                }
+            }
+            else if (key.starts_with("shortcut."))
+            {
+                if (value.empty() || value.size() > 2 || value.front() < '0' || value.front() > '9' ||
+                    (value.size() == 2 && value.front() == '0'))
+                {
+                    return;
+                }
+                const auto command = std::find(kShortcutKeys.begin(), kShortcutKeys.end(), key);
+                int number = 0;
+                const char* end = value.data() + value.size();
+                const auto parsed = std::from_chars(value.data(), end, number);
+                if (command != kShortcutKeys.end() && parsed.ec == std::errc{} && parsed.ptr == end)
+                {
+                    SetEditorShortcut(prefs, static_cast<EditorShortcut>(command - kShortcutKeys.begin()), number);
                 }
             }
             else if (key == "recentScene")
@@ -227,8 +236,64 @@ namespace SparkEditor
                     prefs.recentScenes.emplace_back(value);
                 }
             }
+            else if (const auto flag = ParseBool(value))
+            {
+                if (key == "alwaysShowFocus")
+                {
+                    prefs.alwaysShowFocus = *flag;
+                }
+                else if (key == "reduceMotion")
+                {
+                    prefs.reduceMotion = *flag;
+                }
+                else if (key == "statusLabels")
+                {
+                    prefs.statusLabels = *flag;
+                }
+                else if (key == "statusPatterns")
+                {
+                    prefs.statusPatterns = *flag;
+                }
+                else if (key == "showStartPage")
+                {
+                    prefs.showStartPage = *flag;
+                }
+                else if (key == "showStatusBar")
+                {
+                    prefs.showStatusBar = *flag;
+                }
+            }
         }
     } // namespace
+
+    std::optional<EditorShortcut> FindEditorShortcut(const EditorPreferences& prefs, int functionKey) noexcept
+    {
+        if (functionKey < 1 || functionKey > kMaxEditorFunctionKey)
+        {
+            return std::nullopt;
+        }
+        const auto& keys = prefs.secondaryShortcuts;
+        const auto slot = std::find(keys.begin(), keys.end(), functionKey);
+        if (slot == keys.end())
+        {
+            return std::nullopt;
+        }
+        return static_cast<EditorShortcut>(slot - keys.begin());
+    }
+
+    bool SetEditorShortcut(EditorPreferences& prefs, EditorShortcut command, int functionKey) noexcept
+    {
+        if (command >= EditorShortcut::Count || functionKey < 0 || functionKey > kMaxEditorFunctionKey)
+        {
+            return false;
+        }
+        if (const auto owner = FindEditorShortcut(prefs, functionKey); owner && *owner != command)
+        {
+            return false;
+        }
+        prefs.secondaryShortcuts[static_cast<std::size_t>(command)] = functionKey;
+        return true;
+    }
 
     bool ParseEditorPreferences(std::string_view text, EditorPreferences& out, std::string* error)
     {
@@ -300,11 +365,26 @@ namespace SparkEditor
         AppendLine(out, "density", prefs.density == Spark::Ui::Density::Compact ? "compact" : "standard");
         AppendLine(out, "alwaysShowFocus", prefs.alwaysShowFocus ? "true" : "false");
         AppendLine(out, "reduceMotion", prefs.reduceMotion ? "true" : "false");
+        AppendLine(out, "statusLabels", prefs.statusLabels ? "true" : "false");
+        AppendLine(out, "statusPatterns", prefs.statusPatterns ? "true" : "false");
         AppendLine(out, "showStartPage", prefs.showStartPage ? "true" : "false");
         AppendLine(out, "showStatusBar", prefs.showStatusBar ? "true" : "false");
         if (IsStorableText(prefs.lastLayout, kMaxEditorPreferencePathBytes))
         {
             AppendLine(out, "lastLayout", prefs.lastLayout);
+        }
+        if (IsStorableText(prefs.workspacePreset, kMaxEditorPreferencePathBytes))
+        {
+            AppendLine(out, "workspacePreset", prefs.workspacePreset);
+        }
+        for (std::size_t i = 0; i < kShortcutKeys.size(); ++i)
+        {
+            const int number = prefs.secondaryShortcuts[i];
+            // Even a caller that filled the array directly cannot write invalid or duplicate bindings.
+            if (FindEditorShortcut(prefs, number) == static_cast<EditorShortcut>(i))
+            {
+                AppendLine(out, kShortcutKeys[i], std::to_string(number));
+            }
         }
         std::size_t written = 0;
         std::vector<std::string_view> seen;

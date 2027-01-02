@@ -35,8 +35,8 @@
 #include "Net/TFRepProtocol.h"
 #include "Net/TFHandoffParticipant.h"
 
-#include "Engine/Networking/IAreaSimulation.h"
-#include "Engine/Networking/LagCompensation.h"
+#include <Spark/IAreaSimulation.h>
+#include <Spark/LagCompensation.h>
 
 #include <deque>
 #include <memory>
@@ -164,6 +164,7 @@ namespace Terrafront
             float yaw = 0.0f, pitch = 0.0f;
             bool grounded = true;
             uint32_t lastSeq = 0;
+            uint32_t lastEnqueuedSeq = 0;
         };
 
         void TickAuthoritative(float fdt);

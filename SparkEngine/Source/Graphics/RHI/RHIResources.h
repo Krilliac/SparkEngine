@@ -11,6 +11,8 @@
 #pragma once
 
 #include "RHITypes.h"
+#include <algorithm>
+#include <vector>
 
 namespace Spark
 {
@@ -29,9 +31,22 @@ namespace Spark
             virtual bool IsValid() const = 0;
         };
 
+        /// Allocation metadata owned by the transient allocator alongside each buffer.
+        struct TransientBindings
+        {
+            struct Range
+            {
+                uint32_t offset;
+                uint32_t stride;
+            };
+            std::vector<Range> ranges;
+            class TransientBufferAllocator* owner = nullptr;
+            void FinalizeUploads();
+        };
+
         /**
- * @brief Abstract GPU buffer resource
- */
+         * @brief Abstract GPU buffer resource
+         */
         class IRHIBuffer : public IRHIResource
         {
           public:
@@ -41,6 +56,32 @@ namespace Spark
             virtual uint64_t GetSize() const = 0;
             virtual uint32_t GetStride() const = 0;
             virtual void* GetNativeHandle() const = 0;
+
+            /// Different slices in the same arena can use different vertex or index widths.
+            uint32_t GetBindingStride(uint32_t offset) const
+            {
+                if (!m_bindings)
+                {
+                    return GetStride();
+                }
+                const auto& ranges = m_bindings->ranges;
+                auto it =
+                    std::upper_bound(ranges.begin(), ranges.end(), offset,
+                                     [](uint32_t pos, const TransientBindings::Range& r) { return pos < r.offset; });
+                return it == ranges.begin() ? GetStride() : (--it)->stride;
+            }
+
+            void FinalizeTransientUploads()
+            {
+                if (m_bindings)
+                {
+                    m_bindings->FinalizeUploads();
+                }
+            }
+
+          private:
+            friend class TransientBufferAllocator;
+            TransientBindings* m_bindings = nullptr;
         };
 
         /**

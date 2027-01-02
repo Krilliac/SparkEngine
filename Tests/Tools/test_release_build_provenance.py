@@ -106,7 +106,7 @@ class Fixture:
         (compiler_dir / "CMakeCXXCompiler.cmake").write_text("\n".join([
             f'set(CMAKE_CXX_COMPILER "{MSVC_BIN}/cl.exe")',
             'set(CMAKE_CXX_COMPILER_ID "MSVC")',
-            'set(CMAKE_CXX_COMPILER_VERSION "19.44.35229.0")',
+            'set(CMAKE_CXX_COMPILER_VERSION "19.44.35230.0")',
             'set(CMAKE_CXX_COMPILER_ARCHITECTURE_ID "x64")',
             "",
         ]), encoding="utf-8")
@@ -183,7 +183,7 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(toolchain["generatorPlatform"], "x64")
         self.assertEqual(toolchain["generatorToolset"], SHIPPING_TOOLSET)
         self.assertEqual(toolchain["compilers"]["CXX"]["id"], "MSVC")
-        self.assertEqual(toolchain["compilers"]["CXX"]["version"], "19.44.35229.0")
+        self.assertEqual(toolchain["compilers"]["CXX"]["version"], "19.44.35230.0")
         self.assertEqual(toolchain["compilers"]["CXX"]["architecture"], "x64")
         self.assertEqual(record["platformToolchain"], {
             "windowsSdkVersion": "10.0.26100.0",
@@ -369,7 +369,7 @@ class RecordTests(unittest.TestCase):
             compiler = self.fx.build / "CMakeFiles" / "3.30.2" / f"CMake{language}Compiler.cmake"
             original = compiler.read_text(encoding="utf-8")
             with self.subTest(language=language):
-                compiler.write_text(original.replace("19.44.35229.0", "19.44.35228.0"), encoding="utf-8")
+                compiler.write_text(original.replace("19.44.35230.0", "19.44.35228.0"), encoding="utf-8")
                 result = self.fx.record()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"{language} compilerVersion", result.stderr)
@@ -395,7 +395,7 @@ class RecordTests(unittest.TestCase):
     def test_shipping_uses_committed_policy_and_rejects_worktree_policy_drift(self) -> None:
         path = self.fx.source / POLICY_REL
         original = path.read_text(encoding="utf-8")
-        path.write_text(original.replace("19.44.35229.0", "19.44.35228.0"), encoding="utf-8")
+        path.write_text(original.replace("19.44.35230.0", "19.44.35228.0"), encoding="utf-8")
         result = self.fx.record()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("policy differs", result.stderr)
@@ -403,7 +403,7 @@ class RecordTests(unittest.TestCase):
     def test_git_index_hints_cannot_hide_consumed_policy_drift(self) -> None:
         path = self.fx.source / POLICY_REL
         git(self.fx.source, "update-index", "--assume-unchanged", "--", POLICY_REL)
-        path.write_text(path.read_text(encoding="utf-8").replace("19.44.35229.0", "19.44.35228.0"), encoding="utf-8")
+        path.write_text(path.read_text(encoding="utf-8").replace("19.44.35230.0", "19.44.35228.0"), encoding="utf-8")
         result = self.fx.record()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("policy differs", result.stderr)
@@ -427,7 +427,7 @@ class RecordTests(unittest.TestCase):
 
     def test_non_shipping_release_keeps_local_compiler_patch(self) -> None:
         for compiler in (self.fx.build / "CMakeFiles" / "3.30.2").glob("CMake*Compiler.cmake"):
-            compiler.write_text(compiler.read_text(encoding="utf-8").replace("19.44.35229.0", "19.44.35228.0"),
+            compiler.write_text(compiler.read_text(encoding="utf-8").replace("19.44.35230.0", "19.44.35228.0"),
                                 encoding="utf-8")
         (self.fx.source / POLICY_REL).unlink()
         result = self.fx.record("--profile", "default", configuration="Release")
@@ -477,7 +477,7 @@ class VerifyTests(unittest.TestCase):
 
     def test_verify_rejects_policy_drift_even_when_record_matches_original_lock(self) -> None:
         path = self.fx.source / POLICY_REL
-        path.write_text(path.read_text(encoding="utf-8").replace("19.44.35229.0", "19.44.35228.0"), encoding="utf-8")
+        path.write_text(path.read_text(encoding="utf-8").replace("19.44.35230.0", "19.44.35228.0"), encoding="utf-8")
         result = self.fx.verify(self.assets, self.listing, "--stable")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("policy differs", result.stderr)
@@ -655,6 +655,88 @@ class WorkflowWiringTests(unittest.TestCase):
     def assert_unconditional(self, step: dict) -> None:
         self.assertNotIn("if", step, step.get("name"))
         self.assertNotIn("continue-on-error", step, step.get("name"))
+
+    def test_windows_release_exports_sdk_tools_before_configure(self) -> None:
+        steps = self.jobs["build-windows"]["steps"]
+        index = _step_index(steps, _named("Enter Visual Studio 2022 developer environment (x64)"))
+        step = steps[index]
+        self.assert_unconditional(step)
+        self.assertEqual(step["shell"], "pwsh")
+        script = step["run"]
+        for required in ("-version '[17.0,18.0)'", "-requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                         'Enter-VsDevShell -VsInstallPath $install', '-arch=x64 -host_arch=x64',
+                         'Get-Command git.exe', "Join-Path $gitBin 'bash.exe'", '$env:GITHUB_PATH -Value $gitBin',
+                         '$env:GITHUB_ENV', 'Get-Command cl.exe, rc.exe, mt.exe, ninja.exe, cmake.exe'):
+            self.assertIn(required, script)
+        self.assertLess(index, _step_index(steps, _named("Configure Windows stable validation")))
+        self.assertLess(index, _step_index(steps, _named("Configure CMake")))
+        self.assertNotIn("continue-on-error", step)
+
+    def test_windows_release_installs_pinned_yaml_for_each_configured_suite(self) -> None:
+        steps = self.jobs["build-windows"]["steps"]
+        for channel, selector, config, configure, test in (
+            ("stable", "build/windows-release", "Release", "Configure Windows stable validation",
+             "Test Windows stable validation"),
+            ("nightly", "${{ matrix.build_dir }}", "${{ matrix.config }}", "Configure CMake", "Run Tests"),
+        ):
+            with self.subTest(channel=channel):
+                index = _step_index(steps, _named(f"Install hash-pinned PyYAML for Windows {channel} tests"))
+                step = steps[index]
+                self.assertEqual(step["if"], f"needs.prepare.outputs.is_versioned == '{'true' if channel == 'stable' else 'false'}'")
+                self.assertNotIn("continue-on-error", step)
+                self.assertEqual(step["shell"], "bash")
+                self.assertGreater(index, _step_index(steps, _named(configure)))
+                self.assertLess(index, _step_index(steps, _named(test)))
+                script = step["run"]
+                for required in ("set -euo pipefail", f"ctest --test-dir {selector} -C {config}",
+                                 "--show-only=json-v1 -R '^ReleaseApproval_Record$'", '["command"][0]',
+                                 '"$python3_exe" -m pip install', '--require-hashes --only-binary=:all: --no-deps',
+                                 '-r .github/ci-python-requirements.txt', '"$python3_exe" -c', 'import sys, yaml'):
+                    self.assertIn(required, script)
+
+    def test_windows_release_dependency_bootstrap_propagates_failures(self) -> None:
+        git_path = shutil.which("git")
+        bash = (Path(git_path).resolve().parents[1] / "bin/bash.exe") if os.name == "nt" and git_path else None
+        bash_path = str(bash) if bash and bash.is_file() else shutil.which("bash") if os.name != "nt" else None
+        if bash_path is None:
+            self.skipTest("Git Bash is required to execute the Windows workflow dependency step")
+        steps = self.jobs["build-windows"]["steps"]
+        prelude = r'''
+ctest() { printf '%s\n' "$SE_SELECTION"; return "$SE_CTEST_EXIT"; }
+configured_python() {
+    printf '%s\n' "$*" >> "$SE_PYTHON_CALLS"
+    if test "$1" = '-m'; then return "$SE_PIP_EXIT"; fi
+    return "$SE_IMPORT_EXIT"
+}
+'''
+        cases = (
+            ("success", {"tests": [{"command": ["configured_python"]}]}, 0, 0, 0, 0, 2),
+            ("pip failure", {"tests": [{"command": ["configured_python"]}]}, 0, 13, 0, 13, 1),
+            ("import failure", {"tests": [{"command": ["configured_python"]}]}, 0, 0, 17, 17, 2),
+            ("ctest failure", {"tests": [{"command": ["configured_python"]}]}, 19, 0, 0, 19, 0),
+            ("no test", {"tests": []}, 0, 0, 0, 1, 0),
+            ("empty interpreter", {"tests": [{"command": [""]}]}, 0, 0, 0, 1, 0),
+        )
+        for channel in ("stable", "nightly"):
+            step = steps[_step_index(steps, _named(f"Install hash-pinned PyYAML for Windows {channel} tests"))]
+            script = step["run"].replace("${{ matrix.build_dir }}", "build").replace("${{ matrix.config }}", "Debug")
+            for label, selection, ctest_exit, pip_exit, import_exit, expected, count in cases:
+                with self.subTest(channel=channel, case=label), tempfile.TemporaryDirectory() as raw:
+                    log = Path(raw) / "python-calls"
+                    completed = subprocess.run(
+                        [bash_path, "-c", prelude + script], cwd=ROOT, capture_output=True, text=True,
+                        timeout=30, env={**os.environ, "SE_SELECTION": json.dumps(selection),
+                                         "SE_CTEST_EXIT": str(ctest_exit), "SE_PIP_EXIT": str(pip_exit),
+                                         "SE_IMPORT_EXIT": str(import_exit), "SE_PYTHON_CALLS": log.as_posix()},
+                    )
+                    self.assertEqual(completed.returncode, expected, completed.stderr)
+                    calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+                    self.assertEqual(len(calls), count)
+                    if calls:
+                        self.assertIn("--require-hashes --only-binary=:all: --no-deps", calls[0])
+                        self.assertTrue(calls[0].endswith("-r .github/ci-python-requirements.txt"))
+                    if len(calls) > 1:
+                        self.assertIn("import sys, yaml", calls[1])
 
     def test_every_package_job_records_provenance_after_final_bytes_and_uploads_it(self) -> None:
         last_byte_mutation = {

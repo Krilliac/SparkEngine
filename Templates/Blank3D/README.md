@@ -36,6 +36,17 @@ Start by duplicating `Starter Cube`, changing its transform, and renaming it. Th
 
 See the SparkEngine root license. The asset manifest records repository-original HUD artwork, OBJ/MTL transform blocks, and the built-in procedural primitives used by the scene.
 
+## Showcase tour
+
+Press **F2** to visit Cool Shape Gallery, Warm Silhouette Gallery, and Depth Study in order.
+The fourth press resumes the regular camera and simulation. The six display props stay in the scene until unload.
+Use `GetShowcase()` for the authored poses and atmosphere, and `GetShowcaseView()` and `GetShowcaseSeconds()`
+to inspect the active shot and its elapsed time.
+
+For the textured floor, badge, and entry cue, run
+`python tools/pbr/stage_showcase.py Blank3D <new-project-directory>` from the engine checkout.
+Build the new copy against SDK 17. The source template can run the tour without the shared media.
+
 ## Runtime asset sheet
 
 `Assets/blank3d_runtime_sheet.png` is the normalized 3x3 sprite sheet consumed by the live camera-control HUD. `Assets/runtime_sheet.json` gives nine stable, named 418x418 source rectangles with transparent gutters. The larger atlas remains concept and reference art; other sheet consumers should use the descriptor rather than guessing coordinates.

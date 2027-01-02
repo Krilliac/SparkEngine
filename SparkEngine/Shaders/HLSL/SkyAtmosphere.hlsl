@@ -46,9 +46,10 @@ float RayleighPhase(float cosTheta)
 // Henyey-Greenstein phase function for Mie scattering
 float MiePhase(float cosTheta, float g)
 {
+    g = clamp(g, -0.999f, 0.999f);
     float g2 = g * g;
-    float denom = 1.0 + g2 - 2.0 * g * cosTheta;
-    return (1.0 / (4.0 * 3.14159265)) * (1.0 - g2) / (denom * sqrt(denom));
+    float denom = max(1.0f + g2 - 2.0f * g * clamp(cosTheta, -1.0f, 1.0f), 1e-6f);
+    return (1.0 / (4.0 * 3.14159265)) * (1.0 - g2) / max(denom * sqrt(denom), 1e-6f);
 }
 
 // Ray-sphere intersection (returns distance to intersection, -1 if miss)

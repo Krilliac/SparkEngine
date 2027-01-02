@@ -15,9 +15,9 @@
 #include "Net/TFClientSessionEnd.h" // LogoutStopsTransport
 #include "World/TFWorldSetup.h"     // W11 server-browser: Connect() = the tf_connect path
 
-#include "Utils/LogMacros.h"
-#include "Utils/ScopeGuard.h"
-#include "Utils/SecureMemory.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/ScopeGuard.h>
+#include <Spark/SecureMemory.h>
 
 #include <algorithm>
 #include <cstring>
@@ -110,10 +110,10 @@ namespace Terrafront
         // W11 server-browser lane: LAN discovery is owned here because this
         // Update runs on every role (see TFLoginFlow.h). Never boot-fatal.
         if (!m_lan.Initialize(ctx, events))
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] TFLanDiscovery init failed - LAN browser off");
+            Spark::ModuleLog::Warn("[TF] TFLanDiscovery init failed - LAN browser off");
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFLoginFlow initialized");
+        Spark::ModuleLog::Info("[TF] TFLoginFlow initialized");
         return true;
     }
 
@@ -221,8 +221,7 @@ namespace Terrafront
             m_selectedIdx = -1;
             SendCharList();
             m_state = TFFlowState::CharSelect;
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] login ok, account %llu",
-                           static_cast<unsigned long long>(accountId));
+            Spark::ModuleLog::Info("[TF] login ok, account {}", static_cast<unsigned long long>(accountId));
         }
         else
         {
@@ -274,7 +273,7 @@ namespace Terrafront
         // gated enter-world reply) right before/after this call — see
         // TFClientNetHandlers.cpp and TFTypes.h TFGameContext::inWorld.
         m_state = TFFlowState::InWorld;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] entered world");
+        Spark::ModuleLog::Info("[TF] entered world");
     }
 
     // ---------------------------------------------------------------------------

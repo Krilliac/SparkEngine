@@ -369,6 +369,19 @@ TEST(LoadTest_InitRebindsSubsystemsAfterEngineContextReplacement)
 {
     g_loadTestInit = false;
     EngineContext::SetOwned(std::make_unique<EngineContext>());
+    ASSERT_TRUE(EngineContext::Get() == EngineContext::GetOwned().get());
+
+    // A fixture restoring a saved Get() can inject the owner back into its own image.
+    EngineContext::SetInjected(EngineContext::Get());
+    EngineContext::ResetOwned();
+    EXPECT_TRUE(EngineContext::Get() == nullptr);
+
+    // A distinct host still takes precedence when this image installs its own context.
+    EngineContext host;
+    EngineContext::SetInjected(&host);
+    EngineContext::SetOwned(std::make_unique<EngineContext>());
+    EXPECT_EQ(EngineContext::Get(), &host);
+    EngineContext::SetInjected(nullptr);
     InitLoadTestEngine();
 
     auto* originalEventBus = EngineContext::Get()->GetEventBus();
@@ -376,7 +389,9 @@ TEST(LoadTest_InitRebindsSubsystemsAfterEngineContextReplacement)
     ASSERT_TRUE(originalEventBus != nullptr);
     ASSERT_TRUE(originalPhysics != nullptr);
 
+    EngineContext::SetInjected(EngineContext::Get());
     EngineContext::SetOwned(std::make_unique<EngineContext>());
+    ASSERT_TRUE(EngineContext::Get() == EngineContext::GetOwned().get());
     ASSERT_TRUE(EngineContext::Get()->GetEventBus() == nullptr);
     ASSERT_TRUE(EngineContext::Get()->GetPhysics() == nullptr);
 

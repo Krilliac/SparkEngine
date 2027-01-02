@@ -12,6 +12,8 @@
 #include "EngineDiagnostics.h"
 #include "EngineContext.h"
 #include "EngineRuntime.h"
+#include <cmath>
+#include <limits>
 #include "AssetIntegration.h"
 #include "ModuleManager.h"
 #include "ModuleHotReload.h"
@@ -24,10 +26,12 @@
 #include "Utils/SparkConsole.h"
 #include "Utils/MemoryMonitor.h"
 #include "EngineSetup.h"
+#include "EngineSettings.h"
 
 #include "Utils/LogMacros.h"
 
 #include <filesystem>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -51,7 +55,9 @@ namespace Spark
                 // still holds a mapped DLL. Report both counts so a ghost entry is
                 // visible instead of passing for a usable module.
                 if (!moduleManager || !moduleManager->HasModules())
+                {
                     return "No modules loaded";
+                }
                 std::stringstream ss;
                 ss << "=== Loaded Modules (" << moduleManager->GetInitializedModuleCount() << " initialized of "
                    << moduleManager->GetModuleCount() << ") ===\n";
@@ -77,9 +83,13 @@ namespace Spark
                 // command is for, so gate on entries rather than on usable
                 // instances; ReloadModule reports its own failure.
                 if (!moduleManager || !moduleManager->HasModules())
+                {
                     return "No modules loaded";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
 
                 std::string name;
                 if (!args.empty())
@@ -96,15 +106,22 @@ namespace Spark
                     // rebuilt DLL can be picked up without restarting the process.
                     const auto entries = moduleManager->GetModulePathsAndNames();
                     if (entries.empty())
+                    {
                         return "No primary module to reload";
+                    }
                     name = entries.front().first;
                 }
 
-                if (moduleManager->ReloadModule(name, EngineContext::Get()))
+                const char* trace = std::getenv("SPARK_MODULE_RELOAD_TRACE");
+                ModuleManager::ReloadDiagnostics diagnostics(true);
+                if (moduleManager->ReloadModule(name, EngineContext::Get(),
+                                                trace && std::string_view(trace) == "1" ? &diagnostics : nullptr))
+                {
                     return "Module '" + name + "' reloaded successfully";
+                }
                 return "Failed to reload module '" + name + "'";
             },
-            "Hot-reload a module (usage: module_reload [name])");
+            "Hot-reload a module (usage: module_reload [name])", "Modules", "", CommandPermission::Admin);
     }
 
     // ============================================================================
@@ -133,7 +150,9 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: save_info <slot_name>";
+                }
                 try
                 {
                     return SaveSystem::GetInstance().Console_GetSaveInfo(args[0]);
@@ -158,10 +177,14 @@ namespace Spark
             [](const std::vector<std::string>&) -> std::string
             {
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 auto m = physics->Console_GetMetrics();
                 std::stringstream ss;
                 ss << "=== Physics Metrics ===\n"
@@ -179,10 +202,14 @@ namespace Spark
             [](const std::vector<std::string>&) -> std::string
             {
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 return physics->Console_ListBodies();
             },
             "List all physics bodies", "Physics");
@@ -192,12 +219,18 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: physics_body_info <name>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 return physics->Console_GetBodyInfo(args[0]);
             },
             "Get detailed info about a physics body", "Physics");
@@ -207,12 +240,18 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.size() < 3)
+                {
                     return "Usage: physics_gravity <x> <y> <z>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 try
                 {
                     float x = std::stof(args[0]), y = std::stof(args[1]), z = std::stof(args[2]);
@@ -231,12 +270,18 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.size() < 5)
+                {
                     return "Usage: physics_create <name> <type> <x> <y> <z>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 try
                 {
                     float x = std::stof(args[2]), y = std::stof(args[3]), z = std::stof(args[4]);
@@ -255,12 +300,18 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: physics_remove <name>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 bool ok = physics->Console_RemoveBody(args[0]);
                 return ok ? "Body '" + args[0] + "' removed" : "Body not found";
             },
@@ -271,12 +322,18 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.size() < 3)
+                {
                     return "Usage: physics_set <name> <property> <value>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 try
                 {
                     physics->Console_SetBodyProperty(args[0], args[1], std::stof(args[2]));
@@ -294,12 +351,18 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.size() < 4)
+                {
                     return "Usage: physics_force <name> <x> <y> <z>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 try
                 {
                     physics->Console_ApplyForce(args[0], std::stof(args[1]), std::stof(args[2]), std::stof(args[3]));
@@ -317,12 +380,18 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.size() < 4)
+                {
                     return "Usage: physics_impulse <name> <x> <y> <z>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 try
                 {
                     physics->Console_ApplyImpulse(args[0], std::stof(args[1]), std::stof(args[2]), std::stof(args[3]));
@@ -340,12 +409,18 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: physics_debug <on|off>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 bool enable = (args[0] == "on" || args[0] == "true" || args[0] == "1");
                 physics->Console_EnableDebugDraw(enable);
                 return enable ? "Physics debug draw enabled" : "Physics debug draw disabled";
@@ -357,12 +432,18 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: physics_pause <on|off>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 bool pause = (args[0] == "on" || args[0] == "true" || args[0] == "1");
                 physics->Console_PausePhysics(pause);
                 return pause ? "Physics simulation paused" : "Physics simulation resumed";
@@ -374,15 +455,25 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: physics_timestep <seconds>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 try
                 {
                     float ts = std::stof(args[0]);
+                    if (!std::isfinite(ts) || ts <= 0.0f)
+                    {
+                        return "Physics timestep must be positive and finite";
+                    }
                     physics->Console_SetTimeStep(ts);
                     return "Physics timestep set to " + args[0] + "s";
                 }
@@ -391,19 +482,25 @@ namespace Spark
                     return std::string("Invalid numeric argument");
                 }
             },
-            "Set physics fixed timestep", "Physics");
+            "Set physics fixed timestep", "Physics", "", CommandPermission::Developer);
 
         console.RegisterCommand(
             "physics_raycast",
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.size() < 7)
+                {
                     return "Usage: physics_raycast <ox> <oy> <oz> <dx> <dy> <dz> <maxDist>";
+                }
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 try
                 {
                     return physics->Console_Raycast(std::stof(args[0]), std::stof(args[1]), std::stof(args[2]),
@@ -422,14 +519,18 @@ namespace Spark
             [](const std::vector<std::string>&) -> std::string
             {
                 if (!EngineContext::Get())
+                {
                     return "Engine context not available";
+                }
                 auto* physics = EngineContext::Get()->GetPhysics();
                 if (!physics)
+                {
                     return "Physics system not available";
+                }
                 physics->Console_Reset();
                 return "Physics world reset";
             },
-            "Reset physics world to initial state", "Physics");
+            "Reset physics world to initial state", "Physics", "", CommandPermission::Admin);
     }
 
     // ============================================================================
@@ -444,9 +545,13 @@ namespace Spark
             [audioEngine](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: audio_master_volume <0.0-1.0>";
+                }
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 try
                 {
                     audioEngine->Console_SetMasterVolume(std::stof(args[0]));
@@ -464,9 +569,13 @@ namespace Spark
             [audioEngine](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: audio_sfx_volume <0.0-1.0>";
+                }
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 try
                 {
                     audioEngine->Console_SetSFXVolume(std::stof(args[0]));
@@ -484,9 +593,13 @@ namespace Spark
             [audioEngine](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: audio_music_volume <0.0-1.0>";
+                }
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 try
                 {
                     audioEngine->Console_SetMusicVolume(std::stof(args[0]));
@@ -504,9 +617,13 @@ namespace Spark
             [audioEngine](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: audio_3d <on|off>";
+                }
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 bool enable = (args[0] == "on" || args[0] == "true" || args[0] == "1");
                 audioEngine->Console_Set3DAudio(enable);
                 return enable ? "3D audio enabled" : "3D audio disabled";
@@ -518,9 +635,13 @@ namespace Spark
             [audioEngine](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: audio_play_test <sound_name> [3d]";
+                }
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 bool is3D = (args.size() > 1 && (args[1] == "3d" || args[1] == "true"));
                 uint32_t id = audioEngine->Console_PlayTestSound(args[0], is3D);
                 return id > 0 ? "Playing sound (ID: " + std::to_string(id) + ")" : "Failed to play sound";
@@ -532,9 +653,13 @@ namespace Spark
             [audioEngine](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: audio_stop <source_id>";
+                }
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 try
                 {
                     audioEngine->Console_StopSound(static_cast<uint32_t>(std::stoul(args[0])));
@@ -552,7 +677,9 @@ namespace Spark
             [audioEngine](const std::vector<std::string>&) -> std::string
             {
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 audioEngine->Console_StopAllSounds();
                 return "All sounds stopped";
             },
@@ -563,7 +690,9 @@ namespace Spark
             [audioEngine](const std::vector<std::string>&) -> std::string
             {
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 return audioEngine->Console_ListSounds();
             },
             "List all loaded sounds", "Audio");
@@ -573,7 +702,9 @@ namespace Spark
             [audioEngine](const std::vector<std::string>&) -> std::string
             {
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 auto m = audioEngine->Console_GetMetrics();
                 std::stringstream ss;
                 ss << "=== Audio Metrics ===\n"
@@ -589,7 +720,9 @@ namespace Spark
             [audioEngine](const std::vector<std::string>&) -> std::string
             {
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 audioEngine->Console_ResetToDefaults();
                 return "Audio settings reset to defaults";
             },
@@ -600,9 +733,13 @@ namespace Spark
             [audioEngine](const std::vector<std::string>& args) -> std::string
             {
                 if (args.size() < 3)
+                {
                     return "Usage: audio_listener_pos <x> <y> <z>";
+                }
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 try
                 {
                     audioEngine->Console_SetListenerPosition(std::stof(args[0]), std::stof(args[1]),
@@ -621,9 +758,13 @@ namespace Spark
             [audioEngine](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: audio_doppler <scale>";
+                }
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 try
                 {
                     audioEngine->Console_SetDopplerScale(std::stof(args[0]));
@@ -641,9 +782,13 @@ namespace Spark
             [audioEngine](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: audio_source_info <source_id>";
+                }
                 if (!audioEngine)
+                {
                     return "Audio engine not available";
+                }
                 try
                 {
                     return audioEngine->Console_GetSourceInfo(static_cast<uint32_t>(std::stoul(args[0])));
@@ -668,7 +813,9 @@ namespace Spark
             {
                 auto* ctx = EngineContext::Get();
                 if (!ctx)
+                {
                     return "Engine context not available";
+                }
                 std::stringstream ss;
                 ss << "=== Engine Subsystems ===\n"
                    << "  Graphics:   " << (ctx->GetGraphics() ? "YES" : "NO") << "\n"
@@ -688,12 +835,16 @@ namespace Spark
                 auto* assetReg = ctx->GetSystem<AssetRegistry>();
                 ss << "  AssetReg:   " << (assetReg ? "YES" : "NO");
                 if (assetReg)
+                {
                     ss << " (" << assetReg->GetAssetCount() << " assets)";
+                }
                 ss << "\n";
                 auto& js = JobSystem::Get();
                 ss << "  JobSystem:  " << (js.IsInitialized() ? "YES" : "NO");
                 if (js.IsInitialized())
+                {
                     ss << " (" << js.GetWorkerCount() << " workers)";
+                }
                 ss << "\n";
                 return ss.str();
             },
@@ -705,10 +856,14 @@ namespace Spark
             {
                 auto* ctx = EngineContext::Get();
                 if (!ctx)
+                {
                     return "Engine context not available";
+                }
                 auto* reg = ctx->GetSystem<AssetRegistry>();
                 if (!reg)
+                {
                     return "Asset registry not available";
+                }
                 return reg->Console_ListAssets();
             },
             "List all registered assets in the asset registry", "Engine");
@@ -725,7 +880,9 @@ namespace Spark
             [hotReload](const std::vector<std::string>&) -> std::string
             {
                 if (!hotReload)
+                {
                     return "Module hot-reload not available";
+                }
                 hotReload->SetEnabled(true);
                 return "Module hot-reload enabled";
             },
@@ -736,7 +893,9 @@ namespace Spark
             [hotReload](const std::vector<std::string>&) -> std::string
             {
                 if (!hotReload)
+                {
                     return "Module hot-reload not available";
+                }
                 hotReload->SetEnabled(false);
                 return "Module hot-reload disabled";
             },
@@ -747,20 +906,26 @@ namespace Spark
             [hotReload](const std::vector<std::string>& args) -> std::string
             {
                 if (!hotReload)
+                {
                     return "Module hot-reload not available";
+                }
                 if (args.empty())
+                {
                     return "Usage: module.reload <module_name>";
+                }
                 bool ok = hotReload->ForceReload(args[0]);
                 return ok ? "Module '" + args[0] + "' reloaded" : "Failed to reload '" + args[0] + "'";
             },
-            "Force reload a specific module (usage: module.reload <name>)", "Modules");
+            "Force reload a specific module (usage: module.reload <name>)", "Modules", "", CommandPermission::Admin);
 
         console.RegisterCommand(
             "module.hotreload.status",
             [hotReload](const std::vector<std::string>&) -> std::string
             {
                 if (!hotReload)
+                {
                     return "Module hot-reload not available";
+                }
                 return hotReload->GetStatus();
             },
             "Show module hot-reload status and watched modules", "Modules");
@@ -777,7 +942,9 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: time_set <hour>  (0-24, e.g. 14.5 = 2:30 PM)";
+                }
                 try
                 {
                     float hour = std::stof(args[0]);
@@ -797,7 +964,9 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: time_speed <multiplier>  (60=1min/sec, 0=paused)";
+                }
                 try
                 {
                     float scale = std::stof(args[0]);
@@ -834,7 +1003,9 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: time_pause <on|off>";
+                }
                 bool pause = (args[0] == "on" || args[0] == "true" || args[0] == "1");
                 TimeOfDaySystem::GetInstance().SetPaused(pause);
                 return pause ? "Time paused" : "Time resumed";
@@ -885,7 +1056,9 @@ namespace Spark
             {
                 auto anomalies = MemoryMonitor::GetInstance().GetRecentAnomalies();
                 if (anomalies.empty())
+                {
                     return "No anomalies recorded.";
+                }
 
                 std::ostringstream ss;
                 ss << "Recent anomalies (" << anomalies.size() << "):\n";
@@ -903,11 +1076,31 @@ namespace Spark
             "memory_budget",
             [](const std::vector<std::string>& args) -> std::string
             {
-                if (args.size() < 2)
+                if (args.empty())
+                {
+                    const auto& mem = EngineSettings::GetInstance().Memory();
+                    std::ostringstream ss;
+                    ss << "Memory Budgets:\n"
+                       << "  Texture Streaming: " << mem.textureStreamingBudgetMB << " MB\n"
+                       << "  Mesh Streaming: " << mem.meshStreamingBudgetMB << " MB\n"
+                       << "  Audio Streaming: " << mem.audioStreamingBudgetMB << " MB\n"
+                       << "  Shader Cache: " << mem.shaderCacheSizeMB << " MB\n"
+                       << "  GC Interval: " << mem.gcInterval << " s\n"
+                       << "  GC Aggressiveness: " << mem.gcAggressiveness << "\n";
+                    return ss.str();
+                }
+                if (args.size() != 2)
+                {
                     return "Usage: memory_budget <category> <MB>  (0 to remove)";
+                }
 
                 const std::string& category = args[0];
-                size_t mb = 0;
+                if (args[1].empty() || args[1].front() == '-' ||
+                    args[1].find_first_not_of("0123456789") != std::string::npos)
+                {
+                    return "Invalid MB value";
+                }
+                unsigned long long mb = 0;
                 try
                 {
                     mb = std::stoull(args[1]);
@@ -916,20 +1109,28 @@ namespace Spark
                 {
                     return "Invalid MB value";
                 }
+                if (mb > std::numeric_limits<size_t>::max() / (1024ULL * 1024ULL))
+                {
+                    return "MB value exceeds addressable budget";
+                }
 
-                MemoryMonitor::GetInstance().SetCategoryBudget(category, mb * 1024 * 1024);
+                MemoryMonitor::GetInstance().SetCategoryBudget(category, static_cast<size_t>(mb * 1024ULL * 1024ULL));
                 if (mb == 0)
+                {
                     return "Budget removed for " + category;
+                }
                 return "Budget set: " + category + " = " + args[1] + " MB";
             },
-            "Set memory budget for a category (MB)", "Memory");
+            "Set memory budget for a category (MB)", "Memory", "", CommandPermission::Admin);
 
         console.RegisterCommand(
             "memory_monitor",
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: memory_monitor <on|off>";
+                }
                 bool enable = (args[0] == "on" || args[0] == "true" || args[0] == "1");
                 MemoryMonitor::GetInstance().SetEnabled(enable);
                 return enable ? "Memory monitor enabled" : "Memory monitor disabled";
@@ -959,10 +1160,14 @@ namespace Spark
                 std::stringstream ss;
                 ss << files.size() << " file(s)";
                 if (!dir.empty())
+                {
                     ss << " in '" << dir << "'";
+                }
                 ss << ":\n";
                 for (const auto& f : files)
+                {
                     ss << "  " << f << "\n";
+                }
                 return ss.str();
             },
             "List files in VFS [directory] [.ext]", "Assets");
@@ -984,14 +1189,18 @@ namespace Spark
                 // path is the only visible symptom of file logging having failed.
                 const auto& runtime = GetEngineRuntime();
                 if (!runtime.logSinksInstalled || runtime.engineLogPath.empty())
+                {
                     return "Engine file logging is unavailable: no log file could be opened this run";
+                }
 
                 std::error_code error;
                 const auto size = std::filesystem::file_size(runtime.engineLogPath, error);
                 std::stringstream ss;
                 ss << runtime.engineLogPath;
                 if (!error)
+                {
                     ss << " (" << size << " bytes)";
+                }
                 return ss.str();
             },
             "Show the engine log file this run is writing to", "Core");
@@ -1028,12 +1237,14 @@ namespace Spark
         RegisterArchitectureCommands(console);
         RegisterHotReloadCommands(console, hotReload);
         RegisterTimeOfDayCommands(console);
-        RegisterMemoryMonitorCommands(console);
         RegisterPakCommands(console);
         RegisterOnlineServicesCommands(console);
         RegisterLogCommands(console);
         RegisterDiagnosticCommands(console);
         RegisterSubsystemConsoleCommands();
+        // The subsystem also registers a read-only memory_budget. Install the
+        // combined command last so arguments reach the checked Admin setter.
+        RegisterMemoryMonitorCommands(console);
         SPARK_LOG_INFO(Spark::LogCategory::Core, "Engine console commands registered successfully");
     }
 

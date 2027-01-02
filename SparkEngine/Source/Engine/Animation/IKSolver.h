@@ -22,7 +22,7 @@ namespace Spark::Animation
     /**
  * @brief IK solver algorithm variants.
  */
-    enum class IKType
+    enum class IKType : int
     {
         TwoBone, ///< Analytical two-joint IK — ideal for limbs (arm, leg). Fast and exact.
         LookAt,  ///< Single-bone rotation to face a target — head tracking, turret aiming.

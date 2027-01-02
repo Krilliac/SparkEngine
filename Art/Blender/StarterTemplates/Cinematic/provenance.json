@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "title": "Skyrail Express",
+  "license": "Spark Open License 1.0",
+  "blender": "5.2.1 LTS",
+  "path_base": "repository root",
+  "source": [
+    {
+      "path": "Templates/Cinematic/ArtSource/skyrail.py",
+      "sha256": "99402759a82d7992c07555efa932b9be648d15e4fa2f6f2a0653e43d750d3808",
+      "line_endings": "LF"
+    },
+    {
+      "path": "Templates/Cinematic/ArtSource/daybreak.py",
+      "sha256": "3871a48f007ba26ca602c39b02f45b1c86827c9305250046469587a3a4bddb2a",
+      "line_endings": "LF"
+    },
+    {
+      "path": "Templates/Cinematic/ArtSource/flight_foley.py",
+      "sha256": "a1d2c97726befd6ed7613abd11c3fcb4033f884c98fb4f703e8781800eb3bd14",
+      "line_endings": "LF"
+    }
+  ],
+  "scene": {
+    "path": "Art/Blender/StarterTemplates/Cinematic/skyrail.blend",
+    "sha256": "a9ade77c455866f2046bd3545fda31703542c56f79dbccf97148276875528b61"
+  },
+  "runtime": "Templates/Cinematic/ArtSource/provenance.json"
+}

@@ -5,11 +5,13 @@
 
 #include "RPGCharacterSystem.h"
 #include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -33,6 +35,21 @@ namespace RPG
     void RPGCharacterSystem::Shutdown()
     {
         m_characters.clear();
+    }
+
+    void RPGCharacterSystem::SetQuestPolicyOwner(const RPGGameplayBridge* owner)
+    {
+        m_questPolicyOwners.push_back(owner);
+    }
+
+    void RPGCharacterSystem::ClearQuestPolicyOwner(const RPGGameplayBridge* owner)
+    {
+        std::erase(m_questPolicyOwners, owner);
+    }
+
+    bool RPGCharacterSystem::HasQuestPolicy() const
+    {
+        return std::ranges::any_of(m_questPolicyOwners, Spark::NativeDiagnostics::QuestIsPolicyOwnedBy);
     }
 
     void RPGCharacterSystem::RegisterDefaultClasses()

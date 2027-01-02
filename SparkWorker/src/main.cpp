@@ -1,4 +1,4 @@
-#include "SparkAssetPipelineCore/AssetCooker.h"
+#include "SparkAssetPipelineCore/CookArguments.h"
 
 #include <filesystem>
 #include <iostream>
@@ -9,25 +9,45 @@ int main(int argc, char** argv)
     std::filesystem::path source;
     std::filesystem::path output;
     std::string expected;
+    Spark::AssetPipeline::CookOptions options;
     bool dryRun = false;
+    bool sourceSeen = false;
+    bool outputSeen = false;
+    bool sha256Seen = false;
     for (int index = 1; index < argc; ++index)
     {
         const std::string argument = argv[index];
         if ((argument == "--source" || argument == "--output" || argument == "--sha256") && index + 1 < argc)
         {
+            bool& seen = argument == "--source" ? sourceSeen : (argument == "--output" ? outputSeen : sha256Seen);
+            if (seen)
+            {
+                std::cerr << "Duplicate argument: " << argument << '\n';
+                return 2;
+            }
+            seen = true;
             const std::string value = argv[++index];
             if (argument == "--source")
+            {
                 source = value;
+            }
             else if (argument == "--output")
+            {
                 output = value;
+            }
             else
+            {
                 expected = value;
+            }
         }
+        else if (index + 1 < argc && Spark::AssetPipeline::ParseCookOption(argument, argv[index + 1], options))
+            ++index;
         else if (argument == "--dry-run")
             dryRun = true;
         else
         {
-            std::cerr << "Usage: SparkWorker --source <file> --output <file> --sha256 <digest> [--dry-run]\n";
+            std::cerr << "Usage: SparkWorker --source <file> --output <file> --sha256 <digest> [--dry-run] "
+                      << Spark::AssetPipeline::CookOptionUsage << '\n';
             return argument == "--help" || argument == "-h" ? 0 : 2;
         }
     }
@@ -44,7 +64,7 @@ int main(int argc, char** argv)
         return 1;
     }
     bool updated = false;
-    if (!Spark::AssetPipeline::CookFile(source, output, expected, dryRun, updated, error))
+    if (!Spark::AssetPipeline::CookFile(source, output, expected, dryRun, updated, error, options))
     {
         std::cerr << error << '\n';
         return 1;

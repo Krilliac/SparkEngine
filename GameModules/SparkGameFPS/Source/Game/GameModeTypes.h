@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 
 #include <functional>
 #include <string>

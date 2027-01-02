@@ -1,0 +1,78 @@
+# Windpost Reach | solid faceted diffuse palette
+
+newmtl Wp_back
+Kd 0.4392157 0.5843137 0.6862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_bark
+Kd 0.2862745 0.1803922 0.2117647
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_bluepine
+Kd 0.1960784 0.3372549 0.4627451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_clay
+Kd 0.7215686 0.427451 0.3490196
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dusk
+Kd 0.4117647 0.3372549 0.4627451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_glacier
+Kd 0.5921569 0.7803922 0.8039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_near
+Kd 0.2392157 0.3411765 0.4313725
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_pine
+Kd 0.1411765 0.3215686 0.4156863
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_rust
+Kd 0.5921569 0.3294118 0.4039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_stone
+Kd 0.4313725 0.3568627 0.454902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_teal
+Kd 0.1333333 0.4941176 0.5490196
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

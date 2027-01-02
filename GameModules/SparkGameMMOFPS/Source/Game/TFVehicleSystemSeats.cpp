@@ -14,9 +14,9 @@
 #include "Game/TFVehicleSystemInternal.h"
 #include "Net/TFServerSim.h"
 
-#include "Engine/ECS/Components.h"
+#include <Spark/NativeDiagnostics.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -93,8 +93,8 @@ namespace Terrafront
             sv->seatsDirty = true;
             ref.seatIdx = op.seatIndex;
             WriteSeatComp(player, sv->entity, op.seatIndex);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] player %u swapped to seat %u of vehicle %u", player,
-                           static_cast<unsigned>(op.seatIndex), sv->entity);
+            Spark::ModuleLog::Info("[TF] player {} swapped to seat {} of vehicle {}", player,
+                                   static_cast<unsigned>(op.seatIndex), sv->entity);
             return;
         }
 
@@ -139,7 +139,7 @@ namespace Terrafront
 
         WriteSeatComp(player, v->entity, static_cast<uint8_t>(seat));
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] player %u entered vehicle %u seat %d", player, v->entity, seat);
+        Spark::ModuleLog::Info("[TF] player {} entered vehicle {} seat {}", player, v->entity, seat);
     }
 
     void TFVehicleSystem::WriteSeatComp(PlayerId player, EntityId vehicle, uint8_t seatIdx)
@@ -154,11 +154,10 @@ namespace Terrafront
         if (!world || !m_ctx->players->GetPawnByPlayer(player, pawn) ||
             !m_ctx->players->ResolveEntity(pawn.entity, local))
             return;
-        const auto e = static_cast<EntityID>(local);
-        if (!world->GetRegistry().valid(e))
+        const auto e = static_cast<uint32_t>(local);
+        if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
             return;
-        TFSeatComp& sc = world->HasComponent<TFSeatComp>(e) ? *world->GetComponent<TFSeatComp>(e)
-                                                            : world->AddComponent<TFSeatComp>(e);
+        auto& sc = Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFSeatComp>(*world, e, "TF::TFSeatComp");
         sc.vehicle = vehicle;
         sc.seatIdx = seatIdx;
     }
@@ -190,9 +189,10 @@ namespace Terrafront
             if (m_ctx->players->GetPawnByPlayer(player, pawn) && m_ctx->players->ResolveEntity(pawn.entity, local))
             {
                 World* world = m_ctx->engine->GetWorld();
-                const auto e = static_cast<EntityID>(local);
-                if (world && world->GetRegistry().valid(e) && world->HasComponent<TFSeatComp>(e))
-                    world->RemoveComponent<TFSeatComp>(e);
+                const auto e = static_cast<uint32_t>(local);
+                if (world && Spark::NativeDiagnostics::WorldIsEntityValid(*world, e) &&
+                    Spark::NativeDiagnostics::WorldHasCustomComponent<TFSeatComp>(*world, e, "TF::TFSeatComp"))
+                    Spark::NativeDiagnostics::WorldRemoveCustomPod(*world, e, "TF::TFSeatComp");
             }
         }
 
@@ -300,8 +300,8 @@ namespace Terrafront
         if (m_joltDrive)
             m_joltDrive->SetDeployed(v->entity, wantDeploy); // freeze/unfreeze the hull
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] Aegis %u %s by player %u", v->entity,
-                       wantDeploy ? "DEPLOYED" : "undeployed", player);
+        Spark::ModuleLog::Info("[TF] Aegis {} {} by player {}", v->entity, wantDeploy ? "DEPLOYED" : "undeployed",
+                               player);
         if (m_events)
             m_events->Fire(EvAegisDeployed{v->entity, wantDeploy});
     }

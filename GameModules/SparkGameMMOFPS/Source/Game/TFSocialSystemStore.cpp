@@ -12,8 +12,8 @@
 #include "Game/TFSocialSystemInternal.h"
 #include "Persistence/TFSavePaths.h"
 
-#include "Utils/JsonUtils.h"
-#include "Utils/LogMacros.h"
+#include <Spark/JsonUtils.h>
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -477,13 +477,13 @@ namespace Terrafront
         {
             m_store = std::move(loaded);
             m_storeLoaded = true;
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] social store loaded (%zu character(s))", m_store.size());
+            Spark::ModuleLog::Info("[TF] social store loaded ({} character(s))", m_store.size());
             return true;
         }
 
         m_storeLoadFailed = true;
-        SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] social store %s rejected; writes latched off (%s)",
-                        SavePaths::Utf8ForLog(m_storePath).c_str(), detail.c_str());
+        Spark::ModuleLog::Error("[TF] social store {} rejected; writes latched off ({})",
+                                SavePaths::Utf8ForLog(m_storePath).c_str(), detail.c_str());
         return false;
     }
 
@@ -537,8 +537,7 @@ namespace Terrafront
                                        recent.lastSeenMs > static_cast<int64_t>(kMaxExactJsonInteger);
                             }))
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                "[TF] social save refused: in-memory record contains an unsafe integer");
+                Spark::ModuleLog::Error("[TF] social save refused: in-memory record contains an unsafe integer");
                 return false;
             }
             if (rec.friends.empty() && rec.blocked.empty() && rec.recent.empty())
@@ -577,8 +576,8 @@ namespace Terrafront
             fs::create_directories(parentPath, ec);
             if (ec)
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] social save failed: cannot create %s (%s)",
-                                SavePaths::Utf8ForLog(parentPath).c_str(), ec.message().c_str());
+                Spark::ModuleLog::Error("[TF] social save failed: cannot create {} ({})",
+                                        SavePaths::Utf8ForLog(parentPath).c_str(), ec.message().c_str());
                 return false;
             }
         }

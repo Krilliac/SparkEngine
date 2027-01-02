@@ -2,6 +2,8 @@
 /// @brief Data types used by the save/load system (metadata, serialized entities, save data).
 
 #pragma once
+
+#include <Spark/ISaveService.h>
 #include "../../Core/Platform.h"
 
 #ifdef SPARK_PLATFORM_WINDOWS
@@ -16,15 +18,6 @@
 
 namespace Spark
 {
-
-    /// Save format emitted by every writer in this build (N).
-    /// v4 retains the v3 semantic payload and appends a standard CRC-32 trailer
-    /// over every preceding byte for accidental-corruption detection.
-    inline constexpr uint32_t kCurrentSaveVersion = 4;
-
-    /// Oldest save format this build migrates and loads: exactly N-1 (owner decision
-    /// OD-03). Older and newer files fail closed with a versioned diagnostic.
-    inline constexpr uint32_t kOldestSupportedSaveVersion = kCurrentSaveVersion - 1;
 
     /// Property key that carries a Transform's parent as a saved-entity index.
     inline constexpr const char* kTransformParentProperty = "parent";
@@ -111,53 +104,6 @@ namespace Spark
     // ============================================================================
     // Save Data Types
     // ============================================================================
-
-    /// Lightweight metadata header attached to every save file.
-    /// Written in the versioned binary save header and returned by slot-enumeration APIs.
-    struct SaveMetadata
-    {
-        /// Human-readable name shown in the save-slot UI (e.g. "Before Boss Fight").
-        std::string saveName;
-
-        /// Internal scene/level identifier for reloading (e.g. "Level03").
-        std::string sceneName;
-
-        /// Player's class name at save time, for UI display only.
-        std::string playerClass;
-
-        /// Save format version. Writers replace with kCurrentSaveVersion; loaders accept
-        /// kOldestSupportedSaveVersion..kCurrentSaveVersion and migrate in memory.
-        uint32_t version = kCurrentSaveVersion;
-
-        /// Unix timestamp (seconds since epoch) when the save was created.
-        uint64_t timestamp = 0;
-
-        /// Total accumulated play time in seconds at save time.
-        float playTime = 0.0f;
-
-        /// Path to a PNG/JPG screenshot for the slot thumbnail. Empty = placeholder.
-        std::string screenshotPath;
-
-        /// Player's health value at save time. Range: [0, maxHealth].
-        float playerHealth = 0.0f;
-
-        /// Player's armor/shield value at save time. Range: [0, maxArmor].
-        float playerArmor = 0.0f;
-
-        /// Player's world-space position at save time.
-        DirectX::XMFLOAT3 playerPosition{0, 0, 0};
-
-        /// Total enemy kills accumulated up to this save point.
-        int playerKills = 0;
-
-        /// Total player deaths accumulated up to this save point.
-        int playerDeaths = 0;
-
-        /// Slot identifier this metadata was read from (e.g. "slot1"). Never written to
-        /// disk: slot-enumeration APIs populate it so a listed entry can be passed back
-        /// to Load()/DeleteSave(). Empty for metadata that a caller built by hand.
-        std::string slotName;
-    };
 
     /// Serialized representation of a single component instance.
     /// Type-erased bridge between strongly-typed component structs and the binary format.

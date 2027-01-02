@@ -41,6 +41,7 @@
 
 #pragma once
 
+#include <span>
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
@@ -67,17 +68,20 @@ namespace Spark
 #endif
         }
 
-        template <Spark::TriviallyCopyable T>
-            requires(sizeof(T) > 1)
-        [[nodiscard]] inline T ByteSwap(T value) noexcept
+        template <Spark::TriviallyCopyable T> [[nodiscard]] inline T ByteSwap(T value) noexcept
         {
-            uint8_t bytes[sizeof(T)];
-            std::memcpy(bytes, &value, sizeof(T));
-            for (size_t i = 0; i < sizeof(T) / 2; ++i)
-                std::swap(bytes[i], bytes[sizeof(T) - 1 - i]);
-            T result;
-            std::memcpy(&result, bytes, sizeof(T));
-            return result;
+            // Aggregates require field-wise serialization. Reversing their storage also reorders fields.
+            if constexpr ((std::is_arithmetic_v<T> || std::is_enum_v<T>) && sizeof(T) > 1)
+            {
+                uint8_t bytes[sizeof(T)];
+                std::memcpy(bytes, &value, sizeof(T));
+                for (size_t i = 0; i < sizeof(T) / 2; ++i)
+                {
+                    std::swap(bytes[i], bytes[sizeof(T) - 1 - i]);
+                }
+                std::memcpy(&value, bytes, sizeof(T));
+            }
+            return value;
         }
 
         template <typename T> [[nodiscard]] inline T ToLittleEndian(T value) noexcept
@@ -123,21 +127,22 @@ namespace Spark
         explicit BinaryWriter(size_t reserveBytes = 256) { m_buffer.reserve(reserveBytes); }
 
         /**
-         * @brief Write a single value of a trivially-copyable type.
+         * @brief Write a single scalar or enum value in little-endian byte order.
          *
-         * Multi-byte integers are converted to little-endian before writing.
+         * Aggregates must be serialized field-by-field (or explicitly as raw bytes via
+         * `WriteBytes`) so endianness and padding stay deterministic across architectures.
          *
-         * @tparam T    A trivially-copyable, non-pointer type.
+         * @tparam T    An arithmetic or enum type.
          * @param value  Value to serialise.
          */
         template <Spark::TriviallyCopyable T>
-            requires(!std::is_pointer_v<T>)
+            requires((std::is_arithmetic_v<T> || std::is_enum_v<T>) && !std::is_pointer_v<T>)
         void Write(const T& value)
         {
 
             T leValue = Detail::ToLittleEndian(value);
-            const auto* bytes = reinterpret_cast<const uint8_t*>(&leValue);
-            m_buffer.insert(m_buffer.end(), bytes, bytes + sizeof(T));
+            const std::span bytes(reinterpret_cast<const uint8_t*>(&leValue), sizeof(T));
+            m_buffer.insert(m_buffer.end(), bytes.begin(), bytes.end());
         }
 
         /**
@@ -225,7 +230,10 @@ namespace Spark
          * @param data  Pointer to the first byte.
          * @param size  Total number of bytes available.
          */
-        BinaryReader(const uint8_t* data, size_t size) noexcept : m_data(data), m_size(size), m_cursor(0) {}
+        BinaryReader(const uint8_t* data, size_t size) noexcept
+            : m_data(data), m_size(data == nullptr ? 0 : size), m_cursor(0), m_error(data == nullptr && size > 0)
+        {
+        }
 
         /**
          * @brief Construct a reader from a `std::vector<uint8_t>`.
@@ -240,24 +248,25 @@ namespace Spark
         }
 
         /**
-         * @brief Read a single value of a trivially-copyable type.
+         * @brief Read a single scalar or enum value from little-endian byte order.
          *
          * Values are read from the buffer in little-endian byte order and
          * converted to the host byte order before returning.
          *
-         * @tparam T  A trivially-copyable, non-pointer type.
+         * @tparam T  An arithmetic or enum type.
          * @return    The deserialised value, or a zero-initialised T on error.
          */
         template <Spark::TriviallyCopyable T>
-            requires(!std::is_pointer_v<T>)
+            requires((std::is_arithmetic_v<T> || std::is_enum_v<T>) && !std::is_pointer_v<T>)
         T Read()
         {
 
             T value{};
+            const auto start = m_cursor;
             if (!Consume(sizeof(T)))
                 return value;
 
-            std::memcpy(&value, m_data + m_cursor - sizeof(T), sizeof(T));
+            std::memcpy(&value, m_data + start, sizeof(T));
             return Detail::FromLittleEndian(value);
         }
 

@@ -496,17 +496,6 @@ namespace Spark
         return true;
     }
 
-    void ModSystem::DisableMod(const std::string& modId)
-    {
-        auto it = m_mods.find(modId);
-        if (it != m_mods.end())
-        {
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "DisableMod '%s'", modId.c_str());
-            it->second.enabled = false;
-            m_modStates[modId] = ModState::Disabled;
-        }
-    }
-
     std::vector<ModInfo> ModSystem::GetAllMods() const
     {
         std::vector<ModInfo> result;
@@ -563,20 +552,51 @@ namespace Spark
 
     bool ModSystem::AreDependenciesMet(const std::string& modId) const
     {
-        auto it = m_mods.find(modId);
-        if (it == m_mods.end())
+        if (!m_mods.contains(modId))
         {
             return false;
         }
-        for (const auto& dep : it->second.dependencies)
+
+        // 0 = unvisited, 1 = visiting (on active DFS stack), 2 = verified
+        std::unordered_map<std::string, int> visitState;
+        std::function<bool(const std::string&, bool)> verify = [&](const std::string& currentId, bool isRoot) -> bool
         {
-            auto depIt = m_mods.find(dep);
-            if (depIt == m_mods.end() || !depIt->second.enabled)
+            auto it = m_mods.find(currentId);
+            if (it == m_mods.end())
             {
                 return false;
             }
-        }
-        return true;
+            if (!isRoot && !it->second.enabled)
+            {
+                return false;
+            }
+
+            int& state = visitState[currentId];
+            if (state == 2)
+            {
+                return true;
+            }
+            if (state == 1)
+            {
+                SPARK_LOG_WARN(Spark::LogCategory::Game,
+                               "ModSystem::AreDependenciesMet: dependency cycle detected involving '%s'",
+                               currentId.c_str());
+                return false;
+            }
+
+            state = 1;
+            for (const auto& dep : it->second.dependencies)
+            {
+                if (!verify(dep, false))
+                {
+                    return false;
+                }
+            }
+            state = 2;
+            return true;
+        };
+
+        return verify(modId, true);
     }
 
     void ModSystem::OnModLoaded(std::function<void(const std::string&)> callback)

@@ -94,7 +94,11 @@ namespace Spark
      * @brief Set the background image for the loading screen.
      * @param imagePath Path to background texture.
      */
-        void SetBackgroundImage(const std::string& imagePath) { m_backgroundImage = imagePath; }
+        void SetBackgroundImage(const std::string& imagePath)
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_backgroundImage = imagePath;
+        }
 
         /**
      * @brief Add a loading tip to rotate through during loading.
@@ -106,7 +110,14 @@ namespace Spark
      * @brief Set minimum display time (prevents flash for fast loads).
      * @param seconds Minimum time to display loading screen.
      */
-        void SetMinimumDisplayTime(float seconds) { m_minDisplayTime = seconds; }
+        void SetMinimumDisplayTime(float seconds);
+        [[nodiscard]] float GetMinimumDisplayTime() const;
+        [[nodiscard]] float GetElapsedDisplayTime() const;
+
+        /// Advance from the presentation loop, including frames displayed after Execute() returns.
+        void AdvanceDisplayTime(float deltaSeconds);
+        /// Successful loads wait for the minimum display time. Failure and cancellation dismiss immediately.
+        [[nodiscard]] bool IsReadyToDismiss() const;
 
         // --- Task management ---
 
@@ -145,7 +156,11 @@ namespace Spark
         std::string GetCurrentTaskName() const;
 
         /** @brief Get the loading state. */
-        LoadingState GetState() const { return m_state; }
+        LoadingState GetState() const
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            return m_state;
+        }
 
         /** @brief Get a random loading tip. */
         std::string GetCurrentTip() const;
@@ -180,8 +195,10 @@ namespace Spark
         LoadingState m_state = LoadingState::Idle;
         size_t m_currentTaskIndex = 0;
         float m_minDisplayTime = 1.0f;
-        float m_elapsedTime = 0.0f;
+        float m_elapsedDisplayTime = 0.0f;
         bool m_cancelled = false;
+        bool m_completionNotified = false;
+        uint64_t m_sessionGeneration = 0;
 
         Spark::Delegate<float, const std::string&> m_progressCallbacks;
         Spark::Delegate<bool> m_completeCallbacks;

@@ -1,0 +1,7 @@
+newmtl Glen_magic
+Kd 0.627451 1.000000 0.862745
+illum 2
+
+newmtl Glen_plum
+Kd 0.349020 0.207843 0.364706
+illum 2

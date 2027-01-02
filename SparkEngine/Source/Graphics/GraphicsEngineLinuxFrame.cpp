@@ -87,6 +87,7 @@ void GraphicsEngine::BeginFrame()
     bool expected = false;
     if (!m_frameInProgress.compare_exchange_strong(expected, true))
         return;
+    m_beginFrameSequence.fetch_add(1, std::memory_order_relaxed);
 
     rhi.frameStart = std::chrono::high_resolution_clock::now();
 

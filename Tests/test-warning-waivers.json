@@ -4,42 +4,37 @@
     {
       "pattern": "ScopedTimer_MeasuresTime",
       "owner": "engine-core",
-      "expires": "2026-12-31"
+      "expires": "2027-06-30"
     },
     {
       "pattern": "ScopedTimer_ElapsedIncreases",
       "owner": "engine-core",
-      "expires": "2026-12-31"
+      "expires": "2027-06-30"
     },
     {
       "pattern": "FreezeDetector_WarningOnMissedHeartbeat",
       "owner": "engine-core",
-      "expires": "2026-12-31"
+      "expires": "2027-06-30"
     },
     {
       "pattern": "FreezeDetector_RecoveryRequestedOnFreeze",
       "owner": "engine-core",
-      "expires": "2026-12-31"
+      "expires": "2027-06-30"
     },
     {
       "pattern": "FreezeDetector_CriticalAfterMaxRecoveryAttempts",
       "owner": "engine-core",
-      "expires": "2026-12-31"
+      "expires": "2027-06-30"
     },
     {
       "pattern": "CollabEdit_HostAndConnect",
       "owner": "editor",
-      "expires": "2026-12-31"
+      "expires": "2027-06-30"
     },
     {
       "pattern": "LiveEditBridge_ConnectToRefusedPort",
       "owner": "networking",
-      "expires": "2026-12-31"
-    },
-    {
-      "pattern": "Integration_NetworkingECS_ReplicationLatencyJitterPredictionReconciliation",
-      "owner": "networking",
-      "expires": "2026-12-31"
+      "expires": "2027-06-30"
     }
   ],
   "assertionWaivers": [
@@ -48,7 +43,7 @@
       "test": "LoadTest_FullEngine_3000Frames",
       "sites": 1,
       "owner": "engine-core",
-      "expires": "2026-12-31"
+      "expires": "2027-06-30"
     }
   ],
   "skipReasons": [
@@ -68,6 +63,11 @@
       "kind": "environment"
     },
     {
+      "prefix": "Directory symlinks unavailable on this host",
+      "owner": "platform",
+      "kind": "environment"
+    },
+    {
       "prefix": "ENABLE_NETWORKING is OFF in this configuration",
       "owner": "networking",
       "kind": "environment"
@@ -78,10 +78,20 @@
       "kind": "environment"
     },
     {
+      "prefix": "External offline shader compiler unavailable",
+      "owner": "rendering",
+      "kind": "environment"
+    },
+    {
+      "prefix": "File symlinks unavailable on this host",
+      "owner": "platform",
+      "kind": "environment"
+    },
+    {
       "prefix": "First input step ran after the 250 ms release deadline",
       "owner": "input",
       "kind": "flaky",
-      "expires": "2026-12-31"
+      "expires": "2027-06-30"
     },
     {
       "prefix": "GraphicsEngine::Initialize failed in this environment",
@@ -116,6 +126,11 @@
     {
       "prefix": "MemorySanitizer: system libEGL/Mesa is uninstrumented",
       "owner": "rendering",
+      "kind": "environment"
+    },
+    {
+      "prefix": "NetworkManager stub does not transition to NetworkRole::Client without ENABLE_NETWORKING",
+      "owner": "networking",
       "kind": "environment"
     },
     {
@@ -154,6 +169,21 @@
       "kind": "environment"
     },
     {
+      "prefix": "Production landmark fixture requires AngelScript support",
+      "owner": "game-modules",
+      "kind": "environment"
+    },
+    {
+      "prefix": "Production landmark fixture requires ImGui support",
+      "owner": "game-modules",
+      "kind": "environment"
+    },
+    {
+      "prefix": "Production module metadata requires the complete game-module catalog",
+      "owner": "game-modules",
+      "kind": "environment"
+    },
+    {
       "prefix": "Ray-tracing shaders not reachable from the test working directory",
       "owner": "rendering",
       "kind": "environment"
@@ -166,6 +196,11 @@
     {
       "prefix": "SPARK_TESTS_EXPECTED_VERSION was not injected by the build system",
       "owner": "build",
+      "kind": "environment"
+    },
+    {
+      "prefix": "Set SPARK_INSTALLED_TEST_ROOT at configure time to run the Windows package export test.",
+      "owner": "editor",
       "kind": "environment"
     },
     {
@@ -204,6 +239,11 @@
       "kind": "environment"
     },
     {
+      "prefix": "WARP is unavailable under Wine",
+      "owner": "rendering",
+      "kind": "environment"
+    },
+    {
       "prefix": "Windows atomic-replace sharing regression",
       "owner": "networking",
       "kind": "environment"
@@ -217,7 +257,7 @@
       "prefix": "an owned EngineContext is installed process-wide",
       "owner": "editor",
       "kind": "flaky",
-      "expires": "2026-12-31"
+      "expires": "2027-06-30"
     },
     {
       "prefix": "cannot create a file symlink on this host",

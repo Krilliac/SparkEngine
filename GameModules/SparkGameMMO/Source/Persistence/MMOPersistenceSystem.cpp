@@ -5,8 +5,8 @@
 
 #include "MMOPersistenceSystem.h"
 #include "MMOCharacterRecord.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -24,20 +25,21 @@
 #include <sstream>
 #include <string_view>
 #include <system_error>
+#include <thread>
+#include <utility>
+#include <vector>
 
 namespace MMO
 {
-
-    using namespace Spark::Persistence;
 
     namespace
     {
         /// Upper bound on a stored inventory's slot count; larger values are corrupt.
         constexpr int kMaxInventorySlots = 512;
 
-        constexpr PreparedStatementID Sid(MMOStmtId id)
+        constexpr uint32_t Sid(MMOStmtId id)
         {
-            return static_cast<PreparedStatementID>(id);
+            return static_cast<uint32_t>(id);
         }
 
         uint64_t GetTimestamp()
@@ -47,19 +49,19 @@ namespace MMO
                     .count());
         }
 
-        PreparedStatementParam MakeInt(int64_t v)
+        Spark::NativeDbValue MakeInt(int64_t v)
         {
-            return PreparedStatementParam{QueryValue{v}};
+            return Spark::NativeDbValue{v};
         }
 
-        PreparedStatementParam MakeDouble(double v)
+        Spark::NativeDbValue MakeDouble(double v)
         {
-            return PreparedStatementParam{QueryValue{v}};
+            return Spark::NativeDbValue{v};
         }
 
-        PreparedStatementParam MakeString(const std::string& v)
+        Spark::NativeDbValue MakeString(const std::string& v)
         {
-            return PreparedStatementParam{QueryValue{v}};
+            return Spark::NativeDbValue{v};
         }
 
         // SQLiteConnection::Execute single-quotes string parameters (escaping ' as '')
@@ -184,7 +186,7 @@ namespace MMO
         }
 
         /// First column of a single-row KV result as a string, or nullptr.
-        const std::string* FirstString(const QueryResult& result)
+        const std::string* FirstString(const Spark::NativeDbQueryResult& result)
         {
             if (!result.success || result.rows.empty() || result.rows[0].columns.empty())
             {
@@ -195,6 +197,27 @@ namespace MMO
 
         /// Parse a stored character row into the identity/location/stat fields of @p out,
         /// which is left untouched when the row does not decode.
+        bool IsStorableName(const std::string& name)
+        {
+            if (name.empty() || name.find('|') != std::string::npos)
+            {
+                return false;
+            }
+            if (name.front() == '\'' || name.back() == '\'' || name.find("''") != std::string::npos)
+            {
+                return false;
+            }
+            for (const char ch : name)
+            {
+                const auto byte = static_cast<unsigned char>(ch);
+                if (byte < 0x20 || byte == 0x7F)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         bool ParseCharacterRecord(const std::string& stored, CharacterSaveData& out)
         {
             CharacterRecordFields fields;
@@ -329,9 +352,9 @@ namespace MMO
         /// Rebuild the bound parameters that produced a stored key suffix:
         /// '_'-separated integers (slot, faction, dungeon and difficulty) or one
         /// quoted string literal (achievement stat names).
-        std::optional<std::vector<PreparedStatementParam>> SuffixParams(const std::string& suffix)
+        std::optional<std::vector<Spark::NativeDbValue>> SuffixParams(const std::string& suffix)
         {
-            std::vector<PreparedStatementParam> params;
+            std::vector<Spark::NativeDbValue> params;
             if (suffix.size() >= 2 && suffix.front() == '\'' && suffix.back() == '\'')
             {
                 params.push_back(MakeString(UnquoteStoredString(suffix)));
@@ -386,8 +409,9 @@ namespace MMO
         /// Append a delete for every key in @p stored that is not in @p keep.
         /// @p ownerParams are bound ahead of the parameters rebuilt from the suffix.
         template <typename KeySetT>
-        void AppendKeyDeletes(Transaction& tx, std::span<const KeyFamily> families, const KeySetT& stored,
-                              const KeySetT& keep, const std::vector<PreparedStatementParam>& ownerParams)
+        void AppendKeyDeletes(Spark::NativeDbTransaction& tx, std::span<const KeyFamily> families,
+                              const KeySetT& stored, const KeySetT& keep,
+                              const std::vector<Spark::NativeDbValue>& ownerParams)
         {
             for (const auto& key : stored)
             {
@@ -398,9 +422,8 @@ namespace MMO
                 auto params = SuffixParams(key.second);
                 if (!params)
                 {
-                    SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                   "MMOPersistence: cannot address stored %s key '%s' for delete",
-                                   families[key.first].prefix, key.second.c_str());
+                    Spark::ModuleLog::Warn("MMOPersistence: cannot address stored {} key '{}' for delete",
+                                           families[key.first].prefix, key.second);
                     continue;
                 }
                 params->insert(params->begin(), ownerParams.begin(), ownerParams.end());
@@ -493,6 +516,19 @@ namespace MMO
     // Initialization
     // =========================================================================
 
+    MMOPersistenceSystem::~MMOPersistenceSystem()
+    {
+        Shutdown();
+    }
+
+    void MMOPersistenceSystem::DrainPendingAsyncOperations()
+    {
+        if (m_db)
+        {
+            Spark::NativeDiagnostics::DbDrain(m_db);
+        }
+    }
+
     bool MMOPersistenceSystem::Initialize(Spark::IEngineContext* context, const std::string& dbPath)
     {
         if (m_initialized || m_db)
@@ -501,15 +537,20 @@ namespace MMO
         }
 
         m_context = context;
-        m_db = std::make_unique<AsyncDatabasePool>();
+        m_db = Spark::NativeDiagnostics::DbCreate();
 
         // One worker: every query already serializes on the pool's single shared
         // connection, and a single worker also runs queued saves in submission
         // order, so an older auto-save can never land on top of a newer one.
-        if (!m_db->Open(dbPath, 1))
+        if (!m_db || !Spark::NativeDiagnostics::DbOpen(m_db, dbPath, 1))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "Failed to open MMO database: %s", dbPath.c_str());
-            Spark::SimpleConsole::GetInstance().LogError("[MMO] Failed to open database: " + dbPath);
+            if (m_db)
+            {
+                Spark::NativeDiagnostics::DbDestroy(m_db);
+                m_db = nullptr;
+            }
+            Spark::ModuleLog::Error(m_context, "Failed to open MMO database: {}", dbPath);
+            Spark::NativeDiagnostics::ConsoleLogError(m_context, "[MMO] Failed to open database: " + dbPath);
             return false;
         }
 
@@ -520,8 +561,9 @@ namespace MMO
         m_initialized = true;
         m_autoSaveTimer = m_autoSaveInterval;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO persistence system initialized (db: %s)", dbPath.c_str());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Persistence system initialized (db: " + dbPath + ")");
+        Spark::ModuleLog::Info(m_context, "MMO persistence system initialized (db: {})", dbPath);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context,
+                                                 "[MMO] Persistence system initialized (db: " + dbPath + ")");
         return true;
     }
 
@@ -530,8 +572,9 @@ namespace MMO
         if (m_db)
         {
             // Close drains every queued save before the workers stop.
-            m_db->Close();
-            m_db.reset();
+            Spark::NativeDiagnostics::DbClose(m_db);
+            Spark::NativeDiagnostics::DbDestroy(m_db);
+            m_db = nullptr;
         }
         m_context = nullptr;
         m_autoSaveTimer = 0.0f;
@@ -549,7 +592,7 @@ namespace MMO
         }
 
         // Process async callback results
-        m_db->ProcessCallbacks();
+        Spark::NativeDiagnostics::DbProcessCallbacks(m_db);
 
         // Auto-save timer (module is responsible for triggering the actual save)
         if (dt > 0.0f)
@@ -561,85 +604,93 @@ namespace MMO
     void MMOPersistenceSystem::RegisterPreparedStatements()
     {
         // Character table
-        m_db->PrepareStatement(Sid(MMOStmtId::CreateCharacterTable),
-                               "SET __schema_characters CREATE TABLE characters (id INTEGER PRIMARY KEY, "
-                               "account_id INTEGER, name TEXT, level INTEGER, xp INTEGER, "
-                               "area_id INTEGER, pos_x REAL, pos_y REAL, pos_z REAL, rot_y REAL, "
-                               "health REAL, max_health REAL, mana REAL, max_mana REAL, "
-                               "play_time REAL, currency INTEGER, "
-                               "created_at INTEGER, last_login INTEGER, last_save INTEGER)");
+        Spark::NativeDiagnostics::DbPrepareStatement(
+            m_db, Sid(MMOStmtId::CreateCharacterTable),
+            "SET __schema_characters CREATE TABLE characters (id INTEGER PRIMARY KEY, "
+            "account_id INTEGER, name TEXT, level INTEGER, xp INTEGER, "
+            "area_id INTEGER, pos_x REAL, pos_y REAL, pos_z REAL, rot_y REAL, "
+            "health REAL, max_health REAL, mana REAL, max_mana REAL, "
+            "play_time REAL, currency INTEGER, "
+            "created_at INTEGER, last_login INTEGER, last_save INTEGER)");
 
         // Placeholders use the engine's zero-based "?N" syntax — the only form
         // SQLiteConnection::Execute substitutes (AsyncDatabase.cpp).
-        m_db->PrepareStatement(Sid(MMOStmtId::InsertCharacter),
-                               "SET character_?0 ?1|?2|1|0|1|0.0|1.0|0.0|0.0|100.0|100.0|50.0|50.0|0.0|0");
+        Spark::NativeDiagnostics::DbPrepareStatement(
+            m_db, Sid(MMOStmtId::InsertCharacter),
+            "SET character_?0 ?1|?2|1|0|1|0.0|1.0|0.0|0.0|100.0|100.0|50.0|50.0|0.0|0");
 
         // ?1 is the full pipe-delimited character blob built by the save paths.
-        m_db->PrepareStatement(Sid(MMOStmtId::UpdateCharacter), "SET character_?0 ?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadCharacter), "GET character_?0");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteCharacter), "DELETE character_?0");
-        m_db->PrepareStatement(Sid(MMOStmtId::ListCharacters), "KEYS character_");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadNextCharacterId), "GET meta_next_character_id");
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveNextCharacterId), "SET meta_next_character_id ?0");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::UpdateCharacter), "SET character_?0 ?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadCharacter), "GET character_?0");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteCharacter), "DELETE character_?0");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::ListCharacters), "KEYS character_");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadNextCharacterId),
+                                                     "GET meta_next_character_id");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveNextCharacterId),
+                                                     "SET meta_next_character_id ?0");
 
         // Inventory (?1 is the record built by EncodeInventoryRecord)
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveInventory), "SET inventory_?0 ?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadInventory), "GET inventory_?0");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteInventory), "DELETE inventory_?0");
-        m_db->PrepareStatement(Sid(MMOStmtId::ListLegacyInventorySlots), "KEYS inv_?0_");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteLegacyInventorySlot), "DELETE inv_?0_?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveCurrency), "SET currency_?0 ?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadCurrency), "GET currency_?0");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteCurrency), "DELETE currency_?0");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveInventory), "SET inventory_?0 ?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadInventory), "GET inventory_?0");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteInventory), "DELETE inventory_?0");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::ListLegacyInventorySlots), "KEYS inv_?0_");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteLegacyInventorySlot),
+                                                     "DELETE inv_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveCurrency), "SET currency_?0 ?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadCurrency), "GET currency_?0");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteCurrency), "DELETE currency_?0");
 
         // Reputation
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveReputation), "SET rep_?0_?1 ?2");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadReputation), "KEYS rep_?0_");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadReputationValue), "GET rep_?0_?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteReputation), "DELETE rep_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveReputation), "SET rep_?0_?1 ?2");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadReputation), "KEYS rep_?0_");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadReputationValue), "GET rep_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteReputation), "DELETE rep_?0_?1");
 
         // Achievements
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveAchievement), "SET ach_?0_?1 1");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadAchievements), "KEYS ach_?0_");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteAchievement), "DELETE ach_?0_?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveAchievementStat), "SET achstat_?0_?1 ?2");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadAchievementStats), "KEYS achstat_?0_");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadAchievementStatValue), "GET achstat_?0_?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteAchievementStat), "DELETE achstat_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveAchievement), "SET ach_?0_?1 1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadAchievements), "KEYS ach_?0_");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteAchievement), "DELETE ach_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveAchievementStat), "SET achstat_?0_?1 ?2");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadAchievementStats), "KEYS achstat_?0_");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadAchievementStatValue),
+                                                     "GET achstat_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteAchievementStat),
+                                                     "DELETE achstat_?0_?1");
 
         // Crafting
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveCraftingSkill), "SET craft_?0_?1 ?2|?3");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadCraftingSkills), "KEYS craft_?0_");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadCraftingSkillValue), "GET craft_?0_?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteCraftingSkill), "DELETE craft_?0_?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveKnownRecipe), "SET recipe_?0_?1 1");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadKnownRecipes), "KEYS recipe_?0_");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteKnownRecipe), "DELETE recipe_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveCraftingSkill), "SET craft_?0_?1 ?2|?3");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadCraftingSkills), "KEYS craft_?0_");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadCraftingSkillValue), "GET craft_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteCraftingSkill), "DELETE craft_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveKnownRecipe), "SET recipe_?0_?1 1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadKnownRecipes), "KEYS recipe_?0_");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteKnownRecipe), "DELETE recipe_?0_?1");
 
         // Guilds (?1 / ?2 are the records EncodeGuildRecord / EncodeGuildMemberRecord build)
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveGuild), "SET guild_?0 ?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadGuilds), "KEYS guild_");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadGuildValue), "GET guild_?0");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteGuild), "DELETE guild_?0");
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveGuildMember), "SET gm_?0_?1 ?2");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadGuildMembers), "KEYS gm_");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadGuildMemberValue), "GET gm_?0_?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteGuildMember), "DELETE gm_?0_?1");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadNextGuildId), "GET meta_next_guild_id");
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveNextGuildId), "SET meta_next_guild_id ?0");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveGuild), "SET guild_?0 ?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadGuilds), "KEYS guild_");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadGuildValue), "GET guild_?0");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteGuild), "DELETE guild_?0");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveGuildMember), "SET gm_?0_?1 ?2");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadGuildMembers), "KEYS gm_");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadGuildMemberValue), "GET gm_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteGuildMember), "DELETE gm_?0_?1");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadNextGuildId), "GET meta_next_guild_id");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveNextGuildId),
+                                                     "SET meta_next_guild_id ?0");
 
         // Lockouts
-        m_db->PrepareStatement(Sid(MMOStmtId::SaveLockout), "SET lockout_?0_?1_?2 ?3");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadLockouts), "KEYS lockout_?0_");
-        m_db->PrepareStatement(Sid(MMOStmtId::LoadLockoutValue), "GET lockout_?0_?1_?2");
-        m_db->PrepareStatement(Sid(MMOStmtId::DeleteLockout), "DELETE lockout_?0_?1_?2");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::SaveLockout), "SET lockout_?0_?1_?2 ?3");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadLockouts), "KEYS lockout_?0_");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::LoadLockoutValue), "GET lockout_?0_?1_?2");
+        Spark::NativeDiagnostics::DbPrepareStatement(m_db, Sid(MMOStmtId::DeleteLockout), "DELETE lockout_?0_?1_?2");
     }
 
     void MMOPersistenceSystem::CreateSchema()
     {
         // Execute schema creation (the key-value store doesn't need DDL,
         // but this ensures the schema marker exists for future migration checks)
-        m_db->SyncQuery(Sid(MMOStmtId::CreateCharacterTable));
+        (void)Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(MMOStmtId::CreateCharacterTable));
     }
 
     void MMOPersistenceSystem::SeedCharacterIdCounter()
@@ -648,7 +699,8 @@ namespace MMO
         // key scan covers stores written before the counter existed (including
         // the timestamp-derived IDs earlier builds generated).
         uint64_t next = 1;
-        const QueryResult counter = m_db->SyncQuery(Sid(MMOStmtId::LoadNextCharacterId));
+        const Spark::NativeDbQueryResult counter =
+            Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(MMOStmtId::LoadNextCharacterId));
         if (const std::string* stored = FirstString(counter))
         {
             if (const auto value = ParseInteger<uint64_t>(*stored))
@@ -657,12 +709,12 @@ namespace MMO
             }
             else
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt character ID counter '%s'",
-                                stored->c_str());
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt character ID counter '{}'", *stored);
             }
         }
 
-        const QueryResult keys = m_db->SyncQuery(Sid(MMOStmtId::ListCharacters));
+        const Spark::NativeDbQueryResult keys =
+            Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(MMOStmtId::ListCharacters));
         for (const auto& row : keys.rows)
         {
             const std::string* key = row.columns.empty() ? nullptr : std::get_if<std::string>(&row.columns[0]);
@@ -690,19 +742,19 @@ namespace MMO
         }
         if (m_nextCharacterId > std::numeric_limits<uint32_t>::max())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: character ID space exhausted");
+            Spark::ModuleLog::Error(m_context, "MMOPersistence: character ID space exhausted");
             return 0;
         }
 
         // Persist the advanced counter before handing the ID out, so a crash
         // after this point can never reissue it to a second character.
         const uint64_t next = m_nextCharacterId + 1;
-        const QueryResult saved =
-            m_db->SyncQuery(Sid(MMOStmtId::SaveNextCharacterId), {MakeInt(static_cast<int64_t>(next))});
+        const Spark::NativeDbQueryResult saved = Spark::NativeDiagnostics::DbSyncQuery(
+            m_db, Sid(MMOStmtId::SaveNextCharacterId), {MakeInt(static_cast<int64_t>(next))});
         if (!saved.success)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: could not persist character ID counter: %s",
-                            saved.errorMessage.c_str());
+            Spark::ModuleLog::Error(m_context, "MMOPersistence: could not persist character ID counter: {}",
+                                    saved.errorMessage);
             return 0;
         }
         const auto id = static_cast<uint32_t>(m_nextCharacterId);
@@ -712,19 +764,39 @@ namespace MMO
 
     uint32_t MMOPersistenceSystem::CreateCharacter(const std::string& name, uint32_t accountId)
     {
+        if (!m_initialized || !m_db || accountId == 0 || !IsStorableName(name))
+        {
+            return 0;
+        }
+
+        CharacterSaveData initialData{};
+        initialData.accountId = accountId;
+        initialData.name = name;
+        initialData.level = 1;
+        initialData.xp = 0;
+        initialData.health = 100.0f;
+        initialData.maxHealth = 100.0f;
+
+        const std::optional<std::string> encodedRow = EncodeCharacterRow(initialData);
+        if (!encodedRow)
+        {
+            return 0;
+        }
+
         const uint32_t charId = AllocateCharacterId();
         if (charId == 0)
         {
             return 0;
         }
+        initialData.characterId = charId;
 
-        auto result =
-            m_db->SyncQuery(Sid(MMOStmtId::InsertCharacter), {MakeInt(charId), MakeString(name), MakeInt(accountId)});
+        const Spark::NativeDbQueryResult result = Spark::NativeDiagnostics::DbSyncQuery(
+            m_db, Sid(MMOStmtId::UpdateCharacter), {MakeInt(charId), MakeString(*encodedRow)});
 
         if (result.success)
         {
-            Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Character created: " + name + " (ID " +
-                                                        std::to_string(charId) + ")");
+            Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Character created: " + name + " (ID " +
+                                                                    std::to_string(charId) + ")");
         }
         return result.success ? charId : 0;
     }
@@ -736,7 +808,8 @@ namespace MMO
             return false;
         }
 
-        const QueryResult row = m_db->SyncQuery(Sid(MMOStmtId::LoadCharacter), {MakeInt(characterId)});
+        const Spark::NativeDbQueryResult row =
+            Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(MMOStmtId::LoadCharacter), {MakeInt(characterId)});
         const std::string* stored = FirstString(row);
         if (!stored)
         {
@@ -746,8 +819,8 @@ namespace MMO
         outData.characterId = characterId;
         if (!ParseCharacterRecord(*stored, outData))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt or incomplete character data for ID %u",
-                            characterId);
+            Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt or incomplete character data for ID {}",
+                                    characterId);
             return false;
         }
 
@@ -765,10 +838,10 @@ namespace MMO
         outData.lastLogin = GetTimestamp();
         m_totalLoads++;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Character loaded: %s (Lv%d, ID %u)", outData.name.c_str(),
-                       outData.level, characterId);
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Character loaded: " + outData.name + " (Lv" +
-                                                    std::to_string(outData.level) + ")");
+        Spark::ModuleLog::Info(m_context, "Character loaded: {} (Lv{}, ID {})", outData.name, outData.level,
+                               characterId);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Character loaded: " + outData.name + " (Lv" +
+                                                                std::to_string(outData.level) + ")");
         return true;
     }
 
@@ -780,10 +853,10 @@ namespace MMO
         const std::optional<std::string> row = EncodeCharacterRow(data);
         if (!row)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "MMOPersistence: character %u was not saved: its name or a location/stat value cannot be "
-                            "stored",
-                            data.characterId);
+            Spark::ModuleLog::Error(
+                m_context,
+                "MMOPersistence: character {} was not saved: its name or a location/stat value cannot be stored",
+                data.characterId);
             return std::nullopt;
         }
 
@@ -825,10 +898,9 @@ namespace MMO
         {
             return;
         }
-        m_db->AsyncTransaction(std::move(*tx));
+        Spark::NativeDiagnostics::DbAsyncTransaction(m_db, *tx);
 
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Async save character: %s (ID %u)", data.name.c_str(),
-                        data.characterId);
+        Spark::ModuleLog::Debug(m_context, "Async save character: {} (ID {})", data.name, data.characterId);
         m_totalSaves++;
         m_lastSaveTime = data.playTime;
     }
@@ -840,31 +912,31 @@ namespace MMO
             return false;
         }
 
-        // Queued behind any pending auto-save, so this state is the one that lands last.
+        // Drain any pending async saves first so this synchronous state is the one that lands last.
+        DrainPendingAsyncOperations();
         std::optional<Transaction> tx = BuildCharacterSave(data);
         if (!tx)
         {
             return false;
         }
-        const QueryResult result = m_db->AsyncTransaction(std::move(*tx)).get();
-        if (!result.success)
+        if (!Spark::NativeDiagnostics::DbSyncTransaction(m_db, *tx))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: save failed for character %u: %s",
-                            data.characterId, result.errorMessage.c_str());
+            Spark::ModuleLog::Error(m_context, "MMOPersistence: save failed for character {}", data.characterId);
             return false;
         }
         m_totalSaves++;
         return true;
     }
 
-    std::optional<std::vector<std::string>> MMOPersistenceSystem::ListKeySuffixes(MMOStmtId listStmt, Params params,
+    std::optional<std::vector<std::string>> MMOPersistenceSystem::ListKeySuffixes(MMOStmtId listStmt,
+                                                                                  const Params& params,
                                                                                   const std::string& keyPrefix)
     {
-        const QueryResult keys = m_db->SyncQuery(Sid(listStmt), std::move(params));
+        const Spark::NativeDbQueryResult keys = Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(listStmt), params);
         if (!keys.success)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: listing '%s' keys failed: %s", keyPrefix.c_str(),
-                            keys.errorMessage.c_str());
+            Spark::ModuleLog::Error(m_context, "MMOPersistence: listing '{}' keys failed: {}", keyPrefix,
+                                    keys.errorMessage);
             return std::nullopt;
         }
         std::vector<std::string> suffixes;
@@ -879,9 +951,9 @@ namespace MMO
         return suffixes;
     }
 
-    std::optional<std::string> MMOPersistenceSystem::GetValue(MMOStmtId getStmt, Params params)
+    std::optional<std::string> MMOPersistenceSystem::GetValue(MMOStmtId getStmt, const Params& params)
     {
-        const QueryResult result = m_db->SyncQuery(Sid(getStmt), std::move(params));
+        const Spark::NativeDbQueryResult result = Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(getStmt), params);
         const std::string* text = FirstString(result);
         return text ? std::optional<std::string>(*text) : std::nullopt;
     }
@@ -903,15 +975,14 @@ namespace MMO
 
     bool MMOPersistenceSystem::DeleteCharacter(uint32_t characterId)
     {
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Deleting character from persistence: ID %u", characterId);
+        Spark::ModuleLog::Info(m_context, "Deleting character from persistence: ID {}", characterId);
         if (!m_initialized)
         {
             return false;
         }
 
-        // A read queued behind every pending save: once it completes, no earlier
-        // save can still create keys after the key scan below.
-        m_db->AsyncQuery(Sid(MMOStmtId::LoadCharacter), {MakeInt(characterId)}).wait();
+        // Drain every pending async save so no earlier save can create keys after the key scan below.
+        DrainPendingAsyncOperations();
 
         Transaction tx;
         tx.Append(Sid(MMOStmtId::DeleteCharacter), {MakeInt(characterId)});
@@ -919,7 +990,7 @@ namespace MMO
         tx.Append(Sid(MMOStmtId::DeleteCurrency), {MakeInt(characterId)});
         AppendKeyDeletes(tx, kCharacterFamilies, ScanCharacterKeys(characterId), KeySet{}, {MakeInt(characterId)});
         m_characterKeys.erase(characterId);
-        return m_db->AsyncTransaction(std::move(tx)).get().success;
+        return Spark::NativeDiagnostics::DbSyncTransaction(m_db, tx);
     }
 
     std::vector<std::pair<uint32_t, std::string>> MMOPersistenceSystem::ListCharacters(uint32_t accountId)
@@ -930,7 +1001,8 @@ namespace MMO
             return result;
         }
 
-        const QueryResult keys = m_db->SyncQuery(Sid(MMOStmtId::ListCharacters));
+        const Spark::NativeDbQueryResult keys =
+            Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(MMOStmtId::ListCharacters));
         for (const auto& row : keys.rows)
         {
             const std::string* key = row.columns.empty() ? nullptr : std::get_if<std::string>(&row.columns[0]);
@@ -943,12 +1015,48 @@ namespace MMO
             {
                 continue;
             }
-            const QueryResult stored = m_db->SyncQuery(Sid(MMOStmtId::LoadCharacter), {MakeInt(*charId)});
+            const Spark::NativeDbQueryResult stored =
+                Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(MMOStmtId::LoadCharacter), {MakeInt(*charId)});
             const std::string* text = FirstString(stored);
             CharacterSaveData record;
             if (text && ParseCharacterRecord(*text, record) && record.accountId == accountId)
             {
                 result.emplace_back(*charId, record.name);
+            }
+        }
+        return result;
+    }
+
+    std::vector<CharacterSaveData> MMOPersistenceSystem::ListAllCharacters()
+    {
+        std::vector<CharacterSaveData> result;
+        if (!m_initialized)
+        {
+            return result;
+        }
+
+        const Spark::NativeDbQueryResult keys =
+            Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(MMOStmtId::ListCharacters));
+        for (const auto& row : keys.rows)
+        {
+            const std::string* key = row.columns.empty() ? nullptr : std::get_if<std::string>(&row.columns[0]);
+            if (!key || !key->starts_with("character_"))
+            {
+                continue;
+            }
+            const auto charId = ParseInteger<uint32_t>(std::string_view(*key).substr(10));
+            if (!charId || *charId == 0)
+            {
+                continue;
+            }
+            const Spark::NativeDbQueryResult stored =
+                Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(MMOStmtId::LoadCharacter), {MakeInt(*charId)});
+            const std::string* text = FirstString(stored);
+            CharacterSaveData record;
+            record.characterId = *charId;
+            if (text && ParseCharacterRecord(*text, record) && record.accountId != 0)
+            {
+                result.push_back(std::move(record));
             }
         }
         return result;
@@ -966,7 +1074,8 @@ namespace MMO
 
     bool MMOPersistenceSystem::LoadInventory(uint32_t charId, InventoryData& inv)
     {
-        const QueryResult record = m_db->SyncQuery(Sid(MMOStmtId::LoadInventory), {MakeInt(charId)});
+        const Spark::NativeDbQueryResult record =
+            Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(MMOStmtId::LoadInventory), {MakeInt(charId)});
         if (!record.success)
         {
             return false;
@@ -977,15 +1086,15 @@ namespace MMO
             InventoryData parsed;
             if (!text || !ParseInventoryRecord(*text, parsed))
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt inventory record for character %u",
-                                charId);
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt inventory record for character {}", charId);
                 return false;
             }
             parsed.currency = inv.currency;
             inv = std::move(parsed);
         }
 
-        const QueryResult currencyRow = m_db->SyncQuery(Sid(MMOStmtId::LoadCurrency), {MakeInt(charId)});
+        const Spark::NativeDbQueryResult currencyRow =
+            Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(MMOStmtId::LoadCurrency), {MakeInt(charId)});
         if (const std::string* currency = FirstString(currencyRow))
         {
             if (const auto value = ParseInteger<int>(*currency))
@@ -994,7 +1103,7 @@ namespace MMO
             }
             else
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt currency for character %u", charId);
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt currency for character {}", charId);
             }
         }
         return true;
@@ -1026,8 +1135,7 @@ namespace MMO
             const auto reputation = text ? ParseInteger<int>(*text) : std::nullopt;
             if (!factionId || !reputation)
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt reputation '%s%s'", prefix.c_str(),
-                                suffix.c_str());
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt reputation '{}{}'", prefix, suffix);
                 continue;
             }
             FactionStanding& standing = state.standings[*factionId];
@@ -1056,6 +1164,7 @@ namespace MMO
     {
         // Keys "ach_<charId>_<achievementId>" (value 1) and "achstat_<charId>_'<stat>'"
         // (value = counter). The stat key keeps the quotes MakeString added on save.
+        state.progress.clear();
         state.completedIds.clear();
         state.stats.clear();
         const std::string achPrefix = std::format("ach_{}_", charId);
@@ -1065,11 +1174,14 @@ namespace MMO
             if (const auto achId = ParseInteger<uint32_t>(suffix))
             {
                 state.completedIds.insert(*achId);
+                AchievementProgress prog;
+                prog.achievementId = *achId;
+                prog.completed = true;
+                state.progress.push_back(std::move(prog));
             }
             else
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt achievement key '%s%s'",
-                                achPrefix.c_str(), suffix.c_str());
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt achievement key '{}{}'", achPrefix, suffix);
             }
         }
 
@@ -1082,8 +1194,8 @@ namespace MMO
             const auto value = text ? ParseInteger<int>(*text) : std::nullopt;
             if (!value)
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt achievement stat '%s%s'",
-                                statPrefix.c_str(), suffix.c_str());
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt achievement stat '{}{}'", statPrefix,
+                                        suffix);
                 continue;
             }
             state.stats[statKey] = *value;
@@ -1127,8 +1239,8 @@ namespace MMO
             const auto xp = fields.size() == 2 ? ParseInteger<int>(fields[1]) : std::nullopt;
             if (!discipline || !level || *level < 1 || *level > maxLevel || !xp || *xp < 0)
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt crafting skill '%s%s'",
-                                skillPrefix.c_str(), suffix.c_str());
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt crafting skill '{}{}'", skillPrefix,
+                                        suffix);
                 continue;
             }
             CraftingSkill skill;
@@ -1149,8 +1261,7 @@ namespace MMO
             }
             else
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt recipe key '%s%s'",
-                                recipePrefix.c_str(), suffix.c_str());
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt recipe key '{}{}'", recipePrefix, suffix);
             }
         }
         std::sort(state.knownRecipes.begin(), state.knownRecipes.end());
@@ -1193,8 +1304,7 @@ namespace MMO
             const auto remaining = text ? ParseFiniteFloat(*text) : std::nullopt;
             if (!dungeonDefId || !difficulty || !remaining)
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt lockout '%s%s'", prefix.c_str(),
-                                suffix.c_str());
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt lockout '{}{}'", prefix, suffix);
                 continue;
             }
             if (*remaining <= 0.0f)
@@ -1224,8 +1334,14 @@ namespace MMO
             written.emplace(kGuildFamily, std::to_string(guild.id));
             for (const GuildMember& member : guild.members)
             {
-                tx.Append(Sid(MMOStmtId::SaveGuildMember),
-                          {MakeInt(guild.id), MakeInt(member.playerId), MakeString(EncodeGuildMemberRecord(member))});
+                // Construct the bindings in place so each encoded member moves into the
+                // transaction without a copy through an initializer list of variants.
+                std::vector<Spark::NativeDbValue> params;
+                params.reserve(3);
+                params.emplace_back(static_cast<int64_t>(guild.id));
+                params.emplace_back(static_cast<int64_t>(member.playerId));
+                params.emplace_back(EncodeGuildMemberRecord(member));
+                tx.Append(Sid(MMOStmtId::SaveGuildMember), std::move(params));
                 written.emplace(kGuildMemberFamily, std::format("{}_{}", guild.id, member.playerId));
             }
         }
@@ -1262,8 +1378,9 @@ namespace MMO
         {
             return;
         }
-        m_db->AsyncTransaction(BuildWorldSave(data));
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Async save world: %zu guilds", data.guilds.size());
+        const Transaction tx = BuildWorldSave(data);
+        Spark::NativeDiagnostics::DbAsyncTransaction(m_db, tx);
+        Spark::ModuleLog::Debug(m_context, "Async save world: {} guilds", data.guilds.size());
     }
 
     bool MMOPersistenceSystem::SaveWorldSync(const WorldSaveData& data)
@@ -1272,11 +1389,11 @@ namespace MMO
         {
             return false;
         }
-        const QueryResult result = m_db->AsyncTransaction(BuildWorldSave(data)).get();
-        if (!result.success)
+        DrainPendingAsyncOperations();
+        const Transaction tx = BuildWorldSave(data);
+        if (!Spark::NativeDiagnostics::DbSyncTransaction(m_db, tx))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: world save failed: %s",
-                            result.errorMessage.c_str());
+            Spark::ModuleLog::Error(m_context, "MMOPersistence: world save failed");
             return false;
         }
         return true;
@@ -1296,8 +1413,7 @@ namespace MMO
             const auto next = ParseInteger<uint32_t>(*counter);
             if (!next || *next == 0)
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt guild ID counter '%s'",
-                                counter->c_str());
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt guild ID counter '{}'", *counter);
                 return false;
             }
             loaded.nextGuildId = *next;
@@ -1308,8 +1424,8 @@ namespace MMO
         }
 
         outData = std::move(loaded);
-        Spark::SimpleConsole::GetInstance().LogInfo(
-            std::format("[MMO] Loaded {} guilds from database", outData.guilds.size()));
+        Spark::NativeDiagnostics::ConsoleLogInfo(
+            m_context, std::format("[MMO] Loaded {} guilds from database", outData.guilds.size()));
         return true;
     }
 
@@ -1330,8 +1446,7 @@ namespace MMO
             const auto text = id && *id != 0 ? GetValue(MMOStmtId::LoadGuildValue, {MakeInt(*id)}) : std::nullopt;
             if (!id || !text || !ParseGuildRecord(*text, guild))
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt guild record 'guild_%s'",
-                                suffix.c_str());
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt guild record 'guild_{}'", suffix);
                 return false;
             }
             guild.id = *id;
@@ -1347,16 +1462,15 @@ namespace MMO
                     : std::nullopt;
             if (!ids || !text || !ParseGuildMemberRecord(*text, member))
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "MMOPersistence: corrupt guild member record 'gm_%s'",
-                                suffix.c_str());
+                Spark::ModuleLog::Error(m_context, "MMOPersistence: corrupt guild member record 'gm_{}'", suffix);
                 return false;
             }
             const auto guild = guilds.find(ids->first);
             if (guild == guilds.end())
             {
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "MMOPersistence: member record 'gm_%s' has no guild; the next world save deletes it",
-                               suffix.c_str());
+                Spark::ModuleLog::Warn(
+                    m_context, "MMOPersistence: member record 'gm_{}' has no guild; the next world save deletes it",
+                    suffix);
                 continue;
             }
             member.playerId = ids->second;
@@ -1378,7 +1492,7 @@ namespace MMO
 
     int MMOPersistenceSystem::GetPendingWrites() const
     {
-        return m_db ? m_db->GetPendingQueryCount() : 0;
+        return m_db ? Spark::NativeDiagnostics::DbGetPendingWrites(m_db) : 0;
     }
 
     std::string MMOPersistenceSystem::GetStatusString() const
@@ -1403,10 +1517,6 @@ namespace MMO
             ImGui::Text("Total Saves: %d | Total Loads: %d", m_totalSaves, m_totalLoads);
             ImGui::Text("Pending Writes: %d", GetPendingWrites());
             ImGui::Text("Auto-save: %.0fs interval (%.0fs until next)", m_autoSaveInterval, m_autoSaveTimer);
-            if (m_db)
-            {
-                ImGui::Text("DB Pool Size: %d", m_db->GetPoolSize());
-            }
             ImGui::TreePop();
         }
 #endif

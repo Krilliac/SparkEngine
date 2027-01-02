@@ -33,8 +33,11 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -68,9 +71,13 @@ namespace Spark::Net
         {
             auto it = properties.find(key);
             if (it == properties.end())
+            {
                 return defaultVal;
+            }
             if (auto* val = std::get_if<float>(&it->second))
+            {
                 return *val;
+            }
             return defaultVal;
         }
 
@@ -79,9 +86,13 @@ namespace Spark::Net
         {
             auto it = properties.find(key);
             if (it == properties.end())
+            {
                 return defaultVal;
+            }
             if (auto* val = std::get_if<int32_t>(&it->second))
+            {
                 return *val;
+            }
             return defaultVal;
         }
 
@@ -90,9 +101,13 @@ namespace Spark::Net
         {
             auto it = properties.find(key);
             if (it == properties.end())
+            {
                 return defaultVal;
+            }
             if (auto* val = std::get_if<bool>(&it->second))
+            {
                 return *val;
+            }
             return defaultVal;
         }
 
@@ -101,9 +116,13 @@ namespace Spark::Net
         {
             auto it = properties.find(key);
             if (it == properties.end())
+            {
                 return defaultVal;
+            }
             if (auto* val = std::get_if<std::string>(&it->second))
+            {
                 return *val;
+            }
             return defaultVal;
         }
     };
@@ -124,16 +143,36 @@ namespace Spark::Net
             return instance;
         }
 
+        static constexpr uint32_t kMaxDatablocks = 16384;
+        static constexpr uint16_t kMaxFieldsPerDatablock = 256;
+        static constexpr size_t kMinDatablockWireBytes = sizeof(uint32_t) + sizeof(uint16_t) + sizeof(uint16_t);
+        static constexpr size_t kMinPropertyWireBytes = sizeof(uint16_t) + sizeof(uint8_t);
+
         /**
          * @brief Register a new datablock with the given name and properties.
          * @param name       Unique name (e.g. "weapon.rifle", "vehicle.tank")
          * @param properties Map of property name → value
-         * @return The assigned DatablockID, or INVALID_DATABLOCK if name already exists
+         * @return Assigned ID, or INVALID_DATABLOCK for duplicate names, invalid values or exhausted limits.
          */
         DatablockID Register(const std::string& name, const std::unordered_map<std::string, DatablockValue>& properties)
         {
-            if (m_nameToId.count(name) > 0)
+            // Values retain the legacy string clamp. Truncating identifiers could
+            // alias distinct datablocks or properties on the receiving side.
+            constexpr auto maxNameBytes = (std::numeric_limits<uint16_t>::max)();
+            if (name.size() > maxNameBytes || m_nameToId.contains(name) || m_datablocks.size() >= kMaxDatablocks ||
+                properties.size() > kMaxFieldsPerDatablock || m_nextId == INVALID_DATABLOCK ||
+                m_nextId == (std::numeric_limits<uint32_t>::max)())
+            {
                 return INVALID_DATABLOCK;
+            }
+            for (const auto& [key, value] : properties)
+            {
+                const auto* scalar = std::get_if<float>(&value);
+                if (key.size() > maxNameBytes || (scalar && !std::isfinite(*scalar)))
+                {
+                    return INVALID_DATABLOCK;
+                }
+            }
 
             DatablockID id = m_nextId++;
             Datablock db;
@@ -152,7 +191,9 @@ namespace Spark::Net
         {
             auto it = m_nameToId.find(name);
             if (it == m_nameToId.end())
+            {
                 return nullptr;
+            }
             return FindByID(it->second);
         }
 
@@ -161,7 +202,9 @@ namespace Spark::Net
         {
             auto it = m_datablocks.find(id);
             if (it == m_datablocks.end())
+            {
                 return nullptr;
+            }
             return &it->second;
         }
 
@@ -213,12 +256,20 @@ namespace Spark::Net
             {
                 WriteU32(buffer, db.id);
                 WriteString(buffer, db.name);
-                WriteU16(buffer, static_cast<uint16_t>(db.properties.size()));
+                const size_t propCap =
+                    (std::min)(db.properties.size(), static_cast<size_t>((std::numeric_limits<uint16_t>::max)()));
+                WriteU16(buffer, static_cast<uint16_t>(propCap));
 
+                size_t written = 0;
                 for (const auto& [key, val] : db.properties)
                 {
+                    if (written >= propCap)
+                    {
+                        break;
+                    }
                     WriteString(buffer, key);
                     SerializeValue(buffer, val);
+                    ++written;
                 }
             }
 
@@ -227,35 +278,73 @@ namespace Spark::Net
 
         /**
          * @brief Deserialize datablocks from a byte buffer (replaces current contents).
-         * @return true if deserialization succeeded
+         * @return true if deserialization succeeded; on failure live state is untouched
          */
         bool DeserializeAll(const std::vector<uint8_t>& buffer)
         {
             size_t pos = 0;
 
-            uint32_t count = ReadU32(buffer, pos);
-            if (pos == 0 && count > 0)
+            uint32_t count = 0;
+            if (!ReadU32(buffer, pos, count))
+            {
                 return false;
+            }
 
-            Clear();
+            if (count > kMaxDatablocks)
+            {
+                return false;
+            }
+
+            const size_t remaining = buffer.size() - pos;
+            if (static_cast<size_t>(count) > remaining / kMinDatablockWireBytes)
+            {
+                return false;
+            }
+
+            std::unordered_map<DatablockID, Datablock> nextDatablocks;
+            std::unordered_map<std::string, DatablockID> nextNameToId;
+            nextDatablocks.reserve(count);
+            nextNameToId.reserve(count);
+            DatablockID nextId = 1;
 
             for (uint32_t i = 0; i < count; ++i)
             {
-                DatablockID id = ReadU32(buffer, pos);
-                std::string name = ReadString(buffer, pos);
-                uint16_t propCount = ReadU16(buffer, pos);
-
-                if (pos > buffer.size())
+                DatablockID id = INVALID_DATABLOCK;
+                std::string name;
+                uint16_t propCount = 0;
+                if (!ReadU32(buffer, pos, id) || !ReadString(buffer, pos, name) || !ReadU16(buffer, pos, propCount))
+                {
                     return false;
+                }
+
+                if (id == INVALID_DATABLOCK || id == (std::numeric_limits<uint32_t>::max)())
+                {
+                    return false;
+                }
+                if (propCount > kMaxFieldsPerDatablock)
+                {
+                    return false;
+                }
+                if (static_cast<size_t>(propCount) > (buffer.size() - pos) / kMinPropertyWireBytes)
+                {
+                    return false;
+                }
+                if (nextDatablocks.contains(id) || nextNameToId.contains(name))
+                {
+                    return false;
+                }
 
                 std::unordered_map<std::string, DatablockValue> props;
+                props.reserve(propCount);
                 for (uint16_t p = 0; p < propCount; ++p)
                 {
-                    std::string key = ReadString(buffer, pos);
-                    DatablockValue val = DeserializeValue(buffer, pos);
-                    if (pos > buffer.size())
+                    std::string key;
+                    DatablockValue val;
+                    if (!ReadString(buffer, pos, key) || !DeserializeValue(buffer, pos, val) ||
+                        !props.emplace(std::move(key), std::move(val)).second)
+                    {
                         return false;
-                    props[key] = std::move(val);
+                    }
                 }
 
                 Datablock db;
@@ -263,13 +352,23 @@ namespace Spark::Net
                 db.name = name;
                 db.properties = std::move(props);
 
-                m_datablocks[id] = std::move(db);
-                m_nameToId[name] = id;
+                nextDatablocks.emplace(id, std::move(db));
+                nextNameToId.emplace(std::move(name), id);
 
-                if (id >= m_nextId)
-                    m_nextId = id + 1;
+                if (id >= nextId)
+                {
+                    nextId = id + 1;
+                }
             }
 
+            if (pos != buffer.size())
+            {
+                return false;
+            }
+
+            m_datablocks.swap(nextDatablocks);
+            m_nameToId.swap(nextNameToId);
+            m_nextId = nextId;
             return true;
         }
 
@@ -277,6 +376,11 @@ namespace Spark::Net
         DatablockRegistry() = default;
 
         // -- Wire format helpers -------------------------------------------------
+
+        static bool HasBytes(const std::vector<uint8_t>& buf, size_t pos, size_t count)
+        {
+            return pos <= buf.size() && count <= buf.size() - pos;
+        }
 
         static void WriteU16(std::vector<uint8_t>& buf, uint16_t val)
         {
@@ -294,8 +398,10 @@ namespace Spark::Net
 
         static void WriteString(std::vector<uint8_t>& buf, const std::string& str)
         {
-            WriteU16(buf, static_cast<uint16_t>(str.size()));
-            buf.insert(buf.end(), str.begin(), str.end());
+            const size_t clampedLen =
+                (std::min)(str.size(), static_cast<size_t>((std::numeric_limits<uint16_t>::max)()));
+            WriteU16(buf, static_cast<uint16_t>(clampedLen));
+            buf.insert(buf.end(), str.begin(), str.begin() + static_cast<ptrdiff_t>(clampedLen));
         }
 
         static void WriteFloat(std::vector<uint8_t>& buf, float val)
@@ -304,43 +410,54 @@ namespace Spark::Net
             buf.insert(buf.end(), bytes, bytes + sizeof(float));
         }
 
-        static uint16_t ReadU16(const std::vector<uint8_t>& buf, size_t& pos)
+        static bool ReadU16(const std::vector<uint8_t>& buf, size_t& pos, uint16_t& out)
         {
-            if (pos + 2 > buf.size())
-                return 0;
-            uint16_t val = static_cast<uint16_t>(buf[pos]) | (static_cast<uint16_t>(buf[pos + 1]) << 8);
+            if (!HasBytes(buf, pos, 2))
+            {
+                return false;
+            }
+            out = static_cast<uint16_t>(buf[pos]) | static_cast<uint16_t>(static_cast<uint16_t>(buf[pos + 1]) << 8);
             pos += 2;
-            return val;
+            return true;
         }
 
-        static uint32_t ReadU32(const std::vector<uint8_t>& buf, size_t& pos)
+        static bool ReadU32(const std::vector<uint8_t>& buf, size_t& pos, uint32_t& out)
         {
-            if (pos + 4 > buf.size())
-                return 0;
-            uint32_t val = static_cast<uint32_t>(buf[pos]) | (static_cast<uint32_t>(buf[pos + 1]) << 8) |
-                           (static_cast<uint32_t>(buf[pos + 2]) << 16) | (static_cast<uint32_t>(buf[pos + 3]) << 24);
+            if (!HasBytes(buf, pos, 4))
+            {
+                return false;
+            }
+            out = static_cast<uint32_t>(buf[pos]) | (static_cast<uint32_t>(buf[pos + 1]) << 8) |
+                  (static_cast<uint32_t>(buf[pos + 2]) << 16) | (static_cast<uint32_t>(buf[pos + 3]) << 24);
             pos += 4;
-            return val;
+            return true;
         }
 
-        static std::string ReadString(const std::vector<uint8_t>& buf, size_t& pos)
+        static bool ReadString(const std::vector<uint8_t>& buf, size_t& pos, std::string& out)
         {
-            uint16_t len = ReadU16(buf, pos);
-            if (pos + len > buf.size())
-                return "";
-            std::string str(buf.begin() + static_cast<ptrdiff_t>(pos), buf.begin() + static_cast<ptrdiff_t>(pos + len));
+            uint16_t len = 0;
+            if (!ReadU16(buf, pos, len))
+            {
+                return false;
+            }
+            if (!HasBytes(buf, pos, len))
+            {
+                return false;
+            }
+            out.assign(reinterpret_cast<const char*>(buf.data() + pos), len);
             pos += len;
-            return str;
+            return true;
         }
 
-        static float ReadFloat(const std::vector<uint8_t>& buf, size_t& pos)
+        static bool ReadFloat(const std::vector<uint8_t>& buf, size_t& pos, float& out)
         {
-            if (pos + sizeof(float) > buf.size())
-                return 0.0f;
-            float val = 0.0f;
-            std::memcpy(&val, buf.data() + pos, sizeof(float));
+            if (!HasBytes(buf, pos, sizeof(float)))
+            {
+                return false;
+            }
+            std::memcpy(&out, buf.data() + pos, sizeof(float));
             pos += sizeof(float);
-            return val;
+            return true;
         }
 
         // Type tags for variant serialization
@@ -373,30 +490,57 @@ namespace Spark::Net
             }
         }
 
-        static DatablockValue DeserializeValue(const std::vector<uint8_t>& buf, size_t& pos)
+        static bool DeserializeValue(const std::vector<uint8_t>& buf, size_t& pos, DatablockValue& out)
         {
-            if (pos >= buf.size())
-                return int32_t(0);
+            if (!HasBytes(buf, pos, 1))
+            {
+                return false;
+            }
 
-            uint8_t tag = buf[pos++];
+            const uint8_t tag = buf[pos++];
             switch (tag)
             {
             case TAG_INT:
-                return static_cast<int32_t>(ReadU32(buf, pos));
+            {
+                uint32_t raw = 0;
+                if (!ReadU32(buf, pos, raw))
+                {
+                    return false;
+                }
+                out = static_cast<int32_t>(raw);
+                return true;
+            }
             case TAG_FLOAT:
-                return ReadFloat(buf, pos);
+            {
+                float val = 0.0f;
+                if (!ReadFloat(buf, pos, val) || !std::isfinite(val))
+                {
+                    return false;
+                }
+                out = val;
+                return true;
+            }
             case TAG_BOOL:
             {
-                if (pos >= buf.size())
+                if (!HasBytes(buf, pos, 1))
+                {
                     return false;
-                bool val = (buf[pos] != 0);
-                pos++;
-                return val;
+                }
+                out = (buf[pos++] != 0);
+                return true;
             }
             case TAG_STRING:
-                return ReadString(buf, pos);
+            {
+                std::string str;
+                if (!ReadString(buf, pos, str))
+                {
+                    return false;
+                }
+                out = std::move(str);
+                return true;
+            }
             default:
-                return int32_t(0);
+                return false;
             }
         }
 

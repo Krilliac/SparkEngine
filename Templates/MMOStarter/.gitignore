@@ -1,0 +1,2 @@
+# Keep these Wavefront assets visible under the repository-wide object-file rule.
+!Assets/Models/Lumenreach/*.obj

@@ -1,0 +1,15 @@
+# Switchyard 09 | solid faceted diffuse palette
+
+newmtl Y09_gold
+Kd 1 0.7215686 0.0431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Y09_lemon
+Kd 1 0.945098 0.4666667
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

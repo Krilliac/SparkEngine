@@ -11,10 +11,11 @@
 #include "Game/TFSocialSystemInternal.h"
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
+#include <span>
 #include <cstring>
 #include <vector>
 
@@ -44,8 +45,8 @@ namespace Terrafront
             return;
         }
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
@@ -53,7 +54,7 @@ namespace Terrafront
         msg.payload.resize(size);
         if (size > 0)
             std::memcpy(msg.payload.data(), data, size);
-        nm.SendToClient(player, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, player, msg);
 #else
         (void)data;
         (void)size;
@@ -99,10 +100,11 @@ namespace Terrafront
         header.listKind = static_cast<uint8_t>(kind);
         header.count = static_cast<uint8_t>(std::min<size_t>(entries.size(), 255));
 
-        std::vector<uint8_t> buffer(sizeof(header) + entries.size() * sizeof(TF_SocialEntry));
+        std::vector<uint8_t> buffer(sizeof(header) + static_cast<size_t>(header.count) * sizeof(TF_SocialEntry));
         std::memcpy(buffer.data(), &header, sizeof(header));
-        if (!entries.empty())
-            std::memcpy(buffer.data() + sizeof(header), entries.data(), entries.size() * sizeof(TF_SocialEntry));
+        const auto payload = std::span(buffer).subspan(sizeof(header));
+        if (!payload.empty())
+            std::memcpy(payload.data(), entries.data(), payload.size());
         SendPayloadTo(player, kTFSocialMsg_List, buffer.data(), buffer.size());
     }
 
@@ -131,10 +133,11 @@ namespace Terrafront
         header.full = 1;
         header.count = static_cast<uint8_t>(std::min<size_t>(entries.size(), 255));
 
-        std::vector<uint8_t> buffer(sizeof(header) + entries.size() * sizeof(TF_RosterEntry));
+        std::vector<uint8_t> buffer(sizeof(header) + static_cast<size_t>(header.count) * sizeof(TF_RosterEntry));
         std::memcpy(buffer.data(), &header, sizeof(header));
-        if (!entries.empty())
-            std::memcpy(buffer.data() + sizeof(header), entries.data(), entries.size() * sizeof(TF_RosterEntry));
+        const auto payload = std::span(buffer).subspan(sizeof(header));
+        if (!payload.empty())
+            std::memcpy(payload.data(), entries.data(), payload.size());
         SendPayloadTo(player, kTFSocialMsg_Roster, buffer.data(), buffer.size());
     }
 
@@ -159,7 +162,7 @@ namespace Terrafront
 
         uint8_t buffer[sizeof(header) + sizeof(entry)];
         std::memcpy(buffer, &header, sizeof(header));
-        std::memcpy(buffer + sizeof(header), &entry, sizeof(entry));
+        std::memcpy(std::span(buffer).subspan(sizeof(header)).data(), &entry, sizeof(entry));
 
         for (const auto& [player, info] : m_online)
         {

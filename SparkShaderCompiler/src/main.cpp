@@ -4,11 +4,9 @@
  * @author Spark Engine Team
  * @date 2025
  *
- * Compiles HLSL to DirectX bytecode (DXBC, SM 5.0/5.1) through
- * RHIFactory::CompileShader, which wraps d3dcompiler_47 on Windows. Backends
- * whose compiler is not integrated (Vulkan/SPIR-V, OpenGL/GLSL from HLSL) are
- * reported as failures with a non-zero exit status — the tool never writes an
- * output file that is just a copy of its input.
+ * Compiles HLSL to DXBC through D3DCompile or DXIL/SPIR-V through discovered DXC,
+ * and GLSL to SPIR-V through glslangValidator. Compiler processes receive discrete
+ * arguments without a command shell. Missing compilers and invalid output fail closed.
  *
  * Usage:
  *   SparkShaderCompiler <input> [options]
@@ -16,7 +14,7 @@
  * Options:
  *   -o <path>        Output file path
  *   -stage <stage>   Shader stage: vertex, pixel, geometry, hull, domain, compute
- *   -backend <api>   Target backend: d3d11, vulkan, opengl, auto (default: auto)
+ *   -backend <api>   Target backend: d3d11, d3d12, vulkan, opengl, auto (default: auto)
  *   -entry <name>    Entry point function name (default: main)
  *   -D<DEFINE>       Add preprocessor define
  *   -I<path>         Add include search path
@@ -40,16 +38,33 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <system_error>
 #include <utility>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace fs = std::filesystem;
+
+static std::string PathUtf8(const fs::path& path)
+{
+    const auto text = path.u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
+static fs::path Utf8Path(const std::string& text)
+{
+    return {std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size())};
+}
 
 // Include the RHI shader compilation API
 #include "../../SparkEngine/Source/Graphics/RHI/RHIFactory.h"
 #include "../../SparkEngine/Source/Graphics/RHI/RHITypes.h"
 
 #include "BatchOutputPath.h"
+#include "OfflineShaderCompiler.h"
 
 #ifndef SPARK_SHADER_COMPILER_VERSION
 #error "SPARK_SHADER_COMPILER_VERSION must be supplied by the build system"
@@ -64,9 +79,10 @@ struct CompilerConfig
     std::string inputFile;
     std::string outputFile;
     std::string entryPoint = "main";
+    std::string profile;
     Spark::RHI::RHIShaderStage stage = Spark::RHI::RHIShaderStage::Vertex;
+    bool stageExplicit = false;
     Spark::RHI::GraphicsBackend targetBackend = Spark::RHI::GraphicsBackend::Auto;
-    Spark::RHI::ShaderLanguage sourceLanguage = Spark::RHI::ShaderLanguage::Auto;
     std::vector<std::string> defines;
     std::vector<std::string> includePaths;
     bool optimization = true;
@@ -92,8 +108,8 @@ static void PrintUsage(const char* programName)
               << "  -stage <stage>   Shader stage: vertex, pixel, geometry, hull, domain, compute,\n"
               << "                   raygen, closesthit, miss, anyhit, intersection, callable\n"
               << "  -backend <api>   Target backend: d3d11, d3d12, vulkan, opengl, auto (default: auto,\n"
-              << "                   inferred from the source extension; only d3d11/d3d12 have an\n"
-              << "                   integrated compiler)\n"
+              << "                   inferred from the source extension)\n"
+              << "  -profile <sm>    Explicit shader profile (e.g. vs_6_0 or ps_5_0)\n"
               << "  -entry <name>    Entry point (default: main)\n"
               << "  -D<DEFINE>       Add preprocessor define\n"
               << "  -I<path>         Add include search path\n"
@@ -101,7 +117,7 @@ static void PrintUsage(const char* programName)
               << "  -Od              Disable optimization\n"
               << "  -Zi              Enable debug info\n"
               << "  -validate        Run the compiler but write nothing; non-zero unless the\n"
-              << "                   backend has an integrated compiler and the shader compiles\n"
+              << "                   backend has an available compiler and the shader compiles\n"
               << "  -reflect         Print shader reflection data (SPIR-V output only)\n"
               << "  -batch <dir>     Compile all shaders in directory (not with a positional input)\n"
               << "  -v               Verbose output\n"
@@ -111,54 +127,86 @@ static void PrintUsage(const char* programName)
               << "Examples:\n"
               << "  " << programName << " BasicVS.hlsl -stage vertex -backend d3d11 -o BasicVS.cso\n"
               << "  " << programName << " PBR.hlsl -stage pixel -backend vulkan -o PBR.spv\n"
-              << "  " << programName << " Water.glsl -stage vertex -backend opengl -validate\n"
+              << "  " << programName << " Water.glsl -stage vertex -backend vulkan -validate\n"
               << "  " << programName << " -batch Shaders/HLSL -backend vulkan\n";
 }
 
 static Spark::RHI::RHIShaderStage ParseStage(const std::string& str)
 {
     if (str == "vertex" || str == "vert" || str == "vs")
+    {
         return Spark::RHI::RHIShaderStage::Vertex;
+    }
     if (str == "pixel" || str == "frag" || str == "ps")
+    {
         return Spark::RHI::RHIShaderStage::Pixel;
+    }
     if (str == "geometry" || str == "geom" || str == "gs")
+    {
         return Spark::RHI::RHIShaderStage::Geometry;
+    }
     if (str == "hull" || str == "hs")
+    {
         return Spark::RHI::RHIShaderStage::Hull;
+    }
     if (str == "domain" || str == "ds")
+    {
         return Spark::RHI::RHIShaderStage::Domain;
+    }
     if (str == "compute" || str == "cs")
+    {
         return Spark::RHI::RHIShaderStage::Compute;
+    }
     if (str == "raygen" || str == "rgen" || str == "raygeneration")
+    {
         return Spark::RHI::RHIShaderStage::RayGeneration;
+    }
     if (str == "closesthit" || str == "rchit" || str == "chs")
+    {
         return Spark::RHI::RHIShaderStage::ClosestHit;
+    }
     if (str == "miss" || str == "rmiss")
+    {
         return Spark::RHI::RHIShaderStage::Miss;
+    }
     if (str == "anyhit" || str == "rahit")
+    {
         return Spark::RHI::RHIShaderStage::AnyHit;
+    }
     if (str == "intersection" || str == "rint")
+    {
         return Spark::RHI::RHIShaderStage::Intersection;
+    }
     if (str == "callable" || str == "rcall")
+    {
         return Spark::RHI::RHIShaderStage::Callable;
-    std::cerr << "Warning: Unknown shader stage '" << str << "', defaulting to vertex\n";
-    return Spark::RHI::RHIShaderStage::Vertex;
+    }
+    throw std::invalid_argument("Unknown shader stage '" + str + "'");
 }
 
 static Spark::RHI::GraphicsBackend ParseBackend(const std::string& str)
 {
     if (str == "d3d11" || str == "dx11")
+    {
         return Spark::RHI::GraphicsBackend::D3D11;
+    }
     if (str == "d3d12" || str == "dx12")
+    {
         return Spark::RHI::GraphicsBackend::D3D12;
+    }
     if (str == "vulkan" || str == "vk")
+    {
         return Spark::RHI::GraphicsBackend::Vulkan;
+    }
     if (str == "opengl" || str == "gl")
+    {
         return Spark::RHI::GraphicsBackend::OpenGL;
+    }
     if (str == "auto")
+    {
         return Spark::RHI::GraphicsBackend::Auto;
-    std::cerr << "Warning: Unknown backend '" << str << "', defaulting to auto\n";
-    return Spark::RHI::GraphicsBackend::Auto;
+    }
+    throw std::invalid_argument("Unknown backend '" + str + "'");
 }
 
 static const char* StageToString(Spark::RHI::RHIShaderStage stage)
@@ -196,26 +244,22 @@ static const char* StageToString(Spark::RHI::RHIShaderStage stage)
 
 static std::string InferOutputPath(const std::string& inputFile, Spark::RHI::GraphicsBackend backend)
 {
-    std::string base = inputFile;
-    size_t dotPos = base.find_last_of('.');
-    if (dotPos != std::string::npos)
-        base = base.substr(0, dotPos);
-
+    fs::path output = Utf8Path(inputFile);
     const char* ext = Spark::RHI::GetShaderExtension(backend);
     if (backend == Spark::RHI::GraphicsBackend::Vulkan)
-        return base + ".spv";
+    {
+        ext = ".spv";
+    }
     if (backend == Spark::RHI::GraphicsBackend::D3D11 || backend == Spark::RHI::GraphicsBackend::D3D12)
-        return base + ".cso";
-    return base + ext;
+    {
+        ext = ".cso";
+    }
+    return PathUtf8(output.replace_extension(ext));
 }
 
 static std::string LowercaseExtension(const std::string& path)
 {
-    const size_t dotPos = path.find_last_of('.');
-    if (dotPos == std::string::npos)
-        return {};
-
-    std::string ext = path.substr(dotPos);
+    std::string ext = PathUtf8(Utf8Path(path).extension());
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
     return ext;
@@ -227,34 +271,31 @@ static std::string LowercaseExtension(const std::string& path)
 static Spark::RHI::GraphicsBackend ResolveBackend(Spark::RHI::GraphicsBackend requested, const std::string& inputFile)
 {
     if (requested != Spark::RHI::GraphicsBackend::Auto)
+    {
         return requested;
+    }
 
     const std::string ext = LowercaseExtension(inputFile);
-    if (ext == ".hlsl" || ext == ".fx")
+    if (ext == ".hlsl" || ext == ".fx" || ext == ".vs" || ext == ".ps" || ext == ".gs" || ext == ".cs" ||
+        ext == ".hs" || ext == ".ds")
     {
 #ifdef _WIN32
         return Spark::RHI::GraphicsBackend::D3D11;
 #else
-        return Spark::RHI::GraphicsBackend::Auto;
+        return Spark::RHI::GraphicsBackend::Vulkan;
 #endif
     }
-    if (ext == ".glsl" || ext == ".vert" || ext == ".frag" || ext == ".geom" || ext == ".comp")
-        return Spark::RHI::GraphicsBackend::OpenGL;
+    if (ext == ".glsl" || ext == ".vert" || ext == ".frag" || ext == ".geom" || ext == ".comp" || ext == ".tesc" ||
+        ext == ".tese")
+    {
+        return Spark::RHI::GraphicsBackend::Vulkan;
+    }
+    if (ext == ".rgen" || ext == ".rmiss" || ext == ".rchit" || ext == ".rahit" || ext == ".rint" || ext == ".rcall")
+    {
+        return Spark::RHI::GraphicsBackend::Vulkan;
+    }
 
     return Spark::RHI::GraphicsBackend::Auto;
-}
-
-/// True when a real compiler stands behind this backend. Only the Direct3D
-/// path is wired (d3dcompiler_47); everything else is a passthrough or a stub,
-/// which -validate must not report as a pass.
-static bool HasIntegratedCompiler(Spark::RHI::GraphicsBackend backend)
-{
-#ifdef _WIN32
-    return backend == Spark::RHI::GraphicsBackend::D3D11 || backend == Spark::RHI::GraphicsBackend::D3D12;
-#else
-    (void)backend;
-    return false;
-#endif
 }
 
 /// One planned batch compile: a discovered source and the artifact it writes.
@@ -263,6 +304,51 @@ struct BatchOutput
     std::string input;
     std::string output;
 };
+
+// Directory junctions are reparse points, but need not be reported as symlinks.
+static bool IsRedirect(const fs::path& path, const fs::file_status& status)
+{
+#ifdef _WIN32
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        return true;
+#else
+    (void)path;
+#endif
+    return fs::is_symlink(status);
+}
+
+// Check from the chosen output root down before making any directories. A
+// missing prefix is fine. Dangling links and metadata errors are not.
+static bool CheckDestination(const fs::path& root, const fs::path& artifact)
+{
+    fs::path current = root;
+    const auto check = [&current](bool directory)
+    {
+        std::error_code ec;
+        const auto status = fs::symlink_status(current, ec);
+        if (status.type() == fs::file_type::not_found && (!ec || ec == std::errc::no_such_file_or_directory))
+        {
+            return true;
+        }
+        return !ec && !IsRedirect(current, status) &&
+               (directory ? fs::is_directory(status) : fs::is_regular_file(status));
+    };
+    if (!check(true))
+    {
+        return false;
+    }
+    for (const auto& part : artifact.parent_path())
+    {
+        current /= part;
+        if (!check(true))
+        {
+            return false;
+        }
+    }
+    current /= artifact.filename();
+    return check(false);
+}
 
 /// Map every batch input to its output path into @p plan. Without -o the artifact sits
 /// beside its source; with -o it keeps the source's path relative to the batch root, so
@@ -281,48 +367,49 @@ static bool PlanBatchOutputs(const std::vector<std::string>& shaderFiles, const 
         const Spark::RHI::GraphicsBackend fileBackend = ResolveBackend(requestedBackend, shaderPath);
         BatchOutput item;
         item.input = shaderPath;
-        if (outputDir.empty())
+        const fs::path root = Utf8Path(outputDir.empty() ? batchDir : outputDir);
+        const auto relative = SparkShaderCompiler::SafeBatchRelativePath(Utf8Path(shaderPath), Utf8Path(batchDir));
+        if (!relative)
         {
-            item.output = InferOutputPath(shaderPath, fileBackend);
+            std::cerr << "Error: invalid relative shader path '" << shaderPath << "' under '" << batchDir << "'\n";
+            return false;
         }
-        else
+        const fs::path artifact = Utf8Path(InferOutputPath(PathUtf8(*relative), fileBackend));
+        if (!CheckDestination(root, artifact))
         {
-            const std::optional<fs::path> relative =
-                SparkShaderCompiler::SafeBatchRelativePath(fs::path(shaderPath), fs::path(batchDir));
-            if (!relative)
-            {
-                std::cerr << "Error: '" << shaderPath << "' has no contained path relative to batch directory '"
-                          << batchDir << "'; refusing to write outside '" << outputDir << "'; nothing was compiled\n";
-                plan.clear();
-                return false;
-            }
-            const fs::path outName = InferOutputPath(relative->filename().string(), fileBackend);
-            item.output = (fs::path(outputDir) / relative->parent_path() / outName).string();
+            std::cerr << "Error: redirected or invalid batch destination '" << PathUtf8(root / artifact) << "'\n";
+            return false;
         }
+        item.output = PathUtf8(root / artifact);
         plan.push_back(std::move(item));
     }
     return true;
 }
 
 /// Print every pair of inputs that would write the same artifact. Returns true when
-/// the plan is collision-free. Paths compare case-insensitively on Windows, where
-/// Foo.cso and foo.cso are one file.
+/// the plan is collision-free, including artifacts needed as directories.
 static bool ReportBatchCollisions(const std::vector<BatchOutput>& plan)
 {
-    std::map<std::string, const BatchOutput*> seen;
+    std::map<std::u8string, const BatchOutput*> seen;
     bool clean = true;
     for (const BatchOutput& item : plan)
     {
-        std::string key = fs::path(item.output).lexically_normal().generic_string();
-#ifdef _WIN32
-        std::transform(key.begin(), key.end(), key.begin(),
-                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-#endif
+        const auto key = SparkShaderCompiler::BatchOutputKey(Utf8Path(item.output));
         const auto [it, inserted] = seen.emplace(key, &item);
         if (!inserted)
         {
             std::cerr << "Error: '" << it->second->input << "' and '" << item.input << "' both compile to '"
                       << item.output << "'\n";
+            clean = false;
+        }
+    }
+    for (const auto& [key, item] : seen)
+    {
+        const auto child = seen.lower_bound(key + u8"/");
+        if (child != seen.end() && child->first.starts_with(key + u8"/"))
+        {
+            std::cerr << "Error: '" << item->output << "' must also be a directory for '" << child->second->input
+                      << "'\n";
             clean = false;
         }
     }
@@ -336,15 +423,37 @@ static bool ReportBatchCollisions(const std::vector<BatchOutput>& plan)
 
 static Spark::RHI::RHIShaderStage InferStageFromFilename(const std::string& filename)
 {
+    const auto ext = LowercaseExtension(filename);
+    if (ext == ".vs" || ext == ".ps" || ext == ".gs" || ext == ".cs" || ext == ".hs" || ext == ".ds")
+    {
+        return ParseStage(ext.substr(1));
+    }
+    const std::map<std::string, Spark::RHI::RHIShaderStage> extensionStages = {
+        {".vert", Spark::RHI::RHIShaderStage::Vertex},        {".frag", Spark::RHI::RHIShaderStage::Pixel},
+        {".geom", Spark::RHI::RHIShaderStage::Geometry},      {".comp", Spark::RHI::RHIShaderStage::Compute},
+        {".tesc", Spark::RHI::RHIShaderStage::Hull},          {".tese", Spark::RHI::RHIShaderStage::Domain},
+        {".rgen", Spark::RHI::RHIShaderStage::RayGeneration}, {".rmiss", Spark::RHI::RHIShaderStage::Miss},
+        {".rchit", Spark::RHI::RHIShaderStage::ClosestHit},   {".rahit", Spark::RHI::RHIShaderStage::AnyHit},
+        {".rint", Spark::RHI::RHIShaderStage::Intersection},  {".rcall", Spark::RHI::RHIShaderStage::Callable}};
+    const auto extensionStage = extensionStages.find(ext);
+    if (extensionStage != extensionStages.end())
+    {
+        return extensionStage->second;
+    }
+
     // Reduce to the bare stem (no directory, no extension) so unrelated path
     // characters cannot influence inference.
     std::string stem = filename;
     size_t slash = stem.find_last_of("/\\");
     if (slash != std::string::npos)
+    {
         stem = stem.substr(slash + 1);
+    }
     size_t dot = stem.find_last_of('.');
     if (dot != std::string::npos)
+    {
         stem = stem.substr(0, dot);
+    }
 
     std::string lower = stem;
     std::transform(lower.begin(), lower.end(), lower.begin(),
@@ -354,7 +463,9 @@ static Spark::RHI::RHIShaderStage InferStageFromFilename(const std::string& file
     std::string lastToken = lower;
     size_t sep = lower.find_last_of("_-");
     if (sep != std::string::npos)
+    {
         lastToken = lower.substr(sep + 1);
+    }
 
     // Two-letter stage codes (vs/ps/gs/hs/ds/cs) collide with ordinary words
     // as substrings ("Physics" contains "cs"). Accept them ONLY as an explicit
@@ -363,36 +474,62 @@ static Spark::RHI::RHIShaderStage InferStageFromFilename(const std::string& file
     auto hasShortCode = [&](const char* lowerCode, const char* upperCode)
     {
         if (lastToken == lowerCode)
+        {
             return true;
+        }
         std::string upper = upperCode;
         return stem.size() >= upper.size() && stem.compare(stem.size() - upper.size(), upper.size(), upper) == 0;
     };
 
     // Distinctive full words are safe to match anywhere in the stem.
     if (lower.contains("vert") || hasShortCode("vs", "VS"))
+    {
         return Spark::RHI::RHIShaderStage::Vertex;
+    }
     if (lower.contains("frag") || lower.contains("pixel") || hasShortCode("ps", "PS"))
+    {
         return Spark::RHI::RHIShaderStage::Pixel;
+    }
     if (lower.contains("geom") || hasShortCode("gs", "GS"))
+    {
         return Spark::RHI::RHIShaderStage::Geometry;
+    }
     if (lower.contains("hull") || hasShortCode("hs", "HS"))
+    {
         return Spark::RHI::RHIShaderStage::Hull;
+    }
     if (lower.contains("domain") || hasShortCode("ds", "DS"))
+    {
         return Spark::RHI::RHIShaderStage::Domain;
+    }
     if (lower.contains("compute") || hasShortCode("cs", "CS"))
+    {
         return Spark::RHI::RHIShaderStage::Compute;
+    }
     if (lower.contains("raygen") || lower.contains("rgen"))
+    {
         return Spark::RHI::RHIShaderStage::RayGeneration;
+    }
     if (lower.contains("closesthit") || lower.contains("rchit"))
+    {
         return Spark::RHI::RHIShaderStage::ClosestHit;
+    }
     if (lower.contains("miss") || lower.contains("rmiss"))
+    {
         return Spark::RHI::RHIShaderStage::Miss;
+    }
     if (lower.contains("anyhit") || lower.contains("rahit"))
+    {
         return Spark::RHI::RHIShaderStage::AnyHit;
+    }
     if (lower.contains("intersection") || lower.contains("rint"))
+    {
         return Spark::RHI::RHIShaderStage::Intersection;
+    }
     if (lower.contains("callable") || lower.contains("rcall"))
+    {
         return Spark::RHI::RHIShaderStage::Callable;
+    }
 
     // Default
     return Spark::RHI::RHIShaderStage::Vertex;
@@ -402,6 +539,49 @@ static Spark::RHI::RHIShaderStage InferStageFromFilename(const std::string& file
 // COMPILATION
 // ============================================================================
 
+// Preserve the RHI's bytecode validation and publish only a complete artifact.
+// A private sibling directory reserves the temporary name without opening an
+// existing file, including when two tool processes target the same output.
+static bool PublishShader(const fs::path& output, const std::vector<uint8_t>& bytecode)
+{
+    if (bytecode.empty() || !output.has_filename())
+    {
+        return false;
+    }
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path staging = output.parent_path() / (".spark-shader-" + std::to_string(stamp));
+    const fs::path temporary = staging / output.filename();
+    std::error_code ec;
+    if (!fs::create_directory(staging, ec))
+    {
+        return false;
+    }
+    struct Cleanup
+    {
+        const fs::path& file;
+        const fs::path& directory;
+        ~Cleanup()
+        {
+            std::error_code ignored;
+            fs::remove(file, ignored);
+            fs::remove(directory, ignored);
+        }
+    } cleanup{temporary, staging};
+    std::ofstream stream(temporary, std::ios::binary);
+    stream.write(reinterpret_cast<const char*>(bytecode.data()), static_cast<std::streamsize>(bytecode.size()));
+    stream.close();
+    if (!stream || fs::file_size(temporary, ec) != bytecode.size() || ec)
+    {
+        return false;
+    }
+#ifdef _WIN32
+    return MoveFileExW(temporary.c_str(), output.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+#else
+    fs::rename(temporary, output, ec);
+    return !ec;
+#endif
+}
+
 static int CompileSingleShader(const CompilerConfig& config)
 {
     const Spark::RHI::GraphicsBackend backend = ResolveBackend(config.targetBackend, config.inputFile);
@@ -409,13 +589,6 @@ static int CompileSingleShader(const CompilerConfig& config)
     {
         std::cerr << "ERROR: Cannot infer a target backend for " << config.inputFile
                   << ": pass -backend d3d11|d3d12|vulkan|opengl\n";
-        return 1;
-    }
-
-    if (config.validateOnly && !HasIntegratedCompiler(backend))
-    {
-        std::cout << config.inputFile << " - SKIPPED (no compiler backend integrated for "
-                  << Spark::RHI::GetBackendName(backend) << ")\n";
         return 1;
     }
 
@@ -431,31 +604,41 @@ static int CompileSingleShader(const CompilerConfig& config)
 
     auto startTime = std::chrono::high_resolution_clock::now();
 
-    // Build compile options
-    Spark::RHI::ShaderCompileOptions options;
-    options.stage = config.stage;
-    options.sourceFile = config.inputFile;
-    options.entryPoint = config.entryPoint;
-    options.targetBackend = backend;
-    options.sourceLanguage = config.sourceLanguage;
-    options.targetLanguage = Spark::RHI::ShaderLanguage::Auto;
-    options.optimizationEnabled = config.optimization;
-    options.debugInfoEnabled = config.debugInfo;
-    options.defines = config.defines;
-    options.includePaths = config.includePaths;
-    options.generateReflection = config.reflect;
-
-    // Compile through RHI pipeline
-    Spark::RHI::ShaderCompileResult result = Spark::RHI::CompileShader(options);
+    SparkShaderCompiler::Offline::Options offline;
+    std::error_code sourceError;
+    offline.sourceFile = fs::absolute(Utf8Path(config.inputFile), sourceError);
+    if (sourceError)
+    {
+        std::cerr << "ERROR: Cannot resolve input path\n";
+        return 1;
+    }
+    offline.filename = config.inputFile;
+    offline.stage = StageToString(config.stage);
+    std::transform(offline.stage.begin(), offline.stage.end(), offline.stage.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    offline.backend = backend == Spark::RHI::GraphicsBackend::Vulkan  ? "vulkan"
+                      : backend == Spark::RHI::GraphicsBackend::D3D12 ? "d3d12"
+                      : backend == Spark::RHI::GraphicsBackend::D3D11 ? "d3d11"
+                                                                      : "opengl";
+    offline.profile = config.profile;
+    offline.entryPoint = config.entryPoint;
+    offline.defines = config.defines;
+    offline.includePaths = config.includePaths;
+    offline.optimization = config.optimization;
+    offline.debugInfo = config.debugInfo;
+    Spark::RHI::ShaderCompileResult result;
+    result.success = SparkShaderCompiler::Offline::Compile(offline, result.bytecode, result.errorMessage);
 
     auto endTime = std::chrono::high_resolution_clock::now();
     float elapsed = std::chrono::duration<float, std::milli>(endTime - startTime).count();
 
-    if (!result.success)
+    if (!result.success || result.bytecode.empty())
     {
         std::cerr << "ERROR: Compilation failed for " << config.inputFile << "\n";
         if (!result.errorMessage.empty())
+        {
             std::cerr << "  " << result.errorMessage << "\n";
+        }
         return 1;
     }
 
@@ -500,17 +683,19 @@ static int CompileSingleShader(const CompilerConfig& config)
     {
         std::string outputPath = config.outputFile;
         if (outputPath.empty())
+        {
             outputPath = InferOutputPath(config.inputFile, backend);
+        }
 
         std::error_code pathEc;
-        if (std::filesystem::equivalent(outputPath, config.inputFile, pathEc))
+        if (std::filesystem::equivalent(Utf8Path(outputPath), Utf8Path(config.inputFile), pathEc))
         {
             std::cerr << "ERROR: Output would overwrite the input file (" << outputPath
                       << "); pass -o to name a distinct output\n";
             return 1;
         }
 
-        if (!Spark::RHI::SaveCompiledShader(outputPath, result.bytecode))
+        if (!PublishShader(Utf8Path(outputPath), result.bytecode))
         {
             std::cerr << "ERROR: Failed to write output file: " << outputPath << "\n";
             return 1;
@@ -542,35 +727,53 @@ static ParseResult ParseArgs(int argc, char* argv[], CompilerConfig& config)
 {
     if (argc < 2)
     {
-        PrintUsage(argv[0]);
+        PrintUsage(argc > 0 ? argv[0] : "SparkShaderCompiler");
         return ParseResult::Error;
     }
 
-    bool stageExplicit = false;
-
     for (int i = 1; i < argc; ++i)
     {
-        std::string arg = argv[i];
+        const std::string arg = argv[i];
+        const bool needsValue = arg == "-o" || arg == "-stage" || arg == "-backend" || arg == "-entry" ||
+                                arg == "-batch" || arg == "-profile" || arg == "-T";
+        if (needsValue && (i + 1 >= argc || argv[i + 1][0] == '\0' || argv[i + 1][0] == '-'))
+        {
+            std::cerr << "Error: missing value for " << arg << "\n";
+            return ParseResult::Error;
+        }
+        if (arg.empty() || arg == "-D" || arg == "-I")
+        {
+            std::cerr << "Error: empty argument or missing inline value for '" << arg << "'\n";
+            return ParseResult::Error;
+        }
 
         if (arg == "-h" || arg == "--help")
         {
             PrintUsage(argv[0]);
             return ParseResult::Help;
         }
-        else if (arg == "-o" && i + 1 < argc)
+        else if (arg == "-o")
         {
+            if (!config.outputFile.empty())
+            {
+                throw std::invalid_argument("Duplicate -o");
+            }
             config.outputFile = argv[++i];
         }
-        else if (arg == "-stage" && i + 1 < argc)
+        else if (arg == "-stage")
         {
             config.stage = ParseStage(argv[++i]);
-            stageExplicit = true;
+            config.stageExplicit = true;
         }
-        else if (arg == "-backend" && i + 1 < argc)
+        else if (arg == "-backend")
         {
             config.targetBackend = ParseBackend(argv[++i]);
         }
-        else if (arg == "-entry" && i + 1 < argc)
+        else if (arg == "-profile" || arg == "-T")
+        {
+            config.profile = argv[++i];
+        }
+        else if (arg == "-entry")
         {
             config.entryPoint = argv[++i];
         }
@@ -602,8 +805,12 @@ static ParseResult ParseArgs(int argc, char* argv[], CompilerConfig& config)
         {
             config.reflect = true;
         }
-        else if (arg == "-batch" && i + 1 < argc)
+        else if (arg == "-batch")
         {
+            if (!config.batchDir.empty())
+            {
+                throw std::invalid_argument("Duplicate -batch");
+            }
             config.batchDir = argv[++i];
         }
         else if (arg == "-v")
@@ -612,6 +819,10 @@ static ParseResult ParseArgs(int argc, char* argv[], CompilerConfig& config)
         }
         else if (arg[0] != '-')
         {
+            if (!config.inputFile.empty())
+            {
+                throw std::invalid_argument("Multiple input files require -batch");
+            }
             config.inputFile = arg;
         }
         else
@@ -622,7 +833,7 @@ static ParseResult ParseArgs(int argc, char* argv[], CompilerConfig& config)
     }
 
     // Infer stage from filename if not explicit
-    if (!stageExplicit && !config.inputFile.empty())
+    if (!config.stageExplicit && !config.inputFile.empty())
     {
         config.stage = InferStageFromFilename(config.inputFile);
     }
@@ -647,7 +858,8 @@ static ParseResult ParseArgs(int argc, char* argv[], CompilerConfig& config)
 // MAIN
 // ============================================================================
 
-int main(int argc, char* argv[])
+static int RunCompiler(int argc, char* argv[])
+try
 {
     if (argc == 2 && (std::string(argv[1]) == "--version" || std::string(argv[1]) == "-version"))
     {
@@ -659,9 +871,13 @@ int main(int argc, char* argv[])
 
     const ParseResult parseResult = ParseArgs(argc, argv, config);
     if (parseResult == ParseResult::Help)
+    {
         return 0;
+    }
     if (parseResult == ParseResult::Error)
+    {
         return 1;
+    }
 
     // Single file compilation
     if (!config.inputFile.empty())
@@ -672,32 +888,65 @@ int main(int argc, char* argv[])
     // Batch compilation
     if (!config.batchDir.empty())
     {
-        if (!fs::exists(config.batchDir) || !fs::is_directory(config.batchDir))
+        config.batchDir = PathUtf8(SparkShaderCompiler::PortablePath(Utf8Path(config.batchDir)));
+        config.outputFile = PathUtf8(SparkShaderCompiler::PortablePath(Utf8Path(config.outputFile)));
+        std::error_code scanError;
+        if (!fs::is_directory(Utf8Path(config.batchDir), scanError) || scanError)
         {
             std::cerr << "Error: Batch directory not found: " << config.batchDir << "\n";
             return 1;
         }
 
         // Supported shader file extensions
-        const std::vector<std::string> shaderExts = {".hlsl", ".glsl",  ".vert",  ".frag",  ".comp", ".geom",
-                                                     ".tesc", ".tese",  ".vs",    ".ps",    ".gs",   ".cs",
-                                                     ".rgen", ".rmiss", ".rchit", ".rahit", ".rint", ".rcall"};
+        const std::vector<std::string> shaderExts = {".hlsl",  ".fx",    ".glsl",  ".vert", ".frag",  ".comp", ".geom",
+                                                     ".tesc",  ".tese",  ".vs",    ".ps",   ".gs",    ".cs",   ".rgen",
+                                                     ".rmiss", ".rchit", ".rahit", ".rint", ".rcall", ".hs",   ".ds"};
 
         auto isShaderFile = [&](const fs::path& path)
         {
-            std::string ext = path.extension().string();
+            std::string ext = PathUtf8(path.extension());
             std::transform(ext.begin(), ext.end(), ext.begin(),
                            [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
             return std::find(shaderExts.begin(), shaderExts.end(), ext) != shaderExts.end();
         };
 
         std::vector<std::string> shaderFiles;
-        for (const auto& entry : fs::recursive_directory_iterator(config.batchDir))
+        for (fs::recursive_directory_iterator it(Utf8Path(config.batchDir), scanError), end; !scanError && it != end;
+             it.increment(scanError))
         {
-            if (entry.is_regular_file() && isShaderFile(entry.path()))
+            const auto& entry = *it;
+            const auto status = entry.symlink_status(scanError);
+            if (scanError)
             {
-                shaderFiles.push_back(entry.path().string());
+                break;
             }
+            if (IsRedirect(entry.path(), status))
+            {
+                it.disable_recursion_pending();
+                if (isShaderFile(entry.path()))
+                {
+                    std::cerr << "Error: Refusing redirected shader file: " << PathUtf8(entry.path()) << "\n";
+                    return 1;
+                }
+                continue;
+            }
+            if (fs::is_regular_file(status) && isShaderFile(entry.path()))
+            {
+                if (SparkShaderCompiler::PortablePath(entry.path()) != entry.path())
+                {
+                    throw std::invalid_argument("Ambiguous separator in shader filename: " + PathUtf8(entry.path()));
+                }
+                shaderFiles.push_back(PathUtf8(entry.path()));
+            }
+            else if (isShaderFile(entry.path()) && !fs::is_directory(status))
+            {
+                throw std::invalid_argument("Not a readable shader file: " + PathUtf8(entry.path()));
+            }
+        }
+        if (scanError)
+        {
+            std::cerr << "Error: Cannot scan batch directory: " << scanError.message() << "\n";
+            return 1;
         }
 
         if (shaderFiles.empty())
@@ -715,33 +964,22 @@ int main(int argc, char* argv[])
         // -o) or X.vs + X.ps (same directory) used to land on one file: the later compile
         // silently replaced the earlier artifact and both still counted as successes.
         std::vector<BatchOutput> plan;
-        if (!PlanBatchOutputs(shaderFiles, config.batchDir, config.outputFile, config.targetBackend, plan))
+        if (config.validateOnly)
         {
-            return 1;
-        }
-        // -validate writes nothing, so shared destinations cannot overwrite anything there.
-        if (!config.validateOnly && !ReportBatchCollisions(plan))
-        {
-            return 1;
-        }
-
-        // In batch mode -o names an output directory; ensure it exists up front so
-        // per-file writes below don't all fail on a missing path.
-        if (!config.outputFile.empty())
-        {
-            std::error_code ec;
-            fs::create_directories(config.outputFile, ec);
-            if (ec)
+            for (const auto& input : shaderFiles)
             {
-                std::cerr << "Error: Could not create output directory '" << config.outputFile << "': " << ec.message()
-                          << "\n";
-                return 1;
+                plan.push_back({input, {}});
             }
+        }
+        else if (!PlanBatchOutputs(shaderFiles, config.batchDir, config.outputFile, config.targetBackend, plan) ||
+                 !ReportBatchCollisions(plan))
+        {
+            return 1;
         }
 
         auto batchStart = std::chrono::high_resolution_clock::now();
-        int successCount = 0;
-        int failCount = 0;
+        size_t successCount = 0;
+        size_t failCount = 0;
 
         for (const BatchOutput& item : plan)
         {
@@ -749,32 +987,42 @@ int main(int argc, char* argv[])
             CompilerConfig fileConfig = config;
             fileConfig.inputFile = shaderPath;
             fileConfig.batchDir.clear(); // prevent recursion
-            fileConfig.stage = InferStageFromFilename(shaderPath);
+            if (!config.stageExplicit)
+            {
+                fileConfig.stage = InferStageFromFilename(shaderPath);
+            }
             fileConfig.outputFile = item.output;
 
             // -o preserves the source tree's layout, so nested output directories may be new.
             std::error_code dirError;
-            const fs::path outputParent = fs::path(item.output).parent_path();
+            const fs::path outputParent = Utf8Path(item.output).parent_path();
             if (!config.validateOnly && !outputParent.empty())
             {
                 fs::create_directories(outputParent, dirError);
             }
             if (dirError)
             {
-                std::cerr << "Error: Could not create output directory '" << outputParent.string()
+                std::cerr << "Error: Could not create output directory '" << PathUtf8(outputParent)
                           << "': " << dirError.message() << "\n";
                 failCount++;
                 continue;
             }
 
-            int ret = CompileSingleShader(fileConfig);
-            if (ret == 0)
+            try
             {
-                successCount++;
+                if (CompileSingleShader(fileConfig) == 0)
+                {
+                    ++successCount;
+                }
+                else
+                {
+                    ++failCount;
+                }
             }
-            else
+            catch (const std::exception& error)
             {
-                failCount++;
+                std::cerr << "Error compiling '" << shaderPath << "': " << error.what() << "\n";
+                ++failCount;
             }
         }
 
@@ -792,3 +1040,59 @@ int main(int argc, char* argv[])
 
     return 0;
 }
+catch (const std::exception& error)
+{
+    std::cerr << "Error: " << error.what() << "\n";
+    return 1;
+}
+
+#ifdef _WIN32
+static std::string WideArgumentToUtf8(const wchar_t* text)
+{
+    if (text == nullptr || *text == L'\0')
+    {
+        return {};
+    }
+    const int length = static_cast<int>(std::wcslen(text));
+    const int needed = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, length, nullptr, 0, nullptr, nullptr);
+    if (needed <= 0)
+    {
+        throw std::runtime_error("Invalid UTF-16 command-line argument");
+    }
+    std::string utf8(static_cast<std::size_t>(needed), '\0');
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, length, utf8.data(), needed, nullptr, nullptr) !=
+        needed)
+    {
+        throw std::runtime_error("Failed to convert UTF-16 command-line argument");
+    }
+    return utf8;
+}
+
+int wmain(int argc, wchar_t* argv[])
+try
+{
+    std::vector<std::string> arguments;
+    arguments.reserve(static_cast<std::size_t>(argc));
+    for (int i = 0; i < argc; ++i)
+    {
+        arguments.push_back(WideArgumentToUtf8(argv[i]));
+    }
+    std::vector<char*> utf8Arguments;
+    utf8Arguments.reserve(arguments.size());
+    for (auto& argument : arguments)
+    {
+        utf8Arguments.push_back(argument.data());
+    }
+    return RunCompiler(argc, utf8Arguments.data());
+}
+catch (const std::exception& error)
+{
+    std::cerr << "Error: " << error.what() << "\n";
+    return 1;
+}
+#else
+int main(int argc, char* argv[])
+{
+    return RunCompiler(argc, argv);
+}
+#endif

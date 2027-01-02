@@ -8,6 +8,7 @@
 #include "EditorTheme.h"
 
 #include <SparkUI/Runtime.h>
+#include <SparkUI/TextFilter.h>
 #include <SparkUI/TokenAudit.h>
 #include <SparkUI/Widgets.h>
 
@@ -39,6 +40,26 @@ namespace SparkEditor
         namespace Ui = Spark::Ui;
 
         bool s_openRequested = false;
+
+        // Keep labels in EditorShortcut order. Searching a command name narrows the binding list.
+        constexpr auto kShortcutLabels =
+            std::to_array<const char*>({"Play", "Stop", "Play Control", "Save Scene", "Appearance", "Undo History",
+                                        "Asset Browser", "First playable scene"});
+        static_assert(kShortcutLabels.size() == kEditorShortcutCount);
+
+        bool MatchesSetting(std::string_view query, std::string_view label, std::string_view keywords)
+        {
+            while (!query.empty())
+            {
+                const auto word = query.substr(0, query.find(' '));
+                if (!Ui::ContainsIgnoreCase(label, word) && !Ui::ContainsIgnoreCase(keywords, word))
+                {
+                    return false;
+                }
+                query.remove_prefix(std::min(query.size(), word.size() + 1));
+            }
+            return true;
+        }
 
         /// Stored appearance strings, in the order the radio buttons show them.
         constexpr std::array<const char*, 4> kAppearanceValues = {"dark", "light", "hc", "system"};
@@ -151,6 +172,7 @@ namespace SparkEditor
         Ui::RequestUserScale(prefs.uiScale > 0.0f ? prefs.uiScale : 1.0f);
 
         Ui::SetReduceMotion(prefs.reduceMotion);
+        Ui::SetStatusCues(prefs.statusLabels, prefs.statusPatterns);
         if (ImGui::GetCurrentContext() != nullptr)
         {
             ImGui::GetIO().ConfigNavCursorVisibleAlways = prefs.alwaysShowFocus;
@@ -174,25 +196,46 @@ namespace SparkEditor
         ImGui::SetNextWindowSize(ImVec2(Ui::Em(30.0f), Ui::Em(34.0f)), ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Appearance###SparkAppearance", &m_open, ImGuiWindowFlags_NoCollapse))
         {
-            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape))
+            const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+                                 !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+            m_focused = focused;
+            const bool escape = focused && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            const bool hadSearch = m_search[0] != '\0';
+            if (focused && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false))
             {
-                m_open = false;
+                ImGui::SetKeyboardFocusHere();
+            }
+            Ui::ClearableSearchField("settings", m_search, sizeof(m_search), "Search settings and shortcuts (Ctrl+F)");
+            if (escape)
+            {
+                if (hadSearch)
+                {
+                    m_search[0] = '\0';
+                }
+                else
+                {
+                    m_open = false;
+                }
             }
 
-            changed |= DrawPaletteSection(prefs);
-            changed |= DrawAppearanceSection(prefs);
-            changed |= DrawScaleSection(prefs);
-            changed |= DrawAccessibilitySection(prefs);
+            changed |= DrawSettings(prefs);
 
             ImGui::Separator();
             DrawAuditBadge();
-            ImGui::SameLine();
-            if (Ui::SecondaryButton("Reset to defaults"))
+            if (ImGui::GetContentRegionAvail().x > Ui::Em(28.0f))
             {
-                // Keep the user's recent scenes and layout; only the look and feel goes back to defaults.
+                ImGui::SameLine();
+            }
+            if (Ui::SecondaryButton("Reset appearance"))
+            {
+                // Workspace, startup and command bindings are independent of how the editor looks.
                 EditorPreferences defaults;
                 defaults.recentScenes = prefs.recentScenes;
                 defaults.lastLayout = prefs.lastLayout;
+                defaults.workspacePreset = prefs.workspacePreset;
+                defaults.showStartPage = prefs.showStartPage;
+                defaults.showStatusBar = prefs.showStatusBar;
+                defaults.secondaryShortcuts = prefs.secondaryShortcuts;
                 if (!(defaults == prefs))
                 {
                     prefs = std::move(defaults);
@@ -204,13 +247,57 @@ namespace SparkEditor
         return changed;
     }
 
+    bool EditorAppearanceWindow::DrawSettings(EditorPreferences& prefs)
+    {
+        bool matched = false;
+        const auto section = [&](const char* title, std::string_view keywords)
+        {
+            if (m_search[0] == '\0')
+            {
+                return Ui::SectionHeader(title);
+            }
+            if (!MatchesSetting(m_search, title, keywords))
+            {
+                return false;
+            }
+            // Reveal matches without overwriting the user's collapsed sections.
+            matched = true;
+            Ui::SubHeader(title);
+            return true;
+        };
+
+        bool changed = false;
+        if (section("Palette", "theme colors colours ember studio cobalt forge graphite signal"))
+        {
+            changed |= DrawPaletteSection(prefs);
+        }
+        if (section("Appearance", "theme dark light high contrast match windows system density compact standard"))
+        {
+            changed |= DrawAppearanceSection(prefs);
+        }
+        if (section("UI scale", "size dpi monitor display auto zoom font text"))
+        {
+            changed |= DrawScaleSection(prefs);
+        }
+        if (section("Accessibility and workspace", "always show keyboard focus reduce motion animations status bar "
+                                                   "start page startup color blind colour blind colorblind "
+                                                   "colourblind color-blind colour-blind severity labels words "
+                                                   "patterns cues"))
+        {
+            changed |= DrawAccessibilitySection(prefs);
+        }
+        ImGui::PushID("secondaryShortcuts");
+        changed |= DrawShortcutSection(prefs, matched);
+        ImGui::PopID();
+        if (m_search[0] != '\0' && !matched)
+        {
+            Ui::SecondaryText("No matching settings. Press Esc to clear the search.");
+        }
+        return changed;
+    }
+
     bool EditorAppearanceWindow::DrawPaletteSection(EditorPreferences& prefs)
     {
-        if (!Ui::SectionHeader("Palette"))
-        {
-            return false;
-        }
-
         bool changed = false;
         for (const std::string_view family : kPaletteFamilies)
         {
@@ -251,11 +338,6 @@ namespace SparkEditor
 
     bool EditorAppearanceWindow::DrawAppearanceSection(EditorPreferences& prefs)
     {
-        if (!Ui::SectionHeader("Appearance"))
-        {
-            return false;
-        }
-
         bool changed = false;
         for (std::size_t i = 0; i < kAppearanceValues.size(); ++i)
         {
@@ -286,11 +368,6 @@ namespace SparkEditor
 
     bool EditorAppearanceWindow::DrawScaleSection(EditorPreferences& prefs)
     {
-        if (!Ui::SectionHeader("UI scale"))
-        {
-            return false;
-        }
-
         char preview[48];
         if (prefs.uiScale > 0.0f)
         {
@@ -335,11 +412,6 @@ namespace SparkEditor
 
     bool EditorAppearanceWindow::DrawAccessibilitySection(EditorPreferences& prefs)
     {
-        if (!Ui::SectionHeader("Accessibility and workspace"))
-        {
-            return false;
-        }
-
         bool changed = false;
         changed |= ImGui::Checkbox("Always show keyboard focus", &prefs.alwaysShowFocus);
         ImGui::SameLine();
@@ -347,8 +419,92 @@ namespace SparkEditor
         changed |= ImGui::Checkbox("Reduce motion", &prefs.reduceMotion);
         ImGui::SameLine();
         Ui::HelpMarker("Turn off fades and animated progress.");
+        Ui::SubHeader("Color-blind accessibility");
+        changed |= ImGui::Checkbox("Show status labels", &prefs.statusLabels);
+        changed |= ImGui::Checkbox("Show status patterns", &prefs.statusPatterns);
+        ImGui::SameLine();
+        Ui::HelpMarker("Dots for info, horizontal lines for success, diagonal stripes for warnings and a cross "
+                       "for errors. Applies to status text, chips and badges.");
+        if (prefs.statusLabels || prefs.statusPatterns)
+        {
+            Ui::SecondaryText("Examples");
+            Ui::Badge("Saved", Ui::Status::Success);
+            ImGui::SameLine();
+            Ui::Badge("Unsaved", Ui::Status::Warning);
+            Ui::Badge("Hint", Ui::Status::Info);
+            ImGui::SameLine();
+            Ui::Badge("Failed", Ui::Status::Error);
+        }
+        Ui::SubHeader("Workspace");
         changed |= ImGui::Checkbox("Show status bar", &prefs.showStatusBar);
         changed |= ImGui::Checkbox("Show Start page at startup", &prefs.showStartPage);
+        return changed;
+    }
+
+    bool EditorAppearanceWindow::DrawShortcutSection(EditorPreferences& prefs, bool& matched)
+    {
+        bool changed = false;
+        bool headerShown = false;
+        for (std::size_t i = 0; i < kShortcutLabels.size(); ++i)
+        {
+            const char* label = kShortcutLabels[i];
+            if (!MatchesSetting(m_search, label, "keyboard shortcuts secondary bindings hotkeys ctrl shift function"))
+            {
+                continue;
+            }
+            if (!headerShown)
+            {
+                if (m_search[0] != '\0')
+                {
+                    Ui::SubHeader("Keyboard shortcuts");
+                }
+                else if (!Ui::SectionHeader("Keyboard shortcuts", nullptr, false))
+                {
+                    return false;
+                }
+                matched = true;
+                headerShown = true;
+                ImGui::TextWrapped("Add a Ctrl+Shift+F1 to F12 shortcut. Built-in keys still work. "
+                                   "Choose Unassigned to free a key for another command.");
+            }
+
+            const int current = prefs.secondaryShortcuts[i];
+            char preview[32] = "Unassigned";
+            if (current >= 1 && current <= kMaxEditorFunctionKey)
+            {
+                std::snprintf(preview, sizeof(preview), "Ctrl+Shift+F%d", current);
+            }
+            ImGui::SetNextItemWidth(Ui::Em(11.0f));
+            if (!ImGui::BeginCombo(label, preview))
+            {
+                continue;
+            }
+            for (int key = 0; key <= kMaxEditorFunctionKey; ++key)
+            {
+                const auto owner = FindEditorShortcut(prefs, key);
+                const bool taken = owner && *owner != static_cast<EditorShortcut>(i);
+                char option[80] = "Unassigned";
+                if (taken)
+                {
+                    std::snprintf(option, sizeof(option), "F%d - %s", key,
+                                  kShortcutLabels[static_cast<std::size_t>(*owner)]);
+                }
+                else if (key != 0)
+                {
+                    std::snprintf(option, sizeof(option), "Ctrl+Shift+F%d", key);
+                }
+                if (ImGui::Selectable(option, key == current, taken ? ImGuiSelectableFlags_Disabled : 0) &&
+                    key != current && !taken)
+                {
+                    changed |= SetEditorShortcut(prefs, static_cast<EditorShortcut>(i), key);
+                }
+                if (key == current)
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
         return changed;
     }
 

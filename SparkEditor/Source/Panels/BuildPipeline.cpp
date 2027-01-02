@@ -939,6 +939,7 @@ namespace SparkEditor
 
     void BuildPipeline::WorkerThread(BuildSettings settings, std::string buildType, std::string buildDir,
                                      std::string projectRoot, std::vector<std::string> extraDefines)
+    try
     {
         // Phase 1 — Configure
         {
@@ -1269,8 +1270,28 @@ namespace SparkEditor
 
         m_running.store(false);
     }
+    catch (const std::exception& error)
+    {
+        m_result.store(BuildResult::Failed);
+        m_running.store(false);
+        try
+        {
+            PushLog(BuildLogLine::Level::Error, std::string("Build worker failed: ") + error.what());
+        }
+        catch (...)
+        {
+            // The original error could not be queued. Avoid allocating another log entry.
+            std::fprintf(stderr, "Build worker failed: %s\n", error.what());
+        }
+    }
+    catch (...)
+    {
+        m_result.store(BuildResult::Failed);
+        m_running.store(false);
+    }
 
     void BuildPipeline::CookWorkerThread(BuildSettings settings, std::string outputDir, std::string projectRoot)
+    try
     {
         {
             std::lock_guard lk(m_statusMutex);
@@ -1361,6 +1382,25 @@ namespace SparkEditor
             m_statusText = "Cook Complete";
         }
         m_result.store(BuildResult::Success);
+        m_running.store(false);
+    }
+    catch (const std::exception& error)
+    {
+        m_result.store(BuildResult::Failed);
+        m_running.store(false);
+        try
+        {
+            PushLog(BuildLogLine::Level::Error, std::string("Build worker failed: ") + error.what());
+        }
+        catch (...)
+        {
+            // The original error could not be queued. Avoid allocating another log entry.
+            std::fprintf(stderr, "Build worker failed: %s\n", error.what());
+        }
+    }
+    catch (...)
+    {
+        m_result.store(BuildResult::Failed);
         m_running.store(false);
     }
 

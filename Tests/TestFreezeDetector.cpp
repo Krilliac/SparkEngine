@@ -237,8 +237,14 @@ TEST(FreezeDetector_WarningOnMissedHeartbeat)
     fd.Configure(cfg);
 
     fd.Start();
-    // Don't send heartbeats — wait for warning
-    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    // Don't send heartbeats — wait for warning via bounded polling so loaded CI
+    // runners do not fail prematurely while fast hosts finish immediately.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while ((fd.GetState() < TestFreeze::FreezeState::Warning || fd.GetStatus().totalWarnings == 0) &&
+           std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
 
     auto state = fd.GetState();
     EXPECT_TRUE(state == TestFreeze::FreezeState::Warning || state == TestFreeze::FreezeState::Frozen);
@@ -258,17 +264,22 @@ TEST(FreezeDetector_RecoveryRequestedOnFreeze)
     fd.Configure(cfg);
 
     fd.Start();
-    // Don't send heartbeats — wait for recovery request
-    std::this_thread::sleep_for(std::chrono::milliseconds(350));
+    // Don't send heartbeats — poll until the watchdog requests recovery.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while ((!fd.IsRecoveryRequested() || fd.GetStatus().totalRecoveryAttempts == 0) &&
+           std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
 
     EXPECT_TRUE(fd.IsRecoveryRequested());
     EXPECT_TRUE(fd.GetStatus().totalRecoveryAttempts > 0);
 
-    // Acknowledge recovery
+    // Stop the watchdog before acknowledging so a subsequent poll cannot re-arm
+    // recovery before the assertion observes the cleared flag.
+    fd.Stop();
     fd.AcknowledgeRecovery();
     EXPECT_FALSE(fd.IsRecoveryRequested());
-
-    fd.Stop();
 }
 
 TEST(FreezeDetector_HeartbeatResetsState)
@@ -322,8 +333,13 @@ TEST(FreezeDetector_CriticalAfterMaxRecoveryAttempts)
     fd.Configure(cfg);
 
     fd.Start();
-    // Don't heartbeat — let it escalate to critical
-    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    // Don't heartbeat — poll until escalation reaches Critical.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while ((fd.GetState() != TestFreeze::FreezeState::Critical || fd.GetStatus().totalFreezes == 0) &&
+           std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
 
     EXPECT_EQ(static_cast<int>(fd.GetState()), static_cast<int>(TestFreeze::FreezeState::Critical));
     EXPECT_TRUE(fd.GetStatus().totalFreezes > 0);

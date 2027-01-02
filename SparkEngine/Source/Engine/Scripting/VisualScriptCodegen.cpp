@@ -5,11 +5,15 @@
 
 #include "VisualScriptEmitter.h"
 
+#include <iterator>
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <Spark/StringUtils.h>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <string_view>
 
 namespace Spark::Scripting::Detail
 {
@@ -19,6 +23,67 @@ namespace Spark::Scripting::Detail
         {
             return !text.empty() &&
                    std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+        }
+
+        bool IsReservedAngelScriptIdentifier(std::string_view ident)
+        {
+            static constexpr std::array<std::string_view, 71> kReservedWords = {
+                "EntityID",  "Transform", "Vector3",  "abstract",  "and",     "array",      "auto",     "bool",
+                "break",     "case",      "cast",     "catch",     "class",   "const",      "continue", "default",
+                "do",        "double",    "dt",       "else",      "enum",    "explicit",   "external", "false",
+                "final",     "float",     "for",      "from",      "funcdef", "function",   "get",      "if",
+                "import",    "in",        "inout",    "int",       "int16",   "int32",      "int64",    "int8",
+                "interface", "is",        "mixin",    "namespace", "not",     "null",       "or",       "out",
+                "override",  "private",   "property", "protected", "return",  "selfEntity", "set",      "shared",
+                "string",    "super",     "switch",   "this",      "true",    "try",        "typedef",  "uint",
+                "uint16",    "uint32",    "uint64",   "uint8",     "void",    "while",      "xor",
+            };
+            static_assert(
+                []
+                {
+                    for (size_t i = 1; i < kReservedWords.size(); ++i)
+                    {
+                        if (!(kReservedWords[i - 1] < kReservedWords[i]))
+                        {
+                            return false;
+                        }
+                    }
+                    return true;
+                }(),
+                "kReservedWords must remain strictly sorted for std::binary_search");
+            if (std::binary_search(kReservedWords.begin(), kReservedWords.end(), ident))
+            {
+                return true;
+            }
+
+            // Avoid colliding with compiler-emitted temporaries (`n<id>_out<pin>`, `_v<id>`,
+            // `vsCond<id>`, `vsStart<id>`, `vsEnd<id>`).
+            if (ident.starts_with("_v") && IsDigits(ident.substr(2)))
+            {
+                return true;
+            }
+            if (ident.starts_with("vsCond") && IsDigits(ident.substr(6)))
+            {
+                return true;
+            }
+            if (ident.starts_with("vsStart") && IsDigits(ident.substr(7)))
+            {
+                return true;
+            }
+            if (ident.starts_with("vsEnd") && IsDigits(ident.substr(5)))
+            {
+                return true;
+            }
+            if (ident.starts_with('n'))
+            {
+                const size_t sep = ident.find("_out");
+                if (sep != std::string_view::npos && IsDigits(ident.substr(1, sep - 1)) &&
+                    IsDigits(ident.substr(sep + 4)))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         bool IsActionNode(ScriptNodeType type)
@@ -45,7 +110,7 @@ namespace Spark::Scripting::Detail
             }
 
             char buffer[32];
-            const auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer), value);
+            const auto [end, error] = std::to_chars(std::begin(buffer), std::end(buffer), value);
             std::string shortest(buffer, error == std::errc{} ? end : buffer);
             const size_t exponent = shortest.find('e');
             if (shortest.find('.') == std::string::npos)
@@ -125,6 +190,10 @@ namespace Spark::Scripting::Detail
         {
             out.insert(out.begin(), '_');
         }
+        if (IsReservedAngelScriptIdentifier(out))
+        {
+            out.insert(0, "vs_kw_");
+        }
 
         return out;
     }
@@ -196,11 +265,17 @@ namespace Spark::Scripting::Detail
             return IsDigits(text);
         case PinKind::Float:
         {
-            std::string_view rest = text.starts_with('-') ? text.substr(1) : text;
-            if (rest.ends_with('f'))
+            std::string_view numeric = text;
+            if (numeric.ends_with('f'))
             {
-                rest.remove_suffix(1);
+                numeric.remove_suffix(1);
             }
+            const auto value = Spark::StringUtils::ParseFloatingExact<float>(numeric);
+            if (!value || !std::isfinite(*value))
+            {
+                return false;
+            }
+            const std::string_view rest = numeric.starts_with('-') ? numeric.substr(1) : numeric;
             const size_t exponent = rest.find_first_of("eE");
             std::string_view mantissa = rest.substr(0, exponent);
             if (exponent != std::string_view::npos)

@@ -120,7 +120,8 @@ layout(binding = 9) uniform sampler2D u_BRDFLookup;
 const float PI = 3.14159265359;
 const float TWO_PI = 6.28318530718;
 const float INV_PI = 0.31830988618;
-const float EPSILON = 0.0001;
+const float EPSILON = 1e-6;
+const float BRDF_BIAS = 0.0001;
 
 // ============================================================================
 // PBR CORE FUNCTIONS
@@ -130,7 +131,7 @@ float D_GGX(float NdotH, float roughness)
 {
     float a2 = roughness * roughness;
     float f = (NdotH * a2 - NdotH) * NdotH + 1.0;
-    return a2 / (PI * f * f + EPSILON);
+    return a2 / (PI * f * f + BRDF_BIAS);
 }
 
 float V_SmithGGXCorrelated(float NdotV, float NdotL, float roughness)
@@ -138,7 +139,7 @@ float V_SmithGGXCorrelated(float NdotV, float NdotL, float roughness)
     float a2 = roughness * roughness;
     float GGXV = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
     float GGXL = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
-    return 0.5 / (GGXV + GGXL + EPSILON);
+    return 0.5 / (GGXV + GGXL + BRDF_BIAS);
 }
 
 vec3 F_Schlick(float u, vec3 f0)
@@ -154,7 +155,7 @@ float F_Schlick(float u, float f0, float f90)
 // Charlie distribution for sheen
 float D_Charlie(float roughness, float NdotH)
 {
-    float invAlpha = 1.0 / roughness;
+    float invAlpha = 1.0 / max(roughness, 1e-4);
     float cos2h = NdotH * NdotH;
     float sin2h = max(1.0 - cos2h, 0.0078125);
     return (2.0 + invAlpha) * pow(sin2h, invAlpha * 0.5) / TWO_PI;
@@ -163,7 +164,7 @@ float D_Charlie(float roughness, float NdotH)
 // Ashikhmin visibility for sheen
 float V_Ashikhmin(float NdotL, float NdotV)
 {
-    return 1.0 / (4.0 * (NdotL + NdotV - NdotL * NdotV));
+    return 1.0 / max(4.0 * (NdotL + NdotV - NdotL * NdotV), EPSILON);
 }
 
 // ============================================================================
@@ -176,7 +177,7 @@ float D_GGX_Clearcoat(float NdotH, float clearcoatRoughness)
 
 float V_Kelemen(float LdotH)
 {
-    return 0.25 / (LdotH * LdotH + EPSILON);
+    return 0.25 / (LdotH * LdotH + BRDF_BIAS);
 }
 
 // ============================================================================
@@ -188,7 +189,7 @@ float D_GGX_Anisotropic(float NdotH, float TdotH, float BdotH,
     float a2 = roughnessT * roughnessB;
     vec3 v = vec3(roughnessB * TdotH, roughnessT * BdotH, a2 * NdotH);
     float v2 = dot(v, v);
-    float w2 = a2 / v2;
+    float w2 = a2 / max(v2, EPSILON);
     return a2 * w2 * w2 * INV_PI;
 }
 
@@ -204,12 +205,16 @@ vec3 GetNormalFromMap()
     vec2 st1 = dFdx(fragTexCoord);
     vec2 st2 = dFdy(fragTexCoord);
 
-    vec3 N = normalize(fragNormal);
-    vec3 T = normalize(Q1 * st2.t - Q2 * st1.t);
+    vec3 N = dot(fragNormal, fragNormal) > 1e-8 ? normalize(fragNormal) : vec3(0, 0, 1);
+    vec3 T = Q1 * st2.t - Q2 * st1.t;
+    T -= N * dot(T, N);
+    vec3 axis = abs(N.z) < 0.99 ? vec3(0, 0, 1) : vec3(0, 1, 0);
+    T = dot(T, T) > 1e-8 ? normalize(T) : normalize(cross(axis, N));
     vec3 B = -normalize(cross(N, T));
     mat3 TBN = mat3(T, B, N);
 
-    return normalize(TBN * (tangentNormal * vec3(u_NormalScale, u_NormalScale, 1.0)));
+    vec3 mapped = TBN * (tangentNormal * vec3(u_NormalScale, u_NormalScale, 1.0));
+    return dot(mapped, mapped) > 1e-8 ? normalize(mapped) : N;
 }
 
 // ============================================================================
@@ -218,7 +223,8 @@ vec3 GetNormalFromMap()
 vec2 ComputeMotionVector()
 {
     vec2 currentPos = gl_FragCoord.xy * u_InvScreenResolution;
-    vec2 previousPos = (fragPrevClipPos.xy / fragPrevClipPos.w) * 0.5 + 0.5;
+    vec2 previousPos = abs(fragPrevClipPos.w) > 1e-6
+        ? (fragPrevClipPos.xy / fragPrevClipPos.w) * 0.5 + 0.5 : currentPos;
     return currentPos - previousPos;
 }
 

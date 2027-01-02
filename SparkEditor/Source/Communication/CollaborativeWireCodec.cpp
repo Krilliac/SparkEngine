@@ -138,8 +138,8 @@ namespace SparkEditor
             edit.nodeId = reader.ReadString(kCollabMaxIdentifierBytes);
             edit.componentType = reader.ReadString(kCollabMaxIdentifierBytes);
             edit.propertyName = reader.ReadString(kCollabMaxIdentifierBytes);
-            edit.newValue = reader.ReadString();
-            edit.oldValue = reader.ReadString();
+            edit.newValue = reader.ReadString(kCollabMaxFrameBytes);
+            edit.oldValue = reader.ReadString(kCollabMaxFrameBytes);
             edit.timestamp = reader.ReadU64();
             return edit;
         }
@@ -207,7 +207,7 @@ namespace SparkEditor
 
     bool DeserializeMessage(const uint8_t* data, size_t size, InternalMessage& outMsg)
     {
-        if (!data || size == 0)
+        if (!data || size == 0 || size > kCollabMaxFrameBytes)
         {
             return false;
         }
@@ -222,7 +222,7 @@ namespace SparkEditor
         decoded.type = static_cast<InternalMessageType>(reader.ReadU8());
         decoded.sourcePeer = reader.ReadU32();
         decoded.nodeId = reader.ReadString(kCollabMaxIdentifierBytes);
-        decoded.payload = reader.ReadString();
+        decoded.payload = reader.ReadString(kCollabMaxFrameBytes);
         decoded.timestamp = reader.ReadU64();
         decoded.editMessage = ReadEditMessage(reader);
         decoded.peerInfo = ReadEditorPeer(reader);

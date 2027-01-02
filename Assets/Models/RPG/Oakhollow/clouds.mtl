@@ -1,0 +1,11 @@
+newmtl Glen_ivory
+Kd 1.000000 0.976471 0.858824
+illum 2
+
+newmtl Glen_pale
+Kd 1.000000 0.960784 0.756863
+illum 2
+
+newmtl Glen_walnut
+Kd 0.235294 0.133333 0.188235
+illum 2

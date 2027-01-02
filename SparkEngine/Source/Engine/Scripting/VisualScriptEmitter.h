@@ -115,6 +115,9 @@ namespace Spark::Scripting::Detail
          */
         void EmitEntryChains(const std::vector<ScriptNode>& nodes, const std::string& indent, std::string& code);
 
+        /// Set whether the method currently being emitted declares a `float dt` parameter.
+        void SetHasDeltaTimeParam(bool hasDeltaTime) noexcept { m_hasDeltaTimeParam = hasDeltaTime; }
+
         /// Emit one statement node together with the pure data nodes it consumes.
         void EmitStep(const ScriptNode& node, const std::string& indent, std::string& code);
 
@@ -145,6 +148,7 @@ namespace Spark::Scripting::Detail
         void Halt(const std::string& reason);
 
         bool m_debugMode;
+        bool m_hasDeltaTimeParam = false;
         std::vector<std::string>& m_errors;
         struct IndexedNode
         {

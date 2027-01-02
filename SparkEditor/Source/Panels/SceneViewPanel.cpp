@@ -6,6 +6,7 @@
  */
 
 #include "SceneViewPanel.h"
+#include "SceneToolbar.h"
 #include "SelectionManager.h"
 #include "../Core/EditorIcons.h"
 #include "../Core/EditorFonts.h"
@@ -15,9 +16,26 @@
 #include "../../../SparkEngine/Source/Utils/Validate.h"
 #include <imgui.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <functional>
 #include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+#ifdef _WIN32
+#include <d3dcompiler.h>
+#include "Engine/ECS/Components/CoreComponents.h"
+#include "Graphics/GraphicsEngine.h"
+#include "Graphics/Mesh.h"
+#include "SceneMeshPass.h"
+#endif
+#include "SparkUI/Fonts.h"
 #include "SparkUI/Runtime.h"
 #include "SparkUI/Widgets.h"
 
@@ -26,10 +44,25 @@ namespace SparkEditor
 
     SceneViewPanel::SceneViewPanel() : EditorPanel("Scene View", "scene_view_panel") {}
 
+    SceneViewPanel::~SceneViewPanel()
+    {
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
+    }
+
     bool SceneViewPanel::Initialize()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         std::cout << "Initializing Scene View panel\n";
+
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
 
         // Subscribe to the editor-wide SelectionManager so the scene view
         // tracks which entity has the selection highlight / gizmo.
@@ -42,6 +75,7 @@ namespace SparkEditor
                     m_selectedEntityId = event.current.back();
             });
 
+        m_isInitialized = true;
         return true;
     }
 
@@ -71,23 +105,29 @@ namespace SparkEditor
         {
             m_requestFocusOnNextRender = false;
             m_hasRenderedActiveFrame = true;
-            RenderToolbar();
+            const bool frameSelection = RenderToolbar();
 
             // Get available space for scene rendering
             ImVec2 viewportSize = ImGui::GetContentRegionAvail();
 
-            if (viewportSize.x > 0 && viewportSize.y > 0)
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            const Spark::Ui::OverlayRect viewport{origin.x, origin.y, viewportSize.x, viewportSize.y};
+            if (viewport.Valid() && viewportSize.x >= 1 && viewportSize.y >= 1)
             {
                 // Update render texture size if needed
                 if (m_renderTextureWidth != (int)viewportSize.x || m_renderTextureHeight != (int)viewportSize.y)
                 {
-                    m_renderTextureWidth = (int)viewportSize.x;
-                    m_renderTextureHeight = (int)viewportSize.y;
-                    // Recreate render texture to match the new ImGui panel size
-                    CreateRenderTexture(m_renderTextureWidth, m_renderTextureHeight);
+                    CreateRenderTexture(static_cast<int>(viewportSize.x), static_cast<int>(viewportSize.y));
                 }
 
                 RenderSceneContent();
+
+                // Match the F shortcut: wait until this draw has observed both the current
+                // viewport aspect and the selected mesh before computing the next view.
+                if (frameSelection && m_srv)
+                {
+                    FocusSelectedEntity();
+                }
 
                 // Display scene texture
                 if (m_srv)
@@ -97,17 +137,23 @@ namespace SparkEditor
                     const ImVec2 gridMin = ImGui::GetItemRectMin();
                     const ImVec2 gridMax = ImGui::GetItemRectMax();
                     ImDrawList* drawList = ImGui::GetWindowDrawList();
-                    if (m_showGrid)
-                    {
-                        const float spacing = Spark::Ui::Px(40.0f);
-                        const ImU32 gridLine = Spark::Ui::Col(Spark::Ui::Role::BorderStrong, 0.12f);
-                        for (float x = gridMin.x; x < gridMax.x; x += spacing)
-                            drawList->AddLine({x, gridMin.y}, {x, gridMax.y}, gridLine);
-                        for (float y = gridMin.y; y < gridMax.y; y += spacing)
-                            drawList->AddLine({gridMin.x, y}, {gridMax.x, y}, gridLine);
-                    }
+
+                    // Subtle top studio bezel gradient & razor-sharp 1px inner viewport frame
+                    drawList->AddRectFilledMultiColor(gridMin, ImVec2(gridMax.x, gridMin.y + Spark::Ui::Px(28.0f)),
+                                                      Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.34f),
+                                                      Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.34f),
+                                                      Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.0f),
+                                                      Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.0f));
+                    drawList->AddRect(gridMin, gridMax, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.9f));
 
 #ifdef _WIN32
+                    // Only use the 2D fallback overlay grid when the depth-tested D3D11 studio grid did not run.
+                    const bool studioGpuGridActive = m_studioPipelineReady && m_graphics && m_world;
+                    if (m_showGrid && !studioGpuGridActive)
+                    {
+                        RenderWorldGridOverlay(gridMin.x, gridMin.y, viewportSize.x, viewportSize.y);
+                    }
+
                     if (!m_graphics || !m_world || m_lastRenderStats.drawn == 0)
                     {
                         std::string diagnostic;
@@ -116,19 +162,23 @@ namespace SparkEditor
                         else if (!m_world)
                             diagnostic = "No scene World attached";
                         else if (m_lastRenderStats.candidates == 0)
-                            diagnostic = "No visible MeshRenderer entities";
+                            diagnostic = "No visible MeshRenderer or SpriteRenderer entities";
                         else
-                            diagnostic = "Mesh candidates found, but no geometry was drawable";
+                            diagnostic = "Renderable candidates found, but no geometry was drawable";
                         // Status is glyph + text, never colour alone.
                         diagnostic.insert(0, std::string(Spark::Ui::StatusGlyph(Spark::Ui::Status::Warning)) + "  ");
+                        diagnostic = Spark::Ui::FitTextToWidth(diagnostic, viewportSize.x - Spark::Ui::Px(32.0f));
                         const ImVec2 textSize = ImGui::CalcTextSize(diagnostic.c_str());
-                        const ImVec2 pad = Spark::Ui::Px2(8.0f, 4.0f);
+                        const ImVec2 pad = Spark::Ui::Px2(10.0f, 5.0f);
                         const ImVec2 textPos{gridMin.x + (viewportSize.x - textSize.x) * 0.5f,
-                                             gridMin.y + Spark::Ui::Px(18.0f)};
+                                             gridMin.y + (viewportSize.y - textSize.y) * 0.5f};
                         drawList->AddRectFilled({textPos.x - pad.x, textPos.y - pad.y},
                                                 {textPos.x + textSize.x + pad.x, textPos.y + textSize.y + pad.y},
-                                                Spark::Ui::Col(Spark::Ui::Role::SurfaceOverlay, 0.85f),
-                                                Spark::Ui::Px(3.0f));
+                                                Spark::Ui::Col(Spark::Ui::Role::SurfaceOverlay, 0.90f),
+                                                Spark::Ui::Px(4.0f));
+                        drawList->AddRect({textPos.x - pad.x, textPos.y - pad.y},
+                                          {textPos.x + textSize.x + pad.x, textPos.y + textSize.y + pad.y},
+                                          Spark::Ui::Col(Spark::Ui::Role::BorderSubtle), Spark::Ui::Px(4.0f));
                         drawList->AddText(textPos, Spark::Ui::Col(Spark::Ui::Role::WarningText), diagnostic.c_str());
                     }
 #endif
@@ -214,14 +264,25 @@ namespace SparkEditor
                 }
 
 #ifdef _WIN32
-                // W9: translate gizmo for the selected World entity, drawn as
-                // an ImGui overlay on top of the rendered scene. Called even
-                // when the viewport isn't hovered so an in-flight drag keeps
-                // tracking the mouse outside the panel.
+                const ViewportHud hud = FormatViewportHud(m_gizmoMode, m_snapEnabled, m_snapSize, m_cameraSpeed,
+                                                          ImGui::GetIO().Framerate, m_angleSnap);
+                // Keep entity/transform clicks from passing through the orientation control.
+                const float corner = Spark::Ui::Px(84.0f);
+                const ImVec2 mouse = ImGui::GetMousePos();
+                const bool overTriad =
+                    viewportSize.x >= Spark::Ui::Px(180.0f) && viewportSize.y >= Spark::Ui::Px(140.0f) &&
+                    mouse.x >= imagePos.x + viewportSize.x - corner && mouse.y <= imagePos.y + corner;
                 if (m_showGizmos)
                 {
-                    RenderTransformGizmo(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y, viewportHovered);
+                    RenderSelectionBoundsOverlay(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y);
+                    RenderSceneEntityBadges(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y,
+                                            viewportHovered && !overTriad);
+                    RenderTransformGizmo(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y,
+                                         viewportHovered && !overTriad);
                 }
+                RenderViewportTopOverlayBar(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y, hud);
+                RenderOrientationGizmo(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y, viewportHovered);
+                RenderViewportTelemetryOverlay(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y, hud);
 #else
                 (void)imagePos;
 #endif
@@ -294,10 +355,24 @@ namespace SparkEditor
             SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
             m_selectionMgrCallbackId = 0;
         }
+#ifdef _WIN32
+        SetDevice(nullptr, nullptr);
+#endif
+        m_world = nullptr;
+        m_selectionBounds = {};
+        m_previousView.reset();
+        m_selectionSink = nullptr;
+        m_collabSession = nullptr;
+        m_gizmoDragging = false;
+        m_gizmoDragAxis = -1;
+        m_gizmoHoverAxis = -1;
+        m_gizmoDragEntity = entt::null;
+        m_selectedEntityId = 0;
+        EditorPanel::Shutdown();
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Scene View panel shut down");
     }
 
-    bool SceneViewPanel::HandleEvent(const std::string& eventType, void* eventData)
+    bool SceneViewPanel::HandleEvent(const std::string&, void*)
     {
         return false;
     }
@@ -305,21 +380,133 @@ namespace SparkEditor
     void SceneViewPanel::SetDevice(ID3D11Device* device, ID3D11DeviceContext* context)
     {
 #ifdef _WIN32
+        if (m_context)
+        {
+            ID3D11ShaderResourceView* empty[3]{};
+            m_context->PSSetShaderResources(0, 3, empty);
+            m_context->OMSetRenderTargets(0, nullptr, nullptr);
+        }
+        // Release all per-device studio pipeline and render-target COM objects before
+        // adopting a new (or null) device so stale old-device resources never linger.
+        m_skyVS.Reset();
+        m_skyPS.Reset();
+        m_studioMeshVS.Reset();
+        m_studioMeshPS.Reset();
+        m_studioMeshLayout.Reset();
+        m_gridVS.Reset();
+        m_gridPS.Reset();
+        m_studioFrameCB.Reset();
+        m_studioObjectCB.Reset();
+        m_sceneBasicFrameCB.Reset();
+        m_sceneBasicObjectCB.Reset();
+        m_studioSampler.Reset();
+        m_fallbackWhiteTex.Reset();
+        m_fallbackWhiteSRV.Reset();
+        m_solidRasterState.Reset();
+        m_wireframeRasterState.Reset();
+        m_noCullRasterState.Reset();
+        m_skyDepthState.Reset();
+        m_opaqueDepthState.Reset();
+        m_readOnlyDepthState.Reset();
+        m_alphaBlendState.Reset();
+        m_studioSphereVB.Reset();
+        m_studioSphereIB.Reset();
+        m_studioSphereIndexCount = 0;
+
+        m_msaaRenderTarget.Reset();
+        m_msaaRtv.Reset();
+        m_renderTarget.Reset();
+        m_rtv.Reset();
+        m_srv.Reset();
+        m_depthTexture.Reset();
+        m_dsv.Reset();
+        m_msaaSamples = 1;
+        const int previousWidth = std::exchange(m_renderTextureWidth, 0);
+        const int previousHeight = std::exchange(m_renderTextureHeight, 0);
+        std::destroy_at(&m_meshCache);
+        std::construct_at(&m_meshCache);
+
         m_device = device;
         m_context = context;
+        m_studioPipelineAttempted = false;
+        m_studioPipelineReady = false;
 
-        // Create render texture and related resources
-        CreateRenderTexture(512, 512);
+        if (!m_device || !m_context)
+        {
+            return;
+        }
+
+        // Create render texture and studio shader pipeline
+        CreateRenderTexture(previousWidth > 0 ? previousWidth : 512, previousHeight > 0 ? previousHeight : 512);
+        EnsureStudioPipelineResources();
 #else
         (void)device;
         (void)context;
 #endif
     }
 
-    void SceneViewPanel::RenderToolbar()
+    bool SceneViewPanel::RenderToolbar()
     {
         if (!Spark::Ui::BeginPanelToolbar("##SceneViewToolbar"))
-            return;
+        {
+            return false;
+        }
+
+        const ::EntityID entity = GetSelectedWorldEntity();
+        SceneToolbar::Selection state{"No selection", false, false, m_previousView.has_value()};
+        if (entity != entt::null)
+        {
+            const auto* name = m_world->GetComponent<::NameComponent>(entity);
+            state.name = SceneToolbar::Label(name ? std::string_view(name->name) : std::string_view{},
+                                             static_cast<unsigned>(entt::to_entity(entity)));
+            state.selected = true;
+            state.transform = m_world->GetComponent<::Transform>(entity) != nullptr;
+        }
+        const auto action = SceneToolbar::Draw(state, [this](bool stacked) { RenderViewTools(stacked); });
+        Spark::Ui::EndPanelToolbar();
+
+        switch (action)
+        {
+        case SceneToolbar::Action::Frame:
+            return true;
+        case SceneToolbar::Action::Return:
+            if (m_previousView && RestoreCamera(*m_previousView))
+            {
+                m_previousView.reset();
+            }
+            break;
+        case SceneToolbar::Action::Clear:
+            SceneSelection::Clear(m_selectionSink, m_world, entity);
+            break;
+        case SceneToolbar::Action::Duplicate:
+            DuplicateSelectedEntity();
+            break;
+        case SceneToolbar::Action::Ground:
+            AlignSelectedEntityToGround();
+            break;
+        case SceneToolbar::Action::NoAction:
+            break;
+        }
+        return false;
+    }
+
+    void SceneViewPanel::RenderViewTools(bool stacked)
+    {
+        const auto group = [stacked](const char* title)
+        {
+            if (stacked)
+            {
+                Spark::Ui::SubHeader(title);
+            }
+            else
+            {
+                Spark::Ui::ToolbarSeparator();
+            }
+        };
+        if (stacked)
+        {
+            Spark::Ui::SubHeader("Transform");
+        }
 
         // Transform tool buttons with icons
         auto GizmoButton = [&](const char* id, const char* icon, GizmoMode mode, const char* tooltip)
@@ -348,93 +535,297 @@ namespace SparkEditor
                     SetGizmoMode(mode);
                 }
             }
-            ImGui::SameLine();
         };
 
         GizmoButton("Move", ICON_FA_ARROWS_ALT, GizmoMode::Move, "Move (W)");
+        ImGui::SameLine();
         GizmoButton("Rotate", ICON_FA_SYNC_ALT, GizmoMode::Rotate, "Rotate (E)");
+        ImGui::SameLine();
         GizmoButton("Scale", ICON_FA_EXPAND, GizmoMode::Scale, "Scale (R)");
-        Spark::Ui::ToolbarSeparator();
+        group("Shading");
 
         // Render mode dropdown, sized to its longest entry.
         const char* renderModeNames[] = {"Shaded", "Wireframe", "Unlit", "Normals", "Depth"};
-        ImGui::SetNextItemWidth(ImGui::CalcTextSize("Wireframe").x + ImGui::GetFrameHeight() +
-                                ImGui::GetStyle().FramePadding.x * 2.0f);
+        ImGui::SetNextItemWidth(SceneToolbar::RenderModeWidth());
         if (ImGui::BeginCombo("##RenderMode", renderModeNames[(int)m_renderMode]))
         {
             for (int i = 0; i < 5; i++)
             {
                 bool selected = ((int)m_renderMode == i);
                 if (ImGui::Selectable(renderModeNames[i], selected))
+                {
                     m_renderMode = (RenderMode)i;
+                }
                 if (selected)
+                {
                     ImGui::SetItemDefaultFocus();
+                }
             }
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered())
+        {
             ImGui::SetTooltip("Render Mode");
-        Spark::Ui::ToolbarSeparator();
+        }
+        group("Overlays");
 
         // Overlay toggles
         if (Spark::Ui::IconButton("Grid", ICON_FA_GRID, "Show grid", m_showGrid))
+        {
             m_showGrid = !m_showGrid;
+        }
         ImGui::SameLine();
         if (Spark::Ui::IconButton("Gizmos", ICON_FA_CUBE, "Show gizmos", m_showGizmos))
+        {
             m_showGizmos = !m_showGizmos;
-        Spark::Ui::ToolbarSeparator();
-
-        // Grid snap toggle + size — applied to gizmo translation drags (W9).
-        {
-            if (Spark::Ui::IconButton("Snap", ICON_FA_MAGNET, "Grid Snap (gizmo translation)", m_snapEnabled))
-                m_snapEnabled = !m_snapEnabled;
-            ImGui::SameLine();
-
-            constexpr float kSnapSizes[] = {0.25f, 0.5f, 1.0f, 2.0f};
-            const char* kSnapLabels[] = {"0.25", "0.5", "1", "2"};
-            int snapIndex = 2;
-            for (int i = 0; i < 4; i++)
-            {
-                if (m_snapSize == kSnapSizes[i])
-                    snapIndex = i;
-            }
-            ImGui::SetNextItemWidth(Spark::Ui::Em(3.5f));
-            if (ImGui::BeginCombo("##SnapSize", kSnapLabels[snapIndex]))
-            {
-                for (int i = 0; i < 4; i++)
-                {
-                    const bool selected = (i == snapIndex);
-                    if (ImGui::Selectable(kSnapLabels[i], selected))
-                        m_snapSize = kSnapSizes[i];
-                    if (selected)
-                        ImGui::SetItemDefaultFocus();
-                }
-                ImGui::EndCombo();
-            }
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Snap Size (m)");
         }
-        Spark::Ui::ToolbarSeparator();
-
-        // Scene-edit actions on the current World selection (W9).
-        {
-            const bool hasSelection = GetSelectedWorldEntity() != entt::null;
-            if (Spark::Ui::IconButton("Duplicate", ICON_FA_COPY, "Duplicate (Ctrl+D)", false, hasSelection))
-                DuplicateSelectedEntity();
-            ImGui::SameLine();
-            if (Spark::Ui::IconButton("AlignGround", ICON_FA_ARROW_DOWN, "Align to Ground (End)", false, hasSelection))
-                AlignSelectedEntityToGround();
-        }
-        Spark::Ui::ToolbarSeparator();
-
-        // Camera speed
-        ImGui::SetNextItemWidth(Spark::Ui::Em(5.5f));
-        ImGui::DragFloat("##CamSpeed", &m_cameraSpeed, 0.1f, 0.1f, 50.0f, ICON_FA_CAMERA " %.1f");
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Camera Speed");
-
-        Spark::Ui::EndPanelToolbar();
+        group("Snapping");
+        RenderSnapControls();
+        group("View");
+        RenderCameraMenu();
     }
+
+    void SceneViewPanel::RenderSnapControls()
+    {
+        namespace Ui = Spark::Ui;
+        if (Ui::IconButton("Snap", ICON_FA_MAGNET, "Snap translation, rotation and scale", m_snapEnabled))
+        {
+            m_snapEnabled = !m_snapEnabled;
+        }
+        ImGui::SameLine();
+        char preview[32];
+        if (m_gizmoMode == GizmoMode::Rotate)
+        {
+            std::snprintf(preview, sizeof(preview), "%.4g deg", static_cast<double>(m_angleSnap));
+        }
+        else if (m_gizmoMode == GizmoMode::Scale)
+        {
+            std::snprintf(preview, sizeof(preview), "%.1f", static_cast<double>(kScaleSnap));
+        }
+        else
+        {
+            std::snprintf(preview, sizeof(preview), "%.4g m", static_cast<double>(m_snapSize));
+        }
+        ImGui::SetNextItemWidth(Ui::Em(5.0f));
+        if (!ImGui::BeginCombo("##SnapSize", preview, ImGuiComboFlags_HeightLarge))
+        {
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+            {
+                ImGui::SetTooltip("Grid and rotation increments");
+            }
+            return;
+        }
+
+        Ui::SubHeader("Translation grid (m)");
+        const char* series[] = {"Powers of two", "Decimal"};
+        int index = static_cast<int>(m_gridSeries);
+        if (Ui::SegmentedControl("Grid series", series, 2, &index))
+        {
+            m_gridSeries = static_cast<GridSeries>(index);
+            m_snapSize = StepGrid(m_snapSize, m_gridSeries, 0).value_or(1.0f);
+        }
+        if (ImGui::Button("Smaller"))
+        {
+            m_snapSize = StepGrid(m_snapSize, m_gridSeries, -1).value_or(1.0f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Larger"))
+        {
+            m_snapSize = StepGrid(m_snapSize, m_gridSeries, 1).value_or(1.0f);
+        }
+        ImGui::SameLine();
+        ImGui::Text("%.4g m", static_cast<double>(m_snapSize));
+        for (const float step : GridSteps(m_gridSeries))
+        {
+            char label[24];
+            std::snprintf(label, sizeof(label), "%.4g", static_cast<double>(step));
+            if (ImGui::Selectable(label, m_snapSize == step))
+            {
+                m_snapSize = step;
+            }
+        }
+
+        Ui::SubHeader("Rotation");
+        int degrees = static_cast<int>(m_angleSnap);
+        if (ImGui::SliderInt("Degrees", &degrees, 1, 180, "%d", ImGuiSliderFlags_AlwaysClamp))
+        {
+            m_angleSnap = ClampAngleSnap(static_cast<float>(degrees));
+        }
+        ImGui::EndCombo();
+    }
+
+    CameraBookmark SceneViewPanel::CurrentCamera() const
+    {
+        const float horizontal = std::cos(m_cameraPitch) * m_cameraDistance;
+        return {{m_cameraTarget.x - std::sin(m_cameraYaw) * horizontal,
+                 m_cameraTarget.y + std::sin(m_cameraPitch) * m_cameraDistance,
+                 m_cameraTarget.z - std::cos(m_cameraYaw) * horizontal},
+                {m_cameraTarget.x, m_cameraTarget.y, m_cameraTarget.z}};
+    }
+
+    void SceneViewPanel::RenderCameraMenu()
+    {
+        if (ImGui::Button(SceneToolbar::kCamera))
+        {
+            ImGui::OpenPopup("Camera views");
+        }
+        if (!ImGui::BeginPopup("Camera views"))
+        {
+            return;
+        }
+        const auto preset = [this](const char* label, float yaw, float pitch)
+        {
+            if (ImGui::MenuItem(label))
+            {
+                SetCameraPreset(yaw, pitch);
+            }
+        };
+        preset("Studio 3/4", kDefaultCameraYaw, kDefaultCameraPitch);
+        preset("Top", 0.0f, 1.48f);
+        preset("Front", 0.0f, 0.0f);
+        preset("Right", -1.5707963f, 0.0f);
+        ImGui::SetNextItemWidth(Spark::Ui::Em(8.0f));
+        ImGui::DragFloat("Speed (m/s)", &m_cameraSpeed, 0.1f, 0.1f, 50.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+
+        Spark::Ui::SubHeader("Session bookmarks");
+        const CameraBookmark current = CurrentCamera();
+        const bool canSave = BookmarkOrbit(current).has_value();
+        for (std::size_t i = 0; i < CameraBookmarks::kCount; ++i)
+        {
+            ImGui::PushID(static_cast<int>(i));
+            const auto saved = m_bookmarks.Recall(i);
+            ImGui::Text("%zu", i);
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!saved);
+            if (ImGui::SmallButton("Recall") && saved && RestoreCamera(*saved))
+            {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!canSave);
+            if (ImGui::SmallButton(saved ? "Replace" : "Save") && m_bookmarks.Save(i, current))
+            {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        }
+        ImGui::EndPopup();
+    }
+
+    bool SceneViewPanel::RestoreCamera(const CameraBookmark& camera)
+    {
+        const auto orbit = BookmarkOrbit(camera);
+        if (!orbit)
+        {
+            return false;
+        }
+        m_cameraTarget = {camera.target[0], camera.target[1], camera.target[2]};
+        m_cameraDistance = orbit->distance;
+        SetCameraPreset(orbit->yaw, orbit->pitch);
+        return true;
+    }
+
+    void SceneViewPanel::SetCameraPreset(float yawRadians, float pitchRadians)
+    {
+        m_cameraYaw = yawRadians;
+        m_cameraPitch = std::clamp(pitchRadians, -1.5f, 1.5f);
+    }
+
+#ifdef _WIN32
+    namespace
+    {
+        // D3D11 Get calls return owned references, including each non-null array entry.
+        template <typename T, size_t N> struct SavedBindings
+        {
+            T* slots[N]{};
+
+            ~SavedBindings()
+            {
+                for (auto* slot : slots)
+                {
+                    if (slot)
+                        slot->Release();
+                }
+            }
+        };
+
+        struct ScopedViewportState
+        {
+            ID3D11DeviceContext* context;
+            SavedBindings<ID3D11RenderTargetView, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> targets;
+            ComPtr<ID3D11DepthStencilView> depth;
+            UINT viewportCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+            D3D11_VIEWPORT viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+            ComPtr<ID3D11RasterizerState> rasterizer;
+            ComPtr<ID3D11BlendState> blend;
+            FLOAT blendFactor[4]{};
+            UINT sampleMask = 0;
+            ComPtr<ID3D11DepthStencilState> stencil;
+            UINT stencilRef = 0;
+            ComPtr<ID3D11VertexShader> vs;
+            ComPtr<ID3D11PixelShader> ps;
+            SavedBindings<ID3D11ClassInstance, D3D11_SHADER_MAX_INTERFACES> vsClasses, psClasses;
+            UINT vsCount = D3D11_SHADER_MAX_INTERFACES;
+            UINT psCount = D3D11_SHADER_MAX_INTERFACES;
+            SavedBindings<ID3D11Buffer, 2> vsBuffers, psBuffers;
+            SavedBindings<ID3D11ShaderResourceView, 3> resources;
+            ComPtr<ID3D11SamplerState> sampler;
+            ComPtr<ID3D11InputLayout> layout;
+            ComPtr<ID3D11Buffer> vertices, indices;
+            UINT stride = 0, vertexOffset = 0, indexOffset = 0;
+            DXGI_FORMAT format{};
+            D3D11_PRIMITIVE_TOPOLOGY topology{};
+
+            ScopedViewportState(const ScopedViewportState&) = delete;
+            ScopedViewportState& operator=(const ScopedViewportState&) = delete;
+
+            explicit ScopedViewportState(ID3D11DeviceContext* ctx) : context(ctx)
+            {
+                context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, targets.slots,
+                                            depth.GetAddressOf());
+                context->RSGetViewports(&viewportCount, viewports);
+                context->RSGetState(rasterizer.GetAddressOf());
+                context->OMGetBlendState(blend.GetAddressOf(), blendFactor, &sampleMask);
+                context->OMGetDepthStencilState(stencil.GetAddressOf(), &stencilRef);
+                context->VSGetShader(vs.GetAddressOf(), vsClasses.slots, &vsCount);
+                context->PSGetShader(ps.GetAddressOf(), psClasses.slots, &psCount);
+                context->VSGetConstantBuffers(0, 2, vsBuffers.slots);
+                context->PSGetConstantBuffers(0, 2, psBuffers.slots);
+                context->PSGetShaderResources(0, 3, resources.slots);
+                context->PSGetSamplers(0, 1, sampler.GetAddressOf());
+                context->IAGetInputLayout(layout.GetAddressOf());
+                context->IAGetVertexBuffers(0, 1, vertices.GetAddressOf(), &stride, &vertexOffset);
+                context->IAGetIndexBuffer(indices.GetAddressOf(), &format, &indexOffset);
+                context->IAGetPrimitiveTopology(&topology);
+                ID3D11ShaderResourceView* empty[3]{};
+                context->PSSetShaderResources(0, 3, empty);
+            }
+
+            ~ScopedViewportState()
+            {
+                ID3D11ShaderResourceView* empty[3]{};
+                context->PSSetShaderResources(0, 3, empty);
+                context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, targets.slots, depth.Get());
+                context->RSSetViewports(viewportCount, viewports);
+                context->RSSetState(rasterizer.Get());
+                context->OMSetBlendState(blend.Get(), blendFactor, sampleMask);
+                context->OMSetDepthStencilState(stencil.Get(), stencilRef);
+                context->VSSetShader(vs.Get(), vsClasses.slots, vsCount);
+                context->PSSetShader(ps.Get(), psClasses.slots, psCount);
+                context->VSSetConstantBuffers(0, 2, vsBuffers.slots);
+                context->PSSetConstantBuffers(0, 2, psBuffers.slots);
+                context->PSSetShaderResources(0, 3, resources.slots);
+                context->PSSetSamplers(0, 1, sampler.GetAddressOf());
+                context->IASetInputLayout(layout.Get());
+                context->IASetVertexBuffers(0, 1, vertices.GetAddressOf(), &stride, &vertexOffset);
+                context->IASetIndexBuffer(indices.Get(), format, indexOffset);
+                context->IASetPrimitiveTopology(topology);
+            }
+        };
+    } // namespace
+#endif
 
     void SceneViewPanel::RenderSceneContent()
     {
@@ -442,31 +833,25 @@ namespace SparkEditor
         if (!m_device || !m_context)
             return;
 
-        // Set up render target
-        if (m_rtv)
+        ID3D11RenderTargetView* activeRtv = (m_msaaSamples > 1 && m_msaaRtv) ? m_msaaRtv.Get() : m_rtv.Get();
+        if (activeRtv)
         {
-            // RenderSceneContent runs inside ImGui's frame build on the editor's
-            // shared immediate context. Save the currently-bound render target so
-            // we can restore it — otherwise ImGui's RenderDrawData later in the
-            // frame draws into our texture (or no target at all) and the whole
-            // editor window renders as only the clear color (a blue screen).
-            ComPtr<ID3D11RenderTargetView> prevRTV;
-            ComPtr<ID3D11DepthStencilView> prevDSV;
-            m_context->OMGetRenderTargets(1, prevRTV.GetAddressOf(), prevDSV.GetAddressOf());
-            UINT prevViewportCount = 1;
-            D3D11_VIEWPORT prevViewport{};
-            m_context->RSGetViewports(&prevViewportCount, prevViewportCount ? &prevViewport : nullptr);
-
-            ID3D11RenderTargetView* targets[] = {m_rtv.Get()};
+            ScopedViewportState restore(m_context.Get());
+            ID3D11RenderTargetView* targets[] = {activeRtv};
             m_context->OMSetRenderTargets(1, targets, m_dsv.Get());
 
-            // Clear render target + depth
-            const float darkClear[4] = {0.12f, 0.13f, 0.15f, 1.0f};
-            m_context->ClearRenderTargetView(m_rtv.Get(), darkClear);
+            const Spark::Ui::Tokens& activeTokens = Spark::Ui::ActiveTokens();
+            const bool isLight = activeTokens.appearance == Spark::Ui::Appearance::Light;
+            const float studioClear[4] = {
+                isLight ? 0.24f : 0.075f,
+                isLight ? 0.31f : 0.095f,
+                isLight ? 0.42f : 0.135f,
+                1.0f,
+            };
+            m_context->ClearRenderTargetView(activeRtv, studioClear);
             if (m_dsv)
                 m_context->ClearDepthStencilView(m_dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 
-            // Set viewport
             D3D11_VIEWPORT viewport = {};
             viewport.Width = static_cast<float>(m_renderTextureWidth);
             viewport.Height = static_cast<float>(m_renderTextureHeight);
@@ -474,30 +859,29 @@ namespace SparkEditor
             viewport.MaxDepth = 1.0f;
             m_context->RSSetViewports(1, &viewport);
 
-            // Render the ECS World via the shared basic-shader path, if the
-            // editor has an attached GraphicsEngine. Falls back to a plain
-            // dark-clear viewport (above) when the graphics device hasn't
-            // been wired up yet.
             if (m_graphics && m_world && m_renderTextureHeight > 0)
             {
-                using namespace DirectX;
-
-                // Camera matrices shared with the gizmo overlay so the
-                // overlay projects with exactly the matrices the scene
-                // renders with (see ComputeCameraMatrices).
-                XMMATRIX view;
-                XMMATRIX proj;
-                ComputeCameraMatrices(view, proj);
-
-                const std::string projectRoot = ProjectManager::GetActiveProjectPath();
-                m_lastRenderStats =
-                    Spark::RenderWorldBasic(*m_world, *m_graphics, m_meshCache, view, proj, projectRoot);
+                if (EnsureStudioPipelineResources())
+                {
+                    RenderStudioViewportPass();
+                }
+                else
+                {
+                    using namespace DirectX;
+                    XMMATRIX view;
+                    XMMATRIX proj;
+                    ComputeCameraMatrices(view, proj);
+                    const std::string projectRoot = ProjectManager::GetActiveProjectPath();
+                    m_lastRenderStats =
+                        Spark::RenderWorldBasic(*m_world, *m_graphics, m_meshCache, view, proj, projectRoot);
+                }
             }
 
-            // Restore the editor's render target so ImGui renders into the window.
-            m_context->OMSetRenderTargets(1, prevRTV.GetAddressOf(), prevDSV.Get());
-            if (prevViewportCount)
-                m_context->RSSetViewports(1, &prevViewport);
+            if (m_msaaSamples > 1 && m_msaaRenderTarget && m_renderTarget)
+            {
+                m_context->ResolveSubresource(m_renderTarget.Get(), 0, m_msaaRenderTarget.Get(), 0,
+                                              DXGI_FORMAT_R8G8B8A8_UNORM);
+            }
         }
 #endif
     }
@@ -505,76 +889,126 @@ namespace SparkEditor
     void SceneViewPanel::CreateRenderTexture(int width, int height)
     {
 #ifdef _WIN32
-        if (!m_device)
+        if (!m_device || width <= 0 || height <= 0)
             return;
 
-        // Release existing resources
-        m_renderTarget.Reset();
-        m_rtv.Reset();
-        m_srv.Reset();
-        m_depthTexture.Reset();
-        m_dsv.Reset();
+        const auto releaseTargets = [this]()
+        {
+            m_msaaRenderTarget.Reset();
+            m_msaaRtv.Reset();
+            m_renderTarget.Reset();
+            m_rtv.Reset();
+            m_srv.Reset();
+            m_depthTexture.Reset();
+            m_dsv.Reset();
+            m_msaaSamples = 1;
+            m_renderTextureWidth = 0;
+            m_renderTextureHeight = 0;
+        };
 
-        // Create render texture
+        // Release existing resources
+        releaseTargets();
+
+        UINT colorQuality = 0;
+        UINT depthQuality = 0;
+        const bool canUse4xMsaa =
+            SUCCEEDED(m_device->CheckMultisampleQualityLevels(DXGI_FORMAT_R8G8B8A8_UNORM, 4, &colorQuality)) &&
+            SUCCEEDED(m_device->CheckMultisampleQualityLevels(DXGI_FORMAT_D24_UNORM_S8_UINT, 4, &depthQuality)) &&
+            colorQuality > 0 && depthQuality > 0;
+
+        // Resolved 1x shader-resource texture displayed by ImGui::Image
         D3D11_TEXTURE2D_DESC textureDesc = {};
-        textureDesc.Width = width;
-        textureDesc.Height = height;
+        textureDesc.Width = static_cast<UINT>(width);
+        textureDesc.Height = static_cast<UINT>(height);
         textureDesc.MipLevels = 1;
         textureDesc.ArraySize = 1;
         textureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         textureDesc.SampleDesc.Count = 1;
         textureDesc.SampleDesc.Quality = 0;
         textureDesc.Usage = D3D11_USAGE_DEFAULT;
-        textureDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-        textureDesc.CPUAccessFlags = 0;
-        textureDesc.MiscFlags = 0;
+        textureDesc.BindFlags =
+            canUse4xMsaa ? D3D11_BIND_SHADER_RESOURCE : (D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
 
         HRESULT hr = m_device->CreateTexture2D(&textureDesc, nullptr, &m_renderTarget);
         if (FAILED(hr))
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "SceneViewPanel: CreateTexture2D failed (HR=0x%08X)",
                             static_cast<unsigned>(hr));
+            releaseTargets();
             return;
         }
 
-        // Create render target view
-        hr = m_device->CreateRenderTargetView(m_renderTarget.Get(), nullptr, &m_rtv);
-        if (FAILED(hr))
-        {
-            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "SceneViewPanel: CreateRenderTargetView failed (HR=0x%08X)",
-                            static_cast<unsigned>(hr));
-            return;
-        }
-
-        // Create shader resource view
         hr = m_device->CreateShaderResourceView(m_renderTarget.Get(), nullptr, &m_srv);
         if (FAILED(hr))
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "SceneViewPanel: CreateShaderResourceView failed (HR=0x%08X)",
                             static_cast<unsigned>(hr));
+            releaseTargets();
             return;
         }
 
-        // Depth buffer sized to match the color RT — needed for
-        // Spark::RenderWorldBasic() to depth-test the world geometry.
+        if (canUse4xMsaa)
+        {
+            D3D11_TEXTURE2D_DESC msaaDesc = textureDesc;
+            msaaDesc.SampleDesc.Count = 4;
+            msaaDesc.SampleDesc.Quality = 0;
+            msaaDesc.BindFlags = D3D11_BIND_RENDER_TARGET;
+            if (SUCCEEDED(m_device->CreateTexture2D(&msaaDesc, nullptr, &m_msaaRenderTarget)) &&
+                SUCCEEDED(m_device->CreateRenderTargetView(m_msaaRenderTarget.Get(), nullptr, &m_msaaRtv)))
+            {
+                m_msaaSamples = 4;
+            }
+            else
+            {
+                // Clean up partial 4x MSAA allocations before falling back to 1x RTV.
+                m_msaaRtv.Reset();
+                m_msaaRenderTarget.Reset();
+            }
+        }
+
+        if (m_msaaSamples == 1)
+        {
+            if (canUse4xMsaa)
+            {
+                // Recreate 1x target with RTV bind flag if 4x allocation failed unexpectedly.
+                m_srv.Reset();
+                m_renderTarget.Reset();
+                textureDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+                if (FAILED(m_device->CreateTexture2D(&textureDesc, nullptr, &m_renderTarget)) ||
+                    FAILED(m_device->CreateShaderResourceView(m_renderTarget.Get(), nullptr, &m_srv)))
+                {
+                    releaseTargets();
+                    return;
+                }
+            }
+            hr = m_device->CreateRenderTargetView(m_renderTarget.Get(), nullptr, &m_rtv);
+            if (FAILED(hr))
+            {
+                SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                "SceneViewPanel: CreateRenderTargetView failed (HR=0x%08X)", static_cast<unsigned>(hr));
+                releaseTargets();
+                return;
+            }
+        }
+
+        // Matching depth buffer (4x MSAA when color RT is 4x MSAA)
         D3D11_TEXTURE2D_DESC depthDesc = {};
-        depthDesc.Width = width;
-        depthDesc.Height = height;
+        depthDesc.Width = static_cast<UINT>(width);
+        depthDesc.Height = static_cast<UINT>(height);
         depthDesc.MipLevels = 1;
         depthDesc.ArraySize = 1;
         depthDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-        depthDesc.SampleDesc.Count = 1;
+        depthDesc.SampleDesc.Count = static_cast<UINT>(m_msaaSamples);
         depthDesc.SampleDesc.Quality = 0;
         depthDesc.Usage = D3D11_USAGE_DEFAULT;
         depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-        depthDesc.CPUAccessFlags = 0;
-        depthDesc.MiscFlags = 0;
 
         hr = m_device->CreateTexture2D(&depthDesc, nullptr, &m_depthTexture);
         if (FAILED(hr))
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "SceneViewPanel: CreateTexture2D (depth) failed (HR=0x%08X)",
                             static_cast<unsigned>(hr));
+            releaseTargets();
             return;
         }
 
@@ -583,13 +1017,14 @@ namespace SparkEditor
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "SceneViewPanel: CreateDepthStencilView failed (HR=0x%08X)",
                             static_cast<unsigned>(hr));
+            releaseTargets();
             return;
         }
 
         m_renderTextureWidth = width;
         m_renderTextureHeight = height;
 
-        std::cout << "Created render texture: " << width << "x" << height << "\n";
+        std::cout << "Created render texture: " << width << "x" << height << " (" << m_msaaSamples << "x MSAA)\n";
 #else
         (void)width;
         (void)height;
@@ -707,16 +1142,7 @@ namespace SparkEditor
 
     ::EntityID SceneViewPanel::GetSelectedWorldEntity() const
     {
-        if (!m_world || !m_selectionSink)
-        {
-            return entt::null;
-        }
-        const ::EntityID selected = m_selectionSink->GetSelectedEntity();
-        if (selected == entt::null || !m_world->GetRegistry().valid(selected))
-        {
-            return entt::null;
-        }
-        return selected;
+        return SceneSelection::Active(m_selectionSink, m_world);
     }
 
     void SceneViewPanel::HandleEditShortcuts()
@@ -747,32 +1173,55 @@ namespace SparkEditor
         }
     }
 
-    void SceneViewPanel::FocusSelectedEntity()
+    std::optional<SceneSelection::Corners> SceneViewPanel::SelectedCorners() const
     {
         const ::EntityID selected = GetSelectedWorldEntity();
         if (selected == entt::null)
-        {
-            return;
-        }
-        entt::registry& registry = m_world->GetRegistry();
-        const ::Transform* transform = registry.try_get<::Transform>(selected);
+            return std::nullopt;
+
+        const auto& registry = m_world->GetRegistry();
+        const auto* transform = registry.try_get<::Transform>(selected);
         if (!transform)
         {
+            return std::nullopt;
+        }
+        SceneSelection::Bounds local;
+        if (const auto* mesh = registry.try_get<::MeshRenderer>(selected))
+        {
+            local = m_selectionBounds.Lookup(ProjectManager::GetActiveProjectPath(), mesh->meshPath);
+        }
+        return SceneSelection::WorldCorners(local, transform->GetWorldMatrix(registry));
+    }
+
+    void SceneViewPanel::FocusSelectedEntity()
+    {
+        const auto corners = SelectedCorners();
+        if (!corners || m_renderTextureHeight <= 0)
+        {
+            return;
+        }
+        const float aspect = static_cast<float>(m_renderTextureWidth) / static_cast<float>(m_renderTextureHeight);
+        const auto view = SceneSelection::Fit(*corners, m_cameraYaw, m_cameraPitch, aspect);
+        if (!view)
+        {
             return;
         }
 
-        using namespace DirectX;
-        const XMVECTOR worldPos = XMVector3TransformCoord(XMVectorZero(), transform->GetWorldMatrix(registry));
-        XMStoreFloat3(&m_cameraTarget, worldPos);
-
-        // Frame the unit-cube proxy: ~3x the largest scale axis, clamped to
-        // the zoom range HandleInput() enforces. Camera state is not a
-        // document mutation, so focusing is intentionally NOT routed through
-        // CommandHistory (it would dirty the scene and pollute the undo
-        // stack).
-        const float maxScale =
-            std::max({std::abs(transform->scale.x), std::abs(transform->scale.y), std::abs(transform->scale.z)});
-        m_cameraDistance = std::clamp(maxScale * 3.0f, 2.0f, 50.0f);
+        // Repeated F on an already framed object must preserve the way back.
+        // Neither the document history nor the ten explicit bookmarks are touched.
+        const auto& target = view->target;
+        if (target.x == m_cameraTarget.x && target.y == m_cameraTarget.y && target.z == m_cameraTarget.z &&
+            view->distance == m_cameraDistance)
+        {
+            return;
+        }
+        const CameraBookmark previous = CurrentCamera();
+        if (BookmarkOrbit(previous))
+        {
+            m_previousView = previous;
+        }
+        m_cameraTarget = target;
+        m_cameraDistance = view->distance;
     }
 
     void SceneViewPanel::DuplicateSelectedEntity()
@@ -804,26 +1253,16 @@ namespace SparkEditor
     {
         using namespace DirectX;
 
-        // Spherical orbit camera: derive the eye from the same yaw/pitch
-        // forward-vector formula UpdateCamera() uses, so right-drag orbit
-        // (HandleInput), wheel zoom (HandleInput), and WASD/QE pan
-        // (UpdateCamera) all visibly move this view.
-        const float cosP = cosf(m_cameraPitch);
-        const float forwardX = cosP * sinf(m_cameraYaw);
-        const float forwardY = -sinf(m_cameraPitch);
-        const float forwardZ = cosP * cosf(m_cameraYaw);
-
-        const XMVECTOR at = XMVectorSet(m_cameraTarget.x, m_cameraTarget.y, m_cameraTarget.z, 1.0f);
-        const XMVECTOR eye =
-            XMVectorSet(m_cameraTarget.x - forwardX * m_cameraDistance, m_cameraTarget.y - forwardY * m_cameraDistance,
-                        m_cameraTarget.z - forwardZ * m_cameraDistance, 1.0f);
+        const auto camera = CurrentCamera();
+        const XMVECTOR at = XMVectorSet(camera.target[0], camera.target[1], camera.target[2], 1.0f);
+        const XMVECTOR eye = XMVectorSet(camera.eye[0], camera.eye[1], camera.eye[2], 1.0f);
         const XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
         view = XMMatrixLookAtLH(eye, at, up);
 
         const float aspect = (m_renderTextureHeight > 0)
                                  ? static_cast<float>(m_renderTextureWidth) / static_cast<float>(m_renderTextureHeight)
                                  : 1.0f;
-        proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(60.0f), aspect, 0.1f, 6000.0f);
+        proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(SceneSelection::kVerticalFovDegrees), aspect, 0.1f, 6000.0f);
     }
 
     namespace
@@ -876,7 +1315,7 @@ namespace SparkEditor
                 XMFLOAT3 stored;
                 XMStoreFloat3(&stored, projected);
                 out = ImVec2(stored.x, stored.y);
-                return stored.z > 0.0f && stored.z < 1.0f;
+                return stored.z > 0.0f && stored.z < 1.0f && Spark::Ui::ValidDrawPoint(stored.x, stored.y);
             };
 
             if (!basis.Project(basis.worldPosition, basis.center))
@@ -891,7 +1330,10 @@ namespace SparkEditor
             const XMFLOAT3 rightTip = {basis.worldPosition.x + cameraRight.x, basis.worldPosition.y + cameraRight.y,
                                        basis.worldPosition.z + cameraRight.z};
             ImVec2 rightScreen;
-            basis.Project(rightTip, rightScreen);
+            if (!basis.Project(rightTip, rightScreen))
+            {
+                return false;
+            }
             const float dx = rightScreen.x - basis.center.x;
             const float dy = rightScreen.y - basis.center.y;
             basis.pixelsPerMeter = std::sqrt(dx * dx + dy * dy);
@@ -961,7 +1403,7 @@ namespace SparkEditor
             XMFLOAT3 sp;
             XMStoreFloat3(&sp, s);
             out = ImVec2(sp.x, sp.y);
-            return sp.z > 0.0f && sp.z < 1.0f;
+            return sp.z > 0.0f && sp.z < 1.0f && Spark::Ui::ValidDrawPoint(sp.x, sp.y);
         };
 
         ImVec2 center;
@@ -989,7 +1431,12 @@ namespace SparkEditor
             const XMFLOAT3 tip = {worldPos.x + kAxisDirs[i].x, worldPos.y + kAxisDirs[i].y,
                                   worldPos.z + kAxisDirs[i].z};
             ImVec2 tipScreen;
-            project(tip, tipScreen);
+            if (!project(tip, tipScreen))
+            {
+                ends[i] = center;
+                screenDirs[i] = ImVec2(0.0f, 0.0f);
+                continue;
+            }
             const float dx = tipScreen.x - center.x;
             const float dy = tipScreen.y - center.y;
             const float len = std::sqrt(dx * dx + dy * dy);
@@ -1017,8 +1464,44 @@ namespace SparkEditor
             m_gizmoHoverAxis = viewportHovered ? hover : -1;
         }
 
-        // Draw the axes into the window draw list (clipped to the panel).
+        // Draw the axes into the window draw list (clipped to the panel) with dark contrast casing
+        // and Unreal/Unity dual-axis planar translation quads near the pivot.
         ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const float uiScale = Spark::Ui::Scale();
+        const ImU32 casingCol = Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.86f);
+        const Spark::Ui::Role axisRoles[3] = {Spark::Ui::Role::AxisX, Spark::Ui::Role::AxisY, Spark::Ui::Role::AxisZ};
+
+        // Planar XY / XZ / YZ dual-axis squares (22%..38% along each visible axis pair)
+        constexpr int kPlanePairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
+        const Spark::Ui::Role kPlaneRoles[3] = {Spark::Ui::Role::AxisZ, Spark::Ui::Role::AxisY, Spark::Ui::Role::AxisX};
+        for (int p = 0; p < 3; ++p)
+        {
+            const int a0 = kPlanePairs[p][0];
+            const int a1 = kPlanePairs[p][1];
+            if ((screenDirs[a0].x == 0.0f && screenDirs[a0].y == 0.0f) ||
+                (screenDirs[a1].x == 0.0f && screenDirs[a1].y == 0.0f))
+            {
+                continue;
+            }
+            const float crossArea = std::abs(screenDirs[a0].x * screenDirs[a1].y - screenDirs[a0].y * screenDirs[a1].x);
+            if (crossArea < 0.18f)
+            {
+                continue; // Plane viewed nearly edge-on
+            }
+            const float pNear = kAxisPixels * 0.20f;
+            const float pFar = kAxisPixels * 0.37f;
+            const ImVec2 q0(center.x + screenDirs[a0].x * pNear + screenDirs[a1].x * pNear,
+                            center.y + screenDirs[a0].y * pNear + screenDirs[a1].y * pNear);
+            const ImVec2 q1(center.x + screenDirs[a0].x * pFar + screenDirs[a1].x * pNear,
+                            center.y + screenDirs[a0].y * pFar + screenDirs[a1].y * pNear);
+            const ImVec2 q2(center.x + screenDirs[a0].x * pFar + screenDirs[a1].x * pFar,
+                            center.y + screenDirs[a0].y * pFar + screenDirs[a1].y * pFar);
+            const ImVec2 q3(center.x + screenDirs[a0].x * pNear + screenDirs[a1].x * pFar,
+                            center.y + screenDirs[a0].y * pNear + screenDirs[a1].y * pFar);
+            drawList->AddQuadFilled(q0, q1, q2, q3, Spark::Ui::Col(kPlaneRoles[p], 0.28f));
+            drawList->AddQuad(q0, q1, q2, q3, Spark::Ui::Col(kPlaneRoles[p], 0.78f), 1.2f * uiScale);
+        }
+
         for (int i = 0; i < 3; i++)
         {
             if (screenDirs[i].x == 0.0f && screenDirs[i].y == 0.0f)
@@ -1029,17 +1512,22 @@ namespace SparkEditor
             const bool hovered = !m_gizmoDragging && m_gizmoHoverAxis == i;
             const ImU32 color = active ? Spark::Ui::Col(Spark::Ui::Role::WarningText)
                                        : (hovered ? Spark::Ui::Col(Spark::Ui::Role::TextPrimary) : kAxisColors[i]);
-            drawList->AddLine(center, ends[i], color, 2.5f * Spark::Ui::Scale());
             const float nx = screenDirs[i].x;
             const float ny = screenDirs[i].y;
-            const ImVec2 arrowA(ends[i].x - nx * kArrowPixels + ny * kArrowPixels * 0.5f,
-                                ends[i].y - ny * kArrowPixels - nx * kArrowPixels * 0.5f);
-            const ImVec2 arrowB(ends[i].x - nx * kArrowPixels - ny * kArrowPixels * 0.5f,
-                                ends[i].y - ny * kArrowPixels + nx * kArrowPixels * 0.5f);
+            const ImVec2 shaftEnd(ends[i].x - nx * kArrowPixels * 0.75f, ends[i].y - ny * kArrowPixels * 0.75f);
+            drawList->AddLine(center, shaftEnd, casingCol, 4.4f * uiScale);
+            drawList->AddLine(center, shaftEnd, color, 2.5f * uiScale);
+
+            const ImVec2 arrowA(ends[i].x - nx * kArrowPixels * 1.15f + ny * kArrowPixels * 0.52f,
+                                ends[i].y - ny * kArrowPixels * 1.15f - nx * kArrowPixels * 0.52f);
+            const ImVec2 arrowB(ends[i].x - nx * kArrowPixels * 1.15f - ny * kArrowPixels * 0.52f,
+                                ends[i].y - ny * kArrowPixels * 1.15f + nx * kArrowPixels * 0.52f);
+            drawList->AddTriangle(ends[i], arrowA, arrowB, casingCol, 2.0f * uiScale);
             drawList->AddTriangleFilled(ends[i], arrowA, arrowB, color);
+            (void)axisRoles;
         }
-        drawList->AddCircleFilled(center, 3.5f * Spark::Ui::Scale(),
-                                  Spark::Ui::Col(Spark::Ui::Role::TextPrimary, .78f));
+        drawList->AddCircleFilled(center, 4.8f * uiScale, casingCol, 16);
+        drawList->AddCircleFilled(center, 3.4f * uiScale, Spark::Ui::Col(Spark::Ui::Role::TextPrimary, 0.95f), 16);
 
         // Begin drag on left-press over a hovered axis.
         if (!m_gizmoDragging && viewportHovered && m_gizmoHoverAxis >= 0 &&
@@ -1173,7 +1661,6 @@ namespace SparkEditor
         constexpr int kRingSegments = 48;
         const float kRingRadiusPixels = Spark::Ui::Px(76.0f);
         const float kHitPixels = Spark::Ui::Px(7.0f);
-        constexpr float kRotationSnapDegrees = 15.0f;
         const ImU32 kAxisColors[3] = {Spark::Ui::Col(Spark::Ui::Role::AxisX), Spark::Ui::Col(Spark::Ui::Role::AxisY),
                                       Spark::Ui::Col(Spark::Ui::Role::AxisZ)};
         const float ringRadius = kRingRadiusPixels / basis.pixelsPerMeter;
@@ -1286,7 +1773,7 @@ namespace SparkEditor
                 float degrees = XMConvertToDegrees(deltaScreen) * (facing > 0.0f ? -1.0f : 1.0f);
                 if (m_snapEnabled)
                 {
-                    degrees = std::round(degrees / kRotationSnapDegrees) * kRotationSnapDegrees;
+                    degrees = std::round(degrees / m_angleSnap) * m_angleSnap;
                 }
 
                 XMFLOAT3 rotation = m_dragStartRotation;
@@ -1342,7 +1829,6 @@ namespace SparkEditor
         const float kHitPixels = Spark::Ui::Px(8.0f);
         const float kPixelsPerDoubling = Spark::Ui::Px(120.0f); ///< Drag distance that doubles the axis scale.
         constexpr float kMinScale = 0.001f;
-        constexpr float kScaleSnap = 0.1f;
         const XMFLOAT3 kAxisDirs[3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
         const ImU32 kAxisColors[3] = {Spark::Ui::Col(Spark::Ui::Role::AxisX), Spark::Ui::Col(Spark::Ui::Role::AxisY),
                                       Spark::Ui::Col(Spark::Ui::Role::AxisZ)};
@@ -1358,7 +1844,12 @@ namespace SparkEditor
             const XMFLOAT3 tip = {basis.worldPosition.x + kAxisDirs[i].x, basis.worldPosition.y + kAxisDirs[i].y,
                                   basis.worldPosition.z + kAxisDirs[i].z};
             ImVec2 tipScreen;
-            basis.Project(tip, tipScreen);
+            if (!basis.Project(tip, tipScreen))
+            {
+                ends[i] = basis.center;
+                screenDirs[i] = ImVec2(0.0f, 0.0f);
+                continue;
+            }
             const float dx = tipScreen.x - basis.center.x;
             const float dy = tipScreen.y - basis.center.y;
             const float len = std::sqrt(dx * dx + dy * dy);
@@ -1454,6 +1945,1112 @@ namespace SparkEditor
             m_gizmoDragAxis = -1;
             m_gizmoDragEntity = entt::null;
         }
+    }
+
+    namespace
+    {
+        /// Clip a 3D world-space segment against the camera near plane in LH view space and project
+        /// both endpoints into the viewport image rectangle [imgX..imgX+imgW, imgY..imgY+imgH].
+        bool ClipAndProjectSegment(const DirectX::XMFLOAT3& aWorld, const DirectX::XMFLOAT3& bWorld,
+                                   const DirectX::XMMATRIX& view, const DirectX::XMMATRIX& proj, float imgX, float imgY,
+                                   float imgW, float imgH, ImVec2& outA, ImVec2& outB)
+        {
+            using namespace DirectX;
+            constexpr float kNearClipZ = 0.18f;
+
+            XMVECTOR va = XMVector3TransformCoord(XMLoadFloat3(&aWorld), view);
+            XMVECTOR vb = XMVector3TransformCoord(XMLoadFloat3(&bWorld), view);
+            XMFLOAT3 aView{};
+            XMFLOAT3 bView{};
+            XMStoreFloat3(&aView, va);
+            XMStoreFloat3(&bView, vb);
+
+            if (aView.z < kNearClipZ && bView.z < kNearClipZ)
+            {
+                return false;
+            }
+            if (aView.z < kNearClipZ)
+            {
+                const float t = (kNearClipZ - aView.z) / (bView.z - aView.z);
+                aView.x += (bView.x - aView.x) * t;
+                aView.y += (bView.y - aView.y) * t;
+                aView.z = kNearClipZ;
+            }
+            else if (bView.z < kNearClipZ)
+            {
+                const float t = (kNearClipZ - bView.z) / (aView.z - bView.z);
+                bView.x += (aView.x - bView.x) * t;
+                bView.y += (aView.y - bView.y) * t;
+                bView.z = kNearClipZ;
+            }
+
+            const auto projectViewPoint = [&](const XMFLOAT3& pv, ImVec2& screen) -> bool
+            {
+                const XMVECTOR clip = XMVector4Transform(XMVectorSet(pv.x, pv.y, pv.z, 1.0f), proj);
+                XMFLOAT4 c{};
+                XMStoreFloat4(&c, clip);
+                if (c.w <= 1e-4f)
+                {
+                    return false;
+                }
+                const float ndcX = c.x / c.w;
+                const float ndcY = c.y / c.w;
+                screen.x = imgX + (ndcX * 0.5f + 0.5f) * imgW;
+                screen.y = imgY + (-ndcY * 0.5f + 0.5f) * imgH;
+                return Spark::Ui::ValidDrawPoint(screen.x, screen.y);
+            };
+
+            return projectViewPoint(aView, outA) && projectViewPoint(bView, outB);
+        }
+    } // namespace
+
+    void SceneViewPanel::RenderWorldGridOverlay(float imgX, float imgY, float imgW, float imgH)
+    {
+        if (imgW <= 1.0f || imgH <= 1.0f || !std::isfinite(m_cameraTarget.x) || !std::isfinite(m_cameraTarget.z) ||
+            std::abs(m_cameraTarget.x) > 2.0e9f || std::abs(m_cameraTarget.z) > 2.0e9f)
+        {
+            return;
+        }
+
+        using namespace DirectX;
+        XMMATRIX view;
+        XMMATRIX proj;
+        ComputeCameraMatrices(view, proj);
+
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->PushClipRect(ImVec2(imgX, imgY), ImVec2(imgX + imgW, imgY + imgH), true);
+
+        // Snap the 3D ground grid center to 5 m blocks around the orbit target so panning keeps
+        // a continuous perspective floor with minor 1 m cells and major 5 m lines.
+        constexpr int kHalfExtent = 20;
+        constexpr int kMajorStep = 5;
+        const int centerCellX =
+            static_cast<int>(std::round(m_cameraTarget.x / static_cast<float>(kMajorStep))) * kMajorStep;
+        const int centerCellZ =
+            static_cast<int>(std::round(m_cameraTarget.z / static_cast<float>(kMajorStep))) * kMajorStep;
+        const float minX = static_cast<float>(centerCellX - kHalfExtent);
+        const float maxX = static_cast<float>(centerCellX + kHalfExtent);
+        const float minZ = static_cast<float>(centerCellZ - kHalfExtent);
+        const float maxZ = static_cast<float>(centerCellZ + kHalfExtent);
+        const float scale = Spark::Ui::Scale();
+
+        for (int offset = -kHalfExtent; offset <= kHalfExtent; ++offset)
+        {
+            const int worldX = centerCellX + offset;
+            const int worldZ = centerCellZ + offset;
+            const float distFade = 1.0f - (std::abs(static_cast<float>(offset)) / static_cast<float>(kHalfExtent + 4));
+
+            // Lines parallel to Z (varying X)
+            {
+                const float x = static_cast<float>(worldX);
+                ImVec2 a{};
+                ImVec2 b{};
+                if (ClipAndProjectSegment({x, 0.0f, minZ}, {x, 0.0f, maxZ}, view, proj, imgX, imgY, imgW, imgH, a, b))
+                {
+                    if (worldX == 0)
+                    {
+                        drawList->AddLine(a, b, Spark::Ui::Col(Spark::Ui::Role::AxisZ, 0.55f * distFade), 1.6f * scale);
+                    }
+                    else if (worldX % kMajorStep == 0)
+                    {
+                        drawList->AddLine(a, b, Spark::Ui::Col(Spark::Ui::Role::BorderStrong, 0.34f * distFade),
+                                          1.2f * scale);
+                    }
+                    else
+                    {
+                        drawList->AddLine(a, b, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.28f * distFade),
+                                          1.0f * scale);
+                    }
+                }
+            }
+
+            // Lines parallel to X (varying Z)
+            {
+                const float z = static_cast<float>(worldZ);
+                ImVec2 a{};
+                ImVec2 b{};
+                if (ClipAndProjectSegment({minX, 0.0f, z}, {maxX, 0.0f, z}, view, proj, imgX, imgY, imgW, imgH, a, b))
+                {
+                    if (worldZ == 0)
+                    {
+                        drawList->AddLine(a, b, Spark::Ui::Col(Spark::Ui::Role::AxisX, 0.55f * distFade), 1.6f * scale);
+                    }
+                    else if (worldZ % kMajorStep == 0)
+                    {
+                        drawList->AddLine(a, b, Spark::Ui::Col(Spark::Ui::Role::BorderStrong, 0.34f * distFade),
+                                          1.2f * scale);
+                    }
+                    else
+                    {
+                        drawList->AddLine(a, b, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.28f * distFade),
+                                          1.0f * scale);
+                    }
+                }
+            }
+        }
+
+        drawList->PopClipRect();
+    }
+
+    void SceneViewPanel::RenderSelectionBoundsOverlay(float imgX, float imgY, float imgW, float imgH)
+    {
+        const auto corners = SelectedCorners();
+        if (!corners || imgW <= 1.0f || imgH <= 1.0f)
+        {
+            return;
+        }
+        const auto& worldCorners = *corners;
+
+        using namespace DirectX;
+        XMMATRIX view;
+        XMMATRIX proj;
+        ComputeCameraMatrices(view, proj);
+        static constexpr std::array<std::pair<int, int>, 12> kEdges = {{
+            {0, 1},
+            {1, 2},
+            {2, 3},
+            {3, 0},
+            {4, 5},
+            {5, 6},
+            {6, 7},
+            {7, 4},
+            {0, 4},
+            {1, 5},
+            {2, 6},
+            {3, 7},
+        }};
+
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->PushClipRect(ImVec2(imgX, imgY), ImVec2(imgX + imgW, imgY + imgH), true);
+        const float scale = Spark::Ui::Scale();
+        const ImU32 wireCol = Spark::Ui::Col(Spark::Ui::Role::WarningText, 0.34f);
+        const ImU32 bracketCol = Spark::Ui::Col(Spark::Ui::Role::WarningText, 0.94f);
+        const ImU32 bracketCasing = Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.72f);
+
+        for (const auto& [i0, i1] : kEdges)
+        {
+            const XMFLOAT3& c0 = worldCorners[static_cast<std::size_t>(i0)];
+            const XMFLOAT3& c1 = worldCorners[static_cast<std::size_t>(i1)];
+            ImVec2 a{};
+            ImVec2 b{};
+            if (ClipAndProjectSegment(c0, c1, view, proj, imgX, imgY, imgW, imgH, a, b))
+            {
+                drawList->AddLine(a, b, wireCol, 1.0f * scale);
+            }
+
+            // Crisp Unreal-style 3D corner L-bracket ticks (22% along each corner edge)
+            constexpr float kStubFrac = 0.22f;
+            const XMFLOAT3 stub0 = {c0.x + (c1.x - c0.x) * kStubFrac, c0.y + (c1.y - c0.y) * kStubFrac,
+                                    c0.z + (c1.z - c0.z) * kStubFrac};
+            const XMFLOAT3 stub1 = {c1.x + (c0.x - c1.x) * kStubFrac, c1.y + (c0.y - c1.y) * kStubFrac,
+                                    c1.z + (c0.z - c1.z) * kStubFrac};
+            if (ClipAndProjectSegment(c0, stub0, view, proj, imgX, imgY, imgW, imgH, a, b))
+            {
+                drawList->AddLine(a, b, bracketCasing, 3.6f * scale);
+                drawList->AddLine(a, b, bracketCol, 2.0f * scale);
+            }
+            if (ClipAndProjectSegment(c1, stub1, view, proj, imgX, imgY, imgW, imgH, a, b))
+            {
+                drawList->AddLine(a, b, bracketCasing, 3.6f * scale);
+                drawList->AddLine(a, b, bracketCol, 2.0f * scale);
+            }
+        }
+        drawList->PopClipRect();
+    }
+
+    void SceneViewPanel::RenderSceneEntityBadges(float imgX, float imgY, float imgW, float imgH, bool viewportHovered)
+    {
+        if (!m_world || imgW < Spark::Ui::Px(160.0f) || imgH < Spark::Ui::Px(120.0f))
+        {
+            return;
+        }
+
+        using namespace DirectX;
+        XMMATRIX view;
+        XMMATRIX proj;
+        ComputeCameraMatrices(view, proj);
+        entt::registry& registry = m_world->GetRegistry();
+        const ::EntityID selected = GetSelectedWorldEntity();
+
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->PushClipRect(ImVec2(imgX, imgY), ImVec2(imgX + imgW, imgY + imgH), true);
+        const float badgeRadius = Spark::Ui::Px(13.0f);
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+
+        for (auto&& [entity] : registry.storage<entt::entity>().each())
+        {
+            const bool isLight = m_world->GetComponent<::LightComponent>(entity) != nullptr;
+            const bool isCam = !isLight && (m_world->GetComponent<::Camera>(entity) != nullptr);
+            if (!isLight && !isCam)
+            {
+                continue;
+            }
+            const ::Transform* transform = registry.try_get<::Transform>(entity);
+            if (!transform)
+            {
+                continue;
+            }
+
+            XMFLOAT3 worldPos{};
+            XMStoreFloat3(&worldPos, XMVector3TransformCoord(XMVectorZero(), transform->GetWorldMatrix(registry)));
+            const XMVECTOR projected = XMVector3Project(XMLoadFloat3(&worldPos), imgX, imgY, imgW, imgH, 0.0f, 1.0f,
+                                                        proj, view, XMMatrixIdentity());
+            XMFLOAT3 sp{};
+            XMStoreFloat3(&sp, projected);
+            if (!(sp.z > 0.0f && sp.z < 1.0f) || !Spark::Ui::ValidDrawPoint(sp.x, sp.y))
+            {
+                continue;
+            }
+
+            const ImVec2 pos(sp.x, sp.y);
+            const float dx = mouse.x - pos.x;
+            const float dy = mouse.y - pos.y;
+            const bool hovered =
+                viewportHovered && !m_gizmoDragging && (dx * dx + dy * dy <= badgeRadius * badgeRadius);
+            const bool isSel = (entity == selected);
+            const Spark::Ui::Role accentRole = isLight ? Spark::Ui::Role::WarningText : Spark::Ui::Role::InfoText;
+            const char* glyph = isLight ? ICON_FA_SUN : ICON_FA_CAMERA;
+
+            drawList->AddCircleFilled(pos, badgeRadius, Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.86f), 24);
+            drawList->AddCircle(pos, badgeRadius,
+                                Spark::Ui::Col(isSel || hovered ? accentRole : Spark::Ui::Role::BorderSubtle,
+                                               isSel || hovered ? 0.95f : 0.75f),
+                                24, (isSel ? 1.8f : 1.1f) * Spark::Ui::Scale());
+            const ImVec2 gSize = ImGui::CalcTextSize(glyph);
+            drawList->AddText(ImVec2(pos.x - gSize.x * 0.5f, pos.y - gSize.y * 0.5f), Spark::Ui::Col(accentRole, 0.96f),
+                              glyph);
+
+            if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && m_selectionSink)
+            {
+                m_selectionSink->SetSelectedEntity(entity);
+            }
+        }
+        drawList->PopClipRect();
+    }
+
+    void SceneViewPanel::RenderViewportTopOverlayBar(float imgX, float imgY, float imgW, float imgH,
+                                                     const ViewportHud& hud)
+    {
+        namespace Ui = Spark::Ui;
+        const Ui::ScopedFont font(Ui::FontRole::Small);
+        const float margin = Ui::Px(10.0f);
+        const float height = ImGui::GetTextLineHeight() + Ui::Px(8.0f);
+        if (imgH < 2.0f * (margin + height))
+        {
+            return;
+        }
+        const float reserved = imgW >= Ui::Px(180.0f) && imgH >= Ui::Px(140.0f) ? Ui::Px(84.0f) : 0.0f;
+        Ui::OverlayRect row{imgX + margin, imgY + margin, imgW - reserved - margin * 2.0f, height};
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        Ui::DrawHudPill(dl, row, hud.tool, true);
+        Ui::DrawHudPill(dl, row, hud.snap);
+        constexpr const char* modes[] = {"Lit", "Wireframe", "Unlit", "Normals", "Depth"};
+        Ui::DrawHudPill(dl, row, modes[static_cast<std::size_t>(m_renderMode)], m_renderMode != RenderMode::Shaded);
+        Ui::DrawHudPill(dl, row, ICON_FA_VIDEO "  Perspective");
+        char msaa[32]{};
+        std::snprintf(msaa, sizeof(msaa), "%dx MSAA", m_msaaSamples);
+        Ui::DrawHudPill(dl, row, msaa);
+    }
+
+    void SceneViewPanel::RenderOrientationGizmo(float imgX, float imgY, float imgW, float imgH, bool viewportHovered)
+    {
+        namespace Ui = Spark::Ui;
+        if (imgW < Ui::Px(180.0f) || imgH < Ui::Px(140.0f))
+        {
+            return;
+        }
+        DirectX::XMMATRIX view, projection;
+        ComputeCameraMatrices(view, projection);
+        DirectX::XMFLOAT3X3 basis;
+        DirectX::XMStoreFloat3x3(&basis, view);
+        const Ui::ViewAxes axes{
+            {{basis._11, basis._12, basis._13}, {basis._21, basis._22, basis._23}, {basis._31, basis._32, basis._33}}};
+        const float diameter = Ui::Px(72.0f);
+        const float margin = Ui::Px(12.0f);
+        const Ui::OverlayRect bounds{imgX + imgW - margin - diameter, imgY + margin, diameter, diameter};
+        const auto clicked =
+            Ui::DrawAxisTriad(ImGui::GetWindowDrawList(), bounds, axes, viewportHovered && !m_gizmoDragging);
+        if (clicked)
+        {
+            // Presets name the eye's side of the target. Avoid the singular vertical look-at.
+            constexpr float yaw[] = {-DirectX::XM_PIDIV2, 0.0f, DirectX::XM_PI};
+            constexpr float opposite[] = {DirectX::XM_PIDIV2, 0.0f, 0.0f};
+            const float pitch = clicked->axis == 1 ? 1.48f : 0.0f;
+            SetCameraPreset(clicked->positive ? yaw[clicked->axis] : opposite[clicked->axis],
+                            clicked->positive ? pitch : -pitch);
+        }
+    }
+
+    void SceneViewPanel::RenderViewportTelemetryOverlay(float imgX, float imgY, float imgW, float imgH,
+                                                        const ViewportHud& hud)
+    {
+        namespace Ui = Spark::Ui;
+        if (imgH < Ui::Px(100.0f))
+        {
+            return;
+        }
+        const Ui::ScopedFont font(Ui::FontRole::MonoSmall);
+        const float height = ImGui::GetTextLineHeight() + Ui::Px(8.0f);
+        const float margin = Ui::Px(10.0f);
+        Ui::OverlayRect row{imgX + margin, imgY + imgH - margin - height, imgW - margin * 2.0f, height};
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        Ui::DrawHudPill(dl, row, hud.timing);
+        Ui::DrawHudPill(dl, row, hud.camera);
+
+        char stats[80]{};
+        std::snprintf(stats, sizeof(stats), "%u/%u drawn  |  %dx%d", m_lastRenderStats.drawn,
+                      m_lastRenderStats.candidates, m_renderTextureWidth, m_renderTextureHeight);
+        Ui::DrawHudPill(dl, row, stats);
+        const float cosP = std::cos(m_cameraPitch);
+        const float eyeX = m_cameraTarget.x - cosP * std::sin(m_cameraYaw) * m_cameraDistance;
+        const float eyeY = m_cameraTarget.y + std::sin(m_cameraPitch) * m_cameraDistance;
+        const float eyeZ = m_cameraTarget.z - cosP * std::cos(m_cameraYaw) * m_cameraDistance;
+        if (std::isfinite(eyeX) && std::isfinite(eyeY) && std::isfinite(eyeZ))
+        {
+            char eye[160]{};
+            std::snprintf(eye, sizeof(eye), "XYZ  %.1f  %.1f  %.1f", static_cast<double>(eyeX),
+                          static_cast<double>(eyeY), static_cast<double>(eyeZ));
+            Ui::DrawHudPill(dl, row, eye);
+        }
+    }
+
+    namespace
+    {
+        using SceneShading::StudioFrameConstants;
+        using SceneShading::StudioObjectConstants;
+
+        struct StudioVertex
+        {
+            DirectX::XMFLOAT3 position;
+            DirectX::XMFLOAT3 normal;
+            DirectX::XMFLOAT2 uv;
+        };
+        static_assert(sizeof(StudioVertex) == 32, "StudioVertex must match m_studioMeshLayout");
+
+        struct StudioSpriteDraw
+        {
+            ::EntityID entity = entt::null;
+            const ::Transform* transform = nullptr;
+            const ::SpriteRenderer* sprite = nullptr;
+            DirectX::XMFLOAT2 uvScale{1.0f, 1.0f};
+            DirectX::XMFLOAT2 uvOffset{0.0f, 0.0f};
+            DirectX::XMFLOAT2 size{1.0f, 1.0f};
+            DirectX::XMFLOAT2 pivot{0.5f, 0.5f};
+        };
+
+        bool ResolveStudioSpriteDraw(::EntityID entity, const ::Transform& transform, const ::SpriteRenderer& sprite,
+                                     StudioSpriteDraw& out)
+        {
+            const DirectX::XMFLOAT4& rect = sprite.sourceRect;
+            if (!std::isfinite(rect.x) || !std::isfinite(rect.y) || !std::isfinite(rect.z) || !std::isfinite(rect.w))
+            {
+                return false;
+            }
+            const float u0 = std::clamp(rect.x, 0.0f, 1.0f);
+            const float v0 = std::clamp(rect.y, 0.0f, 1.0f);
+            const float u1 = std::clamp(rect.z, 0.0f, 1.0f);
+            const float v1 = std::clamp(rect.w, 0.0f, 1.0f);
+            if (u1 <= u0 || v1 <= v0)
+            {
+                return false;
+            }
+
+            const float uvWidth = u1 - u0;
+            const float uvHeight = v1 - v0;
+            out.entity = entity;
+            out.transform = &transform;
+            out.sprite = &sprite;
+            out.uvScale = {sprite.flipX ? -uvWidth : uvWidth, sprite.flipY ? uvHeight : -uvHeight};
+            out.uvOffset = {sprite.flipX ? u1 : u0, sprite.flipY ? v0 : v1};
+
+            if (sprite.pixelsPerUnit > 0.0f && std::isfinite(sprite.pixelsPerUnit))
+            {
+                if (sprite.textureWidth > 0)
+                    out.size.x = static_cast<float>(sprite.textureWidth) * uvWidth / sprite.pixelsPerUnit;
+                if (sprite.textureHeight > 0)
+                    out.size.y = static_cast<float>(sprite.textureHeight) * uvHeight / sprite.pixelsPerUnit;
+            }
+            if (!std::isfinite(out.size.x) || out.size.x <= 0.0f)
+                out.size.x = 1.0f;
+            if (!std::isfinite(out.size.y) || out.size.y <= 0.0f)
+                out.size.y = 1.0f;
+
+            out.pivot.x = std::isfinite(sprite.pivot.x) ? std::clamp(sprite.pivot.x, 0.0f, 1.0f) : 0.5f;
+            out.pivot.y = std::isfinite(sprite.pivot.y) ? std::clamp(sprite.pivot.y, 0.0f, 1.0f) : 0.5f;
+            return true;
+        }
+
+        bool CreateSmoothStudioSphereBuffers(ID3D11Device* device, ID3D11Buffer** outVB, ID3D11Buffer** outIB,
+                                             UINT& outIndexCount)
+        {
+            constexpr int kSlices = 48;
+            constexpr int kStacks = 32;
+            constexpr float kRadius = 0.5f;
+            constexpr float kPi = 3.14159265358979323846f;
+
+            std::vector<StudioVertex> vertices;
+            std::vector<uint32_t> indices;
+            vertices.reserve(static_cast<std::size_t>((kStacks - 1) * (kSlices + 1) + 2));
+            indices.reserve(static_cast<std::size_t>(kSlices * 6 + (kStacks - 2) * kSlices * 6));
+
+            // North pole vertex (index 0) — exact analytical +Y normal, zero degenerate cap triangles.
+            vertices.push_back({{0.0f, kRadius, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.5f, 0.0f}});
+
+            for (int stack = 1; stack < kStacks; ++stack)
+            {
+                const float v = static_cast<float>(stack) / static_cast<float>(kStacks);
+                const float phi = kPi * v;
+                const float sinPhi = std::sin(phi);
+                const float cosPhi = std::cos(phi);
+                for (int slice = 0; slice <= kSlices; ++slice)
+                {
+                    const float u = static_cast<float>(slice) / static_cast<float>(kSlices);
+                    const float theta = 2.0f * kPi * u;
+                    const float nx = sinPhi * std::cos(theta);
+                    const float ny = cosPhi;
+                    const float nz = sinPhi * std::sin(theta);
+                    vertices.push_back({{kRadius * nx, kRadius * ny, kRadius * nz}, {nx, ny, nz}, {u, v}});
+                }
+            }
+
+            const uint32_t southPoleIndex = static_cast<uint32_t>(vertices.size());
+            vertices.push_back({{0.0f, -kRadius, 0.0f}, {0.0f, -1.0f, 0.0f}, {0.5f, 1.0f}});
+
+            constexpr uint32_t kRingStride = static_cast<uint32_t>(kSlices + 1);
+            // North pole fan (ring 1 starts at vertex 1)
+            for (uint32_t s = 0; s < static_cast<uint32_t>(kSlices); ++s)
+            {
+                indices.push_back(0u);
+                indices.push_back(1u + s + 1u);
+                indices.push_back(1u + s);
+            }
+
+            // Interior latitude quads
+            for (uint32_t r = 0; r < static_cast<uint32_t>(kStacks - 2); ++r)
+            {
+                const uint32_t row0 = 1u + r * kRingStride;
+                const uint32_t row1 = row0 + kRingStride;
+                for (uint32_t s = 0; s < static_cast<uint32_t>(kSlices); ++s)
+                {
+                    indices.push_back(row0 + s);
+                    indices.push_back(row0 + s + 1u);
+                    indices.push_back(row1 + s + 1u);
+
+                    indices.push_back(row0 + s);
+                    indices.push_back(row1 + s + 1u);
+                    indices.push_back(row1 + s);
+                }
+            }
+
+            // South pole fan
+            const uint32_t lastRow = 1u + static_cast<uint32_t>(kStacks - 2) * kRingStride;
+            for (uint32_t s = 0; s < static_cast<uint32_t>(kSlices); ++s)
+            {
+                indices.push_back(lastRow + s);
+                indices.push_back(lastRow + s + 1u);
+                indices.push_back(southPoleIndex);
+            }
+
+            D3D11_BUFFER_DESC vbDesc = {};
+            vbDesc.Usage = D3D11_USAGE_IMMUTABLE;
+            vbDesc.ByteWidth = static_cast<UINT>(vertices.size() * sizeof(StudioVertex));
+            vbDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA vbInit = {vertices.data(), 0, 0};
+            if (FAILED(device->CreateBuffer(&vbDesc, &vbInit, outVB)))
+            {
+                return false;
+            }
+
+            D3D11_BUFFER_DESC ibDesc = {};
+            ibDesc.Usage = D3D11_USAGE_IMMUTABLE;
+            ibDesc.ByteWidth = static_cast<UINT>(indices.size() * sizeof(uint32_t));
+            ibDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA ibInit = {indices.data(), 0, 0};
+            if (FAILED(device->CreateBuffer(&ibDesc, &ibInit, outIB)))
+            {
+                return false;
+            }
+
+            outIndexCount = static_cast<UINT>(indices.size());
+            return true;
+        }
+
+        bool CompileInlineShader(const char* src, const char* entry, const char* target, ID3DBlob** outBlob)
+        {
+            ComPtr<ID3DBlob> err;
+            const HRESULT hr =
+                D3DCompile(src, std::strlen(src), "StudioViewport.hlsl", nullptr, nullptr, entry, target,
+                           D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, outBlob, &err);
+            if (FAILED(hr))
+            {
+                if (err)
+                {
+                    SPARK_LOG_ERROR(Spark::LogCategory::Editor, "StudioViewport shader (%s) compile error: %s", entry,
+                                    static_cast<const char*>(err->GetBufferPointer()));
+                }
+                return false;
+            }
+            return true;
+        }
+
+    } // namespace
+
+    bool SceneViewPanel::EnsureStudioPipelineResources()
+    {
+        if (m_studioPipelineAttempted)
+        {
+            return m_studioPipelineReady;
+        }
+        m_studioPipelineAttempted = true;
+        if (!m_device)
+        {
+            return false;
+        }
+
+        const std::string hlslSource = SceneShading::StudioShaderSource();
+        ComPtr<ID3DBlob> skyVsBlob;
+        ComPtr<ID3DBlob> skyPsBlob;
+        ComPtr<ID3DBlob> meshVsBlob;
+        ComPtr<ID3DBlob> meshPsBlob;
+        ComPtr<ID3DBlob> gridVsBlob;
+        ComPtr<ID3DBlob> gridPsBlob;
+        if (!CompileInlineShader(hlslSource.c_str(), "SkyVS", "vs_5_0", &skyVsBlob) ||
+            !CompileInlineShader(hlslSource.c_str(), "SkyPS", "ps_5_0", &skyPsBlob) ||
+            !CompileInlineShader(hlslSource.c_str(), "StudioMeshVS", "vs_5_0", &meshVsBlob) ||
+            !CompileInlineShader(hlslSource.c_str(), "StudioMeshPS", "ps_5_0", &meshPsBlob) ||
+            !CompileInlineShader(hlslSource.c_str(), "GridVS", "vs_5_0", &gridVsBlob) ||
+            !CompileInlineShader(hlslSource.c_str(), "GridPS", "ps_5_0", &gridPsBlob))
+        {
+            return false;
+        }
+
+        if (FAILED(m_device->CreateVertexShader(skyVsBlob->GetBufferPointer(), skyVsBlob->GetBufferSize(), nullptr,
+                                                &m_skyVS)) ||
+            FAILED(m_device->CreatePixelShader(skyPsBlob->GetBufferPointer(), skyPsBlob->GetBufferSize(), nullptr,
+                                               &m_skyPS)) ||
+            FAILED(m_device->CreateVertexShader(meshVsBlob->GetBufferPointer(), meshVsBlob->GetBufferSize(), nullptr,
+                                                &m_studioMeshVS)) ||
+            FAILED(m_device->CreatePixelShader(meshPsBlob->GetBufferPointer(), meshPsBlob->GetBufferSize(), nullptr,
+                                               &m_studioMeshPS)) ||
+            FAILED(m_device->CreateVertexShader(gridVsBlob->GetBufferPointer(), gridVsBlob->GetBufferSize(), nullptr,
+                                                &m_gridVS)) ||
+            FAILED(m_device->CreatePixelShader(gridPsBlob->GetBufferPointer(), gridPsBlob->GetBufferSize(), nullptr,
+                                               &m_gridPS)))
+        {
+            return false;
+        }
+
+        const D3D11_INPUT_ELEMENT_DESC layoutDesc[] = {
+            {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        };
+        if (FAILED(m_device->CreateInputLayout(layoutDesc, ARRAYSIZE(layoutDesc), meshVsBlob->GetBufferPointer(),
+                                               meshVsBlob->GetBufferSize(), &m_studioMeshLayout)))
+        {
+            return false;
+        }
+
+        D3D11_BUFFER_DESC cbDesc = {};
+        cbDesc.Usage = D3D11_USAGE_DYNAMIC;
+        cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        cbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        cbDesc.ByteWidth = sizeof(StudioFrameConstants);
+        if (FAILED(m_device->CreateBuffer(&cbDesc, nullptr, &m_studioFrameCB)))
+        {
+            return false;
+        }
+        cbDesc.ByteWidth = sizeof(StudioObjectConstants);
+        if (FAILED(m_device->CreateBuffer(&cbDesc, nullptr, &m_studioObjectCB)))
+        {
+            return false;
+        }
+
+        cbDesc.ByteWidth = sizeof(PerFrameConstants);
+        if (FAILED(m_device->CreateBuffer(&cbDesc, nullptr, &m_sceneBasicFrameCB)))
+        {
+            return false;
+        }
+        cbDesc.ByteWidth = sizeof(PerObjectConstants);
+        if (FAILED(m_device->CreateBuffer(&cbDesc, nullptr, &m_sceneBasicObjectCB)))
+        {
+            return false;
+        }
+
+        D3D11_SAMPLER_DESC sampDesc = {};
+        sampDesc.Filter = D3D11_FILTER_ANISOTROPIC;
+        sampDesc.MaxAnisotropy = 8;
+        sampDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
+        sampDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
+        sampDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        sampDesc.MaxLOD = D3D11_FLOAT32_MAX;
+        if (FAILED(m_device->CreateSamplerState(&sampDesc, &m_studioSampler)))
+        {
+            return false;
+        }
+
+        const uint32_t whitePixel = 0xffffffffu;
+        D3D11_TEXTURE2D_DESC whiteDesc = {};
+        whiteDesc.Width = 1;
+        whiteDesc.Height = 1;
+        whiteDesc.MipLevels = 1;
+        whiteDesc.ArraySize = 1;
+        whiteDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        whiteDesc.SampleDesc.Count = 1;
+        whiteDesc.Usage = D3D11_USAGE_IMMUTABLE;
+        whiteDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA whiteInit = {&whitePixel, 4, 0};
+        if (FAILED(m_device->CreateTexture2D(&whiteDesc, &whiteInit, &m_fallbackWhiteTex)) ||
+            FAILED(m_device->CreateShaderResourceView(m_fallbackWhiteTex.Get(), nullptr, &m_fallbackWhiteSRV)))
+        {
+            return false;
+        }
+
+        D3D11_RASTERIZER_DESC rsDesc = {};
+        rsDesc.FillMode = D3D11_FILL_SOLID;
+        rsDesc.CullMode = D3D11_CULL_NONE;
+        rsDesc.DepthClipEnable = TRUE;
+        rsDesc.MultisampleEnable = TRUE;
+        rsDesc.AntialiasedLineEnable = TRUE;
+        if (FAILED(m_device->CreateRasterizerState(&rsDesc, &m_solidRasterState)))
+        {
+            return false;
+        }
+        rsDesc.FillMode = D3D11_FILL_WIREFRAME;
+        rsDesc.CullMode = D3D11_CULL_NONE;
+        if (FAILED(m_device->CreateRasterizerState(&rsDesc, &m_wireframeRasterState)))
+        {
+            return false;
+        }
+        rsDesc.FillMode = D3D11_FILL_SOLID;
+        rsDesc.CullMode = D3D11_CULL_NONE;
+        if (FAILED(m_device->CreateRasterizerState(&rsDesc, &m_noCullRasterState)))
+        {
+            return false;
+        }
+
+        D3D11_DEPTH_STENCIL_DESC dsDesc = {};
+        dsDesc.DepthEnable = FALSE;
+        dsDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        dsDesc.DepthFunc = D3D11_COMPARISON_ALWAYS;
+        if (FAILED(m_device->CreateDepthStencilState(&dsDesc, &m_skyDepthState)))
+        {
+            return false;
+        }
+        dsDesc.DepthEnable = TRUE;
+        dsDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+        dsDesc.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+        if (FAILED(m_device->CreateDepthStencilState(&dsDesc, &m_opaqueDepthState)))
+        {
+            return false;
+        }
+        dsDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        if (FAILED(m_device->CreateDepthStencilState(&dsDesc, &m_readOnlyDepthState)))
+        {
+            return false;
+        }
+
+        D3D11_BLEND_DESC blendDesc = {};
+        blendDesc.RenderTarget[0].BlendEnable = TRUE;
+        blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+        blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+        blendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+        blendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+        blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+        blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        if (FAILED(m_device->CreateBlendState(&blendDesc, &m_alphaBlendState)))
+        {
+            return false;
+        }
+
+        if (!CreateSmoothStudioSphereBuffers(m_device.Get(), &m_studioSphereVB, &m_studioSphereIB,
+                                             m_studioSphereIndexCount))
+        {
+            return false;
+        }
+
+        m_studioPipelineReady = true;
+        return true;
+    }
+
+    void SceneViewPanel::RenderStudioViewportPass()
+    {
+        using namespace DirectX;
+
+        XMMATRIX view;
+        XMMATRIX proj;
+        ComputeCameraMatrices(view, proj);
+        const XMMATRIX viewProj = view * proj;
+        XMVECTOR vpDet = XMVectorZero();
+        const XMMATRIX rawInvViewProj = XMMatrixInverse(&vpDet, viewProj);
+        const XMMATRIX invViewProj = (XMVectorGetX(XMVectorAbs(vpDet)) > 1e-8f) ? rawInvViewProj : XMMatrixIdentity();
+        XMVECTOR vDet = XMVectorZero();
+        const XMMATRIX rawInvView = XMMatrixInverse(&vDet, view);
+        const XMMATRIX invView = (XMVectorGetX(XMVectorAbs(vDet)) > 1e-8f) ? rawInvView : XMMatrixIdentity();
+        XMFLOAT3 camPos{};
+        XMStoreFloat3(&camPos, invView.r[3]);
+
+        // Derive directional sun angle from the scene's first Directional Light if present
+        XMFLOAT3 sunDir = {0.48f, 0.76f, -0.44f};
+        for (auto lightEntity : m_world->GetEntitiesWith<::Transform, ::LightComponent>())
+        {
+            const ::LightComponent* lc = m_world->GetComponent<::LightComponent>(lightEntity);
+            const ::Transform* lt = m_world->GetComponent<::Transform>(lightEntity);
+            if (lc && lt && lc->type == ::LightComponent::Type::Directional)
+            {
+                const float pitchRad = XMConvertToRadians(lt->rotation.x);
+                const float yawRad = XMConvertToRadians(lt->rotation.y);
+                if (std::abs(lt->rotation.x) > 0.1f || std::abs(lt->rotation.y) > 0.1f)
+                {
+                    const float cp = std::cos(pitchRad);
+                    XMVECTOR dir = XMVector3Normalize(XMVectorSet(
+                        -cp * std::sin(yawRad), std::max(0.28f, std::sin(pitchRad)), -cp * std::cos(yawRad), 0.0f));
+                    XMStoreFloat3(&sunDir, dir);
+                }
+                break;
+            }
+        }
+
+        // Collect non-floor 3D shadow casters (center, shape type, half-extents, yaw) for analytical
+        // angled directional sun shadows + soft ground contact AO.
+        StudioFrameConstants frameCB = {};
+        XMStoreFloat4x4(&frameCB.ViewProj, XMMatrixTranspose(viewProj));
+        XMStoreFloat4x4(&frameCB.InvViewProj, XMMatrixTranspose(invViewProj));
+        frameCB.CameraPosAndMode = {camPos.x, camPos.y, camPos.z, static_cast<float>(m_renderMode)};
+        frameCB.SunDirAndGrid = {sunDir.x, sunDir.y, sunDir.z, m_showGrid ? 1.0f : 0.0f};
+
+        const bool isLight = Spark::Ui::ActiveTokens().appearance == Spark::Ui::Appearance::Light;
+        if (isLight)
+        {
+            frameCB.SkyZenith = {0.20f, 0.30f, 0.44f, 1.0f};
+            frameCB.SkyHorizon = {0.48f, 0.57f, 0.68f, 1.0f};
+            frameCB.GroundAbyss = {0.19f, 0.22f, 0.27f, 1.0f};
+        }
+        else
+        {
+            frameCB.SkyZenith = {0.055f, 0.078f, 0.125f, 1.0f};
+            frameCB.SkyHorizon = {0.155f, 0.205f, 0.285f, 1.0f};
+            frameCB.GroundAbyss = {0.055f, 0.064f, 0.082f, 1.0f};
+        }
+
+        int casterCount = 0;
+        float platformTopY = 0.0f;
+        entt::registry& registry = m_world->GetRegistry();
+        for (auto e : m_world->GetEntitiesWith<::Transform, ::MeshRenderer>())
+        {
+            const ::MeshRenderer* mr = m_world->GetComponent<::MeshRenderer>(e);
+            const ::ActiveComponent* active = m_world->GetComponent<::ActiveComponent>(e);
+            if (!mr->visible || (active && !active->active))
+            {
+                continue;
+            }
+            const ::Transform* t = m_world->GetComponent<::Transform>(e);
+            const ::NameComponent* nc = m_world->GetComponent<::NameComponent>(e);
+            const std::string name = nc ? nc->name : std::string{};
+            const XMMATRIX wmat = t->GetWorldMatrix(registry);
+            const float sx = XMVectorGetX(XMVector3Length(wmat.r[0]));
+            const float sy = XMVectorGetX(XMVector3Length(wmat.r[1]));
+            const float sz = XMVectorGetX(XMVector3Length(wmat.r[2]));
+            const bool isFloorLike =
+                (mr->meshPath == "__spark_primitive_Plane.obj" || mr->meshPath == "__spark_primitive_ground__.obj" ||
+                 name.find("Ground") != std::string::npos || name.find("Floor") != std::string::npos ||
+                 name.find("Platform") != std::string::npos || (sy <= 0.30f && sx >= 4.0f));
+            XMFLOAT3 wp{};
+            XMStoreFloat3(&wp, XMVector3TransformCoord(XMVectorZero(), wmat));
+            if (isFloorLike)
+            {
+                platformTopY = std::max(platformTopY, wp.y + sy * 0.5f);
+                continue;
+            }
+            if (casterCount < 16 && sx > 1e-4f && sy > 1e-4f && sz > 1e-4f)
+            {
+                float shapeType = 0.0f; // 0 = Box/OBB, 1 = Sphere/Ellipsoid, 2 = Cylinder
+                if (mr->meshPath.find("Sphere") != std::string::npos)
+                {
+                    shapeType = 1.0f;
+                }
+                else if (mr->meshPath.find("Cylinder") != std::string::npos)
+                {
+                    shapeType = 2.0f;
+                }
+                const float yawRad = (sz > 1e-5f) ? std::atan2(XMVectorGetX(wmat.r[2]), XMVectorGetZ(wmat.r[2]))
+                                                  : XMConvertToRadians(t->rotation.y);
+                frameCB.ShadowCasterPosType[casterCount] = {wp.x, wp.y, wp.z, shapeType};
+                frameCB.ShadowCasterHalfExtentsYaw[casterCount] = {sx * 0.5f, sy * 0.5f, sz * 0.5f, yawRad};
+                ++casterCount;
+            }
+        }
+
+        const float gridCenterX = std::round(m_cameraTarget.x / 5.0f) * 5.0f;
+        const float gridCenterZ = std::round(m_cameraTarget.z / 5.0f) * 5.0f;
+        frameCB.GridParams = {gridCenterX, gridCenterZ, static_cast<float>(casterCount), platformTopY};
+
+        D3D11_MAPPED_SUBRESOURCE mapped = {};
+        if (!m_graphics->GetContext() ||
+            FAILED(m_context->Map(m_studioFrameCB.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+        {
+            m_lastRenderStats = {};
+            return;
+        }
+        std::memcpy(mapped.pData, &frameCB, sizeof(frameCB));
+        m_context->Unmap(m_studioFrameCB.Get(), 0);
+
+        ID3D11Buffer* frameBufs[] = {m_studioFrameCB.Get()};
+        m_context->VSSetConstantBuffers(0, 1, frameBufs);
+        m_context->PSSetConstantBuffers(0, 1, frameBufs);
+        ID3D11SamplerState* samplers[] = {m_studioSampler.Get()};
+        m_context->PSSetSamplers(0, 1, samplers);
+
+        // Pass 1: Atmospheric Studio Skybox
+        const float blendFactor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        m_context->OMSetBlendState(nullptr, blendFactor, 0xffffffffu);
+        m_context->OMSetDepthStencilState(m_skyDepthState.Get(), 0);
+        m_context->RSSetState(m_noCullRasterState.Get());
+        m_context->IASetInputLayout(nullptr);
+        m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        m_context->VSSetShader(m_skyVS.Get(), nullptr, 0);
+        m_context->PSSetShader(m_skyPS.Get(), nullptr, 0);
+        m_context->Draw(3, 0);
+
+        // Pass 2: Gameplay shading for authored surfaces, Studio for construction primitives and diagnostics.
+        Spark::WorldBasicRenderStats stats{};
+        const std::string projectRoot = ProjectManager::GetActiveProjectPath();
+        const ::EntityID selectedEntity = GetSelectedWorldEntity();
+
+        m_context->OMSetDepthStencilState(m_opaqueDepthState.Get(), 0);
+        m_context->RSSetState(m_renderMode == RenderMode::Wireframe ? m_wireframeRasterState.Get()
+                                                                    : m_solidRasterState.Get());
+        const SceneShading::StudioBindings studio{
+            m_studioMeshVS.Get(),  m_studioMeshPS.Get(),   m_studioMeshLayout.Get(), m_studioSampler.Get(),
+            m_studioFrameCB.Get(), m_studioObjectCB.Get(), m_fallbackWhiteSRV.Get()};
+        SceneShading::MeshPass meshPass(*m_graphics, studio, m_sceneBasicFrameCB.Get(), m_sceneBasicObjectCB.Get(),
+                                        view, proj, camPos, m_renderMode == RenderMode::Shaded);
+
+        const auto safeWorldInvTranspose = [](const XMMATRIX& worldMtx) -> XMMATRIX
+        {
+            XMVECTOR wDet = XMVectorZero();
+            const XMMATRIX wInv = XMMatrixInverse(&wDet, worldMtx);
+            return (XMVectorGetX(XMVectorAbs(wDet)) > 1e-6f) ? XMMatrixTranspose(wInv) : XMMatrixIdentity();
+        };
+
+        for (auto e : m_world->GetEntitiesWith<::Transform, ::MeshRenderer>())
+        {
+            ++stats.candidates;
+            const ::MeshRenderer* mr = m_world->GetComponent<::MeshRenderer>(e);
+            const ::ActiveComponent* active = m_world->GetComponent<::ActiveComponent>(e);
+            if (!mr->visible || (active && !active->active))
+            {
+                continue;
+            }
+            ++stats.visible;
+
+            SceneShading::Surface surface(*mr);
+            const bool useSmoothStudioSphere = !surface.authored && mr->meshPath == "__spark_primitive_Sphere.obj" &&
+                                               m_studioSphereVB && m_studioSphereIB && m_studioSphereIndexCount > 0;
+            Mesh* mesh =
+                useSmoothStudioSphere ? nullptr : m_meshCache.GetOrLoad(*m_graphics, mr->meshPath, projectRoot);
+            if (!useSmoothStudioSphere && (!mesh || mesh->GetIndexCount() == 0))
+            {
+                ++stats.rejected;
+                continue;
+            }
+
+            const ::Transform* t = m_world->GetComponent<::Transform>(e);
+            const XMMATRIX wmat = t->GetWorldMatrix(registry);
+            if (e == selectedEntity && mesh && !mesh->IsPlaceholder())
+            {
+                m_selectionBounds.Observe(projectRoot, mr->meshPath);
+            }
+            surface.Resolve(*mr, *m_graphics, m_meshCache, projectRoot, stats);
+            if (meshPass.UsesBasic(surface))
+            {
+                if (mesh && meshPass.DrawBasic(*mesh, wmat, surface))
+                {
+                    ++stats.drawn;
+                }
+                else
+                    ++stats.rejected;
+                continue;
+            }
+
+            const ::NameComponent* nc = m_world->GetComponent<::NameComponent>(e);
+            const std::string name = nc ? nc->name : std::string{};
+            const bool isFloor =
+                (mr->meshPath == "__spark_primitive_Plane.obj" || mr->meshPath == "__spark_primitive_ground__.obj" ||
+                 name.find("Ground") != std::string::npos || name.find("Floor") != std::string::npos ||
+                 name.find("Platform") != std::string::npos ||
+                 (std::abs(t->scale.y) <= 0.30f && std::abs(t->scale.x) >= 4.0f));
+            const bool isSphere = mr->meshPath.find("Sphere") != std::string::npos;
+            const bool isCylinder = mr->meshPath.find("Cylinder") != std::string::npos;
+
+            XMFLOAT4 defaultAlbedo = {0.82f, 0.85f, 0.90f, 1.0f};
+            float metallic = 0.08f;
+            float roughness = 0.34f;
+            float style = (e == selectedEntity) ? 3.0f : 0.0f;
+            if (isFloor)
+            {
+                defaultAlbedo = isLight ? XMFLOAT4{0.34f, 0.39f, 0.46f, 1.0f} : XMFLOAT4{0.20f, 0.23f, 0.28f, 1.0f};
+                metallic = 0.04f;
+                roughness = 0.62f;
+                style = 1.0f;
+            }
+            else if (isSphere)
+            {
+                defaultAlbedo = {0.42f, 0.64f, 0.90f, 1.0f};
+                metallic = 0.42f;
+                roughness = 0.20f;
+                style = 2.0f;
+            }
+            else if (isCylinder)
+            {
+                defaultAlbedo = {0.80f, 0.75f, 0.68f, 1.0f};
+                metallic = 0.05f;
+                roughness = 0.42f;
+            }
+
+            SceneShading::StudioObjectConstants constants{};
+            XMStoreFloat4x4(&constants.World, XMMatrixTranspose(wmat));
+            XMStoreFloat4x4(&constants.WorldInvTranspose, XMMatrixTranspose(safeWorldInvTranspose(wmat)));
+            constants.BaseColor = defaultAlbedo;
+            constants.MaterialParams = {metallic, roughness, 0.0f, style};
+            if (useSmoothStudioSphere)
+            {
+                if (!meshPass.BindSmoothSphere(surface, constants))
+                {
+                    ++stats.rejected;
+                    continue;
+                }
+                const UINT stride = sizeof(StudioVertex);
+                const UINT offset = 0;
+                ID3D11Buffer* vb = m_studioSphereVB.Get();
+                m_context->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
+                m_context->IASetIndexBuffer(m_studioSphereIB.Get(), DXGI_FORMAT_R32_UINT, 0);
+                m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                m_context->DrawIndexed(m_studioSphereIndexCount, 0, 0);
+            }
+            else if (!meshPass.DrawStudio(*mesh, surface, constants))
+            {
+                ++stats.rejected;
+                continue;
+            }
+            ++stats.drawn;
+        }
+        meshPass.FinishMeshes();
+
+        // Pass 3: True Depth-Tested Derivative-AA Infinite 3D Ground Grid + Angled Sun & Contact Shadows
+        if (m_showGrid && m_renderMode != RenderMode::Normals && m_renderMode != RenderMode::Depth)
+        {
+            m_context->OMSetBlendState(m_alphaBlendState.Get(), blendFactor, 0xffffffffu);
+            m_context->OMSetDepthStencilState(m_readOnlyDepthState.Get(), 0);
+            m_context->RSSetState(m_noCullRasterState.Get());
+            m_context->IASetInputLayout(nullptr);
+            m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            m_context->VSSetShader(m_gridVS.Get(), nullptr, 0);
+            m_context->PSSetShader(m_gridPS.Get(), nullptr, 0);
+            m_context->Draw(6, 0);
+        }
+
+        // Pass 4: Sorted 2D SpriteRenderer entities (alpha blended with read-only depth)
+        std::vector<StudioSpriteDraw> spriteDraws;
+        for (auto e : m_world->GetEntitiesWith<::Transform, ::SpriteRenderer>())
+        {
+            ++stats.candidates;
+            const ::SpriteRenderer* sprite = m_world->GetComponent<::SpriteRenderer>(e);
+            const ::ActiveComponent* active = m_world->GetComponent<::ActiveComponent>(e);
+            if (!sprite->visible || (active && !active->active))
+            {
+                continue;
+            }
+            ++stats.visible;
+            const ::Transform* transform = m_world->GetComponent<::Transform>(e);
+            StudioSpriteDraw resolved{};
+            if (ResolveStudioSpriteDraw(e, *transform, *sprite, resolved))
+            {
+                spriteDraws.push_back(resolved);
+            }
+            else
+            {
+                ++stats.rejected;
+                m_meshCache.WarnRejectedAssetOnce("sprite source rectangle", std::to_string(entt::to_entity(e)));
+            }
+        }
+
+        if (!spriteDraws.empty())
+        {
+            std::sort(spriteDraws.begin(), spriteDraws.end(),
+                      [](const StudioSpriteDraw& a, const StudioSpriteDraw& b)
+                      {
+                          return std::tuple{a.sprite->sortingLayer, a.sprite->orderInLayer, entt::to_entity(a.entity)} <
+                                 std::tuple{b.sprite->sortingLayer, b.sprite->orderInLayer, entt::to_entity(b.entity)};
+                      });
+
+            Mesh* quad = m_meshCache.GetOrLoad(*m_graphics, "__spark_primitive_sprite__.obj", {});
+            if (quad && quad->GetIndexCount() != 0)
+            {
+                m_context->OMSetBlendState(m_alphaBlendState.Get(), blendFactor, 0xffffffffu);
+                m_context->OMSetDepthStencilState(m_readOnlyDepthState.Get(), 0);
+                m_context->RSSetState(m_renderMode == RenderMode::Wireframe ? m_wireframeRasterState.Get()
+                                                                            : m_noCullRasterState.Get());
+                m_context->IASetInputLayout(m_studioMeshLayout.Get());
+                m_context->VSSetShader(m_studioMeshVS.Get(), nullptr, 0);
+                m_context->PSSetShader(m_studioMeshPS.Get(), nullptr, 0);
+                ID3D11Buffer* objBufs[] = {m_studioObjectCB.Get()};
+                m_context->VSSetConstantBuffers(1, 1, objBufs);
+                m_context->PSSetConstantBuffers(1, 1, objBufs);
+
+                for (const StudioSpriteDraw& draw : spriteDraws)
+                {
+                    const float pivotOffsetX = (0.5f - draw.pivot.x) * draw.size.x;
+                    const float pivotOffsetY = (draw.pivot.y - 0.5f) * draw.size.y;
+                    const XMMATRIX spriteLocal = XMMatrixScaling(draw.size.x, 1.0f, draw.size.y) *
+                                                 XMMatrixRotationX(XM_PIDIV2) *
+                                                 XMMatrixTranslation(pivotOffsetX, pivotOffsetY, 0.0f);
+                    const XMMATRIX worldMatrix = spriteLocal * draw.transform->GetWorldMatrix(registry);
+                    const XMMATRIX worldInvTrans = safeWorldInvTranspose(worldMatrix);
+
+                    const ::SpriteRenderer* sprite = draw.sprite;
+                    ID3D11ShaderResourceView* texture = nullptr;
+                    if (!sprite->texturePath.empty())
+                    {
+                        if (const auto texturePath = m_meshCache.ResolveAsset(projectRoot, sprite->texturePath))
+                        {
+                            texture = m_graphics->GetOrLoadTextureSRV(texturePath->cacheKey);
+                        }
+                        else
+                        {
+                            ++stats.rejected;
+                            m_meshCache.WarnRejectedAssetOnce("sprite texture", sprite->texturePath);
+                        }
+                    }
+
+                    StudioObjectConstants spriteCB = {};
+                    XMStoreFloat4x4(&spriteCB.World, XMMatrixTranspose(worldMatrix));
+                    XMStoreFloat4x4(&spriteCB.WorldInvTranspose, XMMatrixTranspose(worldInvTrans));
+                    spriteCB.BaseColor = sprite->color;
+                    spriteCB.MaterialParams = {0.0f, 1.0f, texture != nullptr ? 1.0f : 0.0f, 4.0f};
+                    spriteCB.UVScaleOffset = {draw.uvScale.x, draw.uvScale.y, draw.uvOffset.x, draw.uvOffset.y};
+                    spriteCB.ExtraMaterialFlags = {0.0f, 0.0f, 1.0f, 0.0f};
+
+                    D3D11_MAPPED_SUBRESOURCE objMap = {};
+                    if (SUCCEEDED(m_context->Map(m_studioObjectCB.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &objMap)))
+                    {
+                        std::memcpy(objMap.pData, &spriteCB, sizeof(spriteCB));
+                        m_context->Unmap(m_studioObjectCB.Get(), 0);
+                    }
+                    ID3D11ShaderResourceView* fallbackSrv = m_fallbackWhiteSRV.Get();
+                    ID3D11ShaderResourceView* spriteSrvs[3] = {texture ? texture : fallbackSrv, fallbackSrv,
+                                                               fallbackSrv};
+                    m_context->PSSetShaderResources(0, 3, spriteSrvs);
+                    quad->Render(m_context.Get());
+                    ++stats.drawn;
+                }
+                ID3D11ShaderResourceView* nullSrvs[3]{};
+                m_context->PSSetShaderResources(0, 3, nullSrvs);
+            }
+        }
+
+        m_lastRenderStats = stats;
     }
 
 #endif

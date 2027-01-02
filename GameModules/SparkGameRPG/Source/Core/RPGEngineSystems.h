@@ -12,7 +12,7 @@
 #pragma once
 
 #include "Spark/IEngineContext.h"
-#include "Utils/EventBus.h"
+#include <Spark/EventBus.h>
 
 #include <functional>
 #include <string>

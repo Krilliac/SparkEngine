@@ -9,11 +9,14 @@
 
 #pragma once
 
+#include <Spark/IReplayService.h>
+
 #include "Core/Platform.h"
 
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -118,18 +121,18 @@ namespace Spark
     // ReplaySystem
     // ============================================================================
 
-    class ReplaySystem
+    class ReplaySystem : public IReplayService
     {
       public:
         static ReplaySystem& GetInstance();
 
         ReplaySystem();
-        ~ReplaySystem() = default;
+        ~ReplaySystem() override = default;
 
         // --- Recording ---
-        void SetRecordInterval(float seconds);
-        void StartRecording();
-        void StopRecording();
+        void SetRecordInterval(float seconds) override;
+        void StartRecording() override;
+        void StopRecording() override;
         bool IsRecording() const;
         void RecordFrame(const std::vector<ReplayEntityState>& entities, float timestamp);
 
@@ -146,16 +149,16 @@ namespace Spark
         void RecordFrameTick(const std::vector<ReplayEntityState>& entities, float deltaSeconds);
 
         void RecordEvent(const ReplayEvent& event);
-        void SetMetadata(const std::string& mapName, const std::string& gameMode);
+        void SetMetadata(const std::string& mapName, const std::string& gameMode) override;
 
         // --- Playback ---
-        void StartPlayback();
-        void PausePlayback();
+        void StartPlayback() override;
+        void PausePlayback() override;
         void ResumePlayback();
         void StopPlayback();
         void UpdatePlayback(float deltaTime);
-        void SeekTo(float timestamp);
-        void SetPlaybackSpeed(float speed);
+        void SeekTo(float timestamp) override;
+        void SetPlaybackSpeed(float speed) override;
         float GetPlaybackSpeed() const;
         PlaybackState GetPlaybackState() const;
         float GetPlaybackTime() const;
@@ -169,7 +172,15 @@ namespace Spark
          */
         size_t GetFrameCount() const;
 
+        /// Thread-local snapshot, or nullptr when empty. Valid until the next GetCurrentFrame()
+        /// on this thread (including other instances) or thread exit. Use GetCurrentFrameCopy() to retain it.
         const ReplayFrame* GetCurrentFrame() const;
+        /// @brief Thread-safe value copy of the active playback frame (nullopt if empty).
+        [[nodiscard]] std::optional<ReplayFrame> GetCurrentFrameCopy() const;
+        /// @brief Sample a smoothly interpolated frame at @p timestamp (Lerp position/velocity/health, shortest-arc Slerp rotation).
+        [[nodiscard]] std::optional<ReplayFrame> SampleInterpolatedFrame(float timestamp) const;
+        /// @brief Sample a smoothly interpolated frame at the current playback time.
+        [[nodiscard]] std::optional<ReplayFrame> SampleInterpolatedFrame() const;
         std::vector<ReplayEvent> GetEventsNearTime(float windowSeconds = 0.1f) const;
 
         // --- Kill Cam ---
@@ -183,7 +194,7 @@ namespace Spark
         void SetFollowEntity(uint32_t entityId);
 
         // --- File I/O ---
-        bool SaveToFile(const std::string& filePath) const;
+        bool SaveToFile(const std::string& filePath) const override;
 
         /**
          * @brief Replace the held replay with the one in `filePath` (an untrusted, shareable file).
@@ -197,12 +208,15 @@ namespace Spark
          *
          * @return true when the file was decoded and committed.
          */
-        bool LoadFromFile(const std::string& filePath);
+        bool LoadFromFile(const std::string& filePath) override;
 
         // --- Console ---
-        std::string Console_GetStatus() const;
+        std::string Console_GetStatus() const override;
 
       private:
+        // Caller holds m_mutex. A valid tick advances the clock even when throttled.
+        void RecordFrameLocked(const std::vector<ReplayEntityState>& entities, float timestamp);
+
         /// Find the frame index nearest to the given timestamp via binary search
         size_t FindFrameIndex(float timestamp) const;
 

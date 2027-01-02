@@ -6,6 +6,7 @@
  * (which keeps lifecycle: construction, device-attach initialization,
  * shutdown, and resize). Linux counterpart lives in GraphicsEngineLinux.cpp.
  */
+#include "Core/GraphicsPresets.h"
 #include "../Core/Platform.h"
 #ifdef SPARK_PLATFORM_WINDOWS
 #include "GraphicsEngine.h"
@@ -77,6 +78,8 @@ HRESULT GraphicsEngine::Initialize(Spark::NativeWindowHandle hWnd)
     // Remember the window: RecoverFromDeviceLost() recreates the swap chain from
     // it, and a null OutputWindow makes that recovery fail every single time.
     m_hwnd = hWnd;
+    if (hWnd && !EngineSettings::GetInstance().GetFilePath().empty())
+        Spark::GraphicsPresets::SeedStartupResources(EngineSettings::GetInstance(), m_settings);
 
     HWND hwnd = static_cast<HWND>(hWnd);
     RECT rc;

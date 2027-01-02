@@ -101,7 +101,10 @@ namespace Spark
         [[nodiscard]] ScriptSecurityLevel GetSecurityLevel() const { return m_securityLevel; }
 
         /// Set maximum instructions per script call (0 = unlimited)
-        void SetInstructionLimit(uint32_t maxInstructions);
+        void SetInstructionLimit(uint64_t maxInstructions);
+
+        /// Get maximum instructions per script call (0 = unlimited)
+        [[nodiscard]] uint64_t GetInstructionLimit() const { return m_maxInstructions; }
 
         /// Set maximum execution time per script call in seconds (0 = unlimited)
         void SetExecutionTimeout(float seconds);
@@ -194,16 +197,16 @@ namespace Spark
         /// (not per instruction), so m_instructionCount is really (lines fired) x
         /// this weight — an approximate budget, not a true instruction count. The
         /// execution timeout is the precise backstop for heavy per-line work.
-        static constexpr uint32_t LINE_CALLBACK_WEIGHT = 1000;
+        static constexpr uint64_t LINE_CALLBACK_WEIGHT = 1000;
 
         ScriptSecurityLevel m_securityLevel = ScriptSecurityLevel::Standard;
 
         // Resource limits
-        uint32_t m_maxInstructions = 1'000'000;
+        uint64_t m_maxInstructions = 1'000'000;
         float m_maxExecutionTimeSec = 0.1f;
 
         // Per-execution state
-        uint32_t m_instructionCount = 0;
+        uint64_t m_instructionCount = 0;
         std::chrono::steady_clock::time_point m_executionStart;
         std::string m_currentScript;
         bool m_wasTerminated = false;

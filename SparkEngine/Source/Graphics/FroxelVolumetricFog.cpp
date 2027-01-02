@@ -17,24 +17,133 @@
  */
 
 #include "FroxelVolumetricFog.h"
+#include "FogMathUtilities.h"
 #include "Utils/LogMacros.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <new>
+#include <stdexcept>
 
 namespace Spark::Graphics
 {
+    namespace
+    {
+        uint16_t PackFloat32ToFloat16(float value) noexcept
+        {
+            if (!std::isfinite(value))
+            {
+                return 0u;
+            }
+            // Clamp to finite binary16 dynamic range [-65504, +65504] so HDR
+            // inscattering spikes saturate cleanly rather than encoding Inf.
+            value = std::clamp(value, -65504.0f, 65504.0f);
+
+            uint32_t bits = 0;
+            std::memcpy(&bits, &value, sizeof(bits));
+
+            const uint32_t sign = (bits >> 16) & 0x8000u;
+            int32_t exp = static_cast<int32_t>((bits >> 23) & 0xFFu) - 127 + 15;
+            uint32_t mantissa = bits & 0x007FFFFFu;
+
+            if (exp <= 0)
+            {
+                if (exp < -10)
+                {
+                    return static_cast<uint16_t>(sign);
+                }
+                mantissa |= 0x00800000u;
+                const auto shift = static_cast<uint32_t>(14 - exp);
+                const uint32_t halfMantissa = (mantissa + (1u << (shift - 1))) >> shift;
+                return static_cast<uint16_t>(sign | halfMantissa);
+            }
+            if (exp >= 31)
+            {
+                return static_cast<uint16_t>(sign | 0x7BFFu);
+            }
+
+            const uint32_t rounded = mantissa + 0x00001000u;
+            if (rounded & 0x00800000u)
+            {
+                ++exp;
+                if (exp >= 31)
+                {
+                    return static_cast<uint16_t>(sign | 0x7BFFu);
+                }
+                return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10));
+            }
+            return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) | (rounded >> 13));
+        }
+    } // namespace
 
     bool FroxelVolumetricFog::Initialize(const FroxelFogSettings& settings)
     {
+        if (settings.gridWidth == 0 || settings.gridHeight == 0 || settings.gridDepth == 0)
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                            "FroxelVolumetricFog::Initialize: invalid zero grid dimension (%ux%ux%u)",
+                            settings.gridWidth, settings.gridHeight, settings.gridDepth);
+            return false;
+        }
+
+        uint64_t total64 = static_cast<uint64_t>(settings.gridWidth) * settings.gridHeight;
+        // Check before the third multiplication, which can overflow even uint64_t.
+        if (total64 > (UINT32_MAX / 4u) / settings.gridDepth)
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "FroxelVolumetricFog::Initialize: grid size overflow");
+            return false;
+        }
+        total64 *= settings.gridDepth;
+
+        auto total = static_cast<uint32_t>(total64);
+        // Allocate before changing live settings, preserving the old grid on failure.
+        try
+        {
+            std::vector<FroxelData> current(total);
+            std::vector<FroxelData> history(total);
+            std::vector<FroxelData> integrated(total, FroxelData{0.0f, 0.0f, 0.0f, 1.0f});
+            m_currentGrid.swap(current);
+            m_historyGrid.swap(history);
+            m_integratedGrid.swap(integrated);
+        }
+        catch (const std::bad_alloc&)
+        {
+            return false;
+        }
+        catch (const std::length_error&)
+        {
+            return false;
+        }
+
         m_settings = settings;
-        uint32_t total = settings.gridWidth * settings.gridHeight * settings.gridDepth;
-        m_currentGrid.resize(total);
-        m_historyGrid.resize(total);
-        m_integratedGrid.resize(total);
+        m_settings.nearPlane =
+            std::clamp(FogMath::FiniteOr(settings.nearPlane, 0.1f), 1.0e-4f, std::numeric_limits<float>::max() * 0.5f);
+        m_settings.farPlane = std::max(FogMath::FiniteOr(settings.farPlane, 200.0f), m_settings.nearPlane + 1.0e-4f);
+        if (m_settings.farPlane <= m_settings.nearPlane)
+        {
+            m_settings.farPlane = std::nextafter(m_settings.nearPlane, std::numeric_limits<float>::max());
+        }
+        m_settings.logDistribution = std::clamp(FogMath::FiniteOr(settings.logDistribution, 0.5f), 0.0f, 1.0f);
+        m_settings.globalDensity = FogMath::NonNegative(settings.globalDensity);
+        m_settings.globalScattering = FogMath::NonNegative(settings.globalScattering);
+        m_settings.globalAbsorption = FogMath::NonNegative(settings.globalAbsorption);
+        m_settings.phaseG = FogMath::ClampPhaseG(settings.phaseG);
+        m_settings.ambientR = FogMath::NonNegative(settings.ambientR);
+        m_settings.ambientG = FogMath::NonNegative(settings.ambientG);
+        m_settings.ambientB = FogMath::NonNegative(settings.ambientB);
+        m_settings.temporalBlend = std::clamp(FogMath::FiniteOr(settings.temporalBlend), 0.0f, 0.98f);
+        m_settings.temporalRejectionThreshold = FogMath::NonNegative(settings.temporalRejectionThreshold);
+        m_gpuFogVolumeTexture.reset();
+        m_gpuConstantBuffer.reset();
+        m_uploadScratchFp16.clear();
         m_frameCount = 0;
         m_initialized = true;
         SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                        "FroxelVolumetricFog initialized: grid %ux%ux%u (%u froxels), near=%.1f far=%.1f",
-                       settings.gridWidth, settings.gridHeight, settings.gridDepth, total, settings.nearPlane,
-                       settings.farPlane);
+                       m_settings.gridWidth, m_settings.gridHeight, m_settings.gridDepth, total, m_settings.nearPlane,
+                       m_settings.farPlane);
         return true;
     }
 
@@ -42,6 +151,9 @@ namespace Spark::Graphics
     {
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "FroxelVolumetricFog shutting down (%u frames processed)",
                        m_frameCount);
+        m_gpuFogVolumeTexture.reset();
+        m_gpuConstantBuffer.reset();
+        m_uploadScratchFp16.clear();
         m_currentGrid.clear();
         m_historyGrid.clear();
         m_integratedGrid.clear();
@@ -50,28 +162,86 @@ namespace Spark::Graphics
 
     float FroxelVolumetricFog::SliceToDepth(uint32_t slice) const
     {
-        float t = static_cast<float>(slice + 0.5f) / static_cast<float>(m_settings.gridDepth);
-        float nearZ = m_settings.nearPlane;
-        float farZ = m_settings.farPlane;
-        float blend = m_settings.logDistribution;
+        const float nearZ = std::max(m_settings.nearPlane, 1.0e-4f);
+        const float farZ = std::max(m_settings.farPlane, nearZ + 1.0e-4f);
+        if (m_settings.gridDepth == 0)
+        {
+            return nearZ;
+        }
 
-        float linearDepth = nearZ + t * (farZ - nearZ);
-        float logDepth = nearZ * std::pow(farZ / nearZ, t);
+        slice = std::min(slice, m_settings.gridDepth - 1);
+        const float t = (static_cast<float>(slice) + 0.5f) / static_cast<float>(m_settings.gridDepth);
+        const float blend = std::clamp(m_settings.logDistribution, 0.0f, 1.0f);
 
-        return std::lerp(linearDepth, logDepth, blend);
+        const float linearDepth = nearZ + t * (farZ - nearZ);
+        const double ratio = static_cast<double>(farZ) / nearZ;
+        const float logDepth = ratio <= std::numeric_limits<float>::max()
+                                   ? nearZ * std::pow(static_cast<float>(ratio), t)
+                                   : static_cast<float>(nearZ * std::pow(ratio, static_cast<double>(t)));
+
+        return std::clamp(std::lerp(linearDepth, std::clamp(logDepth, nearZ, farZ), blend), nearZ, farZ);
     }
 
     float FroxelVolumetricFog::DepthToSlice(float depth) const
     {
-        float nearZ = m_settings.nearPlane;
-        float farZ = m_settings.farPlane;
-        float blend = m_settings.logDistribution;
+        if (m_settings.gridDepth == 0)
+        {
+            return 0.0f;
+        }
 
-        float linearT = (depth - nearZ) / (farZ - nearZ);
-        float logT = std::log(depth / nearZ) / std::log(farZ / nearZ);
+        const float nearZ = std::max(m_settings.nearPlane, 1.0e-4f);
+        const float farZ = std::max(m_settings.farPlane, nearZ + 1.0e-4f);
+        if (std::isnan(depth) || depth <= nearZ)
+        {
+            return 0.0f;
+        }
+        if (depth >= farZ)
+        {
+            return static_cast<float>(m_settings.gridDepth);
+        }
 
-        float t = std::lerp(linearT, logT, blend);
-        return t * static_cast<float>(m_settings.gridDepth);
+        const float clampedDepth = std::clamp(depth, nearZ, farZ);
+        const float blend = std::clamp(m_settings.logDistribution, 0.0f, 1.0f);
+
+        float t = 0.0f;
+        if (blend <= 0.0f)
+        {
+            t = (clampedDepth - nearZ) / (farZ - nearZ);
+        }
+        else if (blend >= 1.0f)
+        {
+            const double logDenom = std::log(static_cast<double>(farZ) / nearZ);
+            t = (logDenom > 1.0e-6) ? static_cast<float>(std::log(static_cast<double>(clampedDepth) / nearZ) / logDenom)
+                                    : ((clampedDepth - nearZ) / (farZ - nearZ));
+        }
+        else
+        {
+            // SliceToDepth blends linearDepth(t) and logDepth(t) in depth space,
+            // which is strictly increasing on [0, 1]; invert via monotone bisection.
+            const double ratio = static_cast<double>(farZ) / nearZ;
+            float lo = 0.0f;
+            float hi = 1.0f;
+            for (int iter = 0; iter < 16; ++iter)
+            {
+                const float mid = 0.5f * (lo + hi);
+                const float midLinear = nearZ + mid * (farZ - nearZ);
+                const float midLog = ratio <= std::numeric_limits<float>::max()
+                                         ? nearZ * std::pow(static_cast<float>(ratio), mid)
+                                         : static_cast<float>(nearZ * std::pow(ratio, static_cast<double>(mid)));
+                const float midDepth = std::lerp(midLinear, midLog, blend);
+                if (midDepth < clampedDepth)
+                {
+                    lo = mid;
+                }
+                else
+                {
+                    hi = mid;
+                }
+            }
+            t = 0.5f * (lo + hi);
+        }
+
+        return std::clamp(t, 0.0f, 1.0f) * static_cast<float>(m_settings.gridDepth);
     }
 
     void FroxelVolumetricFog::InjectMedia(const FogVolume* volumes, int volumeCount)
@@ -99,9 +269,12 @@ namespace Spark::Graphics
 
                     // Base media from global settings
                     froxel.extinction = m_settings.globalDensity;
-                    froxel.inscatterR = m_settings.ambientR * m_settings.globalScattering;
-                    froxel.inscatterG = m_settings.ambientG * m_settings.globalScattering;
-                    froxel.inscatterB = m_settings.ambientB * m_settings.globalScattering;
+                    froxel.inscatterR = FogMath::SaturateNonNegative(static_cast<double>(m_settings.ambientR) *
+                                                                     m_settings.globalScattering);
+                    froxel.inscatterG = FogMath::SaturateNonNegative(static_cast<double>(m_settings.ambientG) *
+                                                                     m_settings.globalScattering);
+                    froxel.inscatterB = FogMath::SaturateNonNegative(static_cast<double>(m_settings.ambientB) *
+                                                                     m_settings.globalScattering);
 
                     // Approximate world position (assumes identity view for reference)
                     float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(w);
@@ -111,25 +284,40 @@ namespace Spark::Graphics
                     float worldZ = depth;
 
                     // Accumulate local fog volumes with smooth edge falloff
-                    for (int vi = 0; vi < volumeCount; ++vi)
+                    if (volumes && volumeCount > 0)
                     {
-                        const FogVolume& vol = volumes[vi];
-                        float dx = std::abs(worldX - vol.posX);
-                        float dy = std::abs(worldY - vol.posY);
-                        float dz = std::abs(worldZ - vol.posZ);
-
-                        if (dx <= vol.extentX && dy <= vol.extentY && dz <= vol.extentZ)
+                        for (int vi = 0; vi < volumeCount; ++vi)
                         {
-                            float fx = 1.0f - (dx / vol.extentX);
-                            float fy = 1.0f - (dy / vol.extentY);
-                            float fz = 1.0f - (dz / vol.extentZ);
-                            float falloff = fx * fy * fz;
+                            const FogVolume& vol = volumes[vi];
+                            if (!std::isfinite(vol.posX) || !std::isfinite(vol.posY) || !std::isfinite(vol.posZ) ||
+                                !std::isfinite(vol.extentX) || !std::isfinite(vol.extentY) ||
+                                !std::isfinite(vol.extentZ) || vol.extentX <= 1.0e-6f || vol.extentY <= 1.0e-6f ||
+                                vol.extentZ <= 1.0e-6f)
+                            {
+                                continue;
+                            }
+                            float dx = std::abs(worldX - vol.posX);
+                            float dy = std::abs(worldY - vol.posY);
+                            float dz = std::abs(worldZ - vol.posZ);
 
-                            froxel.extinction += vol.density * falloff;
-                            float scatter = vol.scattering * falloff;
-                            froxel.inscatterR += scatter;
-                            froxel.inscatterG += scatter;
-                            froxel.inscatterB += scatter;
+                            if (dx <= vol.extentX && dy <= vol.extentY && dz <= vol.extentZ)
+                            {
+                                float fx = 1.0f - (dx / vol.extentX);
+                                float fy = 1.0f - (dy / vol.extentY);
+                                float fz = 1.0f - (dz / vol.extentZ);
+                                float falloff = fx * fy * fz;
+
+                                const float density = FogMath::NonNegative(vol.density) * falloff;
+                                froxel.extinction =
+                                    FogMath::SaturateNonNegative(static_cast<double>(froxel.extinction) + density);
+                                float scatter = FogMath::NonNegative(vol.scattering) * falloff;
+                                froxel.inscatterR =
+                                    FogMath::SaturateNonNegative(static_cast<double>(froxel.inscatterR) + scatter);
+                                froxel.inscatterG =
+                                    FogMath::SaturateNonNegative(static_cast<double>(froxel.inscatterG) + scatter);
+                                froxel.inscatterB =
+                                    FogMath::SaturateNonNegative(static_cast<double>(froxel.inscatterB) + scatter);
+                            }
                         }
                     }
                 }
@@ -140,7 +328,8 @@ namespace Spark::Graphics
     void FroxelVolumetricFog::ScatterLight(const FroxelLight* lights, int lightCount, float cameraPosX,
                                            float cameraPosY, float cameraPosZ)
     {
-        if (!m_initialized)
+        if (!m_initialized || !lights || lightCount <= 0 || !std::isfinite(cameraPosX) || !std::isfinite(cameraPosY) ||
+            !std::isfinite(cameraPosZ))
         {
             return;
         }
@@ -171,6 +360,10 @@ namespace Spark::Graphics
                     float viewDirY = worldY - cameraPosY;
                     float viewDirZ = worldZ - cameraPosZ;
                     float viewLen = std::sqrt(viewDirX * viewDirX + viewDirY * viewDirY + viewDirZ * viewDirZ);
+                    if (!std::isfinite(viewLen))
+                    {
+                        viewLen = std::hypot(viewDirX, viewDirY, viewDirZ);
+                    }
                     if (viewLen > 0.0001f)
                     {
                         viewDirX /= viewLen;
@@ -181,11 +374,20 @@ namespace Spark::Graphics
                     for (int li = 0; li < lightCount; ++li)
                     {
                         const FroxelLight& light = lights[li];
+                        if (!std::isfinite(light.posX) || !std::isfinite(light.posY) || !std::isfinite(light.posZ) ||
+                            !std::isfinite(light.radius) || light.radius <= 0.0f)
+                        {
+                            continue;
+                        }
 
                         float toX = light.posX - worldX;
                         float toY = light.posY - worldY;
                         float toZ = light.posZ - worldZ;
                         float dist = std::sqrt(toX * toX + toY * toY + toZ * toZ);
+                        if (!std::isfinite(dist))
+                        {
+                            dist = std::hypot(toX, toY, toZ);
+                        }
 
                         if (dist > light.radius || dist < 0.001f)
                         {
@@ -205,12 +407,15 @@ namespace Spark::Graphics
                         float normDist = dist / light.radius;
                         float attenuation = std::max(0.0f, 1.0f - normDist * normDist);
                         attenuation *= attenuation;
-                        attenuation *= light.intensity / (dist * dist + 1.0f);
+                        attenuation *= FogMath::NonNegative(light.intensity) / (dist * dist + 1.0f);
 
-                        float scatter = froxel.extinction * phase * attenuation;
-                        froxel.inscatterR += light.colorR * scatter;
-                        froxel.inscatterG += light.colorG * scatter;
-                        froxel.inscatterB += light.colorB * scatter;
+                        const double scatter = static_cast<double>(froxel.extinction) * phase * attenuation;
+                        froxel.inscatterR = FogMath::SaturateNonNegative(froxel.inscatterR +
+                                                                         FogMath::NonNegative(light.colorR) * scatter);
+                        froxel.inscatterG = FogMath::SaturateNonNegative(froxel.inscatterG +
+                                                                         FogMath::NonNegative(light.colorG) * scatter);
+                        froxel.inscatterB = FogMath::SaturateNonNegative(froxel.inscatterB +
+                                                                         FogMath::NonNegative(light.colorB) * scatter);
                     }
                 }
             }
@@ -224,10 +429,18 @@ namespace Spark::Graphics
             return;
         }
 
-        m_frameCount++;
+        // Only the first-frame distinction is needed; saturate rather than wrap.
+        if (m_frameCount < UINT32_MAX)
+        {
+            ++m_frameCount;
+        }
         uint32_t total = m_settings.gridWidth * m_settings.gridHeight * m_settings.gridDepth;
 
         float blend = m_settings.temporalBlend;
+        if (!std::isfinite(motionScale))
+        {
+            blend = 0.0f;
+        }
 
         // Reduce history blend when the camera is moving fast
         if (motionScale > m_settings.temporalRejectionThreshold)
@@ -285,21 +498,25 @@ namespace Spark::Graphics
                     const FroxelData& froxel = m_currentGrid[idx];
 
                     float currDepth = SliceToDepth(z);
-                    float sliceThickness = currDepth - prevDepth;
+                    float sliceThickness = std::max(currDepth - prevDepth, 0.0f);
                     prevDepth = currDepth;
 
                     // Beer-Lambert transmittance for this slice
-                    float opticalDepth = froxel.extinction * sliceThickness;
-                    float sliceTransmittance = std::exp(-opticalDepth);
+                    float opticalDepth =
+                        FogMath::SaturateNonNegative(static_cast<double>(froxel.extinction) * sliceThickness);
+                    float sliceTransmittance = FogMath::BeerLambert(opticalDepth);
 
                     // Analytical integration of inscattered light
                     float integrationFactor = (froxel.extinction > 0.0001f)
                                                   ? (1.0f - sliceTransmittance) / froxel.extinction
                                                   : sliceThickness;
 
-                    accumR += transmittance * froxel.inscatterR * integrationFactor;
-                    accumG += transmittance * froxel.inscatterG * integrationFactor;
-                    accumB += transmittance * froxel.inscatterB * integrationFactor;
+                    accumR = FogMath::SaturateNonNegative(accumR + static_cast<double>(transmittance) *
+                                                                       froxel.inscatterR * integrationFactor);
+                    accumG = FogMath::SaturateNonNegative(accumG + static_cast<double>(transmittance) *
+                                                                       froxel.inscatterG * integrationFactor);
+                    accumB = FogMath::SaturateNonNegative(accumB + static_cast<double>(transmittance) *
+                                                                       froxel.inscatterB * integrationFactor);
 
                     transmittance *= sliceTransmittance;
 
@@ -321,21 +538,26 @@ namespace Spark::Graphics
             return result;
         }
 
+        result.transmittance = 0.0f;
+
+        const float safeU = std::isfinite(u) ? std::clamp(u, 0.0f, 1.0f) : 0.5f;
+        const float safeV = std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.5f;
         float sliceF = DepthToSlice(depth);
-        float fx = u * static_cast<float>(m_settings.gridWidth) - 0.5f;
-        float fy = v * static_cast<float>(m_settings.gridHeight) - 0.5f;
+        float fx = safeU * static_cast<float>(m_settings.gridWidth) - 0.5f;
+        float fy = safeV * static_cast<float>(m_settings.gridHeight) - 0.5f;
+        float fz = sliceF - 0.5f;
 
         // Trilinear interpolation across the 8 surrounding froxels
         int x0 = std::clamp(static_cast<int>(fx), 0, static_cast<int>(m_settings.gridWidth - 1));
         int y0 = std::clamp(static_cast<int>(fy), 0, static_cast<int>(m_settings.gridHeight - 1));
-        int z0 = std::clamp(static_cast<int>(sliceF), 0, static_cast<int>(m_settings.gridDepth - 1));
+        int z0 = std::clamp(static_cast<int>(fz), 0, static_cast<int>(m_settings.gridDepth - 1));
         int x1 = std::min(x0 + 1, static_cast<int>(m_settings.gridWidth - 1));
         int y1 = std::min(y0 + 1, static_cast<int>(m_settings.gridHeight - 1));
         int z1 = std::min(z0 + 1, static_cast<int>(m_settings.gridDepth - 1));
 
-        float wx = std::clamp(fx - x0, 0.0f, 1.0f);
-        float wy = std::clamp(fy - y0, 0.0f, 1.0f);
-        float wz = std::clamp(sliceF - z0, 0.0f, 1.0f);
+        float wx = std::clamp(fx - static_cast<float>(x0), 0.0f, 1.0f);
+        float wy = std::clamp(fy - static_cast<float>(y0), 0.0f, 1.0f);
+        float wz = std::clamp(fz - static_cast<float>(z0), 0.0f, 1.0f);
 
         // 8-corner trilinear weights
         float weights[8] = {
@@ -348,28 +570,29 @@ namespace Spark::Graphics
             FroxelIndex(x0, y0, z1), FroxelIndex(x1, y0, z1), FroxelIndex(x0, y1, z1), FroxelIndex(x1, y1, z1),
         };
 
+        double fogR = 0.0;
+        double fogG = 0.0;
+        double fogB = 0.0;
+        double transmittance = 0.0;
         for (int i = 0; i < 8; ++i)
         {
             const FroxelData& f = m_integratedGrid[indices[i]];
-            result.fogR += f.inscatterR * weights[i];
-            result.fogG += f.inscatterG * weights[i];
-            result.fogB += f.inscatterB * weights[i];
-            result.transmittance += f.extinction * weights[i];
+            fogR += static_cast<double>(f.inscatterR) * weights[i];
+            fogG += static_cast<double>(f.inscatterG) * weights[i];
+            fogB += static_cast<double>(f.inscatterB) * weights[i];
+            transmittance += static_cast<double>(f.extinction) * weights[i];
         }
 
-        result.transmittance = std::clamp(result.transmittance, 0.0f, 1.0f);
+        result.fogR = FogMath::SaturateNonNegative(fogR);
+        result.fogG = FogMath::SaturateNonNegative(fogG);
+        result.fogB = FogMath::SaturateNonNegative(fogB);
+        result.transmittance = static_cast<float>(std::clamp(transmittance, 0.0, 1.0));
         return result;
     }
 
     float FroxelVolumetricFog::HenyeyGreenstein(float cosTheta, float g)
     {
-        float g2 = g * g;
-        float denom = 1.0f + g2 - 2.0f * g * cosTheta;
-        if (denom < 0.0001f)
-        {
-            return 1.0f / (4.0f * FROXEL_PI);
-        }
-        return (1.0f - g2) / (4.0f * FROXEL_PI * std::pow(denom, 1.5f));
+        return FogMath::HenyeyGreenstein(cosTheta, g);
     }
 
     // =========================================================================
@@ -468,13 +691,24 @@ namespace Spark::Graphics
             return;
         }
 
-        // Upload the integrated grid data to the 3D texture
-        // FroxelData has 4 floats (inscatterR, inscatterG, inscatterB, extinction)
-        // which maps directly to RGBA16F
-        device->UpdateTexture(m_gpuFogVolumeTexture.get(), m_integratedGrid.data());
+        // Pack 4x float32 FroxelData into IEEE-754 binary16 (8 B/texel) to match
+        // m_gpuFogVolumeTexture's PixelFormat::R16G16B16A16_FLOAT layout, reusing
+        // m_uploadScratchFp16 so steady-state frames make zero heap allocations.
+        m_uploadScratchFp16.resize(m_integratedGrid.size() * 4);
+        for (size_t i = 0; i < m_integratedGrid.size(); ++i)
+        {
+            const FroxelData& froxel = m_integratedGrid[i];
+            const size_t base = i * 4;
+            m_uploadScratchFp16[base + 0] = PackFloat32ToFloat16(froxel.inscatterR);
+            m_uploadScratchFp16[base + 1] = PackFloat32ToFloat16(froxel.inscatterG);
+            m_uploadScratchFp16[base + 2] = PackFloat32ToFloat16(froxel.inscatterB);
+            m_uploadScratchFp16[base + 3] = PackFloat32ToFloat16(froxel.extinction);
+        }
+
+        device->UpdateTexture(m_gpuFogVolumeTexture.get(), m_uploadScratchFp16.data());
 
         SPARK_LOG_TRACE(Spark::LogCategory::Graphics,
-                        "FroxelVolumetricFog: uploaded integrated grid to GPU (%u froxels)", GetFroxelCount());
+                        "FroxelVolumetricFog: uploaded integrated grid to GPU (%u froxels, RGBA16F)", GetFroxelCount());
     }
 
 } // namespace Spark::Graphics

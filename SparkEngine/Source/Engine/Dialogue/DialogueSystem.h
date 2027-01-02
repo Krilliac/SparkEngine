@@ -36,80 +36,21 @@
 
 #pragma once
 
+#include <Spark/IDialogueService.h>
+
 #include <string>
 #include <vector>
 #include <unordered_map>
 #include <functional>
 #include <memory>
 #include <cstdint>
+#include <utility>
 
 #include "Utils/LogMacros.h"
+#include "Core/ModuleBindingSlot.h"
 
 namespace Spark
 {
-
-    // =============================================================================
-    // DialogueNode
-    // =============================================================================
-
-    /**
- * @brief Types of dialogue nodes.
- */
-    enum class DialogueNodeType
-    {
-        Text,   ///< NPC speaks text
-        Choice, ///< Player makes a choice
-        Branch, ///< Conditional branch (checks game state)
-        Event,  ///< Fires a game event
-        End     ///< End of conversation
-    };
-
-    /**
- * @brief A single player-selectable choice in a dialogue.
- */
-    struct DialogueChoice
-    {
-        std::string text;            ///< Display text for the choice
-        std::string localizationKey; ///< Localization key (if using L10N)
-        std::string nextNodeId;      ///< Node to jump to if selected
-        std::string condition;       ///< Condition expression (empty = always available)
-        bool visited = false;        ///< Whether this choice was previously selected
-    };
-
-    /**
- * @brief A single node in a dialogue tree.
- */
-    struct DialogueNode
-    {
-        std::string id; ///< Unique node identifier
-        DialogueNodeType type = DialogueNodeType::Text;
-
-        // Text content
-        std::string speakerName;      ///< Who is speaking (NPC name)
-        std::string text;             ///< Dialogue text to display
-        std::string localizationKey;  ///< Localization key for text
-        std::string voiceClip;        ///< Path to voice audio clip
-        float displayDuration = 3.0f; ///< Auto-advance time (0 = wait for input)
-
-        // Choices (for Choice nodes)
-        std::vector<DialogueChoice> choices;
-
-        // Branch condition (for Branch nodes)
-        std::string condition;   ///< Condition expression to evaluate
-        std::string trueNodeId;  ///< Node if condition is true
-        std::string falseNodeId; ///< Node if condition is false
-
-        // Event (for Event nodes)
-        std::string eventName; ///< Event to fire
-        std::string eventData; ///< Data payload for the event
-
-        // Flow
-        std::string nextNodeId; ///< Next node (for linear flow)
-
-        // Presentation
-        std::string animation;   ///< NPC animation to play during this node
-        std::string cameraAngle; ///< Camera preset name
-    };
 
     // =============================================================================
     // DialogueTree
@@ -193,11 +134,13 @@ namespace Spark
  * @class DialogueSystem
  * @brief Manages dialogue trees and active conversations.
  */
-    class DialogueSystem
+    class DialogueSystem : public IDialogueService
     {
       public:
         DialogueSystem();
-        ~DialogueSystem() = default;
+        void RegisterDialogue(const std::string& treeId, const std::string& start,
+                              const std::vector<DialogueNode>& nodes) override;
+        ~DialogueSystem() override = default;
 
         /**
      * @brief Load a dialogue tree from a JSON file.
@@ -215,11 +158,49 @@ namespace Spark
         void RegisterTree(const std::string& treeId, std::unique_ptr<DialogueTree> tree);
 
         /**
+         * @brief Unregister a dialogue tree by ID.
+         *
+         * Defined inline so Windows SparkRuntime.dll game-module consumers never hit LNK2019.
+         * If an active conversation is currently using `treeId`, ends it cleanly before erasing.
+         *
+         * @param treeId Unique identifier of the tree to remove.
+         * @return true if a tree with that ID was found and removed.
+         */
+        bool UnregisterTree(const std::string& treeId)
+        {
+            // Erase before callbacks. A replacement registered by an end listener must survive.
+            const bool active = m_state.isActive && m_state.treeId == treeId;
+            if (m_trees.erase(treeId) == 0)
+            {
+                return false;
+            }
+            if (active)
+            {
+                std::string endedTreeId = m_state.treeId;
+                ++m_conversationGeneration;
+                m_state.isActive = false;
+                m_state.currentNodeId.clear();
+                m_state.treeId.clear();
+                m_state.waitingForInput = false;
+                m_state.nodeTimer = 0.0f;
+                const auto callbacksSnapshot = m_endCallbacks;
+                for (const auto& callback : callbacksSnapshot)
+                {
+                    if (callback)
+                    {
+                        callback(endedTreeId);
+                    }
+                }
+            }
+            return true;
+        }
+
+        /**
      * @brief Start a conversation with a dialogue tree.
      * @param treeId Tree to start.
      * @return true if the tree was found and conversation started.
      */
-        bool StartConversation(const std::string& treeId);
+        bool StartConversation(const std::string& treeId) override;
 
         /**
      * @brief End the current conversation.
@@ -265,7 +246,8 @@ namespace Spark
      * @param name     Condition name (e.g. "hasItem", "questComplete").
      * @param evaluator Function that returns true/false given a parameter string.
      */
-        void RegisterCondition(const std::string& name, std::function<bool(const std::string&)> evaluator);
+        void RegisterCondition(const std::string& name, std::function<bool(const std::string&)> evaluator,
+                               const void* owner = nullptr);
 
         /**
      * @brief Set a conversation variable.
@@ -302,8 +284,11 @@ namespace Spark
      * This lets modules extend dialogue behavior without forking DialogueSystem.
      * Example eventName format: "rpg.startQuest".
      */
-        void RegisterEventAction(const std::string& actionName,
-                                 std::function<void(const std::string& payload)> handler);
+        void RegisterEventAction(const std::string& actionName, std::function<void(const std::string& payload)> handler,
+                                 const void* owner = nullptr);
+
+        /// Release module-defined functions while their code is still resident.
+        void RemoveOwnedActions(const void* owner);
 
         // --- Console integration ---
 
@@ -319,14 +304,18 @@ namespace Spark
 
         std::unordered_map<std::string, std::unique_ptr<DialogueTree>> m_trees;
         ConversationState m_state;
-        std::unordered_map<std::string, std::function<bool(const std::string&)>> m_conditionEvaluators;
-        std::unordered_map<std::string, std::function<void(const std::string&)>> m_eventActionHandlers;
+        std::unordered_map<std::string, ModuleBindingSlot<std::function<bool(const std::string&)>>>
+            m_conditionEvaluators;
+        std::unordered_map<std::string, ModuleBindingSlot<std::function<void(const std::string&)>>>
+            m_eventActionHandlers;
         std::vector<std::function<void(const std::string&, const std::string&)>> m_eventCallbacks;
         std::vector<std::function<void(const std::string&)>> m_endCallbacks;
 
-        int m_processDepth = 0; ///< Recursion depth counter for cycle detection in ProcessNode
+        uint64_t m_conversationGeneration = 0; ///< Detect callback replacement of the active conversation.
+        mutable bool m_checkingChoices = false;
+        std::vector<std::pair<uint64_t, std::string>> m_instantPath; ///< Current synchronous node visits.
 
-        static constexpr int kMaxProcessDepth = 100; ///< Maximum recursion depth before aborting
+        static constexpr size_t kMaxProcessDepth = 100; ///< Maximum recursion depth before aborting
     };
 
 } // namespace Spark

@@ -113,8 +113,11 @@ namespace Spark
     {
       public:
         static constexpr int ANOMALY_RING_SIZE = 64;
-        static constexpr int GROWTH_SAMPLE_COUNT = 10;        ///< Samples for growth rate averaging
-        static constexpr float DEFAULT_CHECK_INTERVAL = 1.0f; ///< Seconds between full checks
+        static constexpr int GROWTH_SAMPLE_COUNT = 10;                ///< Samples for growth rate averaging
+        static constexpr float DEFAULT_CHECK_INTERVAL = 1.0f;         ///< Seconds between full checks
+        static constexpr float DEFAULT_BUDGET_WARNING_PERCENT = 0.8f; ///< Default budget warning fraction
+        static constexpr size_t MIN_BYTE_THRESHOLD = 1024;            ///< Minimum positive byte threshold floor
+        static constexpr size_t MIN_STACK_WARNING_BYTES = 4096;       ///< Minimum positive stack warning floor
 
         static MemoryMonitor& GetInstance()
         {
@@ -129,41 +132,72 @@ namespace Spark
         void Initialize();
         void Update(float dt);
         void Shutdown();
+        void Reset();
 
         void SetEnabled(bool enabled) { m_enabled = enabled; }
         bool IsEnabled() const { return m_enabled; }
+        bool IsInitialized() const { return m_initialized; }
 
         // ====================================================================
         // Threshold configuration
         // ====================================================================
 
-        /** @brief Set sustained growth rate that triggers a leak warning (bytes/sec) */
-        void SetLeakRateThreshold(size_t bytesPerSecond) { m_leakRateThreshold = bytesPerSecond; }
+        /** @brief Set sustained growth rate that triggers a leak warning (bytes/sec, clamped >= MIN_BYTE_THRESHOLD) */
+        void SetLeakRateThreshold(size_t bytesPerSecond);
+        size_t GetLeakRateThreshold() const { return m_leakRateThreshold; }
 
-        /** @brief Set single-frame allocation burst threshold (bytes) */
-        void SetSpikeThreshold(size_t bytesPerFrame) { m_spikeThreshold = bytesPerFrame; }
+        /** @brief Set single-frame allocation burst threshold (bytes, clamped >= MIN_BYTE_THRESHOLD) */
+        void SetSpikeThreshold(size_t bytesPerFrame);
+        size_t GetSpikeThreshold() const { return m_spikeThreshold; }
 
-        /** @brief Set budget warning percentage (0.0–1.0, default 0.8) */
-        void SetBudgetWarningPercent(float percent) { m_budgetWarningPercent = percent; }
+        /** @brief Set budget warning percentage (clamped to [0.01, 1.0]; non-finite resets to default 0.8) */
+        void SetBudgetWarningPercent(float percent);
+        float GetBudgetWarningPercent() const { return m_budgetWarningPercent; }
 
-        /** @brief Set minimum remaining stack bytes before warning (default 64KB) */
-        void SetStackWarningBytes(size_t remaining) { m_stackWarningBytes = remaining; }
+        /** @brief Set minimum remaining stack bytes before warning (clamped >= MIN_STACK_WARNING_BYTES) */
+        void SetStackWarningBytes(size_t remaining);
+        size_t GetStackWarningBytes() const { return m_stackWarningBytes; }
 
-        /** @brief Set interval between full health checks (seconds) */
-        void SetCheckInterval(float seconds) { m_checkInterval = seconds; }
+        /** @brief Set interval between full health checks (seconds, clamped to [0.001, 3600]; non-finite -> default) */
+        void SetCheckInterval(float seconds);
+        float GetCheckInterval() const { return m_checkInterval; }
 
         // ====================================================================
-        // Budget management
+        // Budget management & direct delta tracking
         // ====================================================================
+
+        /** @brief Sanitize a floating-point byte budget (NaN/Inf/<=0 -> 0 = no budget) */
+        [[nodiscard]] static size_t SanitizeBudgetBytes(double budgetBytes) noexcept;
 
         /** @brief Set a memory budget for a specific category (0 = no budget) */
         void SetCategoryBudget(const std::string& category, size_t budgetBytes);
 
+        /** @brief Set a memory budget from a floating-point configuration value (NaN/Inf/<=0 -> 0) */
+        void SetCategoryBudgetFromFloat(const std::string& category, double budgetBytes);
+
         /** @brief Set a global memory budget (0 = no budget) */
-        void SetGlobalBudget(size_t budgetBytes) { m_globalBudget = budgetBytes; }
+        void SetGlobalBudget(size_t budgetBytes);
+
+        /** @brief Set a global memory budget from a floating-point configuration value (NaN/Inf/<=0 -> 0) */
+        void SetGlobalBudgetFromFloat(double budgetBytes);
+
+        /** @brief Get configured global memory budget (0 = no budget) */
+        size_t GetGlobalBudget() const;
 
         /** @brief Get all configured budgets */
         std::unordered_map<std::string, size_t> GetCategoryBudgets() const;
+
+        /** @brief Record a direct byte allocation delta (overflow-safe) */
+        void RecordAllocation(size_t bytes, const std::string& category = "General");
+
+        /** @brief Record a direct byte deallocation delta (underflow-protected when untracked/pre-init frees arrive) */
+        void RecordDeallocation(size_t bytes, const std::string& category = "General");
+
+        /** @brief Count of deallocation deltas that exceeded tracked bytes and were safely saturated at zero */
+        size_t GetUntrackedFreeCount() const;
+
+        /** @brief Peak total tracked bytes observed during the current session */
+        size_t GetSessionPeakBytes() const;
 
         // ====================================================================
         // Snapshots
@@ -212,12 +246,15 @@ namespace Spark
         // Internal check routines (called from Update at intervals)
         void RunHealthChecks();
         void CheckGrowthRate();
-        void CheckCategoryBudgets();
+        MemoryHealthStatus CheckCategoryBudgets();
         void CheckAllocationSpike();
         void CheckFragmentation();
         void CheckStackDepth();
         void CheckDoubleFrees();
         void UpdateOverlay();
+
+        size_t ComputeEffectiveCurrentBytesLocked() const;
+        size_t RefreshSessionPeakBytes();
 
         void RecordAnomaly(MemoryAnomalyType type, const std::string& description, size_t bytes = 0,
                            const std::string& category = "");
@@ -266,9 +303,25 @@ namespace Spark
         uint64_t m_totalDoubleFreeAnomalies = 0;
         static constexpr uint64_t MAX_DOUBLE_FREE_LOG_COUNT = 3; ///< Suppress anomaly logs after this many
 
-        // Budgets
+        // Budgets & direct delta tracking
         mutable std::mutex m_mutex;
         std::unordered_map<std::string, size_t> m_categoryBudgets;
+        MemoryHealthStatus m_lastGlobalBudgetState = MemoryHealthStatus::Healthy;
+        std::unordered_map<std::string, MemoryHealthStatus> m_lastCategoryBudgetStates;
+
+        struct ManualCategoryCounter
+        {
+            size_t currentBytes = 0;
+            size_t peakBytes = 0;
+            uint64_t totalAllocations = 0;
+        };
+        size_t m_manualCurrentBytes = 0;
+        size_t m_manualPeakBytes = 0;
+        size_t m_manualActiveAllocations = 0;
+        uint64_t m_manualTotalAllocations = 0;
+        size_t m_untrackedFreeCount = 0;
+        size_t m_sessionPeakBytes = 0;
+        std::unordered_map<std::string, ManualCategoryCounter> m_manualCategories;
 
         // Anomaly ring buffer
         std::array<MemoryAnomaly, ANOMALY_RING_SIZE> m_anomalies{};
@@ -281,7 +334,9 @@ namespace Spark
         // Pressure response callbacks
         std::unordered_map<std::string, PressureCallback> m_pressureCallbacks;
         MemoryHealthStatus m_previousHealthStatus = MemoryHealthStatus::Healthy;
-        std::chrono::steady_clock::time_point m_lastPressureCallbackTime;
+        std::chrono::steady_clock::time_point m_lastPressureCallbackTime{};
+        MemoryHealthStatus m_lastPressureCallbackSeverity = MemoryHealthStatus::Healthy;
+        bool m_hasInvokedPressureCallback = false;
         static constexpr float PRESSURE_CALLBACK_COOLDOWN = 10.0f; ///< Min seconds between callback invocations
     };
 

@@ -149,17 +149,19 @@ namespace SparkEditor
             auto type = static_cast<DesignerWidgetType>(addTypeIdx);
             uint32_t parentId = m_selectedWidgetId > 0 ? m_selectedWidgetId : 0;
             uint32_t id = m_system->AddWidget(m_selectedScreenId, type, widgetName, parentId);
-            m_selectedWidgetId = id;
-            widgetName[0] = '\0';
-            SetModified(true);
+            if (id != 0)
+            {
+                m_selectedWidgetId = id;
+                widgetName[0] = '\0';
+                SetModified(true);
+            }
         }
 
         if (m_selectedWidgetId > 0)
         {
             ImGui::SameLine();
-            if (Spark::Ui::DangerButton("Remove"))
+            if (Spark::Ui::DangerButton("Remove") && m_system->RemoveWidget(m_selectedScreenId, m_selectedWidgetId))
             {
-                m_system->RemoveWidget(m_selectedScreenId, m_selectedWidgetId);
                 m_selectedWidgetId = 0;
                 SetModified(true);
             }
@@ -187,13 +189,39 @@ namespace SparkEditor
                 break;
             }
         }
-        if (!widget)
+        if (!widget || widget->type >= DesignerWidgetType::Count)
+        {
             return;
+        }
 
         Spark::Ui::KeyValue("ID:", "%u", widget->widgetId);
         ImGui::SameLine();
         Spark::Ui::KeyValue("Type:", "%s", kWidgetTypeNames[static_cast<int>(widget->type)]);
 
+        if (widget->parentId != 0)
+        {
+            const auto parent = std::find_if(screen->widgets.begin(), screen->widgets.end(),
+                                             [widget](const auto& item) { return item.widgetId == widget->parentId; });
+            if (ImGui::BeginCombo("Parent", parent == screen->widgets.end() ? "Missing" : parent->name.c_str()))
+            {
+                for (const auto& candidate : screen->widgets)
+                {
+                    if (candidate.widgetId == widget->widgetId)
+                    {
+                        continue;
+                    }
+                    ImGui::PushID(static_cast<int>(candidate.widgetId));
+                    const bool selected = candidate.widgetId == widget->parentId;
+                    if (ImGui::Selectable(candidate.name.c_str(), selected) && !selected &&
+                        m_system->SetWidgetParent(m_selectedScreenId, widget->widgetId, candidate.widgetId))
+                    {
+                        SetModified(true);
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }
         // Position
         float pos[2] = {widget->posX, widget->posY};
         if (ImGui::DragFloat2("Position", pos, 1.0f))
@@ -243,8 +271,14 @@ namespace SparkEditor
             SetModified(true);
         }
 
-        ImGui::Checkbox("Visible", &widget->isVisible);
-        ImGui::Checkbox("Interactable", &widget->isInteractable);
+        if (ImGui::Checkbox("Visible", &widget->isVisible))
+        {
+            SetModified(true);
+        }
+        if (ImGui::Checkbox("Interactable", &widget->isInteractable))
+        {
+            SetModified(true);
+        }
     }
 
     void UIDesignerPanel::RenderCanvasPreview()
@@ -259,6 +293,12 @@ namespace SparkEditor
         }
 
         ImVec2 avail = ImGui::GetContentRegionAvail();
+        if (!(avail.x > 0 && avail.y > 0) || ClampDesignerBound(screen->designWidth) == 0 ||
+            ClampDesignerBound(screen->designHeight) == 0 || !ValidateDesignerHierarchy(*screen))
+        {
+            Spark::Ui::StatusText(Spark::Ui::Status::Warning, "Preview requires a valid canvas and widget tree.");
+            return;
+        }
         float scale = std::min(avail.x / screen->designWidth, avail.y / screen->designHeight);
         // Cap at 30 % of design size in logical pixels, so the preview keeps its proportion at any UI scale.
         scale = std::min(scale, 0.3f * Spark::Ui::Scale());
@@ -283,13 +323,20 @@ namespace SparkEditor
         // Draw widgets
         for (const auto& w : screen->widgets)
         {
-            if (w.parentId == 0 && w.type == DesignerWidgetType::Panel)
-                continue; // Skip root
-
-            float wx = canvasPos.x + w.posX * scale;
-            float wy = canvasPos.y + w.posY * scale;
-            float ww = w.width * scale;
-            float wh = w.height * scale;
+            if (!w.isVisible || (w.parentId == 0 && w.type == DesignerWidgetType::Panel))
+            {
+                continue;
+            }
+            const float left = ClampDesignerBound(w.posX);
+            const float top = ClampDesignerBound(w.posY);
+            const float wx = canvasPos.x + left * scale;
+            const float wy = canvasPos.y + top * scale;
+            const float ww = std::min(ClampDesignerBound(w.width), screen->designWidth - left) * scale;
+            const float wh = std::min(ClampDesignerBound(w.height), screen->designHeight - top) * scale;
+            if (ww <= 0 || wh <= 0)
+            {
+                continue;
+            }
 
             const bool isSelected = (w.widgetId == m_selectedWidgetId);
             ImU32 fillCol = isSelected ? selectedFill : widgetFill;
@@ -300,9 +347,7 @@ namespace SparkEditor
 
             if (ww > minLabelWidth && wh > minLabelHeight)
             {
-                std::string label = w.name;
-                if (label.size() > 10)
-                    label = label.substr(0, 10) + "..";
+                const std::string label = Spark::Ui::FitTextToWidth(w.name, ww - Spark::Ui::Px(4.0f));
                 drawList->AddText(ImVec2(wx + Spark::Ui::Px(2.0f), wy + Spark::Ui::Px(1.0f)), labelCol, label.c_str());
             }
         }

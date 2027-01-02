@@ -1,0 +1,14 @@
+{
+  "name": "Cinematic",
+  "identity": "cinematic",
+  "description": "Skyrail Express is a real-time cinematic with a moving aircraft, animated gates, a beacon, and a tracking camera.",
+  "genre": "Cinematic",
+  "gameModule": "Cinematic",
+  "defaultScene": "Scenes/Default.sparkscene",
+  "features": [
+    "aircraft",
+    "animated-gates",
+    "beacon",
+    "tracking-camera"
+  ]
+}

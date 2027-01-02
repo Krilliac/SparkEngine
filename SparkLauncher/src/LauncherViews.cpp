@@ -6,7 +6,10 @@
 #include "LauncherViews.h"
 
 #include "LauncherApp.h"
+#include "LauncherBackend.h"
+#include "LauncherGalleryInput.h"
 #include "LauncherPaths.h"
+#include "LauncherTemplateGrid.h"
 
 #include "SparkUI/Brand.h"
 #include "SparkUI/Fonts.h"
@@ -18,6 +21,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -53,6 +57,7 @@ namespace SparkLauncher
             constexpr const char* kRunning = "\xef\x9c\x8c";    ///< U+F70C (person-running)
             constexpr const char* kDragon = "\xef\x9b\x95";     ///< U+F6D5
             constexpr const char* kCompass = "\xef\x85\x8e";    ///< U+F14E
+            constexpr const char* kFilm = "\xef\x80\x88";       ///< U+F008
             constexpr const char* kBolt = "\xef\x83\xa7";       ///< U+F0E7
             constexpr const char* kTrashCan = "\xef\x8b\xad";   ///< U+F2ED
         } // namespace Icon
@@ -85,8 +90,6 @@ namespace SparkLauncher
         constexpr float kProjectRowPadding = 12.0f;
         constexpr float kProjectMetaWidthEm = 9.0f;
         constexpr float kChipPaddingY = 2.0f; ///< Vertical padding of the kit's status chip (SparkUI Pill).
-        constexpr float kCardWidthEm = 15.0f;
-        constexpr float kCardHeightEm = 7.0f;
         constexpr float kCardItemSpacingY = 4.0f;
         constexpr float kSectionGap = 12.0f;
         constexpr int kCardDescriptionLines = 2;
@@ -117,6 +120,10 @@ namespace SparkLauncher
         /// lines of @p wrapWidth in the current font.
         std::string ClampToLines(std::string_view text, float wrapWidth, int maxLines)
         {
+            if (text.empty() || !std::isfinite(wrapWidth) || wrapWidth <= 0.f || maxLines <= 0)
+            {
+                return {};
+            }
             const float limit = ImGui::GetTextLineHeight() * static_cast<float>(maxLines) + 0.5f;
             const auto height = [wrapWidth](std::string_view candidate)
             { return ImGui::CalcTextSize(candidate.data(), candidate.data() + candidate.size(), false, wrapWidth).y; };
@@ -125,6 +132,10 @@ namespace SparkLauncher
                 return std::string(text);
             }
             const std::vector<std::size_t> starts = CodepointStarts(text);
+            if (starts.empty() || height(kEllipsis) > limit || TextWidth(kEllipsis) > wrapWidth)
+            {
+                return {};
+            }
             const auto build = [&](std::size_t keep)
             {
                 std::string out(text.substr(0, starts[keep]));
@@ -148,21 +159,47 @@ namespace SparkLauncher
             return build(low);
         }
 
-        char FoldAscii(char c)
+        void DrawGalleryCategories(GalleryCategory& category, GalleryNavigation& navigation)
         {
-            return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            std::array<Ui::QuickFilterChip, kGalleryCategoryLabels.size()> chips{};
+            for (std::size_t index = 0; index < chips.size(); ++index)
+            {
+                chips[index] = {kGalleryCategoryLabels[index], static_cast<std::size_t>(category) == index};
+            }
+            if (Ui::DrawQuickChips(chips, true))
+            {
+                for (std::size_t index = 0; index < chips.size(); ++index)
+                {
+                    if (chips[index].active)
+                    {
+                        category = static_cast<GalleryCategory>(index);
+                        navigation.selected = -1;
+                        break;
+                    }
+                }
+            }
         }
 
-        /// ASCII case-insensitive substring test; non-ASCII bytes must match exactly.
-        bool ContainsFolded(std::string_view haystack, std::string_view needle)
+        void DrawGalleryShortcuts(const char* action)
         {
-            if (needle.empty())
+            const auto fits = [](const std::string& hint)
+            { return Ui::ShortcutBadgeWidth(TextWidth(hint), ImGui::GetContentRegionAvail().x, Ui::Scale()) > 0; };
+            const std::string search = Ui::FormatShortcut("F", true) + "   Search";
+            const std::string full =
+                std::string("Up / Down   Select     Enter   ") + action + "     " + search + "     Esc   Clear";
+            const std::string extended = full + "     Home / End   First / Last";
+            if (fits(extended))
             {
-                return true;
+                Ui::KeyHint(extended.c_str());
             }
-            const auto match = std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end(),
-                                           [](char a, char b) { return FoldAscii(a) == FoldAscii(b); });
-            return match != haystack.end();
+            else if (fits(full))
+            {
+                Ui::KeyHint(full.c_str());
+            }
+            else if (fits(search))
+            {
+                Ui::KeyHint(search.c_str());
+            }
         }
 
         /// Local date and time of @p epochSeconds ("2026-10-14 09:30"), or "never".
@@ -229,11 +266,11 @@ namespace SparkLauncher
             constexpr GenreGlyph kGenres[] = {
                 {"fps", Icon::kCrosshairs},     {"mmo", Icon::kGlobe},    {"multiplayer arena", Icon::kUsers},
                 {"platformer", Icon::kRunning}, {"rpg", Icon::kDragon},   {"adventure", Icon::kCompass},
-                {"action", Icon::kBolt},        {"general", Icon::kCube},
+                {"action", Icon::kBolt},        {"general", Icon::kCube}, {"cinematic", Icon::kFilm},
             };
             for (const GenreGlyph& entry : kGenres)
             {
-                if (entry.genre.size() == genre.size() && ContainsFolded(genre, entry.genre))
+                if (entry.genre.size() == genre.size() && Ui::ContainsIgnoreCase(genre, entry.genre))
                 {
                     return entry.glyph;
                 }
@@ -275,10 +312,13 @@ namespace SparkLauncher
             if (band.gradient)
             {
                 Ui::DrawBrandGradient(drawList, origin, bandMax);
+                Ui::DrawBrandGradient(drawList, ImVec2(origin.x, bandMax.y - Ui::Px(2.5f)), bandMax);
             }
             else
             {
                 drawList->AddRectFilled(origin, bandMax, Ui::Col(Role::SurfaceRaised));
+                drawList->AddLine(ImVec2(origin.x, bandMax.y - 1.0f), ImVec2(bandMax.x, bandMax.y - 1.0f),
+                                  Ui::Col(Role::BorderStrong));
             }
             Ui::DrawLogomark(drawList, ImVec2(origin.x + margin + logo * 0.5f, origin.y + height * 0.5f), logo, false,
                              Ui::Col(band.ink));
@@ -321,7 +361,7 @@ namespace SparkLauncher
             const ImVec2 max(min.x + width, min.y + height);
 
             ImGui::SetCursorScreenPos(min);
-            const bool pressed = ImGui::InvisibleButton(id, ImVec2(width, height));
+            const bool pressed = ImGui::InvisibleButton(id, ImVec2(width, height), ImGuiButtonFlags_EnableNav);
             const bool hovered = ImGui::IsItemHovered();
 
             ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -349,7 +389,7 @@ namespace SparkLauncher
             return pressed;
         }
 
-        /// Engine install directory pinned to the bottom of the rail.
+        /// Appearance selector + engine install directory pinned to the bottom of the rail.
         void DrawRailFooter(const std::string& engineDirectory, float width)
         {
             const float margin = Ui::Px(kRailMargin);
@@ -363,33 +403,59 @@ namespace SparkLauncher
                 Ui::ScopedFont mono(FontRole::MonoSmall);
                 pathHeight = ImGui::GetTextLineHeight();
             }
+            const float themeBlockHeight = labelHeight + ImGui::GetFrameHeight() + Ui::Px(10.0f);
             const ImVec2 windowPos = ImGui::GetWindowPos();
-            const float top = windowPos.y + ImGui::GetWindowHeight() - margin - labelHeight - pathHeight;
+            const float top =
+                windowPos.y + ImGui::GetWindowHeight() - margin - themeBlockHeight - labelHeight - pathHeight;
             if (top < ImGui::GetCursorScreenPos().y)
             {
                 return; // Window too short: the navigation keeps the space.
             }
+
+            // Quick studio Appearance switcher (Dark / Light / High Contrast)
             ImGui::SetCursorScreenPos(ImVec2(windowPos.x + margin, top));
+            {
+                Ui::ScopedFont small(FontRole::Small);
+                Ui::SecondaryText("Appearance");
+            }
+            ImGui::SetCursorScreenPos(ImVec2(windowPos.x + margin, top + labelHeight));
+            {
+                static constexpr const char* kAppearanceLabels[] = {"Dark", "Light", "HC"};
+                const Ui::Appearance activeApp = Ui::ActiveTokens().appearance;
+                int appIdx = (activeApp == Ui::Appearance::Light)          ? 1
+                             : (activeApp == Ui::Appearance::HighContrast) ? 2
+                                                                           : 0;
+                if (Ui::SegmentedControl("##LauncherAppearance", kAppearanceLabels, 3, &appIdx))
+                {
+                    const Ui::Appearance chosen = (appIdx == 1)   ? Ui::Appearance::Light
+                                                  : (appIdx == 2) ? Ui::Appearance::HighContrast
+                                                                  : Ui::Appearance::Dark;
+                    SetLauncherAppearance(chosen);
+                }
+            }
+
+            const float engineTop = top + themeBlockHeight;
+            ImGui::SetCursorScreenPos(ImVec2(windowPos.x + margin, engineTop));
             {
                 Ui::ScopedFont small(FontRole::Small);
                 Ui::SecondaryText("Engine");
             }
             // The path is cut at folder boundaries ("D:/.../bin/Release") and sits on a real item (with an
             // ID) so hovering it reliably shows the full path and clicking copies it.
-            const ImVec2 pathPos(windowPos.x + margin, top + labelHeight);
+            const ImVec2 pathPos(windowPos.x + margin, engineTop + labelHeight);
             Ui::ScopedFont mono(FontRole::MonoSmall);
             const std::string shown = EllipsizePath(engineDirectory, width - margin * 2.0f);
             const ImVec2 pathSize(std::max(1.0f, TextWidth(shown)), pathHeight);
             ImGui::SetCursorScreenPos(pathPos);
-            if (ImGui::InvisibleButton("##EngineDirectory", pathSize))
+            if (ImGui::InvisibleButton("##EngineDirectory", pathSize, ImGuiButtonFlags_EnableNav))
             {
                 ImGui::SetClipboardText(engineDirectory.c_str());
             }
             const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort);
             ImGui::GetWindowDrawList()->AddText(pathPos, Ui::Col(Role::TextSecondary), shown.c_str());
-            if (hovered)
+            if (hovered || (ImGui::GetIO().NavVisible && ImGui::IsItemFocused()))
             {
-                ImGui::SetTooltip("%s\nClick to copy the path.", engineDirectory.c_str());
+                ImGui::SetTooltip("%s\nClick or press Enter to copy the path.", engineDirectory.c_str());
             }
         }
 
@@ -420,6 +486,13 @@ namespace SparkLauncher
             }
             ImGui::PopStyleVar();
             DrawRailFooter(app.EngineDirectory(), width);
+
+            // Crisp right vertical studio rail separator hairline
+            const ImVec2 railPos = ImGui::GetWindowPos();
+            const ImVec2 railSize = ImGui::GetWindowSize();
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(railPos.x + railSize.x - 1.0f, railPos.y),
+                                                ImVec2(railPos.x + railSize.x - 1.0f, railPos.y + railSize.y),
+                                                Ui::Col(Role::BorderSubtle));
             ImGui::EndChild();
         }
 
@@ -528,11 +601,14 @@ namespace SparkLauncher
             {
                 app.SetActiveView(LauncherView::NewProject);
             }
-            ImGui::SetCursorPosY(top + std::max(titleHeight, ImGui::GetFrameHeight()) + Ui::Px(kSectionGap));
+            ImGui::SetCursorPosY(top + std::max(titleHeight, ImGui::GetFrameHeight()) + Ui::Px(4.0f));
+            Ui::SecondaryText("Open a recent workspace, launch a game runtime, or start from a template.");
+            ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap * 0.65f)));
         }
 
-        void DrawProjectsToolbar(LauncherApp& app)
+        Ui::SearchFieldNavigation DrawProjectsToolbar(LauncherApp& app)
         {
+            Ui::SearchFieldNavigation search;
             LauncherViewState& state = app.ViewState();
             const float side = IconButtonSide();
             if (ImGui::BeginTable("##ProjectsToolbar", 2,
@@ -542,7 +618,8 @@ namespace SparkLauncher
                 ImGui::TableSetupColumn("refresh", ImGuiTableColumnFlags_WidthFixed, side);
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                Ui::SearchField("##ProjectSearch", state.search.data(), state.search.size(), "Search by name or path");
+                search =
+                    GallerySearch("##ProjectSearch", state.search, state.projectNavigation, "Search by name or path");
                 ImGui::TableNextColumn();
                 if (Ui::IconButton("##Refresh", Icon::kRotate, "Refresh: re-check which projects still exist"))
                 {
@@ -550,11 +627,48 @@ namespace SparkLauncher
                 }
                 ImGui::EndTable();
             }
-            ImGui::Dummy(ImVec2(0.0f, Ui::Px(4.0f)));
+
+            DrawGalleryCategories(state.projectCategory, state.projectNavigation);
+            std::size_t missingCount = 0;
+            for (const SparkEditor::RecentProject& rp : app.RecentProjects())
+            {
+                if (!rp.valid)
+                {
+                    ++missingCount;
+                }
+            }
+            if (missingCount > 0)
+            {
+                if (ImGui::Checkbox("Hide missing", &state.hideMissing))
+                {
+                    state.projectNavigation.selected = -1;
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Prune Missing"))
+                {
+                    std::vector<std::string> stalePaths;
+                    stalePaths.reserve(missingCount);
+                    for (const SparkEditor::RecentProject& rp : app.RecentProjects())
+                    {
+                        if (!rp.valid)
+                        {
+                            stalePaths.push_back(rp.path);
+                        }
+                    }
+                    for (const std::string& stale : stalePaths)
+                    {
+                        app.RemoveRecentProject(stale);
+                    }
+                }
+                HoverTooltip("Remove missing project entries from the recent list (files on disk are untouched)");
+            }
+            ImGui::Dummy(ImVec2(0.0f, Ui::Px(6.0f)));
+            return search;
         }
 
         /// One two-line project row. Returns what the user asked for (or Kind::None).
-        RowAction DrawProjectRow(const SparkEditor::RecentProject& project, LauncherViewState& state, std::time_t now)
+        RowAction DrawProjectRow(const SparkEditor::RecentProject& project, LauncherViewState& state, std::time_t now,
+                                 bool selected, ProjectHealth health)
         {
             RowAction action;
             const ImGuiStyle& style = ImGui::GetStyle();
@@ -578,8 +692,25 @@ namespace SparkLauncher
                 min.x, max.x, pad, style.ItemSpacing.x, Ui::Em(kProjectMetaWidthEm),
                 std::max(ButtonWidth(kOpenLabel), ButtonWidth(kLocateLabel)), side);
             const float metaX = columns.metaX;
-            const float textX = columns.textX;
-            const float textWidth = columns.textWidth;
+            const float iconTile = Ui::Px(34.0f);
+            const float showTile = columns.textWidth > iconTile + pad * 2.5f;
+            const float textX = showTile ? (columns.textX + iconTile + pad) : columns.textX;
+            const float textWidth = showTile ? std::max(0.0f, columns.textWidth - iconTile - pad) : columns.textWidth;
+
+            if (showTile)
+            {
+                const ImVec2 tileMin(columns.textX, min.y + (height - iconTile) * 0.5f);
+                const ImVec2 tileMax(tileMin.x + iconTile, tileMin.y + iconTile);
+                drawList->AddRectFilled(tileMin, tileMax, Ui::Col(Role::SurfaceSunken), Ui::Px(5.0f));
+                drawList->AddRect(tileMin, tileMax,
+                                  Ui::Col(project.valid ? Role::BorderStrong : Role::BorderSubtle, 0.65f),
+                                  Ui::Px(5.0f));
+                const char* projGlyph = project.valid ? Icon::kCube : Icon::kFolderOpen;
+                const ImVec2 gSize = ImGui::CalcTextSize(projGlyph);
+                drawList->AddText(
+                    ImVec2(tileMin.x + (iconTile - gSize.x) * 0.5f, tileMin.y + (iconTile - gSize.y) * 0.5f),
+                    Ui::Col(project.valid ? Role::AccentText : Role::WarningText), projGlyph);
+            }
 
             float nameHeight = 0.0f;
             float pathHeight = 0.0f;
@@ -605,30 +736,24 @@ namespace SparkLauncher
             {
                 Ui::ScopedFont mono(FontRole::MonoSmall);
                 Ui::ScopedRoleColor ink(ImGuiCol_Text, Role::TextSecondary);
-                const std::string path = EllipsizePath(project.path, textWidth);
-                ImGui::TextUnformatted(path.c_str());
-                HoverTooltip(project.path.c_str());
+                if (textWidth > 0.0f)
+                {
+                    Ui::TruncatedText(project.path, textWidth, Role::TextSecondary, project.path.c_str(),
+                                      Ui::EllipsisPosition::Middle);
+                }
             }
 
-            // Metadata column: first line "Opened ..." (or the Missing chip), second line the engine
-            // version badge, for present and missing projects alike.
+            // Reserve the same metadata column for each health state.
             {
                 Ui::ScopedFont small(FontRole::Small);
-                if (project.valid)
-                {
-                    ImGui::SetCursorScreenPos(ImVec2(metaX, top));
-                    Ui::SecondaryText("%s", OpenedAgo(project.lastOpened, now).c_str());
-                    HoverTooltip(FormatTimestamp(project.lastOpened).c_str());
-                }
-                else
-                {
-                    // The chip's own vertical padding sits above the line so its label shares the
-                    // baseline of "Opened ..." in the other rows.
-                    ImGui::SetCursorScreenPos(ImVec2(metaX, top - Ui::Px(kChipPaddingY)));
-                    Ui::StatusChip(Status::Error, "Missing",
-                                   "The project file no longer exists at this path. Locate it or remove it from "
-                                   "the list.");
-                }
+                ImGui::SetCursorScreenPos(ImVec2(metaX, top - Ui::Px(kChipPaddingY)));
+                const std::string_view label = ProjectHealthLabel(health);
+                const auto status = health == ProjectHealth::Healthy       ? Status::Success
+                                    : health == ProjectHealth::SdkMismatch ? Status::Warning
+                                                                           : Status::Error;
+                const std::string tooltip =
+                    health == ProjectHealth::Healthy ? OpenedAgo(project.lastOpened, now) : std::string(label);
+                Ui::StatusChip(status, label.data(), tooltip.c_str());
             }
             if (!project.engineVersion.empty())
             {
@@ -704,8 +829,20 @@ namespace SparkLauncher
 
             drawList->ChannelsSetCurrent(0);
             const float rounding = Ui::Px(Ui::ActiveTokens().metrics.rCard);
-            drawList->AddRectFilled(min, max, Ui::Col(rowHovered ? Role::SurfaceHover : Role::SurfaceRaised), rounding);
-            drawList->AddRect(min, max, Ui::Col(Role::BorderSubtle), rounding, 0, std::max(1.0f, Ui::Px(1.0f)));
+            drawList->AddRectFilled(min, max,
+                                    Ui::Col(selected     ? Role::SurfaceSelected
+                                            : rowHovered ? Role::SurfaceHover
+                                                         : Role::SurfaceRaised),
+                                    rounding);
+            drawList->AddRect(min, max,
+                              Ui::Col(rowHovered && project.valid ? Role::AccentFill : Role::BorderSubtle,
+                                      rowHovered && project.valid ? 0.72f : 1.0f),
+                              rounding, 0, std::max(1.0f, Ui::Px(1.0f)));
+            if (selected || (rowHovered && project.valid))
+            {
+                drawList->AddRectFilled(min, ImVec2(min.x + Ui::Px(kNavAccentBarWidth), max.y),
+                                        Ui::Col(Role::AccentFill), rounding, ImDrawFlags_RoundCornersLeft);
+            }
             drawList->ChannelsMerge();
 
             ImGui::SetCursorScreenPos(min);
@@ -726,29 +863,61 @@ namespace SparkLauncher
             if (projects.empty())
             {
                 if (Ui::EmptyState(Icon::kFolderOpen, "No recent projects",
-                                   "Create a project from a template or open an existing folder.", "New Project"))
+                                   "Start with a Pure SDK template, or use Open Existing to find your project folder.",
+                                   "New Project"))
                 {
                     app.SetActiveView(LauncherView::NewProject);
                 }
                 return;
             }
 
-            DrawProjectsToolbar(app);
+            const auto search = DrawProjectsToolbar(app);
             LauncherViewState& state = app.ViewState();
             const std::string_view filter(state.search.data());
             const std::time_t now = std::time(nullptr);
             RowAction requested;
+            std::vector<std::size_t> visible;
+            for (std::size_t index = 0; index < projects.size(); ++index)
+            {
+                const auto& project = projects[index];
+                const ProjectPreview preview = app.RecentProjectPreview(index);
+                if (ProjectMatchesFilter(project.name, project.path, project.valid, state.hideMissing, filter,
+                                         state.projectCategory, preview.category))
+                {
+                    visible.push_back(index);
+                }
+            }
+            const int previousSelection = state.projectNavigation.selected;
+            if (GalleryKeyboard(state.projectNavigation, visible.size(), search))
+            {
+                const auto& project = projects[visible[static_cast<std::size_t>(state.projectNavigation.selected)]];
+                requested.kind = project.valid ? RowAction::Kind::Launch : RowAction::Kind::Locate;
+                requested.project = project;
+            }
+            const bool selectionMoved = state.projectNavigation.selected != previousSelection;
+            DrawGalleryShortcuts("Open");
             std::size_t shown = 0;
             ImGui::BeginChild("##ProjectList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
-            for (const SparkEditor::RecentProject& project : projects)
+            if (app.StatusIsError() && ImGui::IsWindowAppearing())
             {
-                if (!ContainsFolded(project.name, filter) && !ContainsFolded(project.path, filter))
+                ImGui::SetScrollY(0.0f);
+            }
+            for (const std::size_t index : visible)
+            {
+                const SparkEditor::RecentProject& project = projects[index];
+                if (shown > 0)
                 {
-                    continue;
+                    ImGui::Dummy(ImVec2(0.0f, Ui::Px(6.0f)));
                 }
                 ++shown;
                 ImGui::PushID(project.path.c_str());
-                RowAction action = DrawProjectRow(project, state, now);
+                const bool selected = state.projectNavigation.selected == static_cast<int>(shown - 1);
+                RowAction action =
+                    DrawProjectRow(project, state, now, selected, app.RecentProjectPreview(index).health);
+                if (selected && selectionMoved)
+                {
+                    ImGui::SetScrollHereY();
+                }
                 if (action.kind != RowAction::Kind::None)
                 {
                     requested = std::move(action);
@@ -758,7 +927,7 @@ namespace SparkLauncher
             if (shown == 0)
             {
                 Ui::EmptyState(Ui::Glyph::kMagnifyingGlass, "No matching projects",
-                               "No recent project name or path contains the search text.");
+                               "Try another category or clear the search and missing-project filters.");
             }
             ImGui::EndChild();
 
@@ -777,22 +946,38 @@ namespace SparkLauncher
 
         // --- new project page -----------------------------------------------------------------------
 
+        void TemplateDescriptionTooltip(const TemplateEntry& entry)
+        {
+            if (!entry.description.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) &&
+                ImGui::BeginTooltip())
+            {
+                ImGui::PushTextWrapPos(Ui::Em(26.f));
+                ImGui::TextUnformatted(entry.description.c_str());
+                ImGui::PopTextWrapPos();
+                ImGui::EndTooltip();
+            }
+        }
+
         void DrawTemplateCard(LauncherApp& app, int index, ImVec2 size)
         {
             const TemplateEntry& tpl = app.Templates()[static_cast<std::size_t>(index)];
-            const bool selected = index == app.SelectedTemplate();
             const ImVec2 origin = ImGui::GetCursorScreenPos();
 
             // Keyboard target under the card: navigation reaches it and Enter/Space selects. The kit's
             // focus ring (Ui::InstallFocusRing) is drawn just outside it, apart from the selection border.
             ImGui::SetNextItemAllowOverlap();
-            if (ImGui::InvisibleButton("##Select", size))
+            if (ImGui::InvisibleButton("##Select", size, ImGuiButtonFlags_EnableNav))
             {
                 app.SelectTemplate(index);
             }
             ImGui::SetCursorScreenPos(origin);
 
-            Ui::BeginCard("##Card", size, selected);
+            const bool selected = index == app.SelectedTemplate();
+            if (!Ui::BeginCard("##Card", size, selected))
+            {
+                Ui::EndCard();
+                return;
+            }
             if (Ui::IsCardClicked())
             {
                 app.SelectTemplate(index);
@@ -805,10 +990,14 @@ namespace SparkLauncher
             {
                 checkWidth = TextWidth(Ui::Glyph::kCircleCheck) + Ui::Px(6.0f);
                 const ImVec2 cardMin = ImGui::GetWindowPos();
-                const ImVec2 checkPos(cardMin.x + ImGui::GetWindowWidth() - Ui::Px(kProjectRowPadding) -
-                                          TextWidth(Ui::Glyph::kCircleCheck),
+                const ImVec2 cardMax(cardMin.x + ImGui::GetWindowWidth(), cardMin.y + ImGui::GetWindowHeight());
+                ImDrawList* cardDl = ImGui::GetWindowDrawList();
+                cardDl->AddRectFilled(cardMin, ImVec2(cardMin.x + Ui::Px(kNavAccentBarWidth), cardMax.y),
+                                      Ui::Col(Role::AccentFill), Ui::Px(Ui::ActiveTokens().metrics.rCard),
+                                      ImDrawFlags_RoundCornersLeft);
+                const ImVec2 checkPos(cardMax.x - Ui::Px(kProjectRowPadding) - TextWidth(Ui::Glyph::kCircleCheck),
                                       ImGui::GetCursorScreenPos().y);
-                ImGui::GetWindowDrawList()->AddText(checkPos, Ui::Col(Role::AccentText), Ui::Glyph::kCircleCheck);
+                cardDl->AddText(checkPos, Ui::Col(Role::AccentText), Ui::Glyph::kCircleCheck);
             }
             {
                 Ui::ScopedRoleColor ink(ImGuiCol_Text, selected ? Role::AccentText : Role::TextSecondary);
@@ -818,78 +1007,354 @@ namespace SparkLauncher
             {
                 Ui::ScopedFont strong(FontRole::Strong);
                 const std::string title =
-                    MiddleEllipsis(tpl.displayName, std::max(0.0f, ImGui::GetContentRegionAvail().x - checkWidth));
+                    MiddleEllipsis(TemplateTitle(tpl), std::max(0.0f, ImGui::GetContentRegionAvail().x - checkWidth));
                 ImGui::TextUnformatted(title.c_str());
             }
+            // The title, check and badges always live on the theme surface.
+            // Reserve the badge row before fitting a complete, uncropped frame.
+            float badgeHeight = 0.f;
             {
+                Ui::ScopedFont small(FontRole::Small);
+                badgeHeight = ImGui::GetTextLineHeight() + Ui::Px(kChipPaddingY) * 2.f;
+            }
+            const float gap = ImGui::GetStyle().ItemSpacing.y;
+            const float height = ImGui::GetContentRegionAvail().y - badgeHeight - gap;
+            const auto image = Backend_TemplateCapture(tpl.directoryName);
+            if (Captures::Draw(image, ImVec2(contentWidth, height)))
+            {
+                TemplateDescriptionTooltip(tpl);
+            }
+            else
+            {
+                // Missing and custom templates keep the text-only discovery path.
+                const float line = std::max(1.f, ImGui::GetTextLineHeight());
+                const int lines = static_cast<int>(std::clamp(height / line, 1.f, 4.f));
+                const auto description = ClampToLines(tpl.description, contentWidth, lines);
+                const float bottom = ImGui::GetCursorPosY() + height + gap;
                 Ui::ScopedRoleColor ink(ImGuiCol_Text, Role::TextSecondary);
-                const std::string description = ClampToLines(tpl.description, contentWidth, kCardDescriptionLines);
-                ImGui::PushTextWrapPos(0.0f);
+                ImGui::PushTextWrapPos(0.f);
                 ImGui::TextUnformatted(description.c_str());
                 ImGui::PopTextWrapPos();
+                TemplateDescriptionTooltip(tpl);
+                ImGui::SetCursorPosY(std::max(bottom, ImGui::GetCursorPosY()));
             }
-            if (!tpl.genre.empty())
+            const std::string_view category = TemplateCategory(tpl);
+            const float badgeRoom = contentWidth - ImGui::GetStyle().ItemSpacing.x - Ui::Px(24.0f);
+            const std::string badge = Ui::FitTextToWidth(category, badgeRoom - TextWidth(kTemplateSdkBadge.data()));
+            if (!badge.empty())
             {
-                Ui::Badge(tpl.genre.c_str());
+                Ui::Badge(badge.c_str(), Status::Neutral);
+                if (badge != category)
+                {
+                    HoverTooltip(category.data());
+                }
                 ImGui::SameLine();
             }
-            if (!tpl.gameModule.empty())
-            {
-                Ui::Badge(tpl.gameModule.c_str());
-                HoverTooltip("Game module");
-            }
+            Ui::Badge(kTemplateSdkBadge.data(), Status::Info);
+            HoverTooltip(tpl.gameModule.empty() ? "Starter built with the public Spark SDK" : tpl.gameModule.c_str());
             ImGui::PopStyleVar();
             Ui::EndCard();
         }
 
-        void DrawTemplateGrid(LauncherApp& app)
+        bool DrawTemplateGrid(LauncherApp& app)
         {
-            const ImGuiStyle& style = ImGui::GetStyle();
-            const ImVec2 cardSize(Ui::Em(kCardWidthEm), Ui::Em(kCardHeightEm));
-            const float available = ImGui::GetContentRegionAvail().x;
-            const int columns =
-                std::max(1, static_cast<int>((available + style.ItemSpacing.x) / (cardSize.x + style.ItemSpacing.x)));
-            const int count = static_cast<int>(app.Templates().size());
-            for (int index = 0; index < count; ++index)
+            LauncherViewState& state = app.ViewState();
+            const auto search = GallerySearch("##TemplateSearch", state.templateSearch, state.templateNavigation,
+                                              "Search templates, categories or SDK");
+            DrawGalleryCategories(state.templateCategory, state.templateNavigation);
+            DrawGalleryShortcuts("Name project");
+            std::vector<int> visible;
+            for (std::size_t index = 0; index < app.Templates().size(); ++index)
             {
-                if (index % columns != 0)
+                if (TemplateMatchesFilter(app.Templates()[index], state.templateSearch.data(), state.templateCategory))
+                {
+                    visible.push_back(static_cast<int>(index));
+                }
+            }
+            if (visible.empty())
+            {
+                state.templateGrid = {};
+                state.templateNavigation.selected = -1;
+                state.focusProjectName = state.focusProjectLocation = false;
+                Ui::EmptyState(Ui::Glyph::kMagnifyingGlass, "No matching templates",
+                               "Try a category or clear the filter to see every starter.");
+                return false;
+            }
+            auto& nav = state.templateNavigation;
+            const bool refiltered = nav.selected < 0;
+            const auto selected = std::find(visible.begin(), visible.end(), app.SelectedTemplate());
+            nav.selected = selected == visible.end() ? 0 : static_cast<int>(selected - visible.begin());
+            const int previousSelection = nav.selected;
+            if (GalleryKeyboard(nav, visible.size(), search))
+            {
+                state.focusProjectName = true;
+            }
+            const bool selectionMoved = nav.selected != previousSelection;
+            if (nav.selected >= 0)
+            {
+                app.SelectTemplate(visible[static_cast<std::size_t>(nav.selected)]);
+            }
+            if (refiltered)
+            {
+                state.templateGrid = {};
+            }
+            return DrawTemplateCards(state.templateGrid, visible, nav.selected, selectionMoved,
+                                     search.active && !search.submitted,
+                                     [&](int index, ImVec2 size) { DrawTemplateCard(app, index, size); });
+        }
+
+        // A scale-preserving projection of authored root positions. Draw in double precision
+        // through the fit so extreme but finite transform coordinates cannot overflow the span.
+        void DrawSceneMap(const TemplateScenePreview& preview, const ImVec2& size)
+        {
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            const ImVec2 end(origin.x + size.x, origin.y + size.y);
+            ImGui::Dummy(size);
+            if (!ImGui::IsItemVisible())
+            {
+                return;
+            }
+            auto* draw = ImGui::GetWindowDrawList();
+            const float radius = Ui::Px(4.0f);
+            draw->AddRectFilled(origin, end, Ui::Col(Role::SurfaceSunken), radius);
+            draw->AddRect(origin, end, Ui::Col(Role::BorderStrong), radius);
+            if (preview.roots.empty())
+            {
+                const char* caption = !preview.hasLayout    ? "No preview"
+                                      : preview.entityCount ? "No root positions"
+                                                            : "Empty scene";
+                const auto extent = ImGui::CalcTextSize(caption);
+                if (extent.x < size.x)
+                {
+                    draw->AddText(ImVec2(origin.x + (size.x - extent.x) * 0.5f, origin.y + (size.y - extent.y) * 0.5f),
+                                  Ui::Col(Role::TextSecondary), caption);
+                }
+                return;
+            }
+
+            double left = preview.roots.front().x;
+            double right = left;
+            double bottom = preview.roots.front().up;
+            double top = bottom;
+            for (const auto& point : preview.roots)
+            {
+                left = std::min<double>(left, point.x);
+                right = std::max<double>(right, point.x);
+                bottom = std::min<double>(bottom, point.up);
+                top = std::max<double>(top, point.up);
+            }
+            const float pad = radius * 2.5f;
+            const double scale = std::min((size.x - 2.0f * pad) / std::max(0.001, right - left),
+                                          (size.y - 2.0f * pad) / std::max(0.001, top - bottom));
+            const ImVec2 centre(origin.x + size.x * 0.5f, origin.y + size.y * 0.5f);
+            const auto grid = Ui::Col(Role::BorderSubtle, 0.6f);
+            for (int step = 1; step < 8; ++step)
+            {
+                const float x = origin.x + size.x * static_cast<float>(step) / 8.0f;
+                draw->AddLine(ImVec2(x, origin.y + radius), ImVec2(x, end.y - radius), grid);
+                if (step % 2 == 0)
+                {
+                    const float y = origin.y + size.y * static_cast<float>(step) / 8.0f;
+                    draw->AddLine(ImVec2(origin.x + radius, y), ImVec2(end.x - radius, y), grid);
+                }
+            }
+            const bool hovered = ImGui::IsItemHovered();
+            const auto mouse = ImGui::GetMousePos();
+            const ScenePoint* nearest = nullptr;
+            float best = 4.0f * radius * radius;
+            for (const auto& point : preview.roots)
+            {
+                const float x = centre.x + static_cast<float>((point.x - (left + right) * 0.5) * scale);
+                const float y = centre.y - static_cast<float>((point.up - (bottom + top) * 0.5) * scale);
+                const float d2 = (mouse.x - x) * (mouse.x - x) + (mouse.y - y) * (mouse.y - y);
+                if (hovered && d2 <= best)
+                {
+                    nearest = &point;
+                    best = d2;
+                }
+                if (point.marker == SceneMarker::Camera)
+                {
+                    draw->AddTriangleFilled(ImVec2(x, y - radius), ImVec2(x + radius, y + radius),
+                                            ImVec2(x - radius, y + radius), Ui::Col(Role::AccentText));
+                }
+                else if (point.marker == SceneMarker::Light)
+                {
+                    draw->AddCircle(ImVec2(x, y), radius, Ui::Col(Role::WarningText), 0, Ui::Px(1.5f));
+                }
+                else if (point.marker == SceneMarker::Mesh)
+                {
+                    draw->AddRectFilled(ImVec2(x - radius * 0.7f, y - radius * 0.7f),
+                                        ImVec2(x + radius * 0.7f, y + radius * 0.7f), Ui::Col(Role::InfoText),
+                                        Ui::Px(1.0f));
+                }
+                else
+                {
+                    draw->AddCircleFilled(ImVec2(x, y), radius * 0.5f, Ui::Col(Role::TextSecondary));
+                }
+            }
+            if (nearest)
+            {
+                ImGui::SetTooltip("%s\nX %.2f   %s %.2f", nearest->name.c_str(), nearest->x,
+                                  preview.sideView ? "Y" : "Z", nearest->up);
+            }
+        }
+
+        void DrawTemplatePreview(LauncherApp& app)
+        {
+            const auto& preview = app.SelectedScenePreview();
+            const auto& entry = app.Templates()[static_cast<std::size_t>(app.SelectedTemplate())];
+            const float room = ImGui::GetContentRegionAvail().x;
+            const bool horizontal = room >= Ui::Em(35.0f);
+            const bool hasRoom = room >= Ui::Em(7.0f);
+            auto& preferMap = app.ViewState().preferSceneMap;
+            const auto image = hasRoom ? Backend_TemplateCapture(entry.directoryName) : 0;
+            const auto mode =
+                Captures::Choose(image != 0, preview.hasLayout, !preview.blockingError.empty(), preferMap);
+            Ui::SubHeader(mode.showCapture ? "Reference capture" : "Default scene layout");
+            if (hasRoom)
+            {
+                const float width = horizontal ? std::min(Ui::Em(19.f), room * .42f) : std::min(room, Ui::Em(22.f));
+                const ImVec2 slot(width, width * Captures::kHeight / Captures::kWidth);
+                if (mode.showCapture)
+                {
+                    Captures::Draw(image, slot);
+                    HoverTooltip("Reference image from the packaged template.");
+                }
+                else
+                {
+                    const ImVec2 fallback(horizontal ? Ui::Em(16.0f) : room, Ui::Em(7.5f));
+                    DrawSceneMap(preview, mode.canSwitch ? slot : fallback);
+                }
+                if (horizontal)
                 {
                     ImGui::SameLine();
                 }
-                ImGui::PushID(index);
-                DrawTemplateCard(app, index, cardSize);
-                ImGui::PopID();
             }
+
+            ImGui::BeginGroup();
+            ImGui::PushTextWrapPos(0.0f);
+            {
+                Ui::ScopedFont strong(FontRole::Strong);
+                const auto title =
+                    MiddleEllipsis(TemplateTitle(entry), std::max(0.0f, ImGui::GetContentRegionAvail().x));
+                ImGui::TextUnformatted(title.c_str());
+            }
+            if (mode.showCapture && !entry.description.empty())
+            {
+                const auto description =
+                    ClampToLines(entry.description, ImGui::GetContentRegionAvail().x, kCardDescriptionLines);
+                Ui::SecondaryText("%s", description.c_str());
+                TemplateDescriptionTooltip(entry);
+            }
+            if (!preview.scene.empty())
+            {
+                Ui::MonoText("%s", preview.scene.c_str());
+            }
+            if (preview.hasLayout)
+            {
+                if (preview.entityCount == 0)
+                {
+                    if (mode.showCapture)
+                    {
+                        Ui::SecondaryText("The editable scene opens empty. The capture shows a runtime preview.");
+                    }
+                    else
+                    {
+                        Ui::SecondaryText("This scene opens empty. Add your first entity in the editor.");
+                    }
+                }
+                else if (mode.showCapture)
+                {
+                    Ui::SecondaryText("Default scene    %zu entities    %zu root positions", preview.entityCount,
+                                      preview.roots.size());
+                }
+                else
+                {
+                    Ui::SecondaryText("%s    %zu entities    %zu root positions",
+                                      preview.sideView ? "Side view (X/Y)" : "Overhead (X/Z)", preview.entityCount,
+                                      preview.roots.size());
+                    Ui::SecondaryText(
+                        "Squares mark meshes, rings mark lights, triangles mark cameras and dots mark other roots.");
+                }
+            }
+            if (!preview.blockingError.empty())
+            {
+                Ui::StatusText(Status::Error, "%s", preview.blockingError.c_str());
+            }
+            else if (!preview.warning.empty())
+            {
+                Ui::StatusText(Status::Warning, "%s", preview.warning.c_str());
+            }
+            ImGui::PopTextWrapPos();
+            if (mode.canSwitch)
+            {
+                const char* toggle = mode.showCapture ? Captures::kShowMap : Captures::kShowCapture;
+                const float required =
+                    ButtonWidth(toggle) + ImGui::GetStyle().ItemSpacing.x + ButtonWidth("Recheck template");
+                const bool inlineActions = ImGui::GetContentRegionAvail().x >= required;
+                Captures::DrawSwitch(mode, preferMap);
+                if (inlineActions)
+                {
+                    ImGui::SameLine();
+                }
+            }
+            if (Ui::SecondaryButton("Recheck template"))
+            {
+                app.RefreshTemplatePreview();
+            }
+            ImGui::EndGroup();
         }
 
         void DrawNewProjectForm(LauncherApp& app)
         {
             NewProjectForm& form = app.Form();
-            const NewProjectValidation validation = app.ValidateNewProject();
+            NewProjectValidation validation = app.ValidateNewProject();
             const ImGuiStyle& style = ImGui::GetStyle();
             if (Ui::BeginPropertyGrid("##NewProjectForm"))
             {
                 Ui::PropertyLabel("Name");
-                ImGui::InputText("##Name", form.name, sizeof(form.name));
+                auto& state = app.ViewState();
+                if (ProjectInput("##Name", form.name, state.focusProjectName, state.templateGrid.reflow))
+                {
+                    state.projectError.clear();
+                    validation = app.ValidateNewProject();
+                }
                 if (!validation.nameError.empty())
                 {
+                    ImGui::PushTextWrapPos(0.0f);
                     Ui::StatusText(Status::Error, "%s", validation.nameError.c_str());
+                    ImGui::PopTextWrapPos();
                 }
 
                 Ui::PropertyLabel("Location");
-                ImGui::SetNextItemWidth(-(ButtonWidth(kBrowseLabel) + style.ItemInnerSpacing.x));
-                ImGui::InputText("##Location", form.location, sizeof(form.location));
-                ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+                const float browseWidth = ButtonWidth(kBrowseLabel);
+                const bool inlineBrowse = ImGui::GetContentRegionAvail().x > browseWidth + Ui::Em(8.0f);
+                if (inlineBrowse)
+                {
+                    ImGui::SetNextItemWidth(-(browseWidth + style.ItemInnerSpacing.x));
+                }
+                if (ProjectInput("##Location", form.location, state.focusProjectLocation, state.templateGrid.reflow))
+                {
+                    state.projectError.clear();
+                    validation = app.ValidateNewProject();
+                }
+                if (inlineBrowse)
+                {
+                    ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+                }
                 if (Ui::SecondaryButton(kBrowseLabel))
                 {
                     app.BrowseNewProjectLocation();
+                    validation = app.ValidateNewProject();
                 }
                 if (!validation.locationError.empty())
                 {
+                    ImGui::PushTextWrapPos(0.0f);
                     Ui::StatusText(Status::Error, "%s", validation.locationError.c_str());
+                    ImGui::PopTextWrapPos();
                 }
 
-                Ui::PropertyLabel("Will be created at:");
+                Ui::PropertyLabel("Project folder");
                 ImGui::PushTextWrapPos(0.0f);
                 if (validation.projectRoot.empty())
                 {
@@ -904,11 +1369,39 @@ namespace SparkLauncher
             }
 
             ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
+            if (!app.ViewState().projectError.empty())
+            {
+                ImGui::PushTextWrapPos(0.0f);
+                Ui::StatusText(Status::Error, "%s", app.ViewState().projectError.c_str());
+                ImGui::PopTextWrapPos();
+            }
             Ui::ScopedDisabled disabled(!validation.IsValid(), validation.FirstError().c_str());
-            if (Ui::PrimaryButton("Create Project"))
+            const bool retry = validation.IsValid() && !app.ViewState().projectError.empty();
+            if (Ui::PrimaryButton(retry ? "Try Again" : "Create Project"))
             {
                 app.CreateNewProject();
             }
+        }
+
+        void DrawCreationProgress(LauncherApp& app, const char* phase)
+        {
+            const auto& entry = app.Templates()[static_cast<std::size_t>(app.SelectedTemplate())];
+            ImGui::PushTextWrapPos(0.0f);
+            {
+                Ui::ScopedFont title(FontRole::H1);
+                ImGui::TextUnformatted(app.Form().name);
+            }
+            Ui::SecondaryText("New project from %s", TemplateTitle(entry).data());
+            ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
+            Ui::StatusText(Status::Info, "%s", phase);
+            if (ImGui::GetContentRegionAvail().x > 0.0f)
+            {
+                Ui::ProgressIndeterminate("##CreatingProject", ImVec2());
+            }
+            ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
+            Ui::SecondaryText("Parent folder");
+            Ui::MonoText("%s", app.Form().location);
+            ImGui::PopTextWrapPos();
         }
 
         void DrawNewProjectPage(LauncherApp& app)
@@ -917,8 +1410,9 @@ namespace SparkLauncher
                 Ui::ScopedFont title(FontRole::H1);
                 ImGui::TextUnformatted("New Project");
             }
+            ImGui::PushTextWrapPos(0.0f);
             Ui::SecondaryText("Pick a template, name the project and choose where to create it.");
-            ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
+            ImGui::PopTextWrapPos();
 
             if (app.Templates().empty())
             {
@@ -927,9 +1421,18 @@ namespace SparkLauncher
                 return;
             }
             Ui::SubHeader("Template");
-            DrawTemplateGrid(app);
+            if (!DrawTemplateGrid(app))
+            {
+                return;
+            }
+            ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
+            DrawTemplatePreview(app);
             ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
             Ui::SubHeader("Project");
+            if (app.ViewState().focusProjectName || app.ViewState().focusProjectLocation)
+            {
+                ImGui::SetScrollHereY(0.15f);
+            }
             DrawNewProjectForm(app);
         }
     } // namespace
@@ -958,7 +1461,7 @@ namespace SparkLauncher
             return;
         }
         const Ui::Tokens tokens = LauncherTokens(appearance);
-        Ui::Install(context, tokens, dpiScale, 1.0f, false);
+        Ui::Install(context, tokens, SanitizeLauncherScale(dpiScale), 1.0f, false);
         Ui::InstallFocusRing(context);
 
         const std::filesystem::path fontDirectory = Ui::FindFontDirectory(GetLauncherExecutablePath().parent_path());
@@ -976,7 +1479,21 @@ namespace SparkLauncher
 
     void DrawLauncher(LauncherApp& app)
     {
+        if (ImGui::GetCurrentContext() == nullptr)
+        {
+            return;
+        }
+        const ImGuiIO& io = ImGui::GetIO();
+        if (!IsLauncherExtentUsable(io.DisplaySize.x, io.DisplaySize.y))
+        {
+            return;
+        }
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        if (viewport == nullptr || !IsLauncherExtentUsable(viewport->WorkSize.x, viewport->WorkSize.y) ||
+            !std::isfinite(viewport->WorkPos.x) || !std::isfinite(viewport->WorkPos.y))
+        {
+            return;
+        }
         ImGui::SetNextWindowPos(viewport->WorkPos);
         ImGui::SetNextWindowSize(viewport->WorkSize);
         const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
@@ -987,20 +1504,34 @@ namespace SparkLauncher
         ImGui::Begin("SparkLauncher", nullptr, flags);
         ImGui::PopStyleVar();
 
-        DrawRail(app);
+        const char* progress = app.CreationProgress();
+        {
+            Ui::ScopedDisabled busy(progress != nullptr);
+            DrawRail(app);
+        }
         ImGui::SameLine(0.0f, 0.0f);
 
-        // The content pane keeps the Comfortable window padding (24 x 20 logical).
-        ImGui::BeginChild("##LauncherContent", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
-        DrawStatusBanner(app);
-        switch (app.ActiveView())
+        // Use independent scroll state so progress is visible even after submitting below the fold.
+        const char* content =
+            app.ActiveView() == LauncherView::NewProject ? "##NewProjectContent" : "##LauncherContent";
+        ImGui::BeginChild(progress ? "##CreationProgress" : content, ImVec2(0.0f, 0.0f),
+                          ImGuiChildFlags_AlwaysUseWindowPadding);
+        if (progress)
         {
-        case LauncherView::Projects:
-            DrawProjectsPage(app);
-            break;
-        case LauncherView::NewProject:
-            DrawNewProjectPage(app);
-            break;
+            DrawCreationProgress(app, progress);
+        }
+        else
+        {
+            DrawStatusBanner(app);
+            switch (app.ActiveView())
+            {
+            case LauncherView::Projects:
+                DrawProjectsPage(app);
+                break;
+            case LauncherView::NewProject:
+                DrawNewProjectPage(app);
+                break;
+            }
         }
         ImGui::EndChild();
 

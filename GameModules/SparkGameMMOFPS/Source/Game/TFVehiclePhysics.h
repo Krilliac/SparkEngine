@@ -36,8 +36,8 @@
 #include <memory>
 #include <unordered_map>
 
-class PhysicsSystem; // Physics/PhysicsSystem.h (engine, global namespace)
-class PhysicsBody;   // Physics/PhysicsBody.h
+class PhysicsSystem;
+class PhysicsBody; // Physics/PhysicsBody.h
 
 namespace Terrafront
 {

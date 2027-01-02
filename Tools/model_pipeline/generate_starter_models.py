@@ -28,8 +28,10 @@ PALETTE = {
     "purple": (0.43, 0.12, 0.86, 1.0),
     "magenta": (0.92, 0.06, 0.62, 1.0),
     "brown": (0.28, 0.13, 0.065, 1.0),
-    "wood": (0.50, 0.25, 0.09, 1.0),
-    "stone": (0.38, 0.44, 0.50, 1.0),
+    "wood": (0.38, 0.19, 0.075, 1.0),
+    "stone": (0.31, 0.36, 0.40, 1.0),
+    "sandstone": (0.57, 0.48, 0.34, 1.0),
+    "leather": (0.16, 0.075, 0.035, 1.0),
     "grass": (0.13, 0.55, 0.19, 1.0),
     "black": (0.012, 0.016, 0.025, 1.0),
     "white": (0.92, 0.95, 1.0, 1.0),
@@ -183,7 +185,18 @@ def humanoid(prefix: str, primary, secondary, accent, *, robe: bool = False, bro
         cylinder(f"{prefix}_arm_r", 0.065, 0.34, (shoulder + 0.045, 0, 0.54), secondary, 10,
                  (0, math.radians(-10), 0)),
         box(f"{prefix}_belt", (shoulder * 1.95, 0.25, 0.075), (0, 0, 0.41), accent, 0.018),
+        box(f"{prefix}_chest_panel", (shoulder * 1.35, .035, .22), (0, -.12, .58), primary, .025),
+        box(f"{prefix}_collar", (.23, .27, .065), (0, 0, .745), secondary, .02),
+        box(f"{prefix}_buckle", (.085, .035, .075), (0, -.145, .41), accent, .012),
+        box(f"{prefix}_pouch", (.09, .07, .12), (.17, -.14, .39), secondary, .018),
     ])
+    for side, x in (("l", -shoulder - .045), ("r", shoulder + .045)):
+        objects.append(sphere(f"{prefix}_elbow_{side}", .071, (x, 0, .49), primary, 12, 8))
+        objects.append(box(f"{prefix}_glove_{side}", (.13, .14, .12), (x, -.01, .36), secondary, .025))
+    if not robe:
+        for side, x in (("l", -.12), ("r", .12)):
+            objects.append(box(f"{prefix}_knee_{side}", (.115, .055, .12), (x, -.065, .22), primary, .025))
+            objects.append(box(f"{prefix}_boot_cuff_{side}", (.17, .19, .055), (x, 0, .12), primary, .012))
     return objects
 
 
@@ -203,6 +216,16 @@ def build_primitives(materials):
     records["Ramp"] = [ramp]
     records["Sphere"] = [sphere("Sphere", 0.5, (0, 0, 0.5), materials["cyan"], 24, 16)]
     records["Wall"] = [box("Wall", (1, 0.16, 1), (0, 0, 0.5), materials["gunmetal"], 0.035)]
+    # Material facets retain the teaching primitives' exact collision bounds.
+    for name in ("Cube", "Plane", "Pyramid", "Ramp"):
+        obj = records[name][0]
+        assign_material(obj, materials["gunmetal"])
+        assign_material(obj, materials["cream"])
+        for face in obj.data.polygons:
+            if face.normal.z < -.5:
+                face.material_index = 1
+            elif abs(face.normal.z) < .8 and face.index % 7 == 0:
+                face.material_index = 2
     return records
 
 
@@ -745,6 +768,131 @@ def build_openworld_module_kit(materials):
     }
 
 
+def finish_authored_models(pack: str, models: dict, materials: dict) -> None:
+    """Append owned mesh details on Blender's main thread; borrow input collections.
+
+    All additions use the existing local metre coordinates. Collision proxies
+    stay simple. Seat all variants on the lowest vertex of the evaluated mesh
+    so even beveled silhouettes have the same ground pivot as their proxies.
+    """
+    def panel(asset, name, size, location, color, rotation=(0, 0, 0)):
+        models[asset].append(box(name, size, location, materials[color], .012, rotation))
+
+    def ring(asset, name, major, minor, location, color, rotation=(0, 0, 0)):
+        models[asset].append(torus(name, major, minor, location, materials[color], rotation))
+
+    if pack == "fps_starter":
+        for x in (-.23, .23):
+            panel("cover_barrier", f"cover_rail_{x}", (.055, .055, .41), (x, -.18, .40), "navy")
+        for i in range(4):
+            panel("training_rifle", f"rifle_cooling_slot_{i}", (.026, .175, .045),
+                  (.13 + i * .045, -.04, .54), "steel")
+        panel("training_rifle", "rifle_stock_pad", (.07, .15, .20), (-.47, .02, .49), "black")
+        panel("training_target", "target_mount", (.15, .13, .15), (0, .03, .48), "steel")
+    elif pack in {"mmo_starter", "top_down_starter"}:
+        drone = "training_bot" if pack == "mmo_starter" else "hunter_drone"
+        for x in (-.19, .19):
+            panel(drone, f"drone_intake_{x}", (.09, .065, .17), (x, -.20, .48), "navy")
+            panel(drone, f"drone_fin_{x}", (.045, .27, .14), (x, .05, .64), "steel")
+        if pack == "mmo_starter":
+            for i in range(4):
+                angle = i * math.pi / 2
+                panel("capture_beacon", f"beacon_socket_{i}", (.13, .13, .10),
+                      (.30 * math.cos(angle), .30 * math.sin(angle), .18), "gold")
+            ring("frontier_relay", "relay_socket_ring", .15, .025, (0, 0, .73), "gold")
+        else:
+            for i in range(3):
+                panel("energy_cell", f"cell_heat_sink_{i}", (.055, .35, .055),
+                      (-.09 + i * .09, 0, .62), "gunmetal")
+    elif pack == "platformer_kit":
+        for i in range(4):
+            panel("platform_straight", f"platform_course_{i}", (.20, .025, .09),
+                  (-.33 + i * .22, -.38, .16), "sandstone")
+        for x in (-.32, .32):
+            panel("spike_hazard", f"spike_warning_{x}", (.13, .035, .055), (x, -.36, .065), "gold")
+        ring("checkpoint", "checkpoint_socket", .09, .025, (0, 0, .25), "gold")
+    elif pack == "rpg_starter":
+        for asset in ("village_house_a", "village_house_b"):
+            door_x = -.18 if asset.endswith("a") else .18
+            panel(asset, f"{asset}_sill", (.26, .09, .04), (-door_x, -.39, .28), "sandstone")
+            panel(asset, f"{asset}_mullion", (.025, .045, .18), (-door_x, -.405, .36), "wood")
+            for z in (.08, .25):
+                panel(asset, f"{asset}_hinge_{z}", (.10, .025, .026), (door_x - .06, -.40, z), "gunmetal")
+            for x in (-.30, 0, .30):
+                panel(asset, f"{asset}_foundation_{x}", (.27, .075, .09), (x, -.36, .045), "stone")
+        panel("hero", "hero_harness", (.055, .035, .31), (-.10, -.15, .58), "leather", (0, -.25, 0))
+        ring("lost_relic", "relic_pedestal_band", .30, .025, (0, 0, .17), "gold")
+    elif pack == "third_person_starter":
+        for x in (-.12, .12):
+            panel("adventurer", f"pack_strap_{x}", (.045, .035, .32), (x, .27, .58), "leather")
+            panel("goal_portal", f"portal_step_{x}", (.20, .33, .07), (x, -.30, .14), "sandstone")
+        for x in (-.45, .45):
+            for z in (.30, .65, 1.0):
+                panel("goal_portal", f"portal_course_{x}_{z}", (.18, .30, .055), (x, 0, z), "stone")
+    elif pack == "multiplayer_arena":
+        for asset in ("cyan_duelist", "magenta_duelist"):
+            panel(asset, f"{asset}_backpack", (.27, .11, .29), (0, .17, .57), "gunmetal")
+            for x in (-.08, .08):
+                panel(asset, f"{asset}_back_vent_{x}", (.035, .025, .17), (x, .235, .58), "steel")
+        ring("shield_pickup", "shield_emitter_collar", .16, .035, (0, 0, .30), "gold")
+    elif pack == "module_arpg":
+        chest = "arcane_loot_chest"
+        for x in (-.22, 0, .22):
+            panel(chest, f"chest_plank_joint_{x}", (.014, .025, .33), (x, -.336, .25), "leather")
+        for x in (-.54, .54):
+            ring(chest, f"chest_handle_{x}", .10, .024, (x, 0, .38), "gunmetal", (0, math.pi / 2, 0))
+        pillar = "necrotic_combat_pillar"
+        for i in range(4):
+            angle = i * math.pi / 2
+            panel(pillar, f"pillar_rib_{i}", (.055, .055, .85),
+                  (.26 * math.cos(angle), .26 * math.sin(angle), 1.04), "sandstone")
+        for i in range(6):
+            angle = i * math.pi / 3
+            panel("summoner_ritual_brazier", f"brazier_grate_{i}", (.055, .055, .28),
+                  (.40 * math.cos(angle), .40 * math.sin(angle), .94), "steel")
+    elif pack == "module_racing":
+        for x in (-1.35, 1.35):
+            for z in (.40, .95, 1.50):
+                panel("neon_start_light_gantry", f"gantry_stripe_{x}_{z}", (.21, .035, .09),
+                      (x, -.16, z), "cream")
+        for i in range(5):
+            panel("solar_pit_tool_cabinet", f"cabinet_vent_{i}", (.035, .028, .10),
+                  (-.34 + i * .065, -.279, .82), "black")
+        panel("solar_pit_tool_cabinet", "cabinet_service_handle", (.08, .36, .07),
+              (.57, 0, .86), "steel")
+        for x in (-.27, .27):
+            panel("circuit_hologram_checkpoint", f"checkpoint_bracket_{x}", (.12, .21, .14),
+                  (x, 0, .63), "navy")
+    elif pack == "module_rts":
+        for z in (.31, .55, .79, 1.03):
+            panel("command_resource_silo", f"silo_ladder_{z}", (.21, .075, .04),
+                  (-.27, -.46, z), "gunmetal")
+        for x in (-.48, .48):
+            for i in range(3):
+                panel("assembly_barracks_module", f"barracks_window_{x}_{i}", (.065, .04, .12),
+                      (x - .08 + i * .08, -.535, .75), "cyan")
+        for i in range(8):
+            angle = i * math.pi / 4
+            panel("power_generator_array", f"generator_heat_sink_{i}", (.065, .065, .53),
+                  (.34 * math.cos(angle), .34 * math.sin(angle), .70), "steel")
+    elif pack == "module_openworld":
+        ring("traveler_camp_firepit", "kettle_handle", .20, .022, (0, .10, 1.13), "black", (math.pi / 2, 0, 0))
+        for i in range(3):
+            panel("ancient_waystone_marker", f"waystone_carving_{i}", (.22, .04, .035),
+                  (0, -.345, .40 + i * .44), "sandstone", (0, -.16, 0))
+        for z in (1.24, 1.43):
+            panel("ranger_wayfinding_cairn", f"sign_fastener_{z}", (.04, .025, .04),
+                  (.63, -.05, z), "gunmetal")
+    if pack != "core_primitives":
+        bpy.context.view_layer.update()
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        for objects in models.values():
+            evaluated = [obj.evaluated_get(depsgraph) for obj in objects]
+            minimum = min((obj.matrix_world @ vertex.co).z for obj in evaluated for vertex in obj.data.vertices)
+            for obj in objects:
+                obj.location.z -= minimum
+
+
 def export_model(record: ModelRecord) -> None:
     record.path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.object.select_all(action="DESELECT")
@@ -855,14 +1003,18 @@ def sync_template_asset_manifests(root: Path, records: list[ModelRecord]) -> Non
         manifest_path = root / "Templates" / template_name / "Assets" / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         # Replace the generated model surface atomically on each run while
-        # preserving the independently-authored atlas/runtime-sheet entries.
+        # preserving independently authored models, atlases and runtime sheets.
+        generated_models = {
+            asset_path.relative_to(manifest_path.parent).as_posix()
+            for item in records if item.pack == pack
+            for asset_path in (item.path, item.path.with_suffix(".mtl"))
+        }
         manifest["assets"] = [
             entry for entry in manifest["assets"]
-            if not str(entry.get("path", "")).replace("\\", "/").startswith("Models/")
+            if str(entry.get("path", "")).replace("\\", "/") not in generated_models
         ]
-        prefix = f"{template_name}/Assets/Models/"
-        for key in [key for key in locked_assets if key.startswith(prefix)]:
-            del locked_assets[key]
+        for relative in generated_models:
+            locked_assets.pop(f"{template_name}/Assets/{relative}", None)
 
         for record in sorted((item for item in records if item.pack == pack), key=lambda item: item.name):
             for asset_path, kind in (
@@ -880,12 +1032,8 @@ def sync_template_asset_manifests(root: Path, records: list[ModelRecord]) -> Non
                 lock_key = f"{template_name}/Assets/{relative}"
                 locked_assets[lock_key] = digest
 
-        manifest["enginePrimitives"] = ["__spark_primitive_ground__.obj"]
-        manifest["notes"] = (
-            "The reflected scene uses repository-original authored OBJ/MTL models; "
-            "the built-in ground primitive remains for the world floor, and the atlas "
-            "provides complementary UI and sprite art."
-        )
+        # Scene authors own enginePrimitives and notes. Rebuilding the shared model
+        # library does not change the scene's floor, material or other primitives.
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     lock["assets"] = dict(sorted(locked_assets.items()))
@@ -946,6 +1094,19 @@ def render_pack(pack: str, records: list[ModelRecord], output: Path, materials) 
     camera.data.type = "ORTHO"
     camera.data.ortho_scale = max(8.8, rows * 3.5)
     look_at(camera, (0, 0, .55))
+    # Fit the projected silhouettes and labels, including the oblique grid's
+    # far corners; a row-count estimate clips tall module kits at 16:9.
+    bpy.context.view_layer.update()
+    camera_inverse = camera.matrix_world.inverted()
+    framed = [obj for record in current for obj in record.objects]
+    framed.extend(obj for obj in preview_helpers if obj.type == "FONT")
+    projected = [camera_inverse @ (obj.matrix_world @ Vector(corner))
+                 for obj in framed for corner in obj.bound_box]
+    aspect = bpy.context.scene.render.resolution_x / bpy.context.scene.render.resolution_y
+    camera.data.ortho_scale = 1.10 * max(
+        2 * max(abs(point.x) for point in projected),
+        2 * aspect * max(abs(point.y) for point in projected),
+    )
     bpy.context.scene.camera = camera
     bpy.context.scene.render.filepath = str(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -972,6 +1133,10 @@ def setup_render(materials) -> None:
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.film_transparent = False
+    scene.render.dither_intensity = 0.0
+    scene.render.use_stamp_date = False
+    scene.render.use_stamp_time = False
+    scene.render.use_stamp_render_time = False
     scene.world.color = (0.008, 0.015, 0.028)
     scene.view_settings.look = "AgX - Medium High Contrast"
 
@@ -1018,6 +1183,7 @@ def main() -> None:
     }
     records = []
     for pack, (models, directory) in definitions.items():
+        finish_authored_models(pack, models, materials)
         for name, objects in models.items():
             records.append(ModelRecord(pack, name, directory / f"{name}.obj", objects))
     for record in records:

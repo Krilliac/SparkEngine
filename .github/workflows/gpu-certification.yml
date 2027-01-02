@@ -154,6 +154,31 @@ jobs:
           --from-github-env --mode ledger-consistency
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    # Only the manually dispatched job opens a window on the interactive desktop.
+    # Keep diagnostics separate from certification until the hardware run is reviewed.
+    - name: Exercise the installed Shipping arena on hardware
+      if: github.event_name == 'workflow_dispatch'
+      timeout-minutes: 3
+      shell: powershell
+      run: |
+        $runs = @(Get-ChildItem -Directory -LiteralPath 'build/windows-shipping/package-closure/MinSizeRel' -Filter 'run-*')
+        if ($runs.Count -ne 1) { throw "Expected one staged Shipping package, found $($runs.Count)" }
+        $install = Join-Path $runs[0].FullName 'install'
+        $out = Join-Path $env:RUNNER_TEMP "arena-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+        python -B Tests/PackageSmoke/RunFPSArenaInput.py --install $install --out $out --hardware --shipping --build-dir build/windows-shipping --source-sha $env:GITHUB_SHA
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Upload hardware arena observations
+      if: always() && github.event_name == 'workflow_dispatch'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: fps-arena-input-${{ github.sha }}-${{ github.run_attempt }}
+        path: |
+          ${{ runner.temp }}/arena-${{ github.run_id }}-${{ github.run_attempt }}/observations.json
+          ${{ runner.temp }}/arena-${{ github.run_id }}-${{ github.run_attempt }}/fps-visible.png
+        if-no-files-found: warn
+        retention-days: 14
+
     - name: Upload row evidence
       if: always()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

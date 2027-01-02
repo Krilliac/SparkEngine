@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -107,6 +108,7 @@ namespace Spark
 
       private:
         friend class TweenSystem;
+        friend struct TweenInstanceTestAccess; // Seeds loop-boundary states for behavioral regression tests.
 
         bool Update(float dt);
 
@@ -119,8 +121,8 @@ namespace Spark
         int32_t m_loopCount = 0;
         int32_t m_currentLoop = 0;
         TweenState m_state = TweenState::Pending;
-        UpdateCallback m_onUpdate;
-        CompleteCallback m_onComplete;
+        std::shared_ptr<UpdateCallback> m_onUpdate;
+        std::shared_ptr<CompleteCallback> m_onComplete;
     };
 
     // =========================================================================

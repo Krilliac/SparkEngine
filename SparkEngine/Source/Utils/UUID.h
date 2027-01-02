@@ -76,14 +76,16 @@ namespace Spark
         {
             char buf[17];
             std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(m_value));
-            return std::string(buf);
+            return {buf};
         }
 
         /// Parse a hex string back to UUID
         static UUID FromString(const std::string& str)
         {
             if (str.empty())
+            {
                 return Null();
+            }
             try
             {
                 uint64_t val = std::stoull(str, nullptr, 16);

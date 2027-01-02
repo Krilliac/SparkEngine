@@ -1,0 +1,287 @@
+{
+  "schema_version": 1,
+  "template": "Cinematic",
+  "title": "Skyrail Express",
+  "license": "Spark Open License 1.0",
+  "path_base": "Cinematic project root",
+  "tools": {
+    "Python": "3.12.10",
+    "Pillow": "12.3.0",
+    "numpy": "2.5.2",
+    "scipy": "1.18.1",
+    "zlib": "1.3.1",
+    "Blender": "5.2.1 LTS"
+  },
+  "author_scripts": [
+    {
+      "path": "ArtSource/skyrail.py",
+      "sha256": "99402759a82d7992c07555efa932b9be648d15e4fa2f6f2a0653e43d750d3808",
+      "line_endings": "LF"
+    },
+    {
+      "path": "ArtSource/daybreak.py",
+      "sha256": "3871a48f007ba26ca602c39b02f45b1c86827c9305250046469587a3a4bddb2a",
+      "line_endings": "LF"
+    },
+    {
+      "path": "ArtSource/flight_foley.py",
+      "sha256": "a1d2c97726befd6ed7613abd11c3fcb4033f884c98fb4f703e8781800eb3bd14",
+      "line_endings": "LF"
+    }
+  ],
+  "inputs": [],
+  "outputs": [
+    {
+      "path": "Assets/Models/Skyrail/aerie.obj",
+      "sha256": "a7ca2be050363c455752a6220595e775bde24d866ff89be8f6169853165cf92f"
+    },
+    {
+      "path": "Assets/Models/Skyrail/aerie.mtl",
+      "sha256": "9a9869fa7d9cf82181012798e67cca4c4aa153e7ab81cf09220f79c98cc106d6"
+    },
+    {
+      "path": "Assets/Models/Skyrail/apron.obj",
+      "sha256": "5f31dc5505d996c5278f388c4788195f49b1fede139d9ee349bcb6110379b849"
+    },
+    {
+      "path": "Assets/Models/Skyrail/apron.mtl",
+      "sha256": "7e41bbe85b1e92d9fce185874aac0e7a98bd22f4d0969a9f6790ff4b47107c66"
+    },
+    {
+      "path": "Assets/Models/Skyrail/arch.obj",
+      "sha256": "8fc643f2252ab047a31eb073b10dfd5f3db118023a656ca6cec3ff49868c2c57"
+    },
+    {
+      "path": "Assets/Models/Skyrail/arch.mtl",
+      "sha256": "055c2105bac2b443b390ef632bf5cddc2ce4aa0e0efd70f74d74a6e9fc5b60e6"
+    },
+    {
+      "path": "Assets/Models/Skyrail/arrival.obj",
+      "sha256": "432ebd8e045632aac38896293921a5843f075b304c911a4e9a80f39cf58f8a59"
+    },
+    {
+      "path": "Assets/Models/Skyrail/arrival.mtl",
+      "sha256": "03a050d32a070ab246c05c63a2175ae750c8dccd77fcbb100b900d5b3875612d"
+    },
+    {
+      "path": "Assets/Models/Skyrail/clouds.obj",
+      "sha256": "d6fdfd0140cd4af0315d2a66046ca5b650080bd4e232b06a5da2f0b1711b6031"
+    },
+    {
+      "path": "Assets/Models/Skyrail/clouds.mtl",
+      "sha256": "0f8202ad49f09a41a7be2cd4b87ca1a499ef50910aaa61cd330bffd84116687f"
+    },
+    {
+      "path": "Assets/Models/Skyrail/dispatch.obj",
+      "sha256": "e612a1a4400784d419d841bc93a555053127834b58c9f8dce666d77e1527c093"
+    },
+    {
+      "path": "Assets/Models/Skyrail/dispatch.mtl",
+      "sha256": "0269faa71720ece3d414402e6d4ee5b75d2a2b001b4ce703f67eaf8482c8bf97"
+    },
+    {
+      "path": "Assets/Models/Skyrail/east.obj",
+      "sha256": "8e3b6d285188bab24203d256c8f36fcd20fa8bde324ba83494b56e7ef3c93c1e"
+    },
+    {
+      "path": "Assets/Models/Skyrail/east.mtl",
+      "sha256": "acab6aadef8873596c25fb94411fa6558510b8eb45564a1531d8598300822cfa"
+    },
+    {
+      "path": "Assets/Models/Skyrail/exhaust.obj",
+      "sha256": "2067863fad4fc7f83c5dfa95060b5ce36ad3b2b0eb5cd911087c6fd7269df6ce"
+    },
+    {
+      "path": "Assets/Models/Skyrail/exhaust.mtl",
+      "sha256": "ea5093484eff29606a04848185de190bb233973bcbe3dddef1511ce80e995815"
+    },
+    {
+      "path": "Assets/Models/Skyrail/fire.obj",
+      "sha256": "22de3b585a56d5c6af442c79d085dd8083571ceeb9fcd85ef749bb0b28817209"
+    },
+    {
+      "path": "Assets/Models/Skyrail/fire.mtl",
+      "sha256": "68651846f2502f0e6541a2da12b4853c2fb950ee9936279e7019b3ddc61ed80d"
+    },
+    {
+      "path": "Assets/Models/Skyrail/kestrel.obj",
+      "sha256": "b6f8d9a0c35b4be1c8dfe0b7862d54c7c7734f8b8c87105cac980fabc732553e"
+    },
+    {
+      "path": "Assets/Models/Skyrail/kestrel.mtl",
+      "sha256": "4c9e24a960e196630f4bc185226e0b3834eaf43a96e8f65dce60587118fe03ef"
+    },
+    {
+      "path": "Assets/Models/Skyrail/landing.obj",
+      "sha256": "2428ac4bbc0c2a97277e804c850398f95ea853cdc9a5a92b34133bea2c085870"
+    },
+    {
+      "path": "Assets/Models/Skyrail/landing.mtl",
+      "sha256": "bf73e757ac1859d4981d52746a94a5816d55f3501ea0729c06e99953c468b1b7"
+    },
+    {
+      "path": "Assets/Models/Skyrail/liner.obj",
+      "sha256": "264f7864bb37b7366eeff4c181f1605f42e544a174df18039c2b277e69568d62"
+    },
+    {
+      "path": "Assets/Models/Skyrail/liner.mtl",
+      "sha256": "e4ec1db5e00537b7dcd098a34cf41be3b3cc592c2c9dab0bb73b31043fdf4cce"
+    },
+    {
+      "path": "Assets/Models/Skyrail/lock.obj",
+      "sha256": "3f22b0b0c0290023476f26bebef3452da10703e91c0da374b6260a3ec046d350"
+    },
+    {
+      "path": "Assets/Models/Skyrail/lock.mtl",
+      "sha256": "bf0e42edfe1dc94c71044bbc3118c892d6a3ca6eb64514702e3447dcb8475a9e"
+    },
+    {
+      "path": "Assets/Models/Skyrail/mainwheel.obj",
+      "sha256": "42386bb027b8c752136c2040ab6d81b1a53cbf206b86bac6ade689e85b1ccda8"
+    },
+    {
+      "path": "Assets/Models/Skyrail/mainwheel.mtl",
+      "sha256": "6c2da92db3c19e7752144aba288f144bebc7d64a60e8c8b52ef03fa6211443a9"
+    },
+    {
+      "path": "Assets/Models/Skyrail/port.obj",
+      "sha256": "4d27325e00d44d7e3af0a9ade3574f8a172c43a4893c5d4b7f43d854158da4fd"
+    },
+    {
+      "path": "Assets/Models/Skyrail/port.mtl",
+      "sha256": "d2a25bc21ed7dada0ee9adfad95dcd14f8579fb42ef60127538cb0b330a85699"
+    },
+    {
+      "path": "Assets/Models/Skyrail/posthouse.obj",
+      "sha256": "1d900cbb4ea806521df890dbbfc564a7aaddd823b2c21f1041d9bb6c8e345bcc"
+    },
+    {
+      "path": "Assets/Models/Skyrail/posthouse.mtl",
+      "sha256": "404b4caed0853df2567d0bafa17fe08d0c9be9ffbcd527b52dfb59025218afc4"
+    },
+    {
+      "path": "Assets/Models/Skyrail/rotor.obj",
+      "sha256": "3a22ed777618a3de0ca510bbc0c3aa66ffb7055fba1b614c634a9c6ee000702c"
+    },
+    {
+      "path": "Assets/Models/Skyrail/rotor.mtl",
+      "sha256": "5acd1b83e097d0e62f8c623f8626dddb24ce901e873cfe5b1009821b4afd0832"
+    },
+    {
+      "path": "Assets/Models/Skyrail/shadow.obj",
+      "sha256": "cae667523375c747148c4e0aaa0c40993c6fea8cbbf785f3c5a5f82c91538c50"
+    },
+    {
+      "path": "Assets/Models/Skyrail/shadow.mtl",
+      "sha256": "a28c8c952ad866e24218f32e576173997b265f8a296721755cc970b61edbae5b"
+    },
+    {
+      "path": "Assets/Models/Skyrail/sky.obj",
+      "sha256": "f55644beba74a608f820c004153be5dc8dddd88f9cc9521f5ff27d0f00621346"
+    },
+    {
+      "path": "Assets/Models/Skyrail/sky.mtl",
+      "sha256": "ffdcf9520c2edd00c947b5f0083d17febf2be4ac86223b57f099b58c5aec5a30"
+    },
+    {
+      "path": "Assets/Models/Skyrail/span.obj",
+      "sha256": "f92d3353926d029578225239780b4751c999b0ce173578c05091a1da777ed6e2"
+    },
+    {
+      "path": "Assets/Models/Skyrail/span.mtl",
+      "sha256": "5555e044f390dca326b44deb3f50a13651228f1ae03eb0531f624a2f05ffb36c"
+    },
+    {
+      "path": "Assets/Models/Skyrail/starboard.obj",
+      "sha256": "a22b0ad27dced51b95dd0ffc1066e8125b7fc1d81c5be74e5f85e40e995f7cc1"
+    },
+    {
+      "path": "Assets/Models/Skyrail/starboard.mtl",
+      "sha256": "b6323a06da5663767219e10ef33ca2e92269e0b57ca777785a5b915376698fdd"
+    },
+    {
+      "path": "Assets/Models/Skyrail/tailwheel.obj",
+      "sha256": "781c3165a7d4a8ce403534154c0eb26d2357ea75e6d84611a4cb0ab8eb3133d0"
+    },
+    {
+      "path": "Assets/Models/Skyrail/tailwheel.mtl",
+      "sha256": "6c2da92db3c19e7752144aba288f144bebc7d64a60e8c8b52ef03fa6211443a9"
+    },
+    {
+      "path": "Assets/Models/Skyrail/takeoff.obj",
+      "sha256": "d38f163fa0fee1f3e8f349f95238e4c691ddbdccb2c39c84b2b3601da46d8c98"
+    },
+    {
+      "path": "Assets/Models/Skyrail/takeoff.mtl",
+      "sha256": "2600d52025db091ce343d0cae327641f90d109e12d99f96d0f76024f154d9aeb"
+    },
+    {
+      "path": "Assets/Models/Skyrail/terminus.obj",
+      "sha256": "fce9081710ece98f08ee5d82303224b84681a00e1b31538fe971a4cd5c8a5c46"
+    },
+    {
+      "path": "Assets/Models/Skyrail/terminus.mtl",
+      "sha256": "3e8f485d53f110e5ba20ca1e9ec9c388e7799b6ce830afea8c732998bb1741a4"
+    },
+    {
+      "path": "Assets/Models/Skyrail/tower.obj",
+      "sha256": "af926069649497279b06ecd8350a3034f86dcb037432d4028753887647c38696"
+    },
+    {
+      "path": "Assets/Models/Skyrail/tower.mtl",
+      "sha256": "baa35313946732d62926d558a9c9b3d3c53dd18cd83b900b20819a085457e6b8"
+    },
+    {
+      "path": "Assets/Models/Skyrail/watch.obj",
+      "sha256": "bc6d5fe7198907c6937fdf65f1292989ec06fb069ed4dea58d86b87a8fe16c62"
+    },
+    {
+      "path": "Assets/Models/Skyrail/watch.mtl",
+      "sha256": "d84abd09d1d1a40f47ede3748149b2f97d1b57af09c8a6b7d2a6f7dfe1a7a07e"
+    },
+    {
+      "path": "Assets/Models/Skyrail/west.obj",
+      "sha256": "e6d3ed9e8b51c151680bf594a007b49eb68ea6212cfdeefe45beb5af2537eb20"
+    },
+    {
+      "path": "Assets/Models/Skyrail/west.mtl",
+      "sha256": "acab6aadef8873596c25fb94411fa6558510b8eb45564a1531d8598300822cfa"
+    },
+    {
+      "path": "Assets/Models/Skyrail/windmast.obj",
+      "sha256": "2501fe1a8945cd34c01a0d47ccba681fb4dab92ae36b17796f15142f2d8fe515"
+    },
+    {
+      "path": "Assets/Models/Skyrail/windmast.mtl",
+      "sha256": "928ebd66d655a3152299bc01abe3f58b37de3544ac81d853a2271f35a1886a11"
+    },
+    {
+      "path": "Assets/Textures/Skyrail/daybreak.png",
+      "sha256": "a9e84b9c389f51c10fecc0ced90a903875532e6d9e7b363a661fd76365a0120d"
+    },
+    {
+      "path": "Assets/Materials/skyrail.json",
+      "sha256": "e5177bf8daa8014f2a8991c00db8865afdc2999ed144ae193192ea1b7adff4ca"
+    },
+    {
+      "path": "Assets/cinematic_runtime_sheet.png",
+      "sha256": "5d41448f0537a73f48f0e3c31494f761f65264ba553caf5518bc1445b4fa3547"
+    },
+    {
+      "path": "Assets/runtime_sheet.json",
+      "sha256": "50175ce083437ecdd766d0dbf7e973991cfc02a3a8e395b03904b1d5c70d2db2"
+    },
+    {
+      "path": "Assets/Audio/skyrail_flight.wav",
+      "sha256": "ad36d3187ae1511cf30aa541ba805af7a6b5962e87fa6f27ca0e575ef37f63d9"
+    },
+    {
+      "path": "Scenes/Default.sparkscene",
+      "sha256": "cb721a7e94c4dfeaceeaa7ce49ad327f5721221ed48a6537d1ee65a68ae9496d"
+    },
+    {
+      "path": "Assets/manifest.json",
+      "sha256": "361e564009478239523680681a0ffd01b6e259c2245376e0c70cea3ee267ce7b"
+    }
+  ]
+}

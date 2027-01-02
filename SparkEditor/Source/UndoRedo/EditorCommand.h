@@ -11,7 +11,9 @@
 #pragma once
 
 #include <string>
+#include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <vector>
 #include <memory>
 #include <functional>
@@ -61,16 +63,74 @@ namespace SparkEditor
 
         /**
          * @brief Try to merge this command with a subsequent command
+         * @details Both commands have executed. Leave this command unchanged on failure
+         *          (including exceptions) so the history can retain the two separate edits.
          * @param other The command to merge with
          * @return true if merged successfully (other can be discarded)
          */
-        virtual bool MergeWith(const EditorCommand* other) { return false; }
+        virtual bool MergeWith(const EditorCommand* /*other*/) { return false; }
+
+        /**
+         * @brief True when this command represents an empty or no-op mutation
+         *        that should not record an undo entry or dirty the document.
+         */
+        virtual bool IsNoOp() const { return false; }
     };
 
     /**
      * @brief Property value variant type for generic property changes
      */
     using PropertyValue = std::variant<bool, int, float, double, std::string, XMFLOAT3, XMFLOAT4>;
+
+    namespace Detail
+    {
+        /// UI-thread replay failure with no owned state or allocations. The group's cursor remains retryable.
+        class IncompleteGroupReplay final : public std::exception
+        {
+          public:
+            const char* what() const noexcept override { return "Command group recovery failed"; }
+        };
+
+        /// Both editor command interfaces use the same replay order. Keep the cursor at the last
+        /// successful step even if restoring the original state also encounters an exception.
+        /// UI-thread only. Borrows commands and cursor, with no allocation beyond child command work.
+        template <typename Command>
+        void ReplayGroup(const std::vector<std::unique_ptr<Command>>& commands, std::size_t& applied,
+                         std::size_t target)
+        {
+            const auto moveTo = [&](std::size_t count)
+            {
+                while (applied < count)
+                {
+                    commands[applied]->Execute();
+                    ++applied;
+                }
+                while (applied > count)
+                {
+                    commands[applied - 1]->Undo();
+                    --applied;
+                }
+            };
+            const auto previous = applied;
+            try
+            {
+                moveTo(target);
+            }
+            catch (...)
+            {
+                try
+                {
+                    moveTo(previous);
+                }
+                catch (...)
+                {
+                    throw IncompleteGroupReplay{};
+                }
+                // A nested failure still propagates even when we restored our completed siblings.
+                throw;
+            }
+        }
+    } // namespace Detail
 
     /**
      * @brief Composite command that groups multiple commands into a single undo step
@@ -84,30 +144,30 @@ namespace SparkEditor
          */
         explicit CompositeCommand(const std::string& description) : m_description(description) {}
 
+        /// Adopt a transaction whose edits were already applied by the manager.
+        CompositeCommand(std::string&& description, std::vector<std::unique_ptr<EditorCommand>>&& applied) noexcept
+            : m_description(std::move(description)), m_commands(std::move(applied)), m_applied(m_commands.size())
+        {
+        }
+
         /**
          * @brief Add a sub-command to this composite
-         * @param command Command to add
+         * @param command Command to add (null or no-op sub-commands are ignored)
          */
-        void AddCommand(std::unique_ptr<EditorCommand> command) { m_commands.push_back(std::move(command)); }
-
-        void Execute() override
+        void AddCommand(std::unique_ptr<EditorCommand> command)
         {
-            for (auto& cmd : m_commands)
+            if (command && !command->IsNoOp())
             {
-                cmd->Execute();
+                m_commands.push_back(std::move(command));
             }
         }
 
-        void Undo() override
-        {
-            // Undo in reverse order
-            for (auto it = m_commands.rbegin(); it != m_commands.rend(); ++it)
-            {
-                (*it)->Undo();
-            }
-        }
+        void Execute() override { Detail::ReplayGroup(m_commands, m_applied, m_commands.size()); }
+        void Undo() override { Detail::ReplayGroup(m_commands, m_applied, 0); }
 
         std::string GetDescription() const override { return m_description; }
+
+        bool IsNoOp() const override { return m_commands.empty(); }
 
         /**
          * @brief Get number of sub-commands
@@ -118,6 +178,7 @@ namespace SparkEditor
       private:
         std::string m_description;
         std::vector<std::unique_ptr<EditorCommand>> m_commands;
+        std::size_t m_applied = 0;
     };
 
     /**
@@ -151,6 +212,8 @@ namespace SparkEditor
         }
 
         std::string GetDescription() const override { return m_description; }
+
+        bool IsNoOp() const override { return !m_execute && !m_undo; }
 
       private:
         std::function<void()> m_execute;

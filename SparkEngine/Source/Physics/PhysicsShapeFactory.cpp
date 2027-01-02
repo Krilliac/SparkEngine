@@ -93,17 +93,18 @@ void* PhysicsSystem::CreateCollisionShape(const CollisionShapeDesc& desc)
         break;
     case CollisionShapeType::Heightfield:
     {
-        if (desc.heightfieldData.empty() || desc.heightfieldSamples == 0)
+        const size_t samples = desc.heightfieldSamples;
+        if (samples < 2 || samples > 16384 || desc.heightfieldData.size() < samples * samples)
         {
             LogShapeFallback("Heightfield", "Box", "empty heightfield data or zero samples");
             shape = CreateBoxShape(desc.dimensions);
         }
         else
         {
-            float samples = static_cast<float>(desc.heightfieldSamples);
+            const float sampleCount = static_cast<float>(samples);
             JPH::HeightFieldShapeSettings hfSettings(
                 desc.heightfieldData.data(), JPH::Vec3::sZero(),
-                JPH::Vec3(desc.dimensions.x / samples, desc.heightfieldScale, desc.dimensions.z / samples),
+                JPH::Vec3(desc.dimensions.x / sampleCount, desc.heightfieldScale, desc.dimensions.z / sampleCount),
                 desc.heightfieldSamples);
             auto result = hfSettings.Create();
             if (!result.HasError())
@@ -187,7 +188,7 @@ void* PhysicsSystem::CreateCollisionShape(const CollisionShapeDesc& desc)
             if (!result.HasError())
                 shape = new JPH::ShapeRefC(result.Get());
             else
-                shape = innerShape;
+                shape = new JPH::ShapeRefC(innerRef->GetPtr());
         }
         else
         {
@@ -210,7 +211,7 @@ void* PhysicsSystem::CreateCollisionShape(const CollisionShapeDesc& desc)
             if (!result.HasError())
                 shape = new JPH::ShapeRefC(result.Get());
             else
-                shape = innerShape;
+                shape = new JPH::ShapeRefC(innerRef->GetPtr());
         }
         else
         {

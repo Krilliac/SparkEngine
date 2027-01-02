@@ -12,11 +12,8 @@
 
 #pragma once
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
 
 #include "ClassSystem.h"
 #include "Projectiles/WeaponStats.h"

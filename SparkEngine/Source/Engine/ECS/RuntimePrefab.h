@@ -39,8 +39,12 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <fstream>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -141,6 +145,61 @@ namespace Spark::ECS
 
         /** @brief Get the ordered list of component descriptors. */
         [[nodiscard]] const std::vector<PrefabComponentData>& GetComponents() const { return m_components; }
+
+        /**
+         * @brief Collect effective components including inherited parent prefab descriptors.
+         *
+         * Parent components are applied root-first; child components of the same type
+         * override matching property keys and append new keys. Guarded against cyclic
+         * parent chains (maximum hierarchy depth 32).
+         */
+        [[nodiscard]] std::vector<PrefabComponentData> GetEffectiveComponents() const
+        {
+            constexpr size_t kMaxParentDepth = 32;
+            std::array<const RuntimePrefab*, kMaxParentDepth> lineage{};
+            size_t lineageCount = 0;
+            const RuntimePrefab* cursor = this;
+            while (cursor != nullptr && lineageCount < kMaxParentDepth)
+            {
+                bool seen = false;
+                for (size_t i = 0; i < lineageCount; ++i)
+                {
+                    if (lineage[i] == cursor)
+                    {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (seen)
+                {
+                    break;
+                }
+                lineage[lineageCount++] = cursor;
+                cursor = cursor->m_parent;
+            }
+
+            std::vector<PrefabComponentData> merged;
+            for (size_t idx = lineageCount; idx > 0; --idx)
+            {
+                for (const auto& comp : lineage[idx - 1]->m_components)
+                {
+                    auto existing = std::find_if(merged.begin(), merged.end(), [&](const PrefabComponentData& c)
+                                                 { return c.typeName == comp.typeName; });
+                    if (existing != merged.end())
+                    {
+                        for (const auto& [k, v] : comp.properties)
+                        {
+                            existing->properties[k] = v;
+                        }
+                    }
+                    else
+                    {
+                        merged.push_back(comp);
+                    }
+                }
+            }
+            return merged;
+        }
 
         /** @brief Get the prefab name. */
         [[nodiscard]] std::string_view GetName() const { return m_name; }
@@ -248,8 +307,8 @@ namespace Spark::ECS
             }
             return false;
         };
-        const uint32_t magic = reader.Read<uint32_t>();
-        const uint32_t version = reader.Read<uint32_t>();
+        const auto magic = reader.Read<uint32_t>();
+        const auto version = reader.Read<uint32_t>();
         if (reader.HasError())
         {
             return reject("Runtime prefab header is truncated; restore a complete prefab file.");
@@ -268,7 +327,7 @@ namespace Spark::ECS
         }
 
         std::string name = reader.ReadString();
-        const uint32_t compCount = reader.Read<uint32_t>();
+        const auto compCount = reader.Read<uint32_t>();
         std::vector<PrefabComponentData> components;
         // The count is untrusted: stop at the first failed read instead of reserving or
         // looping over a corrupt value.
@@ -276,7 +335,7 @@ namespace Spark::ECS
         {
             PrefabComponentData comp;
             comp.typeName = reader.ReadString();
-            const uint32_t propCount = reader.Read<uint32_t>();
+            const auto propCount = reader.Read<uint32_t>();
             for (uint32_t j = 0; j < propCount && !reader.HasError(); ++j)
             {
                 std::string key = reader.ReadString();
@@ -444,30 +503,144 @@ namespace Spark::ECS
             return names;
         }
 
+        /// Callback invoked by SpawnEntity to materialize an ECS entity in the active World.
+        /// Receives the prefab name and effective (parent-merged) component descriptors, and
+        /// returns the spawned entity ID (or std::nullopt to fall back to the standalone ID counter).
+        using SpawnHandler =
+            std::function<std::optional<uint32_t>(std::string_view, const std::vector<PrefabComponentData>&)>;
+
+        /** @brief Bind or clear the ECS World spawn callback. */
+        void SetSpawnHandler(SpawnHandler handler) { m_spawnHandler = std::move(handler); }
+
         // -----------------------------------------------------------------
         // File I/O
         // -----------------------------------------------------------------
 
+        static constexpr uint32_t kRegistryMagic = 0x50525247; ///< "PRRG"
+        static constexpr uint32_t kRegistryVersion = 1;
+
         /**
-         * @brief Save all registered prefabs to a binary file.
+         * @brief Save all registered prefabs to a binary file in deterministic ID order.
          * @param path Output file path.
          */
         void SaveToFile(std::string_view path) const
         {
-            (void)path;
-            // Full implementation would create a BinaryWriter, iterate
-            // m_prefabs, call Serialize() on each, and write to disk.
+            if (path.empty())
+            {
+                return;
+            }
+
+            std::vector<uint32_t> sortedIds;
+            sortedIds.reserve(m_prefabs.size());
+            for (const auto& [id, prefab] : m_prefabs)
+            {
+                if (prefab)
+                {
+                    sortedIds.push_back(id);
+                }
+            }
+            std::sort(sortedIds.begin(), sortedIds.end());
+
+            BinaryWriter writer;
+            writer.Write<uint32_t>(kRegistryMagic);
+            writer.Write<uint32_t>(kRegistryVersion);
+            writer.Write<uint32_t>(static_cast<uint32_t>(sortedIds.size()));
+            for (uint32_t id : sortedIds)
+            {
+                m_prefabs.at(id)->Serialize(writer);
+            }
+
+            std::ofstream out(std::string(path), std::ios::binary | std::ios::trunc);
+            if (!out.is_open())
+            {
+                return;
+            }
+            const auto& bytes = writer.GetBuffer();
+            if (!bytes.empty())
+            {
+                out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            }
         }
 
         /**
-         * @brief Load prefabs from a binary file and register them.
+         * @brief Load prefabs from a binary file (either a multi-prefab PRRG archive or a single PRFB asset).
          * @param path Input file path.
          */
         void LoadFromFile(std::string_view path)
         {
-            (void)path;
-            // Full implementation would open the file, create a BinaryReader,
-            // deserialize each prefab, and call RegisterPrefab().
+            if (path.empty())
+            {
+                return;
+            }
+
+            std::ifstream in(std::string(path), std::ios::binary | std::ios::ate);
+            if (!in.is_open())
+            {
+                return;
+            }
+            const std::streamoff fileSize = in.tellg();
+            if (fileSize < 8)
+            {
+                return;
+            }
+            in.seekg(0, std::ios::beg);
+
+            std::vector<uint8_t> bytes(static_cast<size_t>(fileSize));
+            if (!in.read(reinterpret_cast<char*>(bytes.data()), fileSize))
+            {
+                return;
+            }
+
+            BinaryReader reader(bytes);
+            const auto magic = reader.Read<uint32_t>();
+            if (reader.HasError())
+            {
+                return;
+            }
+
+            if (magic == PrefabFileHeader::kMagic)
+            {
+                // Single-prefab PRFB stream: rewind and deserialize one RuntimePrefab.
+                BinaryReader singleReader(bytes);
+                auto prefab = std::make_unique<RuntimePrefab>("LoadedPrefab");
+                if (prefab->Deserialize(singleReader))
+                {
+                    if (auto existingIt = m_nameIndex.find(std::string(prefab->GetName()));
+                        existingIt != m_nameIndex.end())
+                    {
+                        RemovePrefab(existingIt->second);
+                    }
+                    RegisterPrefab(std::move(prefab));
+                }
+                return;
+            }
+
+            const auto version = reader.Read<uint32_t>();
+            const auto count = reader.Read<uint32_t>();
+            if (reader.HasError() || magic != kRegistryMagic || version != kRegistryVersion)
+            {
+                return;
+            }
+
+            std::vector<std::unique_ptr<RuntimePrefab>> staged;
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                auto prefab = std::make_unique<RuntimePrefab>("");
+                if (!prefab->Deserialize(reader))
+                {
+                    return;
+                }
+                staged.push_back(std::move(prefab));
+            }
+
+            for (auto& prefab : staged)
+            {
+                if (auto existingIt = m_nameIndex.find(std::string(prefab->GetName())); existingIt != m_nameIndex.end())
+                {
+                    RemovePrefab(existingIt->second);
+                }
+                RegisterPrefab(std::move(prefab));
+            }
         }
 
         // -----------------------------------------------------------------
@@ -493,24 +666,28 @@ namespace Spark::ECS
         PrefabRegistry& operator=(const PrefabRegistry&) = delete;
 
         /**
-         * @brief Internal spawn helper — creates entity from prefab components.
+         * @brief Internal spawn helper — creates entity from effective prefab components.
          * @param prefab The prefab to instantiate.
          * @return Assigned entity ID.
          */
         uint32_t SpawnFromPrefab(const RuntimePrefab& prefab)
         {
-            // In a full implementation this would:
-            //   1. Create an EnTT entity via the ECS registry.
-            //   2. Walk prefab.GetComponents() and add matching components.
-            //   3. Apply parent prefab components first if GetParent() != nullptr.
-            // Returns a placeholder incremented ID for now.
+            const std::vector<PrefabComponentData> effective = prefab.GetEffectiveComponents();
+            if (m_spawnHandler)
+            {
+                if (const auto spawnedId = m_spawnHandler(prefab.GetName(), effective))
+                {
+                    return *spawnedId;
+                }
+            }
             return m_nextEntityId++;
         }
 
         std::unordered_map<uint32_t, std::unique_ptr<RuntimePrefab>> m_prefabs; ///< ID -> prefab.
         std::unordered_map<std::string, uint32_t> m_nameIndex;                  ///< Name -> ID.
+        SpawnHandler m_spawnHandler;                                            ///< Optional active World spawner.
         uint32_t m_nextId = 1;                                                  ///< Next auto-assigned prefab ID.
-        uint32_t m_nextEntityId = 1000;                                         ///< Placeholder entity ID counter.
+        uint32_t m_nextEntityId = 1000; ///< Standalone fallback entity ID counter.
     };
 
 } // namespace Spark::ECS

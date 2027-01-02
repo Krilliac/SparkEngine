@@ -26,12 +26,14 @@
 #include <dxgi1_2.h>
 #include <wrl.h>
 
+#include <algorithm>
 #include <string>
 #include <cstdint>
 #include <cstdio>
 #include <cwchar>
 #include <cstring>
 #include <utility>
+#include <vector>
 
 using namespace DirectX;
 using Microsoft::WRL::ComPtr;
@@ -93,18 +95,171 @@ HRESULT GraphicsEngine::CreateDeviceAndSwapChain(HWND hWnd)
         createDeviceFlags |= D3D11_CREATE_DEVICE_DEBUG;
     const bool debugLayerEnabled = (createDeviceFlags & D3D11_CREATE_DEVICE_DEBUG) != 0;
 
-    if (useWarp)
+    wchar_t adapterOverride[32] = {};
+    const DWORD adapterOverrideLength =
+        GetEnvironmentVariableW(L"SPARK_RHI_ADAPTER", adapterOverride, ARRAYSIZE(adapterOverride));
+    const bool adapterWarp = adapterOverrideLength == 4 && _wcsicmp(adapterOverride, L"warp") == 0;
+    const bool preferIgpu =
+        !useWarp && !adapterWarp && adapterOverrideLength == 4 && _wcsicmp(adapterOverride, L"igpu") == 0;
+    UINT explicitVendor = 0;
+    UINT explicitDevice = 0;
+    bool hasExplicitIds = false;
+    if (!useWarp && !adapterWarp && !preferIgpu && adapterOverrideLength != 0)
     {
-        SPARK_LOG_INFO("Graphics", "Creating explicit WARP D3D11 device (flags=0x%X)", createDeviceFlags);
+        auto parseHex16 = [](const wchar_t* begin, const wchar_t* end, UINT& out) -> bool
+        {
+            if (begin >= end || (end - begin) > 4)
+            {
+                return false;
+            }
+            UINT val = 0;
+            for (const wchar_t* p = begin; p < end; ++p)
+            {
+                UINT nibble = 0;
+                if (*p >= L'0' && *p <= L'9')
+                {
+                    nibble = static_cast<UINT>(*p - L'0');
+                }
+                else if (*p >= L'a' && *p <= L'f')
+                {
+                    nibble = static_cast<UINT>(*p - L'a') + 10u;
+                }
+                else if (*p >= L'A' && *p <= L'F')
+                {
+                    nibble = static_cast<UINT>(*p - L'A') + 10u;
+                }
+                else
+                {
+                    return false;
+                }
+                val = (val << 4) | nibble;
+            }
+            out = val;
+            return true;
+        };
+
+        const wchar_t* colon =
+            (adapterOverrideLength < ARRAYSIZE(adapterOverride)) ? wcschr(adapterOverride, L':') : nullptr;
+        if (colon && parseHex16(adapterOverride, colon, explicitVendor) &&
+            parseHex16(colon + 1, adapterOverride + adapterOverrideLength, explicitDevice))
+        {
+            hasExplicitIds = true;
+        }
+        else
+        {
+            SPARK_LOG_FATAL("Graphics",
+                            "Unsupported SPARK_RHI_ADAPTER override; expected 'warp', 'igpu', or '<vendor>:<device>'.");
+            return E_INVALIDARG;
+        }
+    }
+
+    const bool effectiveWarp = useWarp || adapterWarp;
+    const D3D_DRIVER_TYPE effectiveDriverType = effectiveWarp ? D3D_DRIVER_TYPE_WARP : driverType;
+    HRESULT hr = E_FAIL;
+    if (!effectiveWarp && (preferIgpu || hasExplicitIds))
+    {
+        ComPtr<IDXGIFactory1> dxgiFactory;
+        HRESULT factoryHr = CreateDXGIFactory1(IID_PPV_ARGS(&dxgiFactory));
+        if (FAILED(factoryHr))
+        {
+            SPARK_LOG_FATAL("Graphics", "CreateDXGIFactory1 failed while resolving SPARK_RHI_ADAPTER (HR=0x%08lX).",
+                            static_cast<long>(factoryHr));
+            return factoryHr;
+        }
+        struct AdapterCandidate
+        {
+            ComPtr<IDXGIAdapter1> adapter;
+            SIZE_T dedicatedVram = 0;
+        };
+        std::vector<AdapterCandidate> candidates;
+        constexpr SIZE_T kMaxIgpuDedicatedCarveout = static_cast<SIZE_T>(4ULL * 1024ULL * 1024ULL * 1024ULL);
+        for (UINT i = 0;; ++i)
+        {
+            ComPtr<IDXGIAdapter1> candidate;
+            if (dxgiFactory->EnumAdapters1(i, &candidate) == DXGI_ERROR_NOT_FOUND)
+            {
+                break;
+            }
+            DXGI_ADAPTER_DESC1 desc{};
+            if (FAILED(candidate->GetDesc1(&desc)))
+            {
+                continue;
+            }
+            if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 || (desc.VendorId == 0x1414 && desc.DeviceId == 0x8C))
+            {
+                continue;
+            }
+            if (hasExplicitIds && (desc.VendorId != explicitVendor || desc.DeviceId != explicitDevice))
+            {
+                continue;
+            }
+            if (preferIgpu && (desc.DedicatedVideoMemory > kMaxIgpuDedicatedCarveout ||
+                               (desc.SharedSystemMemory > 0 && desc.DedicatedVideoMemory >= desc.SharedSystemMemory)))
+            {
+                continue;
+            }
+            candidates.push_back({candidate, desc.DedicatedVideoMemory});
+        }
+        if (preferIgpu)
+        {
+            std::stable_sort(candidates.begin(), candidates.end(),
+                             [](const AdapterCandidate& a, const AdapterCandidate& b)
+                             { return a.dedicatedVram < b.dedicatedVram; });
+        }
+        SPARK_LOG_INFO("Graphics", "Creating filtered hardware D3D11 device (flags=0x%X)...", createDeviceFlags);
+        for (const auto& entry : candidates)
+        {
+            ComPtr<ID3D11Device> probeDevice;
+            ComPtr<ID3D11DeviceContext> probeContext;
+            D3D_FEATURE_LEVEL probeLevel{};
+            const HRESULT probeHr = D3D11CreateDevice(entry.adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+                                                      createDeviceFlags, featureLevels, ARRAYSIZE(featureLevels),
+                                                      D3D11_SDK_VERSION, &probeDevice, &probeLevel, &probeContext);
+            if (probeHr == DXGI_ERROR_SDK_COMPONENT_MISSING && debugLayerEnabled)
+            {
+                hr = probeHr;
+                break;
+            }
+            if (FAILED(probeHr))
+            {
+                continue;
+            }
+            if (preferIgpu)
+            {
+                D3D11_FEATURE_DATA_D3D11_OPTIONS2 options2{};
+                if (FAILED(
+                        probeDevice->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &options2, sizeof(options2))) ||
+                    !options2.UnifiedMemoryArchitecture)
+                {
+                    continue;
+                }
+            }
+            baseDevice = probeDevice;
+            baseContext = probeContext;
+            featureLevel = probeLevel;
+            hr = S_OK;
+            break;
+        }
+        if (hr != DXGI_ERROR_SDK_COMPONENT_MISSING && (FAILED(hr) || !baseDevice))
+        {
+            SPARK_LOG_FATAL("Graphics", "Requested SPARK_RHI_ADAPTER hardware adapter was not found.");
+            return DXGI_ERROR_NOT_FOUND;
+        }
     }
     else
     {
-        SPARK_LOG_INFO("Graphics", "Creating hardware D3D11 device (flags=0x%X)...", createDeviceFlags);
-    }
+        if (effectiveWarp)
+        {
+            SPARK_LOG_INFO("Graphics", "Creating explicit WARP D3D11 device (flags=0x%X)", createDeviceFlags);
+        }
+        else
+        {
+            SPARK_LOG_INFO("Graphics", "Creating hardware D3D11 device (flags=0x%X)...", createDeviceFlags);
+        }
 
-    HRESULT hr =
-        D3D11CreateDevice(nullptr, driverType, nullptr, createDeviceFlags, featureLevels, ARRAYSIZE(featureLevels),
-                          D3D11_SDK_VERSION, &baseDevice, &featureLevel, &baseContext);
+        hr = D3D11CreateDevice(nullptr, effectiveDriverType, nullptr, createDeviceFlags, featureLevels,
+                               ARRAYSIZE(featureLevels), D3D11_SDK_VERSION, &baseDevice, &featureLevel, &baseContext);
+    }
 
     if (hr == DXGI_ERROR_SDK_COMPONENT_MISSING && debugLayerEnabled)
     {
@@ -118,20 +273,50 @@ HRESULT GraphicsEngine::CreateDeviceAndSwapChain(HWND hWnd)
     }
     if (FAILED(hr))
     {
-        SPARK_LOG_FATAL("Graphics", "%s D3D11CreateDevice failed with HR=0x%08lX.%s", useWarp ? "WARP" : "Hardware",
-                        static_cast<long>(hr),
-                        useWarp ? " The software-only lifecycle smoke cannot continue."
-                                : " Check GPU driver installation and DirectX 11 support.");
+        SPARK_LOG_FATAL("Graphics", "%s D3D11CreateDevice failed with HR=0x%08lX.%s",
+                        effectiveWarp ? "WARP" : "Hardware", static_cast<long>(hr),
+                        effectiveWarp ? " The software-only lifecycle smoke cannot continue."
+                                      : " Check GPU driver installation and DirectX 11 support.");
         return hr;
     }
 
     // Emit one fixed, logger-free wire record after successful creation. The
     // release smoke parser treats any prefixed or malformed token as invalid,
     // so this marker cannot be supplied by a logger decoration or lookalike.
-    if (useWarp)
+    if (effectiveWarp)
     {
         std::fputs("SPARK_D3D11_DEVICE driver=warp certification=software-only\n", stdout);
         std::fflush(stdout);
+    }
+    else
+    {
+        // Report the adapter actually used by the device, not the first GPU in a host inventory.
+        wchar_t trace[2]{};
+        if (GetEnvironmentVariableW(L"SPARK_D3D11_TRACE_ADAPTER", trace, 2) == 1 && trace[0] == L'1')
+        {
+            ComPtr<IDXGIDevice> dxgi;
+            ComPtr<IDXGIAdapter> adapter;
+            ComPtr<IDXGIAdapter1> adapter1;
+            DXGI_ADAPTER_DESC1 desc{};
+            LARGE_INTEGER version{};
+            if (SUCCEEDED(baseDevice.As(&dxgi)) && SUCCEEDED(dxgi->GetAdapter(&adapter)) &&
+                SUCCEEDED(adapter.As(&adapter1)) && SUCCEEDED(adapter1->GetDesc1(&desc)) &&
+                !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) &&
+                SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)))
+            {
+                char description[512]{};
+                if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, desc.Description, -1, description,
+                                        sizeof(description), nullptr, nullptr) > 0)
+                {
+                    std::printf("SPARK_D3D11_ADAPTER vendor=%04x device=%04x driver=%u.%u.%u.%u name=%s\n",
+                                desc.VendorId, desc.DeviceId, static_cast<unsigned>(HIWORD(version.HighPart)),
+                                static_cast<unsigned>(LOWORD(version.HighPart)),
+                                static_cast<unsigned>(HIWORD(version.LowPart)),
+                                static_cast<unsigned>(LOWORD(version.LowPart)), description);
+                    std::fflush(stdout);
+                }
+            }
+        }
     }
 
     // Log the feature level we got
@@ -351,7 +536,9 @@ HRESULT GraphicsEngine::CreateAdvancedRenderTargets()
         hdrDesc.MipLevels = 1;
         hdrDesc.ArraySize = 1;
         hdrDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-        hdrDesc.SampleDesc.Count = m_settings.msaaSamples;
+        // HDR and deferred targets share the single-sample depth surface.
+        // The lighting shaders read Texture2D, with no multisample resolve here.
+        hdrDesc.SampleDesc.Count = 1;
         hdrDesc.SampleDesc.Quality = 0;
         hdrDesc.Usage = D3D11_USAGE_DEFAULT;
         hdrDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
@@ -395,7 +582,7 @@ HRESULT GraphicsEngine::CreateAdvancedRenderTargets()
             gBufferDesc.MipLevels = 1;
             gBufferDesc.ArraySize = 1;
             gBufferDesc.Format = gBufferFormats[i];
-            gBufferDesc.SampleDesc.Count = m_settings.msaaSamples;
+            gBufferDesc.SampleDesc.Count = 1; // Match the DSV and CanResolveDeferredLighting().
             gBufferDesc.SampleDesc.Quality = 0;
             gBufferDesc.Usage = D3D11_USAGE_DEFAULT;
             gBufferDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;

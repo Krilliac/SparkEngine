@@ -19,7 +19,7 @@ class World;
 
 namespace Spark
 {
-    class SaveSystem;
+    class ISaveService;
 
     /// Outcome of LoadSlotWithProfile.
     enum class FPSQuickLoadStatus
@@ -44,7 +44,7 @@ namespace Spark
      * @param outProfileError Receives FPSLocalProfile::ReadFrom's reason on ProfileRejected.
      * @return The outcome; only Loaded changes @p world or @p outProfile.
      */
-    [[nodiscard]] FPSQuickLoadStatus LoadSlotWithProfile(SaveSystem& saveSystem, const std::string& slotName,
+    [[nodiscard]] FPSQuickLoadStatus LoadSlotWithProfile(ISaveService& saveSystem, const std::string& slotName,
                                                          ::World& world, FPSLocalProfile& outProfile,
                                                          std::string& outProfileError);
 } // namespace Spark

@@ -1085,7 +1085,7 @@ class SparkShippedTemplatePackageTests(unittest.TestCase):
         self.assertEqual(
             [path.name for path in template_sources],
             [
-                "Blank3D", "EmptyProject", "FPSStarter", "MMOStarter",
+                "Blank3D", "Cinematic", "EmptyProject", "FPSStarter", "MMOStarter",
                 "MultiplayerArena", "PlatformerKit", "RPGStarter",
                 "ThirdPersonStarter", "TopDownStarter",
             ],

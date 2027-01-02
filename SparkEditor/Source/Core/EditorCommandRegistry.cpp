@@ -12,6 +12,7 @@
  */
 #include "EditorUI.h"
 
+#include "../Panels/SceneViewPanel.h"
 #include "../Search/CommandPalette.h"
 #include "../UndoRedo/UndoRedoManager.h"
 #include "../Prefabs/PrefabManager.h"
@@ -136,25 +137,10 @@ namespace SparkEditor
 
         m_commandPalette->RegisterAction("Save Scene", "Scene", [this]() { SaveScene(); });
 
-        // F5 opens real-play controls. The old editor state machine only
-        // advances preview counters, so it must not be advertised as gameplay.
+        m_commandPalette->RegisterAction("Play Project", "Command", [this]() { PlayProject(); }, "F5");
+        m_commandPalette->RegisterAction("Stop Project", "Command", [this]() { StopProject(); }, "Shift+F5");
         m_commandPalette->RegisterAction(
-            "Open Play Control", "Command",
-            [this]()
-            {
-                SetPanelVisible("PlayControl", true);
-                ShowNotification("Play Control opened — select a module, then Launch Game", "info", 3.0f);
-            },
-            "F5");
-
-        m_commandPalette->RegisterAction(
-            "Open Play Control to stop games", "Command",
-            [this]()
-            {
-                SetPanelVisible("PlayControl", true);
-                ShowNotification("Play Control opened — use STOP ALL to stop game processes", "info", 3.0f);
-            },
-            "Shift+F5");
+            "Open Play Control", "Command", [this]() { SetPanelVisible("PlayControl", true); }, "F6");
     }
 
     void EditorUI::RegisterToolCommands()
@@ -211,7 +197,18 @@ namespace SparkEditor
         m_commandPalette->RegisterAction(
             "Tool: Scale", "Command", [this]() { SetTransformTool(TransformTool::Scale); }, "R");
 
-        m_commandPalette->RegisterAction("Toggle Snap", "Command", [this]() { m_snapEnabled = !m_snapEnabled; });
+        m_commandPalette->RegisterAction("Toggle Snap", "Command",
+                                         [this]()
+                                         {
+                                             const auto it = m_panels.find("SceneView");
+                                             if (it != m_panels.end())
+                                             {
+                                                 if (auto* scene = dynamic_cast<SceneViewPanel*>(it->second.get()))
+                                                 {
+                                                     scene->ToggleSnap();
+                                                 }
+                                             }
+                                         });
     }
 
 } // namespace SparkEditor

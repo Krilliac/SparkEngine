@@ -74,6 +74,15 @@ namespace Terrafront
         /// Public so tf_* console commands can wire straight to it.
         bool ServerPurchaseVehicle(PlayerId player, VehicleId vehId);
 
+#ifdef ENABLE_NETWORKING
+        /// Server: entered-world-gated raw kTFVehMsg_Purchase entry point shared by
+        /// socket handlers and TFClientNet::RouteLoopback.
+        void ServerHandlePurchaseRaw(PlayerId sender, const void* data, size_t size)
+        {
+            OnNetPurchase(sender, data, size);
+        }
+#endif
+
         /// Server: TFServerSim routes TFMsg::VehicleEnter / VehicleExit here.
         void ServerHandleSeatOp(PlayerId player, const TF_VehicleSeatOp& op, bool enter);
 

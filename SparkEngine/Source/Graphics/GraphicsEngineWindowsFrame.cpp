@@ -10,6 +10,7 @@
 #include "../Core/Platform.h"
 #ifdef SPARK_PLATFORM_WINDOWS
 #include "GraphicsEngine.h"
+#include "RenderPipeline.h"
 #include "../Core/FaultIsolation.h"
 #include "../Utils/Assert.h"
 #include "../Utils/SparkConsole.h"
@@ -78,6 +79,7 @@ void GraphicsEngine::BeginFrame()
         SPARK_LOG_WARN(Spark::LogCategory::Graphics, "BeginFrame called while frame already in progress — skipping");
         return;
     }
+    m_beginFrameSequence.fetch_add(1, std::memory_order_relaxed);
 
     m_frameStartTime = std::chrono::high_resolution_clock::now();
 
@@ -416,6 +418,7 @@ void GraphicsEngine::RenderScene(const DirectX::XMMATRIX& viewMatrix, const Dire
     }
 
     // Choose rendering path
+    bool executedGraph = false;
     switch (m_currentPipeline)
     {
     case RenderingPipeline::Forward:
@@ -431,13 +434,18 @@ void GraphicsEngine::RenderScene(const DirectX::XMMATRIX& viewMatrix, const Dire
         RenderForwardPlus(viewMatrix, projMatrix, visibleObjects);
         break;
     case RenderingPipeline::RenderGraphBased:
-        if (m_renderPipeline)
+        if (!m_renderPipeline)
+        {
+            m_renderPipeline = std::make_unique<Spark::Graphics::RenderPipeline>();
+        }
+        // The engine constructor normally allocates the pipeline before the device exists.
+        if (m_renderPipeline->GetRenderGraph() || m_renderPipeline->InitializeForGraphicsEngine(this))
         {
             XMMATRIX invView = XMMatrixInverse(nullptr, viewMatrix);
             XMFLOAT3 cameraPos;
             XMStoreFloat3(&cameraPos, invView.r[3]);
-            UpdateFrameConstants(viewMatrix, projMatrix, cameraPos);
-            m_renderPipeline->ExecuteFrame(viewMatrix, projMatrix, cameraPos);
+            m_renderPipeline->ExecuteFrame(viewMatrix, projMatrix, cameraPos, visibleObjects);
+            executedGraph = true;
         }
         else
         {
@@ -452,7 +460,7 @@ void GraphicsEngine::RenderScene(const DirectX::XMMATRIX& viewMatrix, const Dire
     // Drain the per-frame ECS draw list. The render-graph pipeline does this in
     // its GeometryPass; every other pipeline must do it here, or SubmitMeshForRendering
     // accumulates without bound and the shadow depth pass re-draws stale commands.
-    if (m_currentPipeline != RenderingPipeline::RenderGraphBased || !m_renderPipeline)
+    if (!executedGraph)
     {
         ProcessDrawList(viewMatrix, projMatrix);
     }

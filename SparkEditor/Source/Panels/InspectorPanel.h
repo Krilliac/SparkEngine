@@ -17,6 +17,7 @@
 // same reason).
 #include "Engine/ECS/Components.h"
 #include "InspectorPendingWorldEdit.h"
+#include "InspectorWorldAssetDrop.h"
 #include <functional>
 #include <string>
 #include <memory>
@@ -42,7 +43,7 @@ namespace SparkEditor
     {
       public:
         InspectorPanel();
-        ~InspectorPanel() override = default;
+        ~InspectorPanel() override;
 
         bool Initialize() override;
         void Update(float deltaTime) override;
@@ -80,6 +81,9 @@ namespace SparkEditor
      * @param ui EditorUI instance to source the World + selection from.
      */
         void SetEditorUI(EditorUI* ui) { m_editorUI = ui; }
+
+        /// Clear cached World/inspected entity state when the active scene World is replaced or closed.
+        void ResetForWorldChange();
 
         /// Helper: draw a labeled XYZ drag-float control with colored reset buttons.
         /// Public so reflection-based component renderers (outside the panel
@@ -170,6 +174,9 @@ namespace SparkEditor
          */
         void RenderWorldBackedInspector(::World* world, ::EntityID entity);
 
+        /// Scan and repair the whole World, including when no entity is selected.
+        void RenderMissingWorldAssets(::World& world);
+
         /// Add-Component popup for the World-backed path (Unit C3): lists
         /// Spark::ComponentFactory's registered type names and adds the
         /// picked type to the entity via Spark::ComponentFactory::AddComponent.
@@ -179,6 +186,7 @@ namespace SparkEditor
         void SettlePendingWorldEdit();
         /// Record the pending field edit now, ahead of an immediate command.
         void FlushPendingWorldEdit();
+        void ResetLocalTransform(::World& world, ::EntityID entity);
         InspectorPendingWorldEdit::CommitFn WorldEditCommitter();
 
         /// Helper: check if the inspected object has a specific component type
@@ -222,7 +230,17 @@ namespace SparkEditor
         // selected entity, Render() takes the ECS branch instead of the
         // legacy SceneFile path above.
         EditorUI* m_editorUI = nullptr;
-        bool m_showWorldAddComponentMenu = false;      ///< Whether the World-backed Add-Component popup is open.
+        std::vector<MissingWorldAsset> m_missingAssets;
+        std::string m_assetScanProject;
+        std::string m_relinkMessage;
+        uint64_t m_assetScanRevision = 0;
+        bool m_assetScanComplete = false;
+        bool m_showWorldAddComponentMenu = false; ///< Whether the World-backed Add-Component popup is open.
+        char m_worldComponentFilter[128] = "";    ///< Live search filter in World Add-Component popup.
+        char m_attachedFilter[128]{};
+        ::EntityID m_resetEntity = entt::null;
+        double m_resetUntil = 0.0;
+        bool m_resetRecorded = false;
         InspectorPendingWorldEdit m_pendingWorldEdit;  ///< Open field-edit gesture, if any (EDT-210).
         ::EntityID m_worldRenderedEntity = entt::null; ///< Entity the World path rendered this frame.
     };

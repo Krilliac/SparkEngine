@@ -129,28 +129,23 @@ namespace Spark
             {
                 if (!f.serialized)
                     continue;
-                switch (f.type)
+                // Preserve the exact v1 schema of untinted scenes, including recovery snapshots.
+                if (IsMeshTint(typeName, f) && HasIdentityTint(*static_cast<const MeshRenderer*>(comp)))
                 {
-                case FieldType::Bool:
-                case FieldType::Int:
-                case FieldType::Float:
-                case FieldType::Double:
-                case FieldType::String:
-                case FieldType::Vector2:
-                case FieldType::Vector3:
-                case FieldType::Vector4:
-                case FieldType::Enum:
-                    fields[f.fieldName] = GetFieldAsString(comp, f);
-                    if (report.unreadable && !report.unreadable->has_value() && !FieldValueIsReadable(comp, f))
-                    {
-                        *report.unreadable = UnreadableField{report.entity, *report.entityName, typeName, f.fieldName,
-                                                             fields[f.fieldName].get<std::string>()};
-                    }
-                    break;
-                default:
+                    continue;
+                }
+                // Use the same supported field types as strict recovery and deserialization.
+                if (!IsRoundTrippableField(f))
+                {
                     SPARK_LOG_WARN(Spark::LogCategory::Core, "[ReflectedScene] skip unsupported field %s.%s (type %d)",
-                                   typeName.c_str(), f.fieldName.c_str(), (int)f.type);
-                    break;
+                                   typeName.c_str(), f.fieldName.c_str(), static_cast<int>(f.type));
+                    continue;
+                }
+                fields[f.fieldName] = GetFieldAsString(comp, f);
+                if (report.unreadable && !report.unreadable->has_value() && !FieldValueIsReadable(comp, f))
+                {
+                    *report.unreadable = UnreadableField{report.entity, *report.entityName, typeName, f.fieldName,
+                                                         fields[f.fieldName].get<std::string>()};
                 }
             }
             return fields;
@@ -463,6 +458,28 @@ namespace Spark
                 uint32_t parentId;
             };
             std::vector<PendingParent> pending;
+            std::vector<entt::entity> createdEntities;
+            createdEntities.reserve(entities.size());
+            bool committed = false;
+            struct CreatedEntityRollback
+            {
+                World& targetWorld;
+                std::vector<entt::entity>& created;
+                bool& done;
+                ~CreatedEntityRollback()
+                {
+                    if (!done)
+                    {
+                        for (const auto entity : std::views::reverse(created))
+                        {
+                            if (targetWorld.GetRegistry().valid(entity))
+                            {
+                                targetWorld.DestroyEntity(entity);
+                            }
+                        }
+                    }
+                }
+            } rollbackGuard{world, createdEntities, committed};
 
             size_t entityIndex = 0;
             for (const json& ent : entities)
@@ -477,6 +494,7 @@ namespace Spark
                                                      DescribeEntity(entityIndex - 1, ent), sid));
                 }
                 const entt::entity e = registry.create(hint);
+                createdEntities.push_back(e);
                 if (!name.empty())
                     registry.emplace<NameComponent>(e, NameComponent{name});
                 idMap.emplace(sid, e);
@@ -536,7 +554,7 @@ namespace Spark
                                             : (fields.contains(f.fieldName) ? &fields[f.fieldName] : nullptr);
                             if (!fieldValue)
                             {
-                                if (strictRecovery && IsRoundTrippableField(f))
+                                if (strictRecovery && IsRoundTrippableField(f) && !IsMeshTint(type, f))
                                 {
                                     return Reject(error,
                                                   std::format("{} is missing field '{}.{}'",
@@ -544,8 +562,8 @@ namespace Spark
                                 }
                                 continue;
                             }
-                            // The writer emits every round-trippable field of a
-                            // current document as a string. A present field of the
+                            // The writer encodes round-trippable fields of a
+                            // current document as strings. A present field of the
                             // wrong type, or one that does not parse, is damage:
                             // reject it (in every mode) so LoadWorld recovers the
                             // .bak image instead of installing a default that the
@@ -565,7 +583,14 @@ namespace Spark
                                 }
                                 continue;
                             }
-                            if (!SetFieldFromString(comp, f, JsonFieldValueToString(*fieldValue)) && rejectBadField)
+                            std::string value = JsonFieldValueToString(*fieldValue);
+                            // Authored template scenes use RGB. Only this field has implicit opaque alpha.
+                            // The normal Vector4 parser still checks delimiters, finiteness and trailing data.
+                            if (IsMeshTint(type, f) && std::count(value.begin(), value.end(), ',') == 2)
+                            {
+                                value += ",1";
+                            }
+                            if (!SetFieldFromString(comp, f, value) && rejectBadField)
                             {
                                 return Reject(error, std::format("{} field '{}.{}' value {} could not be applied",
                                                                  DescribeEntity(entityIndex - 1, ent), type,
@@ -591,13 +616,18 @@ namespace Spark
                 auto it = idMap.find(p.parentId);
                 if (it == idMap.end())
                 {
-                    if (strictRecovery)
+                    if (!trustedSnapshot)
+                    {
                         return Reject(error, std::format("parent id {} is not in the scene", p.parentId));
+                    }
                     continue;
                 }
-                if (!world.SetParent(p.child, it->second) && strictRecovery)
+                if (!world.SetParent(p.child, it->second))
+                {
                     return Reject(error, std::format("parent id {} would create an invalid hierarchy", p.parentId));
+                }
             }
+            committed = true;
             return true;
         }
         catch (const std::exception& ex)

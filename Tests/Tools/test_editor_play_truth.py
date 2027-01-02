@@ -16,7 +16,23 @@ def has_copy(test: unittest.TestCase, path: str, text: str) -> None:
     test.assertTrue(text in source(path), f"missing user-facing copy in {path}: {text}")
 
 
+def project_toggle_pattern(condition: str) -> str:
+    return (r"\bif\s*\(\s*" + re.escape(condition) + r"\s*\)\s*\{\s*StopProject\(\);\s*\}"
+            r"\s*else\s*\{\s*PlayProject\(\);\s*\}")
+
+
 class EditorPlayTruthTests(unittest.TestCase):
+    def test_project_toggle_rejects_changed_control_flow(self) -> None:
+        for condition in ("io.KeyShift", "playing"):
+            pattern = project_toggle_pattern(condition)
+            for branches in (
+                "{ PlayProject(); } else { StopProject(); }",
+                "{ if (ready) StopProject(); } else { PlayProject(); }",
+                "{ StopProject(); } else { PlayProject(); StopProject(); }",
+            ):
+                with self.subTest(condition=condition, branches=branches):
+                    self.assertNotRegex(f"if ({condition}) {branches}", pattern)
+
     def test_play_toolbar_discloses_preview_and_non_gameplay_counters(self) -> None:
         path = "SparkEditor/Source/Panels/PlayModeToolbarPanel.cpp"
         has_copy(self, path, "State preview only: no gameplay systems tick here.")
@@ -24,36 +40,49 @@ class EditorPlayTruthTests(unittest.TestCase):
         has_copy(self, path, "Preview state frames")
         has_copy(self, path, "Preview state rate")
 
-    def test_global_play_entries_open_play_control(self) -> None:
-        has_copy(self, "SparkEditor/Source/Core/EditorMenuBar.cpp",
-                 "Open Play Control; Launch Game runs actual gameplay in SparkEngine.exe")
+    def test_global_play_entries_run_the_project_and_keep_manual_options(self) -> None:
         registry = source("SparkEditor/Source/Core/EditorCommandRegistry.cpp")
-        self.assertIn('"Open Play Control", "Command"', registry)
-        stop_action = registry.split('"Open Play Control to stop games", "Command"', 1)[1].split(
-            '"Shift+F5"', 1)[0]
-        self.assertIn('SetPanelVisible("PlayControl", true)', stop_action)
-        self.assertIn('"Shift+F5"', registry)
+        for label, action, shortcut in (
+            ("Play Project", "PlayProject()", "F5"),
+            ("Stop Project", "StopProject()", "Shift+F5"),
+            ("Open Play Control", 'SetPanelVisible("PlayControl", true)', "F6"),
+        ):
+            self.assertIn(f'"{label}", "Command", [this]() {{ {action}; }}, "{shortcut}"',
+                          " ".join(registry.split()))
         ui = source("SparkEditor/Source/Core/EditorUI.cpp")
-        f5 = ui.split("if (ImGui::IsKeyPressed(ImGuiKey_F5)", 1)[1].split(
-            "if (ImGui::IsKeyPressed(ImGuiKey_F6)", 1)[0]
-        self.assertIn('SetPanelVisible("PlayControl", true)', f5)
+        shortcuts = ui.split("if (ImGui::IsKeyPressed(ImGuiKey_F5, false)", 1)[1]
+        f5, rest = shortcuts.split("if (ImGui::IsKeyPressed(ImGuiKey_F6)", 1)
+        self.assertIn("!io.WantTextInput", f5)
+        self.assertRegex(f5, project_toggle_pattern("io.KeyShift"))
         self.assertNotIn("TogglePlayMode", f5)
-        self.assertIn('SetPanelVisible("PlayControl", true)', ui.split(
-            "if (ImGui::IsKeyPressed(ImGuiKey_F6)", 1)[1])
+        f6 = rest.split("}", 1)[0]
+        self.assertIn('SetPanelVisible("PlayControl", true)', f6)
+        self.assertNotIn("TogglePlayMode", f6)
+        play = ui.split("void EditorUI::PlayProject()", 1)[1].split("void EditorUI::StopProject()", 1)[0]
+        self.assertIn("Stop the state preview before playing.", play)
+        self.assertIn("controls->PlayProject(m_playSnapshot,", play)
+        self.assertNotIn("TogglePlayMode", play)
 
     def test_real_game_launcher_remains_separate(self) -> None:
         path = "SparkEditor/Source/Panels/PlayControlPanel.cpp"
         has_copy(self, path, "In-editor play is not offered")
+        has_copy(self, path, "Shift+F5 leaves manual games and servers running.")
         has_copy(self, path, 'ImGui::Button("Launch Game")')
         has_copy(self, "SparkEditor/Source/Panels/PlayControlLaunch.cpp", "PlayControlPanel::LaunchGame()")
         has_copy(self, "SparkEditor/Source/Utils/EditorProcessLaunch.cpp", 'L" -game "')
+        project = source("SparkEditor/Source/Panels/PlayControlProject.cpp")
+        self.assertIn('L" -playScene "', project)
+        self.assertIn("LaunchOwnedEditorProcess(engine, command, root)", project)
+        stop = project.split("void PlayControlPanel::StopProject()", 1)[1]
+        self.assertIn("m_projectProcess.Stop()", stop)
+        self.assertNotIn("StopAll(", stop)
 
     def test_game_view_calls_out_the_preview(self) -> None:
         path = "SparkEditor/Source/Panels/GameViewPanel.cpp"
         has_copy(self, path, "State preview only (no gameplay)")
         has_copy(self, path, "Click for simulated HUD input")
 
-    def test_toolbar_opens_play_control_without_starting_preview(self) -> None:
+    def test_toolbar_plays_and_stops_the_project_without_starting_preview(self) -> None:
         for path in (
             "SparkEditor/Source/Core/EditorUI.h",
             "SparkEditor/Source/Core/EditorUI.cpp",
@@ -64,8 +93,13 @@ class EditorPlayTruthTests(unittest.TestCase):
         menu = source("SparkEditor/Source/Core/EditorMenuBar.cpp")
         toolbar = menu.split("void EditorUI::RenderToolbarPlayControls", 1)[1].split(
             "void EditorUI::RenderToolbarSnapControls", 1)[0]
-        self.assertIn('ImGui::Button(ICON_FA_PLAY "##OpenPlayControl"', toolbar)
-        self.assertIn('SetPanelVisible("PlayControl", true)', toolbar)
+        self.assertIn('ICON_FA_STOP "##StopProject"', toolbar)
+        self.assertIn('ICON_FA_PLAY "##PlayProject"', toolbar)
+        self.assertRegex(toolbar, project_toggle_pattern("playing"))
+        self.assertIn("Play current scene in SparkEngine (F5)", toolbar)
+        options = toolbar.split('ImGui::Button("Options (F6)##OpenPlayControlLabel")', 1)[1]
+        self.assertIn('SetPanelVisible("PlayControl", true)', options)
+        self.assertIn('StatusChip(Ui::Status::Warning, "Preview"', toolbar)
         self.assertNotIn("TogglePlayMode", toolbar)
 
     def test_debug_panels_do_not_promise_state_preview_runtime_data(self) -> None:

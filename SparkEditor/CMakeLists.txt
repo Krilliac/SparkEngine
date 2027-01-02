@@ -38,6 +38,7 @@ list(FILTER SPARK_EDITOR_SOURCES EXCLUDE REGEX ".*/Utils/SparkConsole\\.cpp$")
 # Create executable
 if(WIN32)
     add_executable(SparkEditor WIN32 ${SPARK_EDITOR_SOURCES})
+    target_link_libraries(SparkEditor PRIVATE windowscodecs ole32 mfuuid)
 else()
     add_executable(SparkEditor ${SPARK_EDITOR_SOURCES})
 endif()
@@ -274,6 +275,10 @@ if(MSVC)
     set_property(TARGET SparkEditor PROPERTY VS_GLOBAL_KEYWORD "Win32Proj")
     set_property(TARGET SparkEditor PROPERTY VS_GLOBAL_ROOTNAMESPACE "SparkEditor")
     set_property(TARGET SparkEditor PROPERTY VS_GLOBAL_WindowsTargetPlatformVersion "10.0")
+endif()
+
+if(TARGET SparkAssetPipelineCore)
+    target_link_libraries(SparkEditor PRIVATE SparkAssetPipelineCore)
 endif()
 
 message(STATUS "SparkEditor CMake configuration completed successfully!")

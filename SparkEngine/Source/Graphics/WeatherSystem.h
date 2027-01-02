@@ -24,6 +24,7 @@
 #pragma once
 
 #include "../Core/Platform.h"
+#include "../Core/ModuleBindingSlot.h"
 
 #ifdef SPARK_PLATFORM_WINDOWS
 #include "Core/Platform.h"
@@ -34,6 +35,7 @@
 #include <functional>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "../Engine/Events/EventSystem.h"
 #include "FogSystem.h"
@@ -128,6 +130,10 @@ namespace Spark
     inline WeatherState GetWeatherPreset(WeatherType type)
     {
         WeatherState state;
+        if (type < WeatherType::Clear || type >= WeatherType::Count)
+        {
+            return state;
+        }
         state.type = type;
 
         switch (type)
@@ -245,7 +251,7 @@ namespace Spark
             m_previousState = m_currentState;
             m_targetState = GetWeatherPreset(type);
 
-            if (intensity >= 0.0f)
+            if (std::isfinite(intensity) && intensity >= 0.0f)
             {
                 m_targetState.intensity = std::clamp(intensity, 0.0f, 1.0f);
                 // Scale precipitation by intensity
@@ -256,9 +262,25 @@ namespace Spark
                 m_targetState.snowCoverage = preset.snowCoverage * m_targetState.intensity;
             }
 
-            m_transitionDuration = std::max(transitionTime, 0.01f);
+            if (!std::isfinite(transitionTime) || transitionTime == 0.0f)
+            {
+                m_transitionDuration = 0.0f;
+            }
+            else if (transitionTime < 0.0f)
+            {
+                m_transitionDuration = 0.01f;
+            }
+            else
+            {
+                m_transitionDuration = transitionTime;
+            }
             m_transitionProgress = 0.0f;
             m_isTransitioning = true;
+            if (m_transitionDuration == 0.0f)
+            {
+                // Complete through the normal path so callbacks and fog are synchronized immediately.
+                Update(0.0f);
+            }
         }
 
         /**
@@ -267,28 +289,35 @@ namespace Spark
      */
         void Update(float dt)
         {
+            if (!std::isfinite(dt) || dt < 0.0f)
+            {
+                return;
+            }
             if (m_isTransitioning)
             {
-                m_transitionProgress += (m_transitionDuration > 0.0f) ? (dt / m_transitionDuration) : 1.0f;
+                m_transitionProgress += dt >= m_transitionDuration ? 1.0f : dt / m_transitionDuration;
                 if (m_transitionProgress >= 1.0f)
                 {
                     m_transitionProgress = 1.0f;
                     m_isTransitioning = false;
                     m_currentState = m_targetState;
 
-                    // Fire callback
-                    if (m_onWeatherChanged)
+                    const auto previous = m_previousState.type;
+                    const auto current = m_currentState.type;
+                    const float intensity = m_currentState.intensity;
+                    // Snapshot the event before a callback can start another transition.
+                    if (const auto* changed = m_onWeatherChanged.Current())
                     {
-                        m_onWeatherChanged(m_previousState.type, m_currentState.type);
+                        (*changed)(previous, current);
                     }
 
                     // Publish event via EventBus
                     if (m_eventBus)
                     {
                         WeatherChangedEvent evt;
-                        evt.previousType = static_cast<int>(m_previousState.type);
-                        evt.newType = static_cast<int>(m_currentState.type);
-                        evt.intensity = m_currentState.intensity;
+                        evt.previousType = static_cast<int>(previous);
+                        evt.newType = static_cast<int>(current);
+                        evt.intensity = intensity;
                         m_eventBus->Publish(evt);
                     }
                 }
@@ -301,7 +330,9 @@ namespace Spark
             }
 
             // Update wind gusts
-            m_windTimer += dt;
+            // Both gust frequencies repeat every 20 pi seconds. Bound the phase even for huge time steps.
+            constexpr double period = 62.83185307179586;
+            m_windTimer = static_cast<float>(std::fmod(static_cast<double>(m_windTimer) + dt, period));
             if (m_currentState.windGustiness > 0.0f)
             {
                 float gust = std::sin(m_windTimer * 2.3f) * 0.5f + std::sin(m_windTimer * 5.7f) * 0.3f;
@@ -323,7 +354,9 @@ namespace Spark
                 {
                     m_fogSystem->SetEnabled(true);
                     if (m_fogSystem->GetMode() == Graphics::FogMode::None)
+                    {
                         m_fogSystem->SetMode(Graphics::FogMode::Exponential);
+                    }
                 }
                 else
                 {
@@ -334,18 +367,23 @@ namespace Spark
             // Update lightning timer for storms
             if (m_currentState.lightningFrequency > 0.0f)
             {
-                m_lightningTimer += dt;
-                float interval = 60.0f / m_currentState.lightningFrequency;
+                m_lightningTimer += static_cast<double>(dt);
+                const double interval = 60.0 / m_currentState.lightningFrequency;
                 if (m_lightningTimer >= interval)
                 {
-                    m_lightningTimer -= interval;
+                    m_lightningTimer = std::fmod(m_lightningTimer, interval);
                     m_lightningFlash = 1.0f;
                 }
                 // Decay flash
                 if (m_lightningFlash > 0.0f)
                 {
-                    m_lightningFlash = std::max(0.0f, m_lightningFlash - dt * 8.0f);
+                    m_lightningFlash = std::max(0.0f, m_lightningFlash - std::min(dt, 1.0f) * 8.0f);
                 }
+            }
+            else
+            {
+                m_lightningTimer = 0.0;
+                m_lightningFlash = 0.0f;
             }
         }
 
@@ -372,22 +410,33 @@ namespace Spark
         /** @brief Set wind direction and speed directly. */
         void SetWind(float x, float y, float z, float speed)
         {
-            m_currentState.windDirection = {x, y, z};
-            m_currentState.windSpeed = speed;
-            m_targetState.windDirection = {x, y, z};
-            m_targetState.windSpeed = speed;
+            const auto direction = NormalizeWind({x, y, z});
+            // Leave headroom for the additive gust (at most 80% of the base speed).
+            speed = std::isfinite(speed) ? std::clamp(speed, 0.0f, std::numeric_limits<float>::max() / 2) : 0.0f;
+            m_previousState.windDirection = m_currentState.windDirection = m_targetState.windDirection = direction;
+            m_previousState.windSpeed = m_currentState.windSpeed = m_targetState.windSpeed = speed;
+            m_currentWindGust = 0.0f;
         }
 
         /** @brief Set intensity of the current weather [0, 1]. */
         void SetIntensity(float intensity)
         {
+            if (!std::isfinite(intensity))
+            {
+                return;
+            }
             intensity = std::clamp(intensity, 0.0f, 1.0f);
+            m_previousState.intensity = intensity;
             m_currentState.intensity = intensity;
             m_targetState.intensity = intensity;
         }
 
         /** @brief Register a callback for weather change events. */
-        void SetOnWeatherChanged(WeatherCallback callback) { m_onWeatherChanged = std::move(callback); }
+        void SetOnWeatherChanged(WeatherCallback callback, const void* owner = nullptr)
+        {
+            m_onWeatherChanged.Set(owner, std::move(callback));
+        }
+        void RemoveWeatherCallback(const void* owner) { m_onWeatherChanged.Remove(owner); }
 
         /** @brief Set an EventBus for publishing WeatherChangedEvent. */
         void SetEventBus(EventBus* bus) { m_eventBus = bus; }
@@ -422,6 +471,17 @@ namespace Spark
 
         static float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
+        static XMFLOAT3 NormalizeWind(const XMFLOAT3& v)
+        {
+            const double length = std::hypot(static_cast<double>(v.x), v.y, v.z);
+            if (!std::isfinite(length) || length == 0.0)
+            {
+                return {1.0f, 0.0f, 0.0f};
+            }
+            return {static_cast<float>(v.x / length), static_cast<float>(v.y / length),
+                    static_cast<float>(v.z / length)};
+        }
+
         static XMFLOAT3 LerpFloat3(const XMFLOAT3& a, const XMFLOAT3& b, float t)
         {
             return {Lerp(a.x, b.x, t), Lerp(a.y, b.y, t), Lerp(a.z, b.z, t)};
@@ -439,7 +499,7 @@ namespace Spark
             result.intensity = Lerp(a.intensity, b.intensity, t);
             result.precipitationRate = Lerp(a.precipitationRate, b.precipitationRate, t);
             result.precipitationSize = Lerp(a.precipitationSize, b.precipitationSize, t);
-            result.windDirection = LerpFloat3(a.windDirection, b.windDirection, t);
+            result.windDirection = NormalizeWind(LerpFloat3(a.windDirection, b.windDirection, t));
             result.windSpeed = Lerp(a.windSpeed, b.windSpeed, t);
             result.windGustiness = Lerp(a.windGustiness, b.windGustiness, t);
             result.fogDensity = Lerp(a.fogDensity, b.fogDensity, t);
@@ -467,10 +527,10 @@ namespace Spark
         float m_windTimer = 0.0f;
         float m_currentWindGust = 0.0f;
 
-        float m_lightningTimer = 0.0f;
+        double m_lightningTimer = 0.0;
         float m_lightningFlash = 0.0f;
 
-        WeatherCallback m_onWeatherChanged;
+        ModuleBindingSlot<WeatherCallback> m_onWeatherChanged;
 
         EventBus* m_eventBus = nullptr;
         Graphics::FogSystem* m_fogSystem = nullptr;

@@ -1,0 +1,12 @@
+{
+    "name": "tactical_carbon_plate",
+    "shader": "PBR",
+    "albedoColor": "#FFFFFF",
+    "emissiveColor": "#000000",
+    "ao": 0.9701,
+    "roughness": 0.4411,
+    "metallic": 0.1327,
+    "albedo": "Textures/PBR/tactical_carbon_plate_albedo.png",
+    "normal": "Textures/PBR/tactical_carbon_plate_normal.png",
+    "orm": "Textures/PBR/tactical_carbon_plate_orm.png"
+}

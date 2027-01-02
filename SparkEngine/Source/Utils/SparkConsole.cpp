@@ -126,7 +126,9 @@ namespace Spark
     SimpleConsole& SimpleConsole::GetInstance()
     {
         if (SimpleConsole* injected = s_injectedConsole.load(std::memory_order_acquire))
+        {
             return *injected;
+        }
         static SimpleConsole instance;
         return instance;
     }
@@ -190,7 +192,9 @@ namespace Spark
                     {
                         std::string result = args[0] + " - " + it->second.description;
                         if (!it->second.usage.empty())
+                        {
                             result += "\n  Usage: " + it->second.usage;
+                        }
                         return result;
                     }
                     return "Unknown command: " + args[0];
@@ -199,7 +203,9 @@ namespace Spark
                 // Group by category
                 std::map<std::string, std::vector<std::string>> categories;
                 for (const auto& [name, info] : m_commands)
+                {
                     categories[info.category].push_back(name);
+                }
 
                 std::string result;
                 for (const auto& [cat, cmds] : categories)
@@ -209,7 +215,9 @@ namespace Spark
                     {
                         auto cmdIt = m_commands.find(cmd);
                         if (cmdIt != m_commands.end())
+                        {
                             result += "  " + cmd + " - " + cmdIt->second.description + "\n";
+                        }
                     }
                 }
                 return result;
@@ -241,9 +249,17 @@ namespace Spark
         m_commands.clear();
         m_logHistory.clear();
         for (auto& command : m_commandHistory)
+        {
             SecureClear(command);
+        }
         m_commandHistory.clear();
+        for (auto& [alias, expansion] : m_aliases)
+        {
+            SecureClear(expansion);
+        }
         m_aliases.clear();
+        m_sensitiveCommandNames.clear();
+        m_shadowedCommands.clear();
         m_registeredCommands.store(0, std::memory_order_relaxed);
         m_registeredAliases.store(0, std::memory_order_relaxed);
     }
@@ -289,7 +305,9 @@ namespace Spark
         // SPARK_LOG_* during static teardown reaches this line with the manager
         // already gone, and GetInstance() would hand back the destroyed object.
         if (ConsoleProcessManager::IsInstanceAlive())
+        {
             ConsoleProcessManager::GetInstance().QueueEngineLog(message, type);
+        }
     }
 
     void SimpleConsole::Log(ConsoleSeverity severity, const std::string& message)
@@ -345,7 +363,9 @@ namespace Spark
             m_sensitiveCommandNames.insert(name);
         }
         if (!m_initialized.load(std::memory_order_acquire))
+        {
             return false;
+        }
 
         const std::string effectiveOwner = ownerId.empty() ? m_registrationOwner : ownerId;
         CommandPermission effectivePermission = permission;
@@ -420,23 +440,37 @@ namespace Spark
 
     bool SimpleConsole::RegisterSensitiveCommand(const std::string& name, CommandHandler handler,
                                                  const std::string& description, const std::string& category,
-                                                 const std::string& usage)
+                                                 const std::string& usage, CommandPermission permission)
     {
-        return RegisterCommandInternal(name, std::move(handler), description, category, usage,
-                                       CommandPermission::Player, std::string{}, /*sensitive=*/true);
+        // These existing account entry points must remain available before a player can authenticate.
+        // Their arguments are sensitive, but that does not make the actions administrative.
+        if (permission == CommandPermission::Admin &&
+            (name == "mmo_register" || name == "mmo_login" || name == "tf_quickplay" || name == "tf_register" ||
+             name == "tf_login"))
+        {
+            permission = CommandPermission::Player;
+        }
+        return RegisterCommandInternal(name, std::move(handler), description, category, usage, permission,
+                                       std::string{}, /*sensitive=*/true);
     }
 
     bool SimpleConsole::UnregisterCommand(const std::string& name)
     {
         std::lock_guard<std::recursive_mutex> lifecycleLock(m_lifecycleMutex);
         if (!m_initialized.load(std::memory_order_acquire))
+        {
             return false;
+        }
         std::lock_guard<std::mutex> lock(m_commandMutex);
         auto command = m_commands.find(name);
         if (command == m_commands.end())
+        {
             return false;
+        }
         if (!m_registrationOwner.empty() && command->second.ownerId != m_registrationOwner)
+        {
             return false;
+        }
         const std::string commandName = command->first;
         auto shadowed = m_shadowedCommands.find(commandName);
         if (!m_registrationOwner.empty() && shadowed != m_shadowedCommands.end() && !shadowed->second.empty())
@@ -444,13 +478,17 @@ namespace Spark
             command->second = std::move(shadowed->second.back());
             shadowed->second.pop_back();
             if (shadowed->second.empty())
+            {
                 m_shadowedCommands.erase(shadowed);
+            }
         }
         else
         {
             m_commands.erase(command);
             if (m_registrationOwner.empty())
+            {
                 m_shadowedCommands.erase(commandName);
+            }
         }
         const bool removed = true;
         m_registeredCommands.store(static_cast<uint32_t>(m_commands.size()), std::memory_order_relaxed);
@@ -473,7 +511,9 @@ namespace Spark
 
         std::lock_guard<std::recursive_mutex> lifecycleLock(m_lifecycleMutex);
         if (!m_initialized.load(std::memory_order_acquire))
+        {
             return 0;
+        }
         std::lock_guard<std::mutex> lock(m_commandMutex);
         size_t removed = 0;
         for (auto command = m_commands.begin(); command != m_commands.end();)
@@ -490,7 +530,9 @@ namespace Spark
                 command->second = std::move(shadowed->second.back());
                 shadowed->second.pop_back();
                 if (shadowed->second.empty())
+                {
                     m_shadowedCommands.erase(shadowed);
+                }
                 ++command;
             }
             else
@@ -505,9 +547,13 @@ namespace Spark
             std::erase_if(shadowed->second,
                           [&ownerId](const CommandInfo& command) { return command.ownerId == ownerId; });
             if (shadowed->second.empty())
+            {
                 shadowed = m_shadowedCommands.erase(shadowed);
+            }
             else
+            {
                 ++shadowed;
+            }
         }
         m_registeredCommands.store(static_cast<uint32_t>(m_commands.size()), std::memory_order_relaxed);
         return removed;
@@ -533,7 +579,9 @@ namespace Spark
         // unload cannot race an already-copied callback.
         std::lock_guard<std::recursive_mutex> lifecycleLock(m_lifecycleMutex);
         if (!m_initialized.load(std::memory_order_acquire))
+        {
             return false;
+        }
         std::string command;
         std::vector<std::string> args;
         const auto clearArguments = MakeScopeExit([&] { SecureClear(args); });
@@ -569,7 +617,7 @@ namespace Spark
 
         // Sensitive commands keep only their name in history. Never retain a
         // recoverable credential merely to support command recall.
-        RecordCommandHistory(IsSensitiveCommand(outCommand) ? outCommand + " <arguments-redacted>" : commandLine);
+        RecordCommandHistory(RedactSensitiveArguments(commandLine));
         return true;
     }
 
@@ -580,7 +628,9 @@ namespace Spark
         auto resolvedTokens = ParseCommand(resolved);
         const auto clearResolvedTokens = MakeScopeExit([&] { SecureClear(resolvedTokens); });
         if (resolvedTokens.empty())
+        {
             return commandLine;
+        }
 
         auto typedTokens = ParseCommand(commandLine);
         const auto clearTypedTokens = MakeScopeExit([&] { SecureClear(typedTokens); });
@@ -590,12 +640,27 @@ namespace Spark
         // may still be a credential command, so its arguments are not trusted.
         const bool unrecognized =
             !sensitive && !HasCommand(effective) && CVarRegistry::Get().Find(effective) == nullptr;
-        if (!sensitive && !(unrecognized && typedTokens.size() > 1))
+        const auto secretToken = [](std::string token)
+        {
+            std::transform(token.begin(), token.end(), token.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return token.find("password") != std::string::npos || token.find("token") != std::string::npos ||
+                   token.find("secret") != std::string::npos || token.find("credential") != std::string::npos ||
+                   token.find("api_key") != std::string::npos || token.find("auth=") != std::string::npos;
+        };
+        const bool carriesSecret = std::any_of(typedTokens.begin(), typedTokens.end(), secretToken) ||
+                                   std::any_of(resolvedTokens.begin(), resolvedTokens.end(), secretToken);
+        const bool definesAlias = effective == "alias" && resolvedTokens.size() > 1;
+        if (!sensitive && !carriesSecret && !definesAlias && !(unrecognized && resolvedTokens.size() > 1))
+        {
             return commandLine;
+        }
 
         // Keep only the name the caller typed: an alias may itself embed the credential.
-        return typedTokens.empty() ? std::string("<arguments-redacted>")
-                                   : typedTokens.front() + " <arguments-redacted>";
+        return typedTokens.empty() || secretToken(typedTokens.front()) ||
+                       typedTokens.front().find('=') != std::string::npos
+                   ? std::string("<arguments-redacted>")
+                   : typedTokens.front() + " <arguments-redacted>";
     }
 
     bool SimpleConsole::IsSensitiveCommand(const std::string& command) const
@@ -640,6 +705,19 @@ namespace Spark
             else
             {
                 std::string newVal = args[0];
+                const auto flags = cvar->GetFlags();
+                const auto level = m_currentPermission.load(std::memory_order_acquire);
+                const auto required = (flags & CVarFlags::DeveloperOnly)    ? CommandPermission::Developer
+                                      : (flags & CVarFlags::AdminOnly)      ? CommandPermission::Admin
+                                      : (flags & CVarFlags::PlayerWritable) ? CommandPermission::Player
+                                                                            : CommandPermission::Admin;
+                if (level < required)
+                {
+                    LogError("Permission denied: '" + command + "' requires " + CommandPermissionToString(required) +
+                             " level");
+                    m_totalCommandsFailed.fetch_add(1, std::memory_order_relaxed);
+                    return false;
+                }
                 if (cvar->GetFlags() & CVarFlags::ReadOnly)
                 {
                     LogError(command + " is read-only");
@@ -673,6 +751,7 @@ namespace Spark
         }
 
         // Look up registered command — copy handler out so we don't hold the lock during callback
+        const std::string safeCommand = RedactSensitiveArguments(command);
         CommandInfo entry;
         {
             std::lock_guard<std::mutex> lock(m_commandMutex);
@@ -680,7 +759,7 @@ namespace Spark
             if (it == m_commands.end())
             {
                 std::string suggestion = FindClosestCommand(command);
-                std::string errorMsg = "Unknown command: '" + command + "'.";
+                std::string errorMsg = "Unknown command: '" + safeCommand + "'.";
                 if (!suggestion.empty())
                 {
                     errorMsg += " Did you mean '" + suggestion + "'?";
@@ -779,8 +858,14 @@ namespace Spark
     {
         std::lock_guard<std::recursive_mutex> lifecycleLock(m_lifecycleMutex);
         if (!m_initialized.load(std::memory_order_acquire))
+        {
             return;
+        }
         std::lock_guard<std::mutex> lock(m_commandMutex);
+        if (auto it = m_aliases.find(alias); it != m_aliases.end())
+        {
+            SecureClear(it->second);
+        }
         m_aliases[alias] = command;
         m_registeredAliases.store(static_cast<uint32_t>(m_aliases.size()), std::memory_order_relaxed);
     }
@@ -789,8 +874,14 @@ namespace Spark
     {
         std::lock_guard<std::recursive_mutex> lifecycleLock(m_lifecycleMutex);
         if (!m_initialized.load(std::memory_order_acquire))
+        {
             return;
+        }
         std::lock_guard<std::mutex> lock(m_commandMutex);
+        if (auto it = m_aliases.find(alias); it != m_aliases.end())
+        {
+            SecureClear(it->second);
+        }
         m_aliases.erase(alias);
         m_registeredAliases.store(static_cast<uint32_t>(m_aliases.size()), std::memory_order_relaxed);
     }
@@ -839,7 +930,7 @@ namespace Spark
                 inQuotes = !inQuotes;
                 continue;
             }
-            if (c == ' ' && !inQuotes)
+            if ((c == ' ' || (c >= '\t' && c <= '\r')) && !inQuotes)
             {
                 if (!current.empty())
                 {
@@ -868,7 +959,9 @@ namespace Spark
             return "00:00:00";
 #else
         if (!localtime_r(&t, &local))
+        {
             return "00:00:00";
+        }
 #endif
         std::strftime(buf, sizeof(buf), "%H:%M:%S", &local);
         return buf;
@@ -910,8 +1003,13 @@ namespace Spark
         std::string resolved = cmd;
         for (int depth = 0; depth < 10; ++depth)
         {
-            auto spacePos = resolved.find(' ');
-            std::string firstWord = (spacePos != std::string::npos) ? resolved.substr(0, spacePos) : resolved;
+            const auto start = resolved.find_first_not_of(" \t\n\r\f\v");
+            if (start == std::string::npos)
+            {
+                break;
+            }
+            const auto spacePos = resolved.find_first_of(" \t\n\r\f\v", start);
+            const std::string firstWord = resolved.substr(start, spacePos - start);
             auto it = m_aliases.find(firstWord);
             if (it == m_aliases.end())
             {

@@ -24,10 +24,10 @@
 #include "Game/TFSquadSystem.h"
 #include "Game/TFVehicleSystem.h" // TF-W3: seat routing + seated-pawn ride sync
 #include "Game/TFWeaponSystem.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NetworkClientId.h>
 #endif
 
 #include <algorithm>
@@ -239,14 +239,12 @@ namespace Terrafront
             if (characterBound && static_cast<FactionId>(sel.faction) != GetPlayerFaction(sender))
             {
                 ++m_badPackets;
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "[TF] player %u FactionSelect rejected: faction is bound to the entered character",
-                               sender);
+                Spark::ModuleLog::Warn(
+                    "[TF] player {} FactionSelect rejected: faction is bound to the entered character", sender);
             }
             else if (!characterBound)
             {
-                SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] player %u tried to switch faction while alive — ignored",
-                               sender);
+                Spark::ModuleLog::Warn("[TF] player {} tried to switch faction while alive — ignored", sender);
             }
             return;
         }
@@ -294,8 +292,7 @@ namespace Terrafront
             rep.posX = pos[0];
             rep.posY = pos[1];
             rep.posZ = pos[2];
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] redeploy: p%u -> region %u", sender,
-                           static_cast<unsigned>(rq.regionId));
+            Spark::ModuleLog::Info("[TF] redeploy: p{} -> region {}", sender, static_cast<unsigned>(rq.regionId));
         }
         SendToPlayer(sender, static_cast<uint16_t>(TFMsg::RedeployReply), &rep, sizeof(rep), true);
     }
@@ -338,12 +335,11 @@ namespace Terrafront
         }
 
         if (rep.ok)
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] player %u continent-hop request: mapId %u -> %s:%u", sender,
-                           static_cast<unsigned>(req.mapId), rep.host, static_cast<unsigned>(rep.port));
+            Spark::ModuleLog::Info("[TF] player {} continent-hop request: mapId {} -> {}:{}", sender,
+                                   static_cast<unsigned>(req.mapId), rep.host, static_cast<unsigned>(rep.port));
         else
-            SPARK_LOG_INFO(Spark::LogCategory::Game,
-                           "[TF] player %u continent-hop request: mapId %u -> no server configured", sender,
-                           static_cast<unsigned>(req.mapId));
+            Spark::ModuleLog::Info("[TF] player {} continent-hop request: mapId {} -> no server configured", sender,
+                                   static_cast<unsigned>(req.mapId));
 
         SendToPlayer(sender, static_cast<uint16_t>(TFMsg::ContinentHopReply), &rep, sizeof(rep), true);
     }
@@ -476,8 +472,8 @@ namespace Terrafront
             ++recipients;
         }
 
-        SPARK_LOG_TRACE(Spark::LogCategory::Game, "[TF] chat %s from p%u routed to %zu player(s)",
-                        ChatChannelName(channel), sender, recipients);
+        Spark::ModuleLog::Debug("[TF] chat {} from p{} routed to {} player(s)", ChatChannelName(channel), sender,
+                                recipients);
     }
 
 #endif // ENABLE_NETWORKING

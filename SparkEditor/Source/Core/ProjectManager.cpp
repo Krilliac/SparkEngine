@@ -108,7 +108,14 @@ namespace SparkEditor
                                                                   "inventory",     "combat",   "quest-hud",
                                                                   "camera-follow", "reward",   "save-load"};
 
-        constexpr std::array<ProjectTemplateDescriptor, 8> kProjectTemplates = {{
+        constexpr std::array<std::string_view, 4> kCinematicFeatures = {"aircraft", "animated-gates", "beacon",
+                                                                        "tracking-camera"};
+
+        constexpr std::array<std::string_view, 9> kArenaFeatures = {
+            "local-lobby",           "team-assignment", "scoreboard",       "respawn",      "match-loop",
+            "sudden-death-overtime", "split-keyboard",  "symmetric-spawns", "team-lighting"};
+
+        constexpr std::array<ProjectTemplateDescriptor, 10> kProjectTemplates = {{
             {ProjectTemplate::Blank3D, "blank-3d", "Blank 3D",
              "A ready-to-edit 3D composition study with a primitive gallery, two-light rig, camera HUD, and six-axis "
              "fly controls.",
@@ -137,13 +144,21 @@ namespace SparkEditor
              "A bounded MMO frontier slice with local session setup, faction choice, capture objective, pursuing bot "
              "combat, chat, respawn, and spawn protection.",
              "[MMO]", "MMOStarter", "Scenes/Frontier.sparkscene", "MMO", kMmoFeatures, false},
+            {ProjectTemplate::Cinematic, "cinematic", "Cinematic",
+             "Skyrail Express is a real-time cinematic with a moving aircraft, animated gates, a beacon, and a "
+             "tracking camera.",
+             "[CIN]", "Cinematic", "Scenes/Default.sparkscene", "Cinematic", kCinematicFeatures, false},
+            {ProjectTemplate::MultiplayerArena, "multiplayer-arena-legacy", "Multiplayer Arena",
+             "A symmetric local cyan-versus-magenta arena match with lobby readiness, split-keyboard combat, "
+             "scoring, respawns, and a timed finish.",
+             "[2P]", "MultiplayerArena", "Scenes/Arena.sparkscene", "Multiplayer Arena", kArenaFeatures, false},
             {ProjectTemplate::Empty, "empty", "Empty",
              "A minimal editable project whose empty authoring scene stays blank while the module drives an explicit "
              "runtime preview scene.",
              "[ ]", "EmptyProject", "Scenes/Default.sparkscene", "General", kEmptyFeatures, true},
         }};
 
-        static_assert(kProjectTemplates.size() == 8);
+        static_assert(kProjectTemplates.size() == 10);
 
         fs::path GetProcessExecutablePath()
         {
@@ -539,16 +554,29 @@ namespace SparkEditor
             return result;
         }
 
-        bool IsPortableProjectName(const std::string& value)
+        std::string_view ProjectNameError(const std::string& value)
         {
-            if (value.empty() || value.size() > 120 || !IsValidUtf8(value) || value == "." || value == ".." ||
-                value.front() == ' ' || value.back() == ' ' || value.back() == '.')
-                return false;
+            if (value.empty())
+            {
+                return "Enter a project name.";
+            }
+            if (value.size() > 120)
+            {
+                return "Shorten the project name to 120 UTF-8 bytes or fewer.";
+            }
+            if (!IsValidUtf8(value))
+            {
+                return "Enter a project name in valid UTF-8.";
+            }
+            if (value == "." || value == ".." || value.front() == ' ' || value.back() == ' ' || value.back() == '.')
+            {
+                return "Remove leading or trailing spaces and any trailing dots.";
+            }
             static constexpr std::string_view invalid = "\\/:*?\"<>|";
             for (unsigned char c : value)
             {
                 if (c < 0x20 || invalid.find(static_cast<char>(c)) != std::string_view::npos)
-                    return false;
+                    return "Remove control characters and any of \\ / : * ? \" < > | from the name.";
             }
 
             std::string stem = value;
@@ -566,7 +594,16 @@ namespace SparkEditor
                                                            "COM4", "COM5",   "COM6",   "COM7",   "COM8", "COM9", "LPT1",
                                                            "LPT2", "LPT3",   "LPT4",   "LPT5",   "LPT6", "LPT7", "LPT8",
                                                            "LPT9", "CLOCK$", "CONIN$", "CONOUT$"};
-            return !reserved.contains(stem);
+            if (reserved.contains(stem))
+            {
+                return "Choose another name. This name is reserved for a Windows device.";
+            }
+            return {};
+        }
+
+        bool IsPortableProjectName(const std::string& value)
+        {
+            return ProjectNameError(value).empty();
         }
 
         fs::path CreateOwnedStagingDirectory(const fs::path& destination)
@@ -763,7 +800,7 @@ namespace SparkEditor
         const std::string& editorDataDir = m_editorDataDirectory;
         try
         {
-            fs::create_directories(editorDataDir);
+            fs::create_directories(PathFromUtf8(editorDataDir));
         }
         catch (const std::exception& e)
         {
@@ -789,9 +826,86 @@ namespace SparkEditor
     // ------------------------------------------------------------------
     // Project lifecycle
     // ------------------------------------------------------------------
+    ProjectDestination ProjectManager::InspectProjectDestination(const std::string& name,
+                                                                 std::string_view parentDirectory)
+    {
+        ProjectDestination result;
+        result.nameError = ProjectNameError(name);
+        if (parentDirectory.empty())
+        {
+            result.locationError = "Choose a parent folder.";
+        }
+        else if (parentDirectory.find('\0') != std::string_view::npos || !IsValidUtf8(parentDirectory))
+        {
+            result.locationError = "Choose a folder with a valid UTF-8 path.";
+        }
+        if (!result.FirstError().empty())
+        {
+            return result;
+        }
+
+        std::error_code ec;
+        fs::path destination;
+        try
+        {
+            // Match the path used for staging by both creation paths, including relative parents.
+            destination = fs::absolute(PathFromUtf8(parentDirectory) / PathFromUtf8(name), ec).lexically_normal();
+        }
+        catch (const std::exception&)
+        {
+            result.locationError = "Choose a valid parent folder.";
+            return result;
+        }
+        if (ec || destination.filename().empty())
+        {
+            result.locationError = "Could not resolve this location. Choose another parent folder.";
+            return result;
+        }
+
+        // A new folder tree is allowed. Stop at the first existing ancestor and follow
+        // directory links there, but treat even a dangling link at the destination as occupied.
+        for (auto path = destination;; path = path.parent_path())
+        {
+            const auto target = ExtendedLengthPath(path);
+            const auto status = fs::symlink_status(target, ec);
+            if (ec == std::errc::not_a_directory)
+            {
+                result.locationError = "Part of this location is a file. Choose a folder.";
+                return result;
+            }
+            if ((ec && ec != std::errc::no_such_file_or_directory) || !fs::status_known(status))
+            {
+                result.locationError = "Cannot inspect this location. Check the path and access permissions.";
+                return result;
+            }
+            if (fs::exists(status))
+            {
+                if (path == destination)
+                {
+                    result.nameError = "A file or folder already has this name. Change the name or location.";
+                }
+                else if (fs::is_directory(status) || (fs::is_symlink(status) && fs::is_directory(target, ec)))
+                {
+                    result.projectRoot = std::move(destination);
+                }
+                else
+                {
+                    result.locationError = "Part of this location is not a folder. Choose a different location.";
+                }
+                return result;
+            }
+            if (path == path.root_path())
+            {
+                result.locationError = "This location is unavailable. Choose an existing drive or folder.";
+                return result;
+            }
+        }
+    }
+
     bool ProjectManager::CreateProject(const std::string& projectName, const std::string& parentDirectory,
                                        ProjectTemplate templateType, const std::string& description)
     {
+        m_lastCreateError.clear();
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         SPARK_VALIDATE_RET(Spark::LogCategory::Editor, IsPortableProjectName(projectName), false);
         SPARK_VALIDATE_RET(Spark::LogCategory::Editor, !parentDirectory.empty(), false);
@@ -809,7 +923,8 @@ namespace SparkEditor
         }
         catch (const std::exception& e)
         {
-            std::cerr << "Could not resolve the SparkEngine template root: " << e.what() << "\n";
+            m_lastCreateError = std::string("Could not resolve the SparkEngine template root: ") + e.what();
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         std::error_code packageEc;
@@ -827,7 +942,8 @@ namespace SparkEditor
             }
             catch (const std::exception& e)
             {
-                std::cerr << "Error preparing physical template project creation: " << e.what() << "\n";
+                m_lastCreateError = std::string("Error preparing physical template project creation: ") + e.what();
+                std::cerr << m_lastCreateError << "\n";
                 return false;
             }
             if (created)
@@ -851,12 +967,14 @@ namespace SparkEditor
         }
         catch (const std::exception& e)
         {
-            std::cerr << "Project destination path is invalid: " << e.what() << "\n";
+            m_lastCreateError = std::string("Project destination path is invalid: ") + e.what();
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         if (destinationEc || destination.filename().empty())
         {
-            std::cerr << "Project destination path is invalid.\n";
+            m_lastCreateError = "Project destination path is invalid.";
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         fs::path staging;
@@ -879,6 +997,7 @@ namespace SparkEditor
                 m_currentProjectFilePath = previousProjectFilePath;
                 m_hasOpenProject = previouslyOpen;
             }
+            m_lastCreateError = message;
             if (!message.empty())
                 std::cerr << message << "\n";
             return false;
@@ -996,13 +1115,15 @@ namespace SparkEditor
     bool ProjectManager::CreateProjectFromTemplate(const std::string& projectName, const std::string& projectPath,
                                                    const std::string& templateName)
     {
+        m_lastCreateError.clear();
         try
         {
             return CreateProjectFromTemplateInternal(projectName, projectPath, templateName, "", "");
         }
         catch (const std::exception& e)
         {
-            std::cerr << "Error preparing template project creation: " << e.what() << "\n";
+            m_lastCreateError = std::string("Error preparing template project creation: ") + e.what();
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
     }
@@ -1015,12 +1136,15 @@ namespace SparkEditor
     {
         if (!IsPortableProjectName(projectName))
         {
-            std::cerr << "Project name is not a portable filesystem component: " << projectName << "\n";
+            m_lastCreateError = std::string("Project name is not a portable filesystem component: ") + projectName;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         if (!IsPortableProjectName(templateName))
         {
-            std::cerr << "Template package name is not a portable filesystem component: " << templateName << "\n";
+            m_lastCreateError =
+                std::string("Template package name is not a portable filesystem component: ") + templateName;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         std::cout << "Creating project '" << projectName << "' from template '" << templateName << "' at "
@@ -1030,7 +1154,9 @@ namespace SparkEditor
             resolvedTemplateRoot.empty() ? ResolveTemplateRoot(m_engineRoot) : resolvedTemplateRoot;
         if (templateRoot.empty())
         {
-            std::cerr << "No valid SparkEngine template root was found for package: " << templateName << "\n";
+            m_lastCreateError =
+                std::string("No valid SparkEngine template root was found for package: ") + templateName;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
 
@@ -1038,7 +1164,8 @@ namespace SparkEditor
         const fs::path canonicalTemplateRoot = fs::weakly_canonical(PathFromUtf8(templateRoot), templateEc);
         if (templateEc)
         {
-            std::cerr << "Template root could not be canonicalized: " << templateRoot << "\n";
+            m_lastCreateError = std::string("Template root could not be canonicalized: ") + templateRoot;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         templateEc.clear();
@@ -1046,7 +1173,8 @@ namespace SparkEditor
             fs::weakly_canonical(canonicalTemplateRoot / PathFromUtf8(templateName), templateEc);
         if (templateEc)
         {
-            std::cerr << "Template package could not be canonicalized: " << templateName << "\n";
+            m_lastCreateError = std::string("Template package could not be canonicalized: ") + templateName;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         const auto mismatchResult = std::mismatch(canonicalTemplateRoot.begin(), canonicalTemplateRoot.end(),
@@ -1057,7 +1185,8 @@ namespace SparkEditor
         const bool isTemplateDirectory = fs::is_directory(canonicalTemplateDir, templateEc);
         if (templateEc || !contained || !isTemplateDirectory)
         {
-            std::cerr << "Template not found: " << templateDir << "\n";
+            m_lastCreateError = std::string("Template not found: ") + templateDir;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
 
@@ -1068,7 +1197,8 @@ namespace SparkEditor
         const fs::path destination = fs::absolute(PathFromUtf8(projectPath), destinationEc).lexically_normal();
         if (destinationEc || destination.filename().empty())
         {
-            std::cerr << "Project destination path is invalid: " << projectPath << "\n";
+            m_lastCreateError = std::string("Project destination path is invalid: ") + projectPath;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         fs::path staging;
@@ -1091,6 +1221,7 @@ namespace SparkEditor
                 m_currentProjectFilePath = previousProjectFilePath;
                 m_hasOpenProject = previouslyOpen;
             }
+            m_lastCreateError = message;
             if (!message.empty())
                 std::cerr << message << "\n";
             return false;
@@ -1166,7 +1297,9 @@ namespace SparkEditor
                                          return ProjectPathsEqual(PathToUtf8(staging / PathFromUtf8(scene)),
                                                                   PathToUtf8(candidate));
                                      }))
+                    {
                         m_currentProject.scenes.push_back(std::move(storedPath));
+                    }
                 }
             }
             else if (m_currentProject.description.empty())
@@ -1835,10 +1968,10 @@ namespace SparkEditor
 
             m_recentProjects.insert(m_recentProjects.begin(), rp);
 
-            // Keep max 10
-            if (m_recentProjects.size() > 10)
+            // Use the same limit as the shared recent-project document.
+            if (m_recentProjects.size() > kMaxRecentProjects)
             {
-                m_recentProjects.resize(10);
+                m_recentProjects.resize(kMaxRecentProjects);
             }
         }
         SaveRecentProjectsList();
@@ -1979,10 +2112,13 @@ namespace SparkEditor
         return m_resolvedTemplateRoot;
     }
 
-    bool ProjectManager::SaveProjectFile(bool retainBackup)
+    bool ProjectManager::ShouldSaveProjectOnExit() const
     {
-        std::string filePath = GetProjectFilePath();
+        return m_hasOpenProject && !IsTemplatePackageFile(GetProjectFilePath());
+    }
 
+    bool ProjectManager::IsTemplatePackageFile(const std::string& filePath) const
+    {
         // Template packages are read-only source. Opening one to look at it must
         // never rewrite its checked-in <Package>.sparkproject - that dirties the
         // package's lastModified field and makes shipped template metadata
@@ -2001,9 +2137,16 @@ namespace SparkEditor
             guardCandidate = (absoluteEc ? PathFromUtf8(filePath) : absolutePath).lexically_normal();
         }
 
-        if (const std::string& templateRoot = ResolvedTemplateRoot();
-            !templateRoot.empty() && IsPathInsideRoot(PathFromUtf8(templateRoot), guardCandidate))
+        const std::string& templateRoot = ResolvedTemplateRoot();
+        return !templateRoot.empty() && IsPathInsideRoot(PathFromUtf8(templateRoot), guardCandidate);
+    }
+
+    bool ProjectManager::SaveProjectFile(bool retainBackup)
+    {
+        const std::string filePath = GetProjectFilePath();
+        if (IsTemplatePackageFile(filePath))
         {
+            const std::string& templateRoot = ResolvedTemplateRoot();
             SPARK_LOG_WARN(Spark::LogCategory::Editor,
                            "Refusing to write '%s': it belongs to the read-only template package root '%s'. "
                            "Create a project from the template instead of editing the package in place.",
@@ -2397,6 +2540,10 @@ namespace SparkEditor
             return;
         }
 
+        if (content.starts_with("\xef\xbb\xbf"))
+        {
+            content.erase(0, 3);
+        }
         for (RecentProject& rp : ReadRecentProjectsDocument(content))
         {
             if (m_recentProjects.size() >= kMaxRecentProjects)
@@ -2427,18 +2574,22 @@ namespace SparkEditor
 
     void ProjectManager::SaveRecentProjectsList()
     {
-        std::string filePath = GetRecentProjectsFilePath();
+        std::lock_guard<std::mutex> lock(m_recentProjectsMutex);
+        const std::string filePath = GetRecentProjectsFilePath();
 
         try
         {
             const fs::path nativeFilePath = PathFromUtf8(filePath);
             fs::create_directories(nativeFilePath.parent_path());
 
-            std::ofstream file(nativeFilePath);
-            if (!file.is_open())
+            std::error_code saveEc;
+            if (!Spark::SaveFileDurability::WriteFileAtomically(nativeFilePath,
+                                                                WriteRecentProjectsDocument(m_recentProjects),
+                                                                /*retainBackup=*/false, saveEc))
+            {
+                std::cerr << "Error saving recent projects: " << saveEc.message() << "\n";
                 return;
-            file << WriteRecentProjectsDocument(m_recentProjects);
-            file.close();
+            }
 
             if (m_fileCache)
             {

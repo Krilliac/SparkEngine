@@ -6,13 +6,14 @@
 #include "Game/TFDamageSystem.h"
 #include "Game/TFDamageRules.h"
 #include "Game/TFPlayerSystem.h"
+#include "Game/TFProgressionSystem.h"
 #include "Data/TFDataTables.h"
 #include "Net/TFNetProtocol.h"
 #include "World/TFSanctuaryZone.h" // continents lane: sanctuary no-damage rule
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -89,6 +90,15 @@ namespace Terrafront
             }
             if (const FactionDef* fd = m_ctx->data->GetFaction(ev.faction))
                 rec.regenDelaySec = fd->shieldRegenDelaySec;
+        }
+        if (m_ctx && m_ctx->progression)
+        {
+            const float healthMult = m_ctx->progression->SuitHealthMult(ev.player);
+            const float shieldMult = m_ctx->progression->SuitShieldMult(ev.player);
+            const float regenDelayMult = m_ctx->progression->SuitRegenDelayMult(ev.player);
+            rec.health = rec.maxHealth = rec.maxHealth * healthMult;
+            rec.shield = rec.maxShield = rec.maxShield * shieldMult;
+            rec.regenDelaySec = std::max(0.0f, rec.regenDelaySec * regenDelayMult);
         }
         m_pools[ev.pawn] = rec;
     }
@@ -226,7 +236,7 @@ namespace Terrafront
         if (friendly && attackerPlayer != kInvalidPlayer)
         {
             const uint32_t tks = ++m_teamKills[attackerPlayer];
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] Team kill by player %u (total %u)", attackerPlayer, tks);
+            Spark::ModuleLog::Warn("[TF] Team kill by player {} (total {})", attackerPlayer, tks);
             // TF-W2: grief kick at 10 TKs / 15 min.
         }
 
@@ -375,15 +385,15 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         if (owner == kInvalidPlayer || !m_ctx || m_ctx->role == NetRole::Standalone)
             return;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(size);
         std::memcpy(msg.payload.data(), payload, size);
-        nm.SendToClient(owner, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, owner, msg);
 #else
         (void)owner;
         (void)msgId;
@@ -398,8 +408,8 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         if (m_ctx && m_ctx->role != NetRole::Standalone)
         {
-            auto& nm = Spark::Net::NetworkManager::GetInstance();
-            if (nm.IsInitialized())
+            auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+            if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::None)
             {
                 TF_KillEvent ke{};
                 ke.killerPlayer = killer;
@@ -414,7 +424,7 @@ namespace Terrafront
                 msg.channel = Spark::Net::ChannelType::Reliable;
                 msg.payload.resize(sizeof(ke));
                 std::memcpy(msg.payload.data(), &ke, sizeof(ke));
-                nm.SendToAll(msg);
+                Spark::Net::NativeNetwork::InstanceSendToAll(nm, msg);
             }
         }
 #else

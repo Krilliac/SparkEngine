@@ -1,0 +1,29 @@
+# Copperline | SparkGameVisualScript | tools/art/author_copperline.py
+newmtl black
+Kd 0.08235 0.10196 0.14118
+d 1
+illum 1
+newmtl chalk
+Kd 0.89804 0.87451 0.82745
+d 1
+illum 1
+newmtl glass
+Kd 0.03137 0.19608 0.29412
+d 1
+illum 1
+newmtl lime
+Kd 0.56471 1 0.72157
+d 1
+illum 1
+newmtl mint
+Kd 0.12941 0.91765 0.63922
+d 1
+illum 1
+newmtl moss
+Kd 0.07059 0.38431 0.32549
+d 1
+illum 1
+newmtl ocean
+Kd 0.03137 0.34118 0.52549
+d 1
+illum 1

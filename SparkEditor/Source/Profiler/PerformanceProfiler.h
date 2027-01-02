@@ -14,6 +14,7 @@
 #include "../Core/EditorPanel.h"
 #include <cstdint>
 #include "ProfilerTypes.h"
+#include "Game/PlayPacing.h"
 #ifdef _WIN32
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -112,6 +113,7 @@ namespace SparkEditor
      * @brief Check if profiling is active
      * @return true if profiling is active
      */
+        void SyncPlayPacing(const std::filesystem::path& session);
         bool IsProfiling() const { return m_isProfiling; }
 
         /**
@@ -383,6 +385,12 @@ namespace SparkEditor
 
       private:
         // Profiling state
+        Spark::Templates::PlayPacingSample m_gameSample;
+        std::filesystem::path m_gameSession;
+        std::chrono::steady_clock::time_point m_gameSampleTime{};
+        bool m_gameWatching = false;
+        std::string m_gameWatchError;
+        int m_frameTarget = 1;
         bool m_isProfiling = false; ///< Whether profiling is active
         ProfilerConfig m_config;    ///< Profiler configuration
 

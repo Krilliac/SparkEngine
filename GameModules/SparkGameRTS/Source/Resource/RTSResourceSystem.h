@@ -32,6 +32,7 @@ namespace RTS
         int gas = 0;
         int currentSupply = 0;
         int maxSupply = 10; ///< From command centers and supply depots
+        [[nodiscard]] int FreeSupply() const { return currentSupply < maxSupply ? maxSupply - currentSupply : 0; }
     };
 
     /// @brief A harvestable resource node on the map

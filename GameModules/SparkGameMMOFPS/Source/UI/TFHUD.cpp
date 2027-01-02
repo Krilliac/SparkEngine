@@ -21,7 +21,7 @@
 #include "Game/TFPlayerSystem.h"
 #include "Net/TFClientNet.h"
 #include "UI/TFHUDInternal.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -81,7 +81,7 @@ namespace Terrafront
         events.Subscribe<EvPlayerDamaged>([this](const EvPlayerDamaged& e) { OnPlayerDamagedBus(e); });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFHUD initialized");
+        Spark::ModuleLog::Info("[TF] TFHUD initialized");
         return true;
     }
 
@@ -155,6 +155,18 @@ namespace Terrafront
         m_captureFaction = capturing;
         m_captureVisible = visible;
         m_captureTTL = visible ? kCaptureBarTTL : 0.0f;
+        if (!visible)
+        {
+            m_captureContested = false;
+        }
+    }
+
+    void TFHUD::SetCaptureContext(const char* regionName, const char* regionTier, FactionId owner, bool contested)
+    {
+        m_captureRegionName = regionName ? regionName : "";
+        m_captureRegionTier = regionTier ? regionTier : "";
+        m_captureOwner = owner;
+        m_captureContested = contested;
     }
 
     void TFHUD::SetRespawnState(bool dead, float secondsLeft)

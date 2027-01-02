@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <array>
 #include "../../Utils/Assert.h"
 #include "../../Utils/Validate.h"
 #include "../../Utils/EntityEventBus.h"
@@ -120,19 +121,47 @@ class World
             return false;
 
         // Reject cycles before changing either side of the relationship.
+        // Use a fixed stack buffer for typical depths (0 heap allocations) and spill only beyond 64.
+        constexpr size_t kStackVisitedCapacity = 64;
+        std::array<EntityID, kStackVisitedCapacity> stackVisited{};
+        size_t stackVisitedCount = 0;
+        std::vector<EntityID> overflowVisited;
+
         EntityID ancestor = parent;
-        std::vector<EntityID> visited;
         while (ancestor != entt::null)
         {
             if (ancestor == child)
+            {
                 return false;
-            if (std::find(visited.begin(), visited.end(), ancestor) != visited.end())
+            }
+            for (size_t i = 0; i < stackVisitedCount; ++i)
+            {
+                if (stackVisited[i] == ancestor)
+                {
+                    return false;
+                }
+            }
+            if (!overflowVisited.empty() &&
+                std::find(overflowVisited.begin(), overflowVisited.end(), ancestor) != overflowVisited.end())
+            {
                 return false;
-            visited.push_back(ancestor);
+            }
+
+            if (stackVisitedCount < kStackVisitedCapacity)
+            {
+                stackVisited[stackVisitedCount++] = ancestor;
+            }
+            else
+            {
+                overflowVisited.push_back(ancestor);
+            }
+
             const Transform* ancestorTransform = m_registry.try_get<Transform>(ancestor);
             if (!ancestorTransform || ancestorTransform->parent == ancestor ||
                 !m_registry.valid(ancestorTransform->parent))
+            {
                 break;
+            }
             ancestor = ancestorTransform->parent;
         }
 

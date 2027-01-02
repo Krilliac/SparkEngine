@@ -182,6 +182,7 @@ namespace Terrafront
         static bool ObjLocalAabb(const std::string& objPath, float outMin[3], float outMax[3]);
 
         ::PhysicsSystem* m_physics{nullptr}; // engine-owned; reached via IEngineContext
+        std::string m_contentRootUtf8;
         std::vector<std::shared_ptr<::PhysicsBody>> m_bodies;
 
         /// AddModelObb per-OBJ local-AABB cache (decor reuses a handful of

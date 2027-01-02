@@ -21,6 +21,8 @@ PACK_TEMPLATES = {
     "third_person_starter": "ThirdPersonStarter",
     "top_down_starter": "TopDownStarter",
 }
+# Scene-owned models need the same package checks but have no starter-generator pack.
+AUTHORED_TEMPLATE_SCENES = {"Cinematic": "Scenes/Default.sparkscene"}
 MAX_ASSET_BYTES = 64 * 1024 * 1024
 MODULE_PACK_DIRECTORIES = {
     "module_arpg": "ARPG",
@@ -227,11 +229,14 @@ def validate_template_surfaces(
     require_index_match(root, lock_path, tracked, label="template asset lock")
     lock = json.loads(lock_path.read_text(encoding="utf-8"))["assets"]
     packs = {entry["pack"] for entry in manifest["assets"]}
-    for pack, template_name in PACK_TEMPLATES.items():
+    for pack in PACK_TEMPLATES:
         if pack not in packs:
             failures.append(f"generated manifest has no assets for {pack}")
-            continue
+    for template_name in (*PACK_TEMPLATES.values(), *AUTHORED_TEMPLATE_SCENES):
         template_root = root / "Templates" / template_name
+        required = AUTHORED_TEMPLATE_SCENES.get(template_name)
+        if required:
+            confined_file(template_root, required, label=f"{template_name} authored scene")
         asset_manifest_path = template_root / "Assets" / "manifest.json"
         require_index_match(root, asset_manifest_path, tracked, label=f"{template_name} asset manifest")
         asset_manifest = json.loads(asset_manifest_path.read_text(encoding="utf-8"))
@@ -239,6 +244,7 @@ def validate_template_surfaces(
         for scene_path in sorted((template_root / "Scenes").glob("*.sparkscene")):
             require_index_match(root, scene_path, tracked, label=f"{template_name} scene")
             scene = json.loads(scene_path.read_text(encoding="utf-8"))
+            previous_count = scene_references
             for entity in scene.get("entities", []):
                 for component in entity.get("components", []):
                     if component.get("type") != "MeshRenderer":
@@ -263,6 +269,8 @@ def validate_template_surfaces(
                                 raise ValueError(f"{scene_path}: unlocked or stale asset {lock_key}")
                     except (OSError, ValueError) as error:
                         failures.append(str(error))
+            if required and scene_path == template_root / required and scene_references == previous_count:
+                failures.append(f"{scene_path}: authored scene has no packaged meshes")
     return scene_references, failures
 
 

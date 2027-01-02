@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Author original MMO props using Blender 4.0; Spark Open License 1.0.
+"""Author original MMO props using Blender 5.2.1 LTS; Spark Open License 1.0.
 Run: PYTHONHOME=/usr blender -b --factory-startup --python tools/blender/author_mmo_props.py -- --repo .
 """
 import argparse
@@ -11,6 +11,7 @@ import random
 import subprocess
 import sys
 
+import bmesh
 import bpy
 from mathutils import Vector
 
@@ -481,6 +482,105 @@ BUILDERS = {name: globals()[name] for name in ('chest','anvil','forge','guild_ha
             'gravestone','rock_large','tree_pine','tent','banner','pillar','torch','cauldron','fountain')}
 
 
+def embellish(name):
+    """Add editable local craft details before the established bounds fitting step."""
+    rng = random.Random(1010 + list(BUILDERS).index(name))
+    if name == 'chest':
+        for x in (-.59, .59):
+            for z in (.20, .43, .70):
+                ico('Hammered brass strap rivet', (x, -.64, z), (.032, .022, .032), 'brass')
+        for side in (-1, 1):
+            torus('Chest carrying ring', (side*.84, 0, .53), .14, .023, 'iron', (0, math.pi/2, 0))
+    elif name == 'anvil':
+        beam('Blacksmith hammer haft', (-.28, -.30, 1.20), (.32, -.30, 1.20), .028, 'honey')
+        box('Blacksmith hammer head', (.31, -.30, 1.22), (.14, .22, .13), 'iron_edge', .012)
+        for i in range(8):
+            angle = math.tau*i/8
+            beam('Stump split grain', (.525*math.cos(angle), .525*math.sin(angle), .04),
+                 (.525*math.cos(angle), .525*math.sin(angle), .36), .009, 'darkwood', 5)
+    elif name == 'forge':
+        for side in (-1, 1):
+            for row in range(3):
+                box('Hearth exposed mortar joint', (side*.64, -.57, .35+row*.26), (.28, .025, .018), 'coal', 0)
+        beam('Hanging poker', (-.89, -.13, .72), (-.89, -.13, .21), .018, 'iron_edge')
+        box('Poker flattened tip', (-.89, -.13, .20), (.07, .035, .09), 'iron', .005)
+    elif name == 'guild_hall':
+        for side in (-1, 1):
+            beam('Gable carved diagonal', (side*1.0, -.99, 1.55), (0, -.99, 2.19), .038, 'honey')
+            for row in range(3):
+                box('Foundation ashlar joint', (side*.78, -.91, .075+row*.065), (.02, .025, .05), 'coal', 0)
+        torus('Guild door knocker', (.105, -.95, .73), .049, .011, 'brass', (math.pi/2, 0, 0))
+    elif name == 'alchemy_shop':
+        for x in (-.73, .73):
+            beam('Apothecary diagonal timber', (x, -.64, .27), (x*.25, -.64, .56), .027, 'honey')
+        for col in range(3):
+            cylinder('Shelf stoppered reagent', (.14+col*.22, -.75, 1.30), .047, .17, 'teal_light', 8, .024)
+            cylinder('Reagent brass stopper', (.14+col*.22, -.75, 1.40), .03, .04, 'brass', 8)
+    elif name == 'market_stall':
+        for side in (-1, 1):
+            beam('Canopy knee brace', (side*.89, -.58, 1.21), (side*.62, -.58, 1.56), .032, 'darkwood')
+            torus('Awning tie ring', (side*.91, -.62, 1.49), .055, .010, 'brass', (math.pi/2, 0, 0))
+        for i in range(5):
+            box('Counter brass nail', (-.75+i*.375, -.748, .73), (.025, .015, .025), 'brass', 0)
+    elif name == 'gate':
+        prism('Gate keystone crest', [(-.12, 2.04), (.12, 2.04), (.16, 2.30), (-.16, 2.30)], .06, 'brass', .01, -.32)
+        for side in (-1, 1):
+            box('Gate pier crown', (side*.83, 0, 1.52), (.55, .66, .12), 'limestone', .02)
+            torus('Portcullis lifting ring', (side*.45, -.02, 1.31), .09, .018, 'iron', (math.pi/2, 0, 0))
+    elif name == 'gravestone':
+        for i in range(5):
+            x = -.32+i*.16
+            ico('Memorial votive flower', (x, -.31, .19), (.055, .04, .055), 'teal_light')
+        torus('Memorial carved wreath', (0, -.16, .99), .24, .025, 'limestone', (math.pi/2, 0, 0))
+    elif name == 'rock_large':
+        for i in range(6):
+            ico('Lichen facets', (rng.uniform(-.60, .60), rng.uniform(-.55, .55), .75),
+                (.13, .12, .035), 'pine_light' if i%2 else 'limestone')
+    elif name == 'tree_pine':
+        for layer in range(3):
+            for i in range(3):
+                angle = i*math.tau/3+layer*.8
+                beam('Visible pine branch', (0, 0, .75+layer*.55),
+                     (.77*math.cos(angle), .77*math.sin(angle), .62+layer*.55), .035, 'darkwood', 6)
+    elif name == 'tent':
+        for side in (-1, 1):
+            for t in (.28, .54, .78):
+                x = side*1.22*t
+                beam('Canvas ridge stitched seam', (x, -1.15, 1.68*(1-t)+.02),
+                     (x, 1.15, 1.68*(1-t)+.02), .009, 'honey', 5)
+        box('Rolled bedroll', (.65, .45, .12), (.40, .65, .20), 'teal', .035)
+    elif name == 'banner':
+        for row in range(5):
+            for side in (-1, 1):
+                box('Banner embroidered border', ((-.41 if side < 0 else .54), -.105, 1.97-row*.19),
+                    (.025, .018, .12), 'cream', 0)
+        cylinder('Banner foot collar', (-.54, 0, .29), .09, .13, 'brass', 12)
+    elif name == 'pillar':
+        for z in (.38, 2.63):
+            torus('Carved capital rope molding', (0, 0, z), .29, .022, 'brass')
+        for i in range(4):
+            angle = math.tau*i/4
+            ico('Capital acanthus leaf', (.24*math.cos(angle), .24*math.sin(angle), 2.78),
+                (.09, .09, .14), 'limestone')
+    elif name == 'torch':
+        for i in range(4):
+            z = .20+i*.115
+            torus('Leather torch grip winding', (0, 0, z), .047, .008, 'darkwood')
+    elif name == 'cauldron':
+        for i in range(8):
+            angle = math.tau*i/8
+            ico('Cauldron cast rivet', (.475*math.cos(angle), .475*math.sin(angle), .48),
+                (.025, .025, .025), 'iron_edge')
+        torus('Alchemy crest bezel', (0, -.47, .43), .10, .014, 'brass', (math.pi/2, 0, 0))
+    elif name == 'fountain':
+        for i in range(8):
+            angle = math.tau*i/8
+            ico('Basin carved lotus petal', (.96*math.cos(angle), .96*math.sin(angle), .54),
+                (.11, .11, .12), 'stone')
+        for z, radius in ((.45, .26), (.94, .18)):
+            torus('Fountain pedestal brass band', (0, 0, z), radius, .018, 'brass')
+
+
 
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -523,9 +623,13 @@ def export_asset(repo, record):
     bpy.ops.object.join()
     obj = bpy.context.object
     obj.name = record['name']
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.mesh.normals_make_consistent(inside=False)
     bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.008, scale_to_bounds=True)
     bpy.ops.object.mode_set(mode='OBJECT')
     path = repo / record['obj_path']
@@ -546,9 +650,10 @@ def main():
     parser.add_argument('--repo', type=Path, required=True)
     parser.add_argument('--only', nargs='*')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
-    if bpy.app.version_string != '4.0.2':
-        raise RuntimeError('Authoring is pinned to Blender 4.0.2')
+    if bpy.app.version_string not in ('4.0.2', '5.2.0 LTS', '5.2.1 LTS', '5.3.0'):
+        raise RuntimeError('Authoring requires Blender 4.0.2, 5.2 LTS or 5.3.0')
     bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
     repo = args.repo.resolve()
     art = repo/'Art/Blender/MMO'
     art.mkdir(parents=True, exist_ok=True)
@@ -561,6 +666,7 @@ def main():
     for index, name in enumerate(args.only or BUILDERS):
         PARTS.clear()
         BUILDERS[name]()
+        embellish(name)
         record = original_record(repo, commit, name)
         fit_parts(record['original_bounds'])
         export_asset(repo, record)
@@ -580,10 +686,10 @@ def main():
     license_path = repo/'LICENSE'
     manifest = {'schema_version': 1, 'blender_version': bpy.app.version_string,
                 'source_commit': commit, 'author_script': {'path': 'tools/blender/author_mmo_props.py', 'sha256': sha(__file__)},
-                'blend': {'path': str(blend.relative_to(repo)), 'sha256': sha(blend)},
-                'license': {'name': 'Spark Open License 1.0', 'path': str(license_path.relative_to(repo)), 'sha256': sha(license_path)},
+                'blend': {'path': blend.relative_to(repo).as_posix(), 'sha256': sha(blend)},
+                'license': {'name': 'Spark Open License 1.0', 'path': license_path.relative_to(repo).as_posix(), 'sha256': sha(license_path)},
                 'assets': records}
-    manifest_path.write_text(json.dumps(manifest, indent=2)+'\n')
+    manifest_path.write_text(json.dumps(manifest, indent=2)+'\n', encoding='utf-8', newline='\n')
 
 
 if __name__ == '__main__':

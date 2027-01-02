@@ -23,6 +23,7 @@
 #include "SparkUI/Dpi.h"
 #include "SparkUI/Runtime.h"
 #include "SparkUI/Widgets.h"
+#include "SparkUI/Win32D3D11RenderTarget.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -36,6 +37,7 @@
 #include <dxgi.h>
 #include <windows.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 using Microsoft::WRL::ComPtr;
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -82,10 +84,32 @@ namespace SparkEditor
             DwmSetWindowAttribute(hwnd, kDwmCaptionColor, &caption, sizeof(caption));
             DwmSetWindowAttribute(hwnd, kDwmTextColor, &text, sizeof(text));
         }
+        /// Attempt lazy backbuffer RTV recreation once when the window has non-zero client size and is not iconic.
+        bool TryRecreateBackBufferRTV(HWND hwnd, IDXGISwapChain* swapChain, ID3D11Device* device,
+                                      ComPtr<ID3D11RenderTargetView>& rtv, int& outWidth, int& outHeight)
+        {
+            ID3D11RenderTargetView* rawRtv = rtv.Get();
+            if (rawRtv != nullptr)
+            {
+                return true;
+            }
+            const bool ok =
+                Spark::Ui::TryEnsureWin32D3D11RenderTarget(hwnd, swapChain, device, rawRtv, &outWidth, &outHeight);
+            if (ok && rawRtv != nullptr)
+            {
+                rtv.Attach(rawRtv);
+                return true;
+            }
+            return false;
+        }
     } // namespace
 
     bool EditorApplication::CreateMainWindow(const EditorConfig& config)
     {
+        if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS))
+        {
+            return false;
+        }
         auto& console = Spark::SimpleConsole::GetInstance();
 
         // Per-monitor DPI awareness must be set before the first window exists.
@@ -117,7 +141,7 @@ namespace SparkEditor
         console.LogInfo("Window class registered successfully");
 
         // Create window
-        m_hwnd = CreateWindowExW(0,                      // dwExStyle
+        m_hwnd = CreateWindowExW(WS_EX_ACCEPTFILES,      // dwExStyle
                                  L"SparkEditorWindow",   // lpClassName
                                  L"Spark Engine Editor", // lpWindowName
                                  WS_OVERLAPPEDWINDOW,    // dwStyle
@@ -395,11 +419,21 @@ namespace SparkEditor
             ApplyNativeCaption(m_hwnd, EditorTheme::NativeCaptionStyleFor(EditorTheme::GetCurrentThemeData()));
         }
 
+        if (!m_context || !m_device || !m_swapChain)
+        {
+            return;
+        }
+        if (!m_rtv &&
+            !TryRecreateBackBufferRTV(m_hwnd, m_swapChain.Get(), m_device.Get(), m_rtv, m_windowWidth, m_windowHeight))
+        {
+            return;
+        }
         // Clear to the theme's sunken surface so resize gaps match the dock background.
         const Spark::Ui::Rgba clear = Spark::Ui::Get(Spark::Ui::ActiveTokens(), Spark::Ui::Role::SurfaceSunken);
         const float clearColor[4] = {clear.r, clear.g, clear.b, 1.0f};
-        m_context->OMSetRenderTargets(1, m_rtv.GetAddressOf(), nullptr);
-        m_context->ClearRenderTargetView(m_rtv.Get(), clearColor);
+        ID3D11RenderTargetView* initialRtv = m_rtv.Get();
+        m_context->OMSetRenderTargets(1, &initialRtv, nullptr);
+        m_context->ClearRenderTargetView(initialRtv, clearColor);
 
         // Start ImGui frame
         ImGui_ImplDX11_NewFrame();
@@ -415,13 +449,20 @@ namespace SparkEditor
         // Render editor plugin GUI
         m_pluginManager.RenderAll();
 
+        // Finish ImGui frame building before checking whether a nested WM_SIZE dropped m_rtv.
+        ImGui::Render();
+
+        if (!m_rtv &&
+            !TryRecreateBackBufferRTV(m_hwnd, m_swapChain.Get(), m_device.Get(), m_rtv, m_windowWidth, m_windowHeight))
+        {
+            return;
+        }
+
         // Panels (e.g. Scene View) can rebind the immediate context's render
         // target while building their ImGui content. Restore the backbuffer so
         // ImGui always renders into the window rather than a stale/unbound target.
-        m_context->OMSetRenderTargets(1, m_rtv.GetAddressOf(), nullptr);
-
-        // Render ImGui
-        ImGui::Render();
+        ID3D11RenderTargetView* finalRtv = m_rtv.Get();
+        m_context->OMSetRenderTargets(1, &finalRtv, nullptr);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 
         // Present frame
@@ -438,25 +479,36 @@ namespace SparkEditor
 
     void EditorApplication::OnWindowResize(int width, int height)
     {
-        if (width <= 0 || height <= 0)
+        if (width <= 0 || height <= 0 || (m_hwnd && IsIconic(m_hwnd)))
+        {
             return;
+        }
 
         m_windowWidth = width;
         m_windowHeight = height;
 
         if (m_swapChain && m_device && m_context)
         {
+            m_context->OMSetRenderTargets(0, nullptr, nullptr);
             m_rtv.Reset();
 
-            HRESULT hr = m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+            HRESULT hr = m_swapChain->ResizeBuffers(0, static_cast<UINT>(width), static_cast<UINT>(height),
+                                                    DXGI_FORMAT_UNKNOWN, 0);
             if (SUCCEEDED(hr))
             {
                 ComPtr<ID3D11Texture2D> backBuffer;
                 hr = m_swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
-                if (SUCCEEDED(hr))
+                if (SUCCEEDED(hr) && backBuffer)
                 {
-                    m_device->CreateRenderTargetView(backBuffer.Get(), nullptr, &m_rtv);
+                    hr = m_device->CreateRenderTargetView(backBuffer.Get(), nullptr, &m_rtv);
                 }
+            }
+            if (FAILED(hr) || !m_rtv)
+            {
+                m_rtv.Reset();
+                SPARK_LOG_WARN(Spark::LogCategory::Editor,
+                               "OnWindowResize(%d, %d) left backbuffer RTV null (hr=0x%08lX); will retry next frame",
+                               width, height, static_cast<unsigned long>(hr));
             }
         }
     }
@@ -574,6 +626,35 @@ namespace SparkEditor
 
         switch (msg)
         {
+        case WM_DROPFILES:
+        {
+            const auto drop = reinterpret_cast<HDROP>(wParam);
+            struct ReleaseDrop
+            {
+                HDROP handle;
+                ~ReleaseDrop() { DragFinish(handle); }
+            } release{drop};
+            if (!app || !app->GetUI() || hwnd != app->m_hwnd)
+                return 0;
+            const UINT count = DragQueryFileW(drop, 0xffffffffu, nullptr, 0);
+            if (count > 64)
+            {
+                app->GetUI()->ShowNotification("Drop up to 64 files at a time.", "warning", 4.f);
+                return 0;
+            }
+            for (UINT i = 0; i < count; ++i)
+            {
+                const auto size = DragQueryFileW(drop, i, nullptr, 0);
+                if (!size || size > 32767)
+                    continue;
+                std::wstring path(size + 1, L'\0');
+                if (DragQueryFileW(drop, i, path.data(), size + 1) != size)
+                    continue;
+                path.resize(size);
+                app->GetUI()->QueueDroppedAsset(std::filesystem::path(path));
+            }
+            return 0;
+        }
         case WM_SIZE:
             if (app && wParam != SIZE_MINIMIZED)
             {

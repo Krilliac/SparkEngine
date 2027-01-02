@@ -13,17 +13,30 @@
       {
         "directory": "Assets/Audio/RPG",
         "manifest": "Assets/assets.integrity.json"
+      },
+      {
+        "directory": "Assets/Materials/RPG",
+        "manifest": "Assets/assets.integrity.json"
+      },
+      {
+        "directory": "Assets/Textures/RPG",
+        "manifest": "Assets/assets.integrity.json"
       }
     ]
   },
   "tests": {
     "files": [
-      "Tests/TestGameModuleRPG.cpp"
+      "Tests/TestGameModuleRPG.cpp",
+      "Tests/TestRpgOakhollow.cpp"
     ],
     "prefixes": [
       {
         "prefix": "RPG_",
         "count": 35
+      },
+      {
+        "prefix": "RpgOakhollow_",
+        "count": 7
       }
     ]
   },

@@ -8,7 +8,7 @@
  *  - Transform: the hero stands at the crypt entrance (origin) facing down -Z toward the dungeon; ordinary
  *    targets stand in the approach aisle and a boss holds the arena in front of the portal gate. Higher monster
  *    ranks are drawn larger.
- *  - MeshRenderer: Assets/Models/character.obj (the repository-authored humanoid) for hero and monsters.
+ *  - MeshRenderer: The shared actor mesh for the hero and monsters.
  *  - HealthComponent: current/max health copied from HeroData / MonsterData. A mirrored death is written with
  *    isDead and deathProcessed both set, because the gameplay systems own death handling: the engine
  *    LifecycleSystem never fires its death callback for these actors.
@@ -24,10 +24,14 @@
 
 #pragma once
 
+#include "Core/ARPGSceneOwner.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
+
+class World;
 
 namespace Spark
 {
@@ -43,8 +47,8 @@ namespace ARPG
     class ARPGActorPresentation
     {
       public:
-        /// Mesh used for the hero and every monster (humanoid, metres, ground pivot, front +Z).
-        static constexpr const char* ActorMeshPath = "Assets/Models/character.obj";
+        /// Both actors are in metres with a ground pivot and front facing +Z.
+        static constexpr const char* ActorMeshPath = "Assets/Models/ARPG/Kit/hero_proxy.obj";
         /// Entity names carry this prefix so actors restored by a world load can be found and replaced.
         static constexpr const char* HeroEntityName = "ARPG_Actor_Hero";
         static constexpr const char* MonsterEntityPrefix = "ARPG_Actor_Monster_";
@@ -66,9 +70,8 @@ namespace ARPG
         /**
          * @brief Rebuild the actors after SaveSystem replaced the World's entities.
          *
-         * A world load assigns fresh identifiers, so the cached ones may now name unrelated entities. The
-         * cached identifiers are dropped without being destroyed, every restored entity carrying an actor name
-         * is destroyed, and SyncActors() recreates the actors from the (already restored) gameplay state.
+         * Retire unowned serialized copies and this generation's actors, then project gameplay state.
+         * Runtime ownership markers preserve entities belonging to another live generation.
          */
         void RebuildAfterWorldLoad();
 
@@ -83,6 +86,7 @@ namespace ARPG
         void SyncMonsters();
         void DestroyActors();
 
+        ARPG::SceneOwner m_sceneOwner;
         Spark::IEngineContext* m_context{nullptr};
         const ARPGDemoEncounter* m_encounter{nullptr};
         const ARPGMonsterSystem* m_monsters{nullptr};

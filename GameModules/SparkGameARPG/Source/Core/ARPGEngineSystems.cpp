@@ -10,16 +10,16 @@
 #include "Loot/ARPGLootSystem.h"
 #include "Dungeon/ARPGDungeonSystem.h"
 
-#include "Engine/Events/EventSystem.h"
-#include "Engine/Destruction/DestructionSystem.h"
-#include "Engine/AI/AISystem.h"
-#include "Engine/AI/BehaviorTree.h"
-#include "Engine/Animation/AnimationSystem.h"
-#include "Engine/Coroutine/CoroutineScheduler.h"
-#include "Engine/Gameplay/AbilitySystem.h"
-#include "Graphics/WeatherSystem.h"
+#include <Spark/BehaviorTree.h>
+#include <Spark/EventSystem.h>
+#include <Spark/IDestructionService.h>
+#include <Spark/IWeatherService.h>
 #include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
+#if defined(SPARK_HAS_IMGUI) && !__has_include(<imgui.h>)
+#undef SPARK_HAS_IMGUI
+#endif
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
 #endif
@@ -27,7 +27,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <memory>
 #include <utility>
 
 namespace ARPG
@@ -40,26 +39,6 @@ namespace ARPG
         constexpr const char* ATTACK_STATE = "Attack";
         constexpr const char* CAST_STATE = "Cast";
         constexpr const char* DEATH_STATE = "Die";
-
-        Spark::Animation::AnimationState MakeAnimationState(const char* name, const char* clipName, bool loop)
-        {
-            Spark::Animation::AnimationState state;
-            state.name = name;
-            state.clipName = clipName;
-            state.speed = 1.0f;
-            state.loop = loop;
-            return state;
-        }
-
-        std::shared_ptr<Spark::Animation::AnimationClip> MakeAnimationClip(const char* name, float duration, bool loop)
-        {
-            auto clip = std::make_shared<Spark::Animation::AnimationClip>();
-            clip->name = name;
-            clip->duration = duration;
-            clip->ticksPerSecond = 30.0f;
-            clip->loop = loop;
-            return clip;
-        }
     } // namespace
 
     // =========================================================================
@@ -76,7 +55,7 @@ namespace ARPG
     bool ARPGEngineSystems::Initialize(Spark::IEngineContext* context, ARPGHeroSystem* heroes, ARPGCombatSystem* combat,
                                        ARPGLootSystem* loot, ARPGDungeonSystem* dungeon)
     {
-        if (!context || !heroes || !combat || !loot || !dungeon)
+        if (m_context || !context || !heroes || !combat || !loot || !dungeon)
         {
             return false;
         }
@@ -110,7 +89,7 @@ namespace ARPG
 
         if (m_heroAnimation && std::isfinite(deltaTime) && deltaTime > 0.0f)
         {
-            m_heroAnimation->Update(deltaTime);
+            Spark::NativeDiagnostics::UpdateHeroAnimStateMachine(m_heroAnimation, deltaTime);
         }
 
         if (!m_actionUsesCoroutine && m_actionTimeRemaining > 0.0f && std::isfinite(deltaTime) && deltaTime > 0.0f)
@@ -125,33 +104,41 @@ namespace ARPG
 
     void ARPGEngineSystems::Shutdown()
     {
-        if (!m_initialized)
+        // A staged load may fail after installing callbacks but before initialization completes.
+        if (!m_context)
         {
             return;
         }
 
         // RAII handles auto-unsubscribe, but clear explicitly for deterministic order
         m_eventHandles.clear();
-
-        if (m_destructionCallbackId != 0 && m_context)
+        if (m_destruction)
         {
-            if (auto* destruction = m_context->GetDestruction())
-            {
-                destruction->RemoveDestructionCallback(m_destructionCallbackId);
-            }
+            Spark::NativeDiagnostics::DestructionSetCallback(m_destruction, this, nullptr, nullptr);
+            m_destruction = nullptr;
         }
-        m_destructionCallbackId = 0;
+        for (const auto name : m_behaviorTrees)
+        {
+            Spark::NativeDiagnostics::UnregisterBehaviorTree(m_ai, name);
+        }
+        m_behaviorTrees.clear();
+        m_ai = nullptr;
+        m_destructionRegistered = false;
 
         ++m_actionGeneration;
         if (m_context && !m_actionCoroutineName.empty())
         {
             if (auto* scheduler = m_context->GetCoroutineScheduler())
             {
-                scheduler->StopCoroutine(m_actionCoroutineName);
+                Spark::NativeDiagnostics::StopCoroutine(scheduler, m_actionCoroutineName);
             }
         }
 
-        m_heroAnimation.reset();
+        if (m_heroAnimation)
+        {
+            Spark::NativeDiagnostics::DestroyHeroAnimStateMachine(m_heroAnimation);
+            m_heroAnimation = nullptr;
+        }
         m_actionCoroutineName.clear();
         m_actionTimeRemaining = 0.0f;
         m_actionUsesCoroutine = false;
@@ -186,11 +173,7 @@ namespace ARPG
             ImGui::Text("Action recovery: %s", m_actionUsesCoroutine ? "engine coroutine" : "local timer");
             ImGui::Text("Abilities: %u abilities, %u auras, %u proc registered", m_registeredAbilityCount,
                         m_registeredAuraCount, m_registeredProcCount);
-
-            if (auto* destruction = m_context->GetDestruction())
-            {
-                ImGui::Text("Active debris: %zu", destruction->GetActiveDebrisCount());
-            }
+            ImGui::Text("Destruction patterns: %s", m_destructionRegistered ? "3 registered" : "unavailable");
 
             ImGui::TreePop();
         }
@@ -246,7 +229,7 @@ namespace ARPG
 
     void ARPGEngineSystems::SetupDestruction()
     {
-        auto* destruction = m_context->GetDestruction();
+        auto* destruction = m_context->GetDestructionService();
         if (!destruction)
         {
             return;
@@ -279,17 +262,20 @@ namespace ARPG
         wall.SetParticleEffect("fx_stone_dust");
         destruction->RegisterPattern("arpg_wall", wall);
 
-        // Register callback: destructible urns drop loot
-        m_destructionCallbackId = destruction->OnDestruction(
-            [this](const Spark::DestructionEvent& e)
+        m_destruction = destruction;
+        Spark::NativeDiagnostics::DestructionSetCallback(
+            destruction, this,
+            [](uint32_t, std::string_view patternName, const float[3], void* userData)
             {
-                if (e.patternName == "arpg_urn" && m_loot)
+                auto* self = static_cast<ARPGEngineSystems*>(userData);
+                if (patternName == "arpg_urn" && self->m_loot)
                 {
-                    int floorLevel = m_dungeon ? m_dungeon->GetCurrentFloorNumber() : 1;
-                    m_loot->GenerateRandomDrop(floorLevel, ARPGMonsterRank::Normal);
+                    const int level = 1 + (self->m_dungeon ? self->m_dungeon->GetCurrentFloorNumber() : 0);
+                    self->m_loot->GenerateRandomDrop(level, ARPGMonsterRank::Normal);
                 }
-            });
-
+            },
+            this);
+        m_destructionRegistered = true;
         Spark::ModuleLog::Info(m_context, "[ARPG] Destruction: 3 fracture patterns registered");
     }
 
@@ -305,6 +291,9 @@ namespace ARPG
             return;
         }
 
+        m_ai = ai;
+        m_behaviorTrees.reserve(3);
+
         // Melee chase behavior — basic monsters rush toward the hero
         Spark::AI::AIAgentConfig meleeConfig;
         meleeConfig.detectionRange = 20.0f;
@@ -314,7 +303,10 @@ namespace ARPG
         meleeConfig.accuracy = 0.8f;
         meleeConfig.reactionTime = 0.4f;
         meleeConfig.canUseCover = false;
-        ai->RegisterBehavior("arpg_melee_chase", Spark::AI::FPSBehaviors::CreateCombatBehavior(meleeConfig));
+        if (Spark::NativeDiagnostics::RegisterCombatBehaviorTree(ai, "arpg_melee_chase", meleeConfig))
+        {
+            m_behaviorTrees.emplace_back("arpg_melee_chase");
+        }
 
         // Ranged kite behavior — ranged monsters keep distance
         Spark::AI::AIAgentConfig rangedConfig;
@@ -326,7 +318,10 @@ namespace ARPG
         rangedConfig.reactionTime = 0.2f;
         rangedConfig.canStrafe = true;
         rangedConfig.canUseCover = true;
-        ai->RegisterBehavior("arpg_ranged_kite", Spark::AI::FPSBehaviors::CreateCombatBehavior(rangedConfig));
+        if (Spark::NativeDiagnostics::RegisterCombatBehaviorTree(ai, "arpg_ranged_kite", rangedConfig))
+        {
+            m_behaviorTrees.emplace_back("arpg_ranged_kite");
+        }
 
         // Boss phases behavior — slower, more deliberate, high detection
         Spark::AI::AIAgentConfig bossConfig;
@@ -339,7 +334,10 @@ namespace ARPG
         bossConfig.canStrafe = true;
         bossConfig.canSprint = true;
         bossConfig.canUseCover = false;
-        ai->RegisterBehavior("arpg_boss_phases", Spark::AI::FPSBehaviors::CreateCombatBehavior(bossConfig));
+        if (Spark::NativeDiagnostics::RegisterCombatBehaviorTree(ai, "arpg_boss_phases", bossConfig))
+        {
+            m_behaviorTrees.emplace_back("arpg_boss_phases");
+        }
 
         Spark::ModuleLog::Info(m_context, "ARPG AI: 3 behavior trees registered");
         Spark::ModuleLog::Info(m_context, "[ARPG] AI: 3 behavior trees registered");
@@ -351,33 +349,10 @@ namespace ARPG
 
     void ARPGEngineSystems::SetupAnimation()
     {
-        m_heroAnimation = std::make_unique<Spark::Animation::AnimationStateMachine>();
-
-        constexpr const char* IdleClip = "arpg_hero_idle";
-        constexpr const char* RunClip = "arpg_hero_run";
-        constexpr const char* AttackClip = "arpg_hero_attack";
-        constexpr const char* CastClip = "arpg_hero_cast";
-        constexpr const char* DeathClip = "arpg_hero_death";
-
-        m_heroAnimation->AddState(MakeAnimationState(IDLE_STATE, IdleClip, true));
-        m_heroAnimation->AddState(MakeAnimationState(MOVE_STATE, RunClip, true));
-        m_heroAnimation->AddState(MakeAnimationState(ATTACK_STATE, AttackClip, false));
-        m_heroAnimation->AddState(MakeAnimationState(CAST_STATE, CastClip, false));
-        m_heroAnimation->AddState(MakeAnimationState(DEATH_STATE, DeathClip, false));
-        m_heroAnimation->SetDefaultState(IDLE_STATE);
-        m_heroAnimation->ForceState(IDLE_STATE);
-
-        if (auto* animation = m_context->GetAnimation())
-        {
-            animation->RegisterClip(IdleClip, MakeAnimationClip(IdleClip, 1.0f, true));
-            animation->RegisterClip(RunClip, MakeAnimationClip(RunClip, 0.75f, true));
-            animation->RegisterClip(
-                AttackClip, MakeAnimationClip(AttackClip, GetActionDuration(ARPGHeroAction::BasicAttack), false));
-            animation->RegisterClip(CastClip,
-                                    MakeAnimationClip(CastClip, GetActionDuration(ARPGHeroAction::Cast), false));
-            animation->RegisterClip(DeathClip, MakeAnimationClip(DeathClip, 1.2f, false));
-            m_hasAnimationBridge = true;
-        }
+        auto* animation = m_context->GetAnimation();
+        m_heroAnimation = Spark::NativeDiagnostics::CreateHeroAnimStateMachine(
+            animation, GetActionDuration(ARPGHeroAction::BasicAttack), GetActionDuration(ARPGHeroAction::Cast));
+        m_hasAnimationBridge = (animation != nullptr && m_heroAnimation != nullptr);
 
         Spark::ModuleLog::Info(m_context, "[ARPG] Animation: live hero state machine registered");
     }
@@ -447,7 +422,7 @@ namespace ARPG
         }
 
         ++m_actionGeneration;
-        m_heroAnimation->ForceState(state);
+        Spark::NativeDiagnostics::ForceHeroAnimState(m_heroAnimation, state);
         m_actionTimeRemaining = GetActionDuration(action);
         m_actionUsesCoroutine = false;
 
@@ -455,14 +430,19 @@ namespace ARPG
         {
             if (auto* scheduler = m_context->GetCoroutineScheduler())
             {
-                scheduler->StopCoroutine(m_actionCoroutineName);
+                Spark::NativeDiagnostics::StopCoroutine(scheduler, m_actionCoroutineName);
                 if (m_actionTimeRemaining > 0.0f)
                 {
                     const uint64_t generation = m_actionGeneration;
-                    scheduler->StartCoroutine(m_actionCoroutineName)
-                        .WaitForSeconds(m_actionTimeRemaining)
-                        .Do([this, generation]() { CompleteHeroAction(generation); });
-                    m_actionUsesCoroutine = true;
+                    auto onComplete = [](uint64_t gen, void* userData)
+                    {
+                        if (auto* self = static_cast<ARPGEngineSystems*>(userData))
+                        {
+                            self->CompleteHeroAction(gen);
+                        }
+                    };
+                    m_actionUsesCoroutine = Spark::NativeDiagnostics::StartDelayedGenerationCallback(
+                        scheduler, m_actionCoroutineName, m_actionTimeRemaining, generation, onComplete, this);
                 }
             }
         }
@@ -470,7 +450,7 @@ namespace ARPG
 
     std::string ARPGEngineSystems::GetHeroAnimationState() const
     {
-        return m_heroAnimation ? m_heroAnimation->GetCurrentStateName() : std::string{};
+        return m_heroAnimation ? Spark::NativeDiagnostics::GetHeroAnimCurrentState(m_heroAnimation) : std::string{};
     }
 
     bool ARPGEngineSystems::IsHeroActionActive() const
@@ -486,7 +466,7 @@ namespace ARPG
             return;
         }
 
-        m_heroAnimation->ForceState(IDLE_STATE);
+        Spark::NativeDiagnostics::ForceHeroAnimState(m_heroAnimation, IDLE_STATE);
         m_actionTimeRemaining = 0.0f;
         m_actionUsesCoroutine = false;
     }
@@ -510,14 +490,14 @@ namespace ARPG
 
     void ARPGEngineSystems::SetupWeather()
     {
-        auto* weather = m_context->GetWeather();
+        auto* weather = m_context->GetWeatherService();
         if (!weather)
         {
             return;
         }
 
         // Set default dungeon weather to foggy/dark atmosphere
-        weather->SetWeather(Spark::WeatherType::Fog, 0.4f, 2.0f);
+        weather->SetWeather(Spark::WeatherPreset::Fog, 0.4f, 2.0f);
 
         Spark::ModuleLog::Info(m_context, "[ARPG] Weather: dungeon atmosphere configured");
     }

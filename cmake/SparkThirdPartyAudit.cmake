@@ -432,6 +432,21 @@ function(spark_thirdparty_generate_notice manifest_file output_file)
     get_filename_component(_manifest_root "${_manifest_directory}/.." REALPATH)
     _spark_thirdparty_append_editor_fonts("${_manifest_root}" "${output_file}" _all_notice_files)
     _spark_thirdparty_append_embedded_fonts("${_manifest_root}" "${output_file}" _all_notice_files)
+    # The BC7 partition and anchor tables compile into the engine. Their
+    # canonical MIT text lives in the decoder header, outside ThirdParty/.
+    set(_bcdec_header "SparkEngine/Source/Graphics/TextureBC7Decoder.h")
+    _spark_thirdparty_check_notice_file("bcdec" "${_bcdec_header}" "${_manifest_root}")
+    if(NOT CMAKE_SCRIPT_MODE_FILE)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_manifest_root}/${_bcdec_header}")
+    endif()
+    file(APPEND "${output_file}"
+        "bcdec (BC7 partition and anchor tables)\n"
+        "  Source: https://github.com/iOrange/bcdec\n"
+        "  Version: v0.985\n"
+        "  License: MIT\n"
+        "  Notice files: ${_bcdec_header}\n"
+        "  Files: TextureBC7Decoder.h\n\n")
+    list(APPEND _all_notice_files "${_bcdec_header}")
     if(_notice_SYSTEM_RUNTIME_LIBS)
         _spark_thirdparty_append_system_runtime("${output_file}" "${_notice_SYSTEM_RUNTIME_LIBS}"
             "${_notice_SYSTEM_RUNTIME_VERSION}")
@@ -443,6 +458,22 @@ function(spark_thirdparty_generate_notice manifest_file output_file)
         file(READ "${_manifest_root}/${_notice_rel}" _notice_content)
         string(REPLACE "\r\n" "\n" _notice_content "${_notice_content}")
         string(REPLACE "\r" "\n" _notice_content "${_notice_content}")
+        if(_notice_rel STREQUAL _bcdec_header)
+            # Extract only the license. Pin the complete reviewed text with LF
+            # separators, without the comment prefixes or trailing newline.
+            string(FIND "${_notice_content}" "MIT License\n" _start)
+            string(FIND "${_notice_content}" "\n */" _end)
+            if(_start LESS 0 OR _end LESS_EQUAL _start)
+                message(FATAL_ERROR "[ThirdParty Audit] Missing bcdec MIT license in ${_bcdec_header}")
+            endif()
+            math(EXPR _length "${_end} - ${_start}")
+            string(SUBSTRING "${_notice_content}" ${_start} ${_length} _notice_content)
+            string(REPLACE "\n * " "\n" _notice_content "${_notice_content}")
+            string(SHA256 _license_hash "${_notice_content}")
+            if(NOT _license_hash STREQUAL "51a9d45173a35d06872d0cba5a7a5ba88d2db226e2549ed4aa85186ea9129291")
+                message(FATAL_ERROR "[ThirdParty Audit] Review changed bcdec MIT license in ${_bcdec_header}")
+            endif()
+        endif()
         # Require at least one trailing newline in the match. Newer CMake
         # rejects REGEX REPLACE expressions that can match the empty string.
         string(REGEX REPLACE "\n+$" "" _notice_content "${_notice_content}")

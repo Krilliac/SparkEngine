@@ -35,6 +35,9 @@ add_library(SparkGatewayCore STATIC
 target_compile_features(SparkGatewayCore PUBLIC cxx_std_23)
 target_include_directories(SparkGatewayCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(SparkGatewayCore PUBLIC SparkEngineLib SparkGatewaySecurity)
+if(WIN32)
+    target_link_libraries(SparkGatewayCore PRIVATE advapi32)
+endif()
 
 add_executable(SparkGateway src/main.cpp)
 target_compile_features(SparkGateway PRIVATE cxx_std_23)

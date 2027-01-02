@@ -37,9 +37,9 @@
 #include "Net/TFRepProtocol.h"
 #include "Net/TFScramWire.h"
 
-#include "Engine/Networking/ClientPrediction.h"
-#include "Engine/Networking/InterpolationBuffer.h"
-#include "Engine/Networking/NetworkClientId.h"
+#include <Spark/ClientPrediction.h>
+#include <Spark/InterpolationBuffer.h>
+#include <Spark/NetworkClientId.h>
 
 #include <deque>
 #include <string>
@@ -227,6 +227,7 @@ namespace Terrafront
         void OnCharListReply(const void* data, size_t size);
         void OnCharCreateReply(const void* data, size_t size);
         void OnCharDeleteReply(const void* data, size_t size);
+        void OnUnlockReply(const void* data, size_t size);
 #endif
 
         TFGameContext* m_ctx{nullptr};

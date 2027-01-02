@@ -58,6 +58,8 @@ namespace Spark
 
         struct SSAOSettings
         {
+            // This is a tiled random rotation table, independent of viewport resolution.
+            static constexpr int MaxNoiseSize = 1024;
             bool enabled = true;
             SSAOQuality quality = SSAOQuality::Medium;
 
@@ -74,6 +76,18 @@ namespace Spark
 
             bool halfResolution = true; ///< Compute at half resolution
             bool useNormals = true;     ///< Use normals for hemisphere orientation
+
+            /// Pure value validation; mutable settings are checked at resource boundaries.
+            bool IsValid() const noexcept
+            {
+                return std::isfinite(radius) && radius > 0.0f && radius <= 1000000.0f && std::isfinite(bias) &&
+                       bias >= 0.0f && bias <= radius && std::isfinite(intensity) && intensity >= 0.0f &&
+                       intensity <= 100.0f && std::isfinite(power) && power > 0.0f && power <= 100.0f &&
+                       std::isfinite(maxDistance) && maxDistance > 0.0f && maxDistance <= 1000000.0f &&
+                       kernelSize > 0 && kernelSize <= 4096 && noiseSize > 0 && noiseSize <= MaxNoiseSize &&
+                       blurPasses >= 0 && blurPasses <= 16 && std::isfinite(blurSharpness) && blurSharpness >= 0.0f &&
+                       blurSharpness <= 1000000.0f && quality >= SSAOQuality::Low && quality <= SSAOQuality::Ultra;
+            }
 
             int GetSampleCount() const
             {
@@ -123,6 +137,19 @@ namespace Spark
             bool jitterEnabled = true;       ///< Temporal jitter for ray start
             float temporalBlend = 0.9f;      ///< Temporal reprojection weight
 
+            /// Pure value validation, with bounded ray and refinement loops.
+            bool IsValid() const noexcept
+            {
+                return std::isfinite(maxDistance) && maxDistance > 0.0f && maxDistance <= 1000000.0f &&
+                       std::isfinite(stepSize) && stepSize > 0.0f && stepSize <= maxDistance &&
+                       std::isfinite(thickness) && thickness > 0.0f && thickness <= maxDistance &&
+                       std::isfinite(fadeStart) && std::isfinite(fadeEnd) && fadeStart >= 0.0f && fadeStart < fadeEnd &&
+                       fadeEnd <= 1.0f && maxSteps > 0 && maxSteps <= 256 && binarySearchSteps >= 0 &&
+                       binarySearchSteps <= 32 && std::isfinite(roughnessThreshold) && roughnessThreshold >= 0.0f &&
+                       roughnessThreshold <= 1.0f && std::isfinite(temporalBlend) && temporalBlend >= 0.0f &&
+                       temporalBlend <= 0.98f && quality >= SSRQuality::Low && quality <= SSRQuality::Ultra;
+            }
+
             int GetStepCount() const
             {
                 switch (quality)
@@ -152,6 +179,15 @@ namespace Spark
             float thickness = 0.05f;   ///< Depth comparison thickness
             float fadeDistance = 0.3f; ///< Distance at which shadows fade out
             float intensity = 0.8f;    ///< Shadow darkness (0 = none, 1 = black)
+
+            /// Pure value validation, with bounded marching and positive depth thickness.
+            bool IsValid() const noexcept
+            {
+                return std::isfinite(maxDistance) && maxDistance > 0.0f && maxDistance <= 1000000.0f && stepCount > 0 &&
+                       stepCount <= 256 && std::isfinite(thickness) && thickness > 0.0f && thickness <= maxDistance &&
+                       std::isfinite(fadeDistance) && fadeDistance >= 0.0f && fadeDistance <= maxDistance &&
+                       std::isfinite(intensity) && intensity >= 0.0f && intensity <= 1.0f;
+            }
         };
 
         // =============================================================================
@@ -162,13 +198,15 @@ namespace Spark
         {
             float x, y, z;
 
-            float Length() const { return std::sqrt(x * x + y * y + z * z); }
+            float Length() const { return std::hypot(x, y, z); }
 
             SamplePoint Normalized() const
             {
                 float len = Length();
-                if (len < 0.0001f)
+                if (!std::isfinite(len) || len < 0.0001f)
+                {
                     return {0, 1, 0};
+                }
                 return {x / len, y / len, z / len};
             }
 
@@ -182,7 +220,11 @@ namespace Spark
             inline std::vector<SamplePoint> GenerateKernel(int sampleCount, uint32_t seed = 42)
             {
                 std::vector<SamplePoint> kernel;
-                kernel.reserve(sampleCount);
+                if (sampleCount <= 0 || sampleCount > 4096)
+                {
+                    return kernel;
+                }
+                kernel.reserve(static_cast<size_t>(sampleCount));
                 std::mt19937 rng(seed);
                 std::uniform_real_distribution<float> dist(0.0f, 1.0f);
 
@@ -212,11 +254,16 @@ namespace Spark
             inline std::vector<SamplePoint> GenerateNoiseTexture(int size, uint32_t seed = 123)
             {
                 std::vector<SamplePoint> noise;
-                noise.reserve(static_cast<size_t>(size) * size);
+                if (size <= 0 || size > SSAOSettings::MaxNoiseSize)
+                {
+                    return noise;
+                }
+                const size_t texelCount = static_cast<size_t>(size) * size;
+                noise.reserve(texelCount);
                 std::mt19937 rng(seed);
                 std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
 
-                for (int i = 0; i < size * size; ++i)
+                for (size_t i = 0; i < texelCount; ++i)
                 {
                     SamplePoint n = {dist(rng), dist(rng), 0.0f};
                     float len = std::sqrt(n.x * n.x + n.y * n.y);
@@ -246,6 +293,8 @@ namespace Spark
             int totalEffects = 0;
         };
 
+        /// Render-thread confined; owns CPU arrays and GPU resources, borrows device arguments.
+        /// Settings access is allocation-free; kernel/resource generation allocates explicitly.
         class ScreenSpaceEffects
         {
           public:
@@ -260,6 +309,37 @@ namespace Spark
 
             /// @brief Resize render targets for new resolution
             void Resize(uint32_t width, uint32_t height);
+
+            /// Pure, allocation-free [0,1] depth conversion; any thread, no retained inputs.
+            /// Invalid clip planes return a finite near-plane fallback (zero if near is invalid).
+            static float LinearizeDepth(float z, float nearPlane, float farPlane, bool reversedZ = false) noexcept
+            {
+                if (!std::isfinite(nearPlane) || nearPlane <= 0.0f)
+                {
+                    return 0.0f;
+                }
+                if (!std::isfinite(farPlane) || farPlane <= nearPlane)
+                {
+                    return nearPlane;
+                }
+                if (!std::isfinite(z))
+                {
+                    return farPlane;
+                }
+                const double deviceDepth = std::clamp(static_cast<double>(z), 0.0, 1.0);
+                const double depth = reversedZ ? 1.0 - deviceDepth : deviceDepth;
+                if (depth <= 0.0)
+                {
+                    return nearPlane;
+                }
+                if (depth >= 1.0)
+                {
+                    return farPlane;
+                }
+                const double nearZ = nearPlane;
+                const double farZ = farPlane;
+                return static_cast<float>((nearZ * farZ) / (farZ * (1.0 - depth) + nearZ * depth));
+            }
 
             // ---- SSAO ----
             void SetSSAOEnabled(bool enabled);
@@ -290,6 +370,12 @@ namespace Spark
             bool IsContactShadowsEnabled() const { return m_contactShadowSettings.enabled; }
             const ContactShadowSettings& GetContactShadowSettings() const { return m_contactShadowSettings; }
             ContactShadowSettings& GetContactShadowSettings() { return m_contactShadowSettings; }
+
+            /// Allocation-free validation of all mutable settings before renderer consumption.
+            bool ValidateSettings() const noexcept
+            {
+                return m_ssaoSettings.IsValid() && m_ssrSettings.IsValid() && m_contactShadowSettings.IsValid();
+            }
 
             // ---- Metrics ----
             ScreenSpaceMetrics GetMetrics() const;

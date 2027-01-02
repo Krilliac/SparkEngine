@@ -29,6 +29,7 @@
 
 #include "NullRHIResources.h"
 #include "RHIDevice.h"
+#include "RHIFormatUtils.h"
 #include "RHIHandlePool.h"
 #include "TransientBufferAllocator.h"
 
@@ -48,16 +49,16 @@ namespace Spark
         class NullCommandList : public IRHICommandList
         {
           public:
-            void Begin() override
-            {
-                m_drawCalls = 0;
-                m_dispatchCalls = 0;
-            }
+            void Begin() override { Reset(); }
             void End() override {}
             void Reset() override
             {
                 m_drawCalls = 0;
                 m_dispatchCalls = 0;
+                m_shaderResourceBindCount = 0;
+                m_lastShaderResource = nullptr;
+                m_lastShaderResourceStage = RHIShaderStage::Pixel;
+                m_lastShaderResourceSlot = 0;
             }
 
             void SetRenderTargets(IRHITexture* const*, uint32_t, IRHITexture*) override {}
@@ -119,7 +120,11 @@ namespace Spark
         class NullSwapChain : public IRHISwapChain
         {
           public:
-            explicit NullSwapChain(RHISwapChainDesc desc) : m_desc(desc) { RecreateBackBuffer(); }
+            explicit NullSwapChain(RHISwapChainDesc desc, uint32_t maxExtent = 16384)
+                : m_desc(desc), m_maxExtent(maxExtent)
+            {
+                RecreateBackBuffer();
+            }
 
             bool Present(bool) override
             {
@@ -129,8 +134,10 @@ namespace Spark
 
             bool Resize(uint32_t width, uint32_t height) override
             {
-                if (width == 0 || height == 0)
+                if (!IsValidTextureExtent(width, height, m_maxExtent))
+                {
                     return false;
+                }
                 m_desc.width = width;
                 m_desc.height = height;
                 m_currentIndex = 0;
@@ -158,6 +165,7 @@ namespace Spark
             }
 
             RHISwapChainDesc m_desc;
+            uint32_t m_maxExtent;
             std::unique_ptr<NullTexture> m_backBuffer;
             uint32_t m_currentIndex = 0;
         };
@@ -215,6 +223,7 @@ namespace Spark
 
             void Shutdown() override
             {
+                m_commandList.Reset();
                 // Tear the transient allocator down first: destroying its two
                 // NullBuffers returns their slots through the release hook.
                 m_transientBuffers.Shutdown(this);
@@ -240,15 +249,22 @@ namespace Spark
 
             std::unique_ptr<IRHISwapChain> CreateSwapChain(const RHISwapChainDesc& desc) override
             {
-                if (desc.width == 0 || desc.height == 0 || desc.bufferCount == 0)
+                if (!IsValidTextureExtent(desc.width, desc.height, m_caps.maxTextureSize) || desc.bufferCount == 0 ||
+                    !GetFormatSize(desc.format) || IsDepthStencilFormat(desc.format) || IsCompressedFormat(desc.format))
+                {
                     return nullptr;
-                return std::make_unique<NullSwapChain>(desc);
+                }
+                return std::make_unique<NullSwapChain>(desc, m_caps.maxTextureSize);
             }
 
             std::unique_ptr<IRHIBuffer> CreateBuffer(const RHIBufferDesc& desc) override
             {
-                m_stats.buffersCreated++;
+                if (desc.size > std::vector<uint8_t>{}.max_size())
+                {
+                    return nullptr;
+                }
                 auto buffer = std::make_unique<NullBuffer>(desc);
+                m_stats.buffersCreated++;
                 // The caller owns the unique_ptr; the pool only counts it while
                 // it is alive and the release hook returns the slot on destroy.
                 Track(static_cast<IRHIBuffer*>(buffer.get()), *buffer);
@@ -265,8 +281,12 @@ namespace Spark
 
             std::unique_ptr<IRHIShader> CreateShader(const RHIShaderDesc& desc) override
             {
-                m_stats.shadersCreated++;
+                if ((desc.bytecodeSize && !desc.bytecode) || desc.bytecodeSize > std::vector<uint8_t>{}.max_size())
+                {
+                    return nullptr;
+                }
                 auto shader = std::make_unique<NullShader>(desc);
+                m_stats.shadersCreated++;
                 Track(static_cast<IRHIShader*>(shader.get()), *shader);
                 return shader;
             }
@@ -281,6 +301,10 @@ namespace Spark
             std::unique_ptr<IRHIPipelineState> CreatePipelineState(const RHIPipelineStateDesc& desc, IRHIShader*,
                                                                    IRHIShader*) override
             {
+                if (!IsValidPipelineInput(desc, m_caps.maxVertexAttributes, 32))
+                {
+                    return nullptr;
+                }
                 m_stats.pipelinesCreated++;
                 auto pipeline = std::make_unique<NullPipelineState>(desc);
                 Track(static_cast<IRHIPipelineState*>(pipeline.get()), *pipeline);
@@ -300,10 +324,10 @@ namespace Spark
             {
                 // Phase Y: return the CPU-backed storage from NullBuffer so
                 // the TransientBufferAllocator receives a writable pointer.
-                // A safe static_cast is fine here because every buffer
-                // reaching this path was produced by NullRHIDevice::CreateBuffer.
                 if (auto* nb = dynamic_cast<NullBuffer*>(buffer))
+                {
                     return nb->GetCpuPointer();
+                }
                 return nullptr;
             }
 
@@ -311,7 +335,9 @@ namespace Spark
             void UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset) override
             {
                 if (auto* nullBuffer = dynamic_cast<NullBuffer*>(buffer))
+                {
                     nullBuffer->Write(data, size, offset);
+                }
             }
             void UpdateTexture(IRHITexture*, const void*, uint32_t, uint32_t) override {}
 
@@ -440,7 +466,9 @@ namespace Spark
                         {
                             auto owner = weakTracker.lock();
                             if (owner && owner->epoch == epoch && owner->untracked > 0)
+                            {
                                 --owner->untracked;
+                            }
                         });
                     return;
                 }
@@ -449,7 +477,9 @@ namespace Spark
                     {
                         auto owner = weakTracker.lock();
                         if (owner && owner->epoch == epoch)
+                        {
                             PoolFor(*owner, static_cast<Interface*>(nullptr)).Free(handle);
+                        }
                     });
             }
 

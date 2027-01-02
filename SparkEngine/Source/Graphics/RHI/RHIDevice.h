@@ -62,6 +62,18 @@ namespace Spark
             virtual uint32_t GetWidth() const = 0;
             virtual uint32_t GetHeight() const = 0;
             virtual uint32_t GetCurrentBufferIndex() const = 0;
+
+            // On the render thread, compare immediately before and after a failed Resize.
+            // An unchanged extent does not guarantee that the old wrappers still exist.
+            [[nodiscard]] uint32_t GetDestructiveResizeCount() const noexcept { return m_destructiveResizes; }
+
+          protected:
+            // A backend that can return false after retiring views calls this once, just
+            // before releasing them. Pure validation failures must leave the count alone.
+            void MarkDestructiveResize() noexcept { ++m_destructiveResizes; }
+
+          private:
+            uint32_t m_destructiveResizes = 0;
         };
 
         /**
@@ -156,8 +168,17 @@ namespace Spark
             virtual void* MapBuffer(IRHIBuffer* buffer) = 0;
             virtual void UnmapBuffer(IRHIBuffer* buffer) = 0;
             virtual void UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset = 0) = 0;
-            virtual void UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel = 0,
-                                       uint32_t arraySlice = 0) = 0;
+            // An omitted slice uploads the whole volume mip (e.g. the froxel grid).
+            // Explicit slice zero, like any other Z slice, supplies just one plane.
+            static constexpr uint32_t ALL_DEPTH_SLICES = UINT32_MAX;
+            void UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel = 0)
+            {
+                const bool volume = texture && texture->GetDesc().type == RHITextureType::Texture3D;
+                UpdateTexture(texture, data, mipLevel, volume ? ALL_DEPTH_SLICES : 0u);
+            }
+
+            virtual void UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel,
+                                       uint32_t arraySlice) = 0;
 
             // Command lists
             virtual IRHICommandList* GetImmediateCommandList() = 0;

@@ -25,7 +25,14 @@ namespace Spark::Graphics::D3D11RenderMath
      */
     inline DirectX::XMMATRIX BasicNormalMatrixForUpload(const DirectX::XMMATRIX& world) noexcept
     {
-        return DirectX::XMMatrixInverse(nullptr, world);
+        DirectX::XMVECTOR det = DirectX::XMVectorZero();
+        const DirectX::XMMATRIX inv = DirectX::XMMatrixInverse(&det, world);
+        const float detValue = DirectX::XMVectorGetX(det);
+        if (!std::isfinite(detValue) || std::abs(detValue) <= 1.0e-8f)
+        {
+            return DirectX::XMMatrixIdentity();
+        }
+        return inv;
     }
 
     enum class PlaneIndex : std::uint8_t

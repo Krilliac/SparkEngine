@@ -37,6 +37,7 @@
 #include "ECSystems.h"
 #include "../../../Physics/PhysicsSystem.h"
 #include <algorithm>
+#include <cmath>
 
 namespace Spark::ECS
 {
@@ -61,9 +62,12 @@ namespace Spark::ECS
          * @param fixedTimestep  Physics step size in seconds (default 1/60).
          */
         explicit FixedTimestepPhysicsSystem(Spark::NonNull<PhysicsSystem*> physics, float fixedTimestep = 1.0f / 60.0f)
-            : m_physics(physics), m_syncSystem(physics, fixedTimestep), m_fixedTimestep(fixedTimestep)
+            : m_physics(physics),
+              m_syncSystem(physics,
+                           (std::isfinite(fixedTimestep) && fixedTimestep > 0.0f) ? fixedTimestep : (1.0f / 60.0f)),
+              m_fixedTimestep((std::isfinite(fixedTimestep) && fixedTimestep > 0.0f) ? fixedTimestep : (1.0f / 60.0f))
         {
-            SPARK_EXPECTS(fixedTimestep > 0.0f);
+            SPARK_EXPECTS(std::isfinite(fixedTimestep) && fixedTimestep > 0.0f);
         }
 
         /**
@@ -80,19 +84,36 @@ namespace Spark::ECS
          */
         void Update(World& world, float deltaTime) override
         {
+            m_stepCount = 0;
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f || !std::isfinite(m_fixedTimestep) ||
+                m_fixedTimestep <= 0.0f)
+            {
+                return;
+            }
+
             // Clamp to prevent spiral of death
             float clampedDt = std::min(deltaTime, m_maxAccumulator);
             m_accumulator += clampedDt;
 
-            m_stepCount = 0;
-            while (m_accumulator >= m_fixedTimestep)
+            constexpr uint32_t kMaxFixedStepsPerUpdate = 64;
+            while (m_accumulator >= m_fixedTimestep && m_stepCount < kMaxFixedStepsPerUpdate)
             {
                 m_accumulator -= m_fixedTimestep;
                 m_stepCount++;
             }
+            if (m_accumulator >= m_fixedTimestep)
+            {
+                m_accumulator = 0.0f;
+            }
 
             // Interpolation alpha for rendering between physics states
             m_interpolationAlpha = m_accumulator / m_fixedTimestep;
+
+            // Pre-step: auto-create missing PhysicsBody handles and push Kinematic
+            // ECS Transform targets into Jolt BEFORE stepping so newly spawned
+            // bodies simulate on their first frame and kinematic movers have zero
+            // frame lag.
+            m_syncSystem.SyncBeforeStep(world);
 
             // Advance the Jolt simulation by the elapsed whole ticks. StepFixed
             // runs ticks of GetTimeStep() seconds, so keep it in sync with our
@@ -101,11 +122,9 @@ namespace Spark::ECS
             m_physics->SetTimeStep(m_fixedTimestep);
             m_physics->StepFixed(m_stepCount, m_interpolationAlpha);
 
-            // Post-step: body auto-creation, kinematic ECS → Jolt push, and
-            // dynamic Jolt → ECS read-back are identical to the variable-rate
-            // path, so delegate to PhysicsUpdateSystem instead of duplicating it.
-            // Kinematic targets pushed here take effect on the next tick.
-            m_syncSystem.Update(world, clampedDt);
+            // Post-step: read simulated Dynamic positions, rotations, and velocities
+            // back into ECS components for downstream systems.
+            m_syncSystem.SyncAfterStep(world);
         }
 
         const char* GetName() const override { return "FixedTimestepPhysicsSystem"; }
@@ -116,8 +135,14 @@ namespace Spark::ECS
         /** @brief The fixed timestep size in seconds. */
         float GetFixedTimestep() const { return m_fixedTimestep; }
 
-        /** @brief Set a new fixed timestep (e.g. for slow-motion). */
-        void SetFixedTimestep(float timestep) { m_fixedTimestep = timestep; }
+        /** @brief Set a new fixed timestep (e.g. for slow-motion). Non-finite or non-positive values are ignored. */
+        void SetFixedTimestep(float timestep)
+        {
+            if (std::isfinite(timestep) && timestep > 0.0f)
+            {
+                m_fixedTimestep = timestep;
+            }
+        }
 
         /** @brief Number of physics steps taken in the last Update(). */
         uint32_t GetLastStepCount() const { return m_stepCount; }

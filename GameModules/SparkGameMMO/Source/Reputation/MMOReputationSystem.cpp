@@ -4,13 +4,16 @@
  */
 
 #include "MMOReputationSystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
 #endif
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <sstream>
 
 namespace MMO
@@ -28,19 +31,33 @@ namespace MMO
     ReputationTier FactionStanding::GetTierForValue(int rep)
     {
         if (rep >= TIER_REVERED)
+        {
             return ReputationTier::Exalted;
+        }
         if (rep >= TIER_HONORED)
+        {
             return ReputationTier::Revered;
+        }
         if (rep >= TIER_FRIENDLY)
+        {
             return ReputationTier::Honored;
+        }
         if (rep >= TIER_NEUTRAL)
+        {
             return ReputationTier::Friendly;
+        }
         if (rep >= TIER_UNFRIENDLY)
+        {
             return ReputationTier::Neutral;
+        }
         if (rep >= TIER_HOSTILE)
+        {
             return ReputationTier::Unfriendly;
+        }
         if (rep >= TIER_HATED)
+        {
             return ReputationTier::Hostile;
+        }
         return ReputationTier::Hated;
     }
 
@@ -86,7 +103,9 @@ namespace MMO
         }
         int range = tierEnd - tierStart;
         if (range <= 0)
+        {
             return 1.0f;
+        }
         return static_cast<float>(reputation - tierStart) / range;
     }
 
@@ -106,9 +125,9 @@ namespace MMO
     {
         m_context = context;
         RegisterDefaultFactions();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO reputation system initialized: %zu factions", m_factions.size());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Reputation system initialized (" +
-                                                    std::to_string(m_factions.size()) + " factions)");
+        Spark::ModuleLog::Info(m_context, "MMO reputation system initialized: {} factions", m_factions.size());
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Reputation system initialized (" +
+                                                                std::to_string(m_factions.size()) + " factions)");
         return true;
     }
 
@@ -199,21 +218,34 @@ namespace MMO
     {
         const auto* def = GetFaction(factionId);
         if (!def)
+        {
             return;
+        }
 
         auto& standing = state.standings[factionId];
         standing.factionId = factionId;
         ReputationTier oldTier = standing.tier;
-        standing.reputation += amount;
+        // Clamp the scaled delta before conversion, allowing the full distance between int endpoints.
+        const auto apply = [amount](int& value, double multiplier)
+        {
+            if (!std::isfinite(multiplier))
+            {
+                return;
+            }
+            constexpr int64_t low = std::numeric_limits<int>::min();
+            constexpr int64_t high = std::numeric_limits<int>::max();
+            const auto delta = static_cast<int64_t>(std::clamp<double>(amount * multiplier, low - high, high - low));
+            value = static_cast<int>(std::clamp<int64_t>(value + delta, low, high));
+        };
+        apply(standing.reputation, 1.0);
         UpdateTier(standing);
 
         if (standing.tier != oldTier)
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "Reputation tier changed: %s -> tier %d (rep=%d)",
-                           def->name.c_str(), static_cast<int>(standing.tier), standing.reputation);
-            auto& console = Spark::SimpleConsole::GetInstance();
-            console.LogInfo("[MMO] Reputation with " + def->name + " changed to " +
-                            std::to_string(static_cast<int>(standing.tier)));
+            Spark::ModuleLog::Info(m_context, "Reputation tier changed: {} -> tier {} (rep={})", def->name,
+                                   static_cast<int>(standing.tier), standing.reputation);
+            Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Reputation with " + def->name + " changed to " +
+                                                                    std::to_string(static_cast<int>(standing.tier)));
         }
 
         // Spillover to allies
@@ -221,7 +253,7 @@ namespace MMO
         {
             auto& allyStanding = state.standings[allyId];
             allyStanding.factionId = allyId;
-            allyStanding.reputation += static_cast<int>(amount * mult);
+            apply(allyStanding.reputation, mult);
             UpdateTier(allyStanding);
         }
 
@@ -230,7 +262,7 @@ namespace MMO
         {
             auto& enemyStanding = state.standings[enemyId];
             enemyStanding.factionId = enemyId;
-            enemyStanding.reputation -= static_cast<int>(amount * mult);
+            apply(enemyStanding.reputation, -mult);
             UpdateTier(enemyStanding);
         }
     }
@@ -254,13 +286,17 @@ namespace MMO
         std::vector<const ReputationReward*> result;
         const auto* def = GetFaction(factionId);
         if (!def)
+        {
             return result;
+        }
 
         ReputationTier currentTier = state.GetTier(factionId);
         for (const auto& reward : def->rewards)
         {
             if (static_cast<int>(currentTier) >= static_cast<int>(reward.requiredTier))
+            {
                 result.push_back(&reward);
+            }
         }
         return result;
     }

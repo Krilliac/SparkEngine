@@ -119,6 +119,7 @@ namespace
         const ::World* GetWorld() const override { return m_world; }
         Spark::SaveSystem* GetSaveSystem() override { return m_saveSystem; }
         const Spark::SaveSystem* GetSaveSystem() const override { return m_saveSystem; }
+        Spark::ISaveService* GetSaveService() override { return m_saveSystem; }
         uint32_t GetEngineVersion() const override { return 0; }
         uint32_t GetSDKVersion() const override { return 0; }
 

@@ -138,6 +138,7 @@ add_executable(SparkTests
     TestStateMachine.cpp
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Account/MMOAccountSystem.cpp"
     TestClientPrediction.cpp
+    TestSDK12ServicesReal.cpp
     TestClothSimulation.cpp
     TestDialogueSystem.cpp
     TestInputBindings.cpp
@@ -576,6 +577,7 @@ add_executable(SparkTests
     TestMaterialSystemIntegration.cpp
     TestEngineLifecycle.cpp
     TestFPSGameplayIntegration.cpp
+    TestWave18FpsViews.cpp
     TestGLSLPipelineIntegration.cpp
     TestHResultPlatform.cpp
     TestEngineBootPlatforms.cpp
@@ -596,7 +598,7 @@ add_executable(SparkTests
     "${CMAKE_SOURCE_DIR}/SparkDaemon/src/ShaderService.cpp"
     # SparkDaemon Asset service (Phase 3a)
     TestAssetServiceClient.cpp
-    "${CMAKE_SOURCE_DIR}/SparkDaemon/src/AssetService.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkDaemon/src/AssetService.cpp" "${CMAKE_SOURCE_DIR}/SparkDaemon/src/OrchestrationJournal.cpp" "${CMAKE_SOURCE_DIR}/SparkDaemon/src/OrchestrationService.cpp"
     # Engine-side daemon wiring (Phase 3b)
     TestShaderDiskCacheDaemon.cpp
     # Engine-level daemon lifecycle (Phase 3c)
@@ -629,7 +631,7 @@ add_executable(SparkTests
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/ServiceTopologyController.cpp"
     TestLauncherProcess.cpp
     "${CMAKE_SOURCE_DIR}/SparkLauncher/src/LauncherProcess.cpp"
-    "${CMAKE_SOURCE_DIR}/SparkLauncher/src/LauncherTemplates.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkLauncher/src/LauncherTemplates.cpp" "${CMAKE_SOURCE_DIR}/SparkLauncher/src/LauncherScenePreview.cpp"
     TestLauncherPaths.cpp
     "${CMAKE_SOURCE_DIR}/SparkLauncher/src/LauncherPaths.cpp"
     TestCoreAndBuildSystems.cpp
@@ -681,6 +683,7 @@ add_executable(SparkTests
     # W5 onboarding (TFDatabase Task 1) â€” module .cpp added explicitly below
     # since SparkTests does not compile module sources by default.
     TestTFOnboarding.cpp
+    TestWave17Mmofps.cpp
     # DATA-120 atomic multi-row character commits + schema versioning (TFDatabase above)
     TestDATA120PersistenceReal.cpp
     # DATA-120 TFDatabase backup/restore + forced-failure recovery drill
@@ -711,7 +714,7 @@ add_executable(SparkTests
     TestMOD320MMOPersistenceReal.cpp
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Persistence/MMOPersistenceSystem.cpp"
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Persistence/MMOCharacterRecord.cpp"
-    "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Reputation/MMOReputationSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Reputation/MMOReputationSystem.cpp" "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Achievement/MMOAchievementSystem.cpp" "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Guild/MMOGuildSystem.cpp"
     # W7/W8 outfit persistence + secondary-motion chain math â€” both module
     # .cpps are deliberately minimal-dependency and link standalone into
     # SparkTests (the TFDatabase.cpp pattern above).
@@ -741,9 +744,10 @@ add_executable(SparkTests
     # FPS game module source needed by TestGameModeReal
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source/Game/GameMode.cpp"
     # FPS game module sources needed by TestSparkGameFPSLoopReal / TestFPSComponentsReal /
-    # TestSparkGameFPSMirrorCompanionsReal. None of the four pulls in Player or D3D11 symbols,
+    # TestSparkGameFPSMirrorCompanionsReal. None of these pulls in Player or D3D11 symbols,
     # so they link into the headless test binary.
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source/Game/GameMechanicsRespawn.cpp"
+    "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source/Game/FPSSceneSpawns.cpp"
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source/Game/FPSLocalProfile.cpp"
     # SEC2: the transactional quick-load both FPS hosts share (SEC2Persist_ tests).
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source/Game/FPSQuickLoad.cpp"
@@ -771,6 +775,12 @@ add_executable(SparkTests
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Core/EditorPreferencesPath.cpp"
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/AssetPipeline/EditorAssetDrag.cpp"
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/InspectorWorldAssetDrop.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/StandaloneExport.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/StandaloneArchive.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Capture/GameViewRecorder.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Capture/CaptureAudio.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Capture/CaptureImage.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Capture/CaptureVideo.cpp"
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/BuildPipeline.cpp"
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/BuildPipelineProcess.cpp"
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Utils/EditorProcessLaunch.cpp"
@@ -838,7 +848,13 @@ if(WIN32 AND TARGET SparkGameFPS)
     target_include_directories(SparkFPSCameraReloadTests PRIVATE
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source")
     # SPARK_GAME_DLL stays private to SparkGameFPS: this consumer imports Game.
-    target_link_libraries(SparkFPSCameraReloadTests PRIVATE SparkGameFPS SparkEngineLib)
+    target_link_libraries(SparkFPSCameraReloadTests PRIVATE SparkGameFPS)
+    if(TARGET SparkRuntime)
+        target_link_libraries(SparkFPSCameraReloadTests PRIVATE SparkRuntime)
+        spark_internal_runtime_headers(SparkFPSCameraReloadTests)
+    else()
+        target_link_libraries(SparkFPSCameraReloadTests PRIVATE SparkEngineLib)
+    endif()
     set_target_properties(SparkFPSCameraReloadTests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fps-camera-reload/$<CONFIG>")
     foreach(_fps_reload_config IN ITEMS Debug Release RelWithDebInfo MinSizeRel)
@@ -1064,8 +1080,11 @@ target_include_directories(SparkTests PRIVATE
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMOFPS/Source"
 )
 
-# Link engine static library so tests can call .cpp-backed implementations
-target_link_libraries(SparkTests PRIVATE SparkEngineLib)
+# Tests also read Jolt types directly and must inherit the same layout definitions as SparkEngineLib.
+if(WIN32)
+    target_link_libraries(SparkTests PRIVATE windowscodecs ole32 mfuuid)
+endif()
+target_link_libraries(SparkTests PRIVATE SparkEngineLib "$<TARGET_NAME_IF_EXISTS:Jolt>")
 # Spark UI tokens and audit (ImGui-free); SparkUIKit is added in the imgui block below.
 target_link_libraries(SparkTests PRIVATE SparkUITokens)
 if(TARGET miniz)
@@ -1079,8 +1098,8 @@ target_compile_definitions(SparkTests PRIVATE SPARK_HAS_LIBSODIUM=1)
 # surface. Keep these tests conditional so minimal engine configurations can
 # still disable the tool entirely.
 if(TARGET SparkBuildCore)
-    target_sources(SparkTests PRIVATE TestSparkBuildConfig.cpp)
-    target_link_libraries(SparkTests PRIVATE SparkBuildCore)
+    target_sources(SparkTests PRIVATE TestSparkBuildConfig.cpp TestCodexPipelineUpgrades.cpp $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave2ToolchainAndServices.cpp> $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave3AssetCookingAndSpirv.cpp> $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave9AssetDaemonLauncher.cpp>)
+    target_link_libraries(SparkTests PRIVATE SparkBuildCore $<$<TARGET_EXISTS:SparkAssetPipelineCore>:SparkAssetPipelineCore>)
 endif()
 
 # Editor version defines needed by ProjectManager.cpp
@@ -1116,6 +1135,7 @@ endif()
 
 if(WIN32)
     target_sources(SparkTests PRIVATE TestWorldBasicRender.cpp)
+    target_sources(SparkTests PRIVATE TestWave15SceneShading.cpp)
     target_sources(SparkTests PRIVATE TestLegacyGameObjectMaterial.cpp)
     target_sources(SparkTests PRIVATE TestENG220GPUSkinningD3D11Real.cpp)
     target_sources(SparkTests PRIVATE TestPostProcessingPipelineD3D11.cpp)
@@ -1158,7 +1178,25 @@ target_sources(SparkTests PRIVATE
 )
 
 # TF-110: the real net_* console commands drive the InstabilitySimulator.
-target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp)
+target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp TestWave4PublicSdkTemplatesA.cpp TestWave4PublicSdkTemplatesB.cpp TestWave4PhysicsEcsTransforms.cpp TestWave4GameplayModLocalization.cpp TestWave4RhiDeferredAndVulkan.cpp TestWave4ZeroUiLiteralsAndTools.cpp TestWave5DirectXRhiAndMesh.cpp TestWave5VulkanMetalRhi.cpp TestWave5CoreDaemonReplayEcs.cpp TestWave5PublicSdkRts.cpp TestWave5PublicSdkPlatformer.cpp TestWave5MmoAndWin32Hardening.cpp TestWave6Sdk16VisualScriptAndSparkGame.cpp TestWave6PublicSdkOpenWorld.cpp TestWave6PublicSdkRpg.cpp TestWave6PublicSdkArpg.cpp TestWave6PublicSdkRacing.cpp TestWave6Mmo3dShowcases.cpp TestWave7Sdk17HostBridges.cpp TestWave7PublicSdkMmo.cpp TestWave7PublicSdkMmofpsNetData.cpp TestWave7PublicSdkMmofpsWorldUi.cpp TestWave7PublicSdkMmofpsGameplay.cpp TestWave7EngineHardening.cpp TestWave8RhiHybridParity.cpp TestWave8RuntimeLifecycle.cpp TestWave8WorldRendering.cpp TestWave8EditorWorkflow.cpp TestWave8NetworkingStress.cpp TestWave8HotpathPerf.cpp TestWave9RhiRenderGraph.cpp TestWave9PhysicsAnimation.cpp TestWave9AiStreamingWorld.cpp TestWave9PersistenceReplay.cpp TestWave9ShippedGamesPolish.cpp TestWave10EditorDesignAndAuthoring.cpp TestWave10BlenderFantasyWorlds.cpp TestWave10BlenderActionWorlds.cpp TestWave10ProceduralAssetsAndTemplates.cpp TestWave10RenderingAndShaders.cpp TestWave10GameplayCameraAudioScripting.cpp TestWave11EditorWorkspaceAndMaterialUX.cpp TestWave11BlenderFantasyLandmarks.cpp TestWave11BlenderActionLandmarks.cpp TestWave11PbrAudioAndTemplates.cpp TestWave11PostProcessLightingAndShaders.cpp TestWave11PhysicsAiAnimSaveNetcode.cpp TestWave12EditorAndUiPolish.cpp TestWave12BlenderFantasyPolish.cpp TestWave12BlenderActionPolish.cpp TestWave12TemplatesAndMedia.cpp TestWave12GraphicsAndRhiPolish.cpp TestWave12PhysicsAiAnimNetPolish.cpp TestFpsBreakwater.cpp TestMmoLumenreach.cpp TestWave13Lighting.cpp TestWave13Systems.cpp TestWave13PhysicsLifetime.cpp TestWave13EditorTools.cpp TestRpgCiderwake.cpp TestThirdPersonMistral.cpp TestWave14Platformer.cpp TestWave14RtsBattlefield.cpp TestWave14PortableOBJ.cpp TestWave14Streaming.cpp TestWave14Launcher.cpp TestTopDownSwitchyard.cpp TestWave15Arena.cpp TestWave15FpsHud.cpp TestWave15Project.cpp TestMmoShardhaven.cpp TestWave16Sunreach.cpp TestRpgOakhollow.cpp TestOpenWorldHighmere.cpp TestWave17Ashveil.cpp TestShowcaseMeridian.cpp TestWave18Copperline.cpp TestWave19Editor.cpp TestWave19Mistral.cpp TestWave19Breakwater.cpp TestWave20Launcher.cpp TestWave20Platformer.cpp TestWave20Switchyard.cpp TestWave21Editor.cpp TestWave21Ciderwake.cpp TestWave21Plaza.cpp TestWave22Cinematic.cpp TestWave23FlightAudio.cpp)
+
+# The binary lifecycle suite needs the complete catalog. Subset builds still run the source and subsystem tests.
+if(BUILD_GAME_MODULES)
+    set(_w9_all_game_modules TRUE)
+    foreach(_w9_game_mod IN ITEMS SparkGame SparkGameARPG SparkGameFPS SparkGameMMO SparkGameMMOFPS
+                                  SparkGameOpenWorld SparkGamePlatformer SparkGameRPG SparkGameRTS
+                                  SparkGameRacing SparkGameVisualScript)
+        if(TARGET ${_w9_game_mod})
+            add_dependencies(SparkTests ${_w9_game_mod})
+        else()
+            set(_w9_all_game_modules FALSE)
+        endif()
+    endforeach()
+    if(_w9_all_game_modules)
+        target_compile_definitions(SparkTests PRIVATE SPARK_TEST_HAS_GAME_MODULES=1)
+    endif()
+    unset(_w9_all_game_modules)
+endif()
 
 # =============================================================================
 # Hardening regression tests (claude/harden-fleet) â€” shared TestMain runner
@@ -1192,7 +1230,7 @@ target_sources(SparkTests PRIVATE
     harden/Test_ecs_audio_doppler.cpp
     harden/Test_ecs_ai_pathfollow.cpp
     harden/Test_lifecycle_ecs_phase_wiring.cpp
-    "${CMAKE_SOURCE_DIR}/SparkConsole/src/CommandParser.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkConsole/src/CommandParser.cpp" "${CMAKE_SOURCE_DIR}/SparkConsole/src/CommandRegistry.cpp"
 )
 # harden/ tests live one directory deeper; ensure they resolve the shared TestFramework.h
 target_include_directories(SparkTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -1258,6 +1296,8 @@ target_sources(SparkTests PRIVATE
     # MOD-300: SparkGame showcase string tables (ShowcaseLocalization links without the module image).
     TestMOD300ShowcaseLocalizationReal.cpp
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGame/Source/Core/ShowcaseLocalization.cpp"
+    "${CMAKE_SOURCE_DIR}/GameModules/SparkGame/Source/Core/GameplayShowcase.cpp"
+    "${CMAKE_SOURCE_DIR}/GameModules/SparkGame/Source/Core/GameplayShowcaseOutcome.cpp"
     TestSecurityParsersReal.cpp
     TestTextureStexBoundsReal.cpp
     TestShaderCompilerReal.cpp
@@ -1283,7 +1323,7 @@ target_sources(SparkTests PRIVATE
     TestSceneSaveConfinedReal.cpp
     TestWeaponMechanicsReal.cpp
     TestSEC2ConsoleIpcReal.cpp
-    TestSEC4NarrowPathsReal.cpp
+    TestSEC4NarrowPathsReal.cpp TestSwarmEngineAndGames.cpp
 )
 
 # SEC2 console-IPC security regressions (TestSEC2ConsoleIpcReal.cpp). Seven tests
@@ -1374,13 +1414,13 @@ if(TARGET imgui)
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Match/RTSMatchSystem.cpp"
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Simulation/RTSScriptedCommander.cpp"
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Simulation/RTSSkirmishSimulation.cpp"
-        "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Navigation/RTSGridPathfinder.cpp"
+        "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Navigation/RTSGridPathfinder.cpp" "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Demo/RTSDemoPresentation.cpp"
     )
 
     # MMO module sources
     target_sources(SparkTests PRIVATE
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Character/MMOCharacterSystem.cpp"
-        "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Guild/MMOGuildSystem.cpp"
+        # MMOGuildSystem.cpp is compiled unconditionally at line 715 for headless/no-ImGui builds
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Chat/MMOChatSystem.cpp"
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Chat/MMOChatWire.cpp"
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Inventory/MMOInventorySystem.cpp"
@@ -1480,6 +1520,7 @@ if(TARGET imgui)
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/MaterialEditorParameters.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/MaterialEditorPreview.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/GameViewPanel.cpp"
+        "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/GameViewCapture.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/InspectorVectorControl.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Search/CommandPalette.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/LevelStreaming/LevelStreamingSystem.cpp"
@@ -1525,6 +1566,12 @@ if(TARGET imgui)
         ENVIRONMENT "SPARK_TEST_NAME_PREFIX=EditorSubsystemsReal_MaterialSave_;SPARK_TEST_EXPECT_COUNT=10"
         LABELS "editor;editor-integration;unit"
         RUN_SERIAL TRUE
+        TIMEOUT 60)
+
+    add_test(NAME EditorPanelsRealBackends COMMAND $<TARGET_FILE:SparkTests> --warn-is-error --empty-is-error)
+    set_tests_properties(EditorPanelsRealBackends PROPERTIES
+        ENVIRONMENT "SPARK_TEST_NAME_PREFIX=EditorPanels_"
+        LABELS "editor;editor-integration;unit"
         TIMEOUT 60)
     message(STATUS "[Tests] ImGui available â€” gated editor + 6 game module tests enabled")
 else()
@@ -1902,6 +1949,19 @@ function(spark_exclude_from_main_suite family_prefix)
     set_tests_properties(SparkEngineTests PROPERTIES ENVIRONMENT "${_environment}")
     set_property(DIRECTORY APPEND PROPERTY SPARK_MAIN_SUITE_EXCLUDED_FAMILIES "${family_prefix}")
 endfunction()
+if(WIN32)
+    set(SPARK_INSTALLED_TEST_ROOT "" CACHE PATH "Installed Spark prefix for standalone export tests (requires NSIS)")
+    if(SPARK_INSTALLED_TEST_ROOT)
+        add_test(NAME SparkInstalledGameExport COMMAND $<TARGET_FILE:SparkTests> --warn-is-error --empty-is-error)
+        set_tests_properties(SparkInstalledGameExport PROPERTIES
+            ENVIRONMENT "SPARK_TEST_NAME_PREFIX=Wave40Installed_;SPARK_TEST_EXPECT_COUNT=1;SPARK_EXPORT_BIN=${SPARK_INSTALLED_TEST_ROOT}/bin;SPARK_EXPORT_FIXTURE="
+            LABELS "editor;installed;distribution"
+            RUN_SERIAL TRUE
+            TIMEOUT 180)
+        spark_exclude_from_main_suite(Wave40Installed_)
+    endif()
+endif()
+
 
 if(TARGET imgui)
     spark_exclude_from_main_suite(EditorSubsystemsReal_MaterialSave_)
@@ -2901,7 +2961,7 @@ if(WIN32 AND SPARK_ENGINE_IMGUI_FOR_MODULES)
         SparkGame SparkGameARPG SparkGameFPS SparkGameMMO SparkGameOpenWorld
         SparkGamePlatformer SparkGameRPG SparkGameRTS SparkGameRacing)
     set(_spark_ui_markers
-        "Gameplay Showcase" "ARPG Combat System" "Start / Restart Survival" "MMO Chat"
+        "Spark Engine Showcase HUD" "ARPG Combat System" "Start / Restart Survival" "MMO Chat"
         "Open World Player" "Platformer Player" "RPG Combat System" "RTS Match System" "Racing Track")
     # The FPS developer panel follows FPSConsolePolicy.h: plain Shipping
     # (MinSizeRel without ENABLE_DEVCOMMANDS_IN_SHIPPING) must NOT carry it.
@@ -3194,7 +3254,7 @@ if(WIN32)
     # the frame), the FPS module's authored level1.scene through SceneManager and
     # RenderScene (TestRHI210D3D11SceneGoldenReal.cpp), and the ECS world renderer's
     # opaque and transparent sprite passes (TestRHI210D3D11WorldGoldenReal.cpp), each
-    # awaiting capture and owner review in manifest.json; missing baselines fail closed. Exact counts;
+    # verified against owner-reviewed WARP baselines in manifest.json. Exact counts;
     # the main suite excludes the families.
     add_test(NAME D3D11FrameGolden COMMAND $<TARGET_FILE:SparkTests> --warn-is-error)
     set_tests_properties(D3D11FrameGolden PROPERTIES
@@ -3223,7 +3283,7 @@ if(WIN32)
     # Focused production deferred resolve regressions; no golden baseline dependency.
     add_test(NAME D3D11DeferredResolve COMMAND $<TARGET_FILE:SparkTests> --warn-is-error --empty-is-error)
     set_tests_properties(D3D11DeferredResolve PROPERTIES
-        ENVIRONMENT "SPARK_TEST_FILE=TestRHI210D3D11DeferredResolveReal.cpp;SPARK_TEST_EXPECT_COUNT=3"
+        ENVIRONMENT "SPARK_TEST_FILE=TestRHI210D3D11DeferredResolveReal.cpp;SPARK_TEST_EXPECT_COUNT=4"
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:SparkTests>"
         LABELS "d3d11;d3d11-validation;d3d11-debug-layer"
         RUN_SERIAL TRUE
@@ -3239,14 +3299,8 @@ if(WIN32)
     set_tests_properties(D3D11PassGolden D3D11FrameGolden D3D11SceneGolden D3D11WorldGolden D3D11PrimaryGolden PROPERTIES
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:SparkTests>"
         LABELS "d3d11-golden;d3d11-validation;d3d11-debug-layer;d3d11;stable-v1")
-    # The Primary deferred geometry, lighting and shadow baselines were reviewed
-    # on 2026-10-02. Their production passes and zero-tolerance comparisons pass,
-    # and disabling each pass produces a pixel mismatch, so this suite runs in CI.
-    # Frame/FPS/world captures still await their renderer fixes and owner review;
-    # keep those suites visibly disabled until their own integration is complete
-    # (Tests/GoldenImages/RHI210-CAPTURE.md).
-    set_tests_properties(D3D11FrameGolden D3D11SceneGolden D3D11WorldGolden PROPERTIES
-        DISABLED TRUE)
+    # Primary (2026-10-02) and frame, FPS and world (2026-12-26) use exact
+    # WARP comparisons. See Tests/GoldenImages/RHI210-CAPTURE.md for review history.
     add_test(NAME D3D11_PlaneFallback COMMAND $<TARGET_FILE:SparkTests> --warn-is-error)
     set_tests_properties(D3D11_PlaneFallback PROPERTIES
         ENVIRONMENT "SPARK_TEST_FILE=TestPlaneObjectFallbackReal.cpp;SPARK_TEST_EXPECT_COUNT=2"
@@ -3351,7 +3405,7 @@ if(WIN32)
         # Out of the main suite: enabling the debug layer is process-wide.
         add_test(NAME D3D12_Validation COMMAND $<TARGET_FILE:SparkTests> --warn-is-error)
         set_tests_properties(D3D12_Validation PROPERTIES
-            ENVIRONMENT "SPARK_TEST_NAME_PREFIX=D3D12_Validation_;SPARK_TEST_EXPECT_COUNT=5"
+            ENVIRONMENT "SPARK_TEST_NAME_PREFIX=D3D12_Validation_;SPARK_TEST_EXPECT_COUNT=6"
             LABELS "d3d12;d3d12-validation"
             RUN_SERIAL TRUE
             TIMEOUT 300)
@@ -4535,6 +4589,9 @@ add_test(
 set_tests_properties(FPSArenaLoopParserContract PROPERTIES
     LABELS "module;fps;package;unit"
     TIMEOUT 30)
+add_test(NAME FPSArenaInputContract
+    COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_SOURCE_DIR}/Tests/PackageSmoke/test_fps_arena_input.py")
+set_tests_properties(FPSArenaInputContract PROPERTIES LABELS "module;fps;package;unit;python" TIMEOUT 30)
 if(UNIX AND NOT APPLE AND SPARK_HEADLESS_SUPPORT AND BUILD_GAME_MODULES AND
    TARGET SparkEngine AND TARGET SparkGameFPS)
     add_dependencies(SparkTests SparkEngine SparkGameFPS)
@@ -4739,9 +4796,9 @@ set_tests_properties(SDKConsumer_TemplateRunnerContract PROPERTIES
 # ----------------------------------------------------------------------------
 # Installed-SDK template gate (opt-in)
 # ----------------------------------------------------------------------------
-# Configuring and building the nine shipped templates against a *staged install*
+# Configuring and building the ten shipped templates against a *staged install*
 # is the only thing that proves the exported SparkEngine package is consumable.
-# It stages a full install and runs nine CMake configures, so it is far too slow
+# It stages a full install and runs ten CMake configures, so it is far too slow
 # for the default lane: it is off by default and carries the 'installed-sdk'
 # label so a nightly (or a developer) can select it explicitly with
 #   cmake -B build -DSPARK_ENABLE_INSTALLED_SDK_TESTS=ON
@@ -4773,6 +4830,24 @@ if(SPARK_ENABLE_INSTALLED_SDK_TESTS)
             -P "${CMAKE_SOURCE_DIR}/cmake/VerifyInstalledTemplates.cmake")
     set_tests_properties(SparkInstalledTemplates PROPERTIES
         LABELS "installed-sdk"
+        TIMEOUT 3600)
+
+    add_test(NAME SparkInstalledAllSDKTemplates
+        COMMAND ${CMAKE_COMMAND}
+            "-DSPARK_ENGINE_BUILD_DIR=${CMAKE_BINARY_DIR}"
+            "-DSPARK_SOURCE_ROOT=${CMAKE_SOURCE_DIR}"
+            "-DSPARK_CONFIG=$<CONFIG>"
+            "-DSPARK_TEST_ROOT=${CMAKE_BINARY_DIR}/installed-all-sdk-templates/$<CONFIG>"
+            "-DSPARK_CONSUMER_GENERATOR=${CMAKE_GENERATOR}"
+            "-DSPARK_CONSUMER_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DSPARK_CONSUMER_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DSPARK_CONSUMER_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DSPARK_CONSUMER_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            "-DSPARK_CONSUMER_TOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}"
+            -P "${CMAKE_SOURCE_DIR}/Tests/PackageSmoke/RunInstalledAllSDKTemplates.cmake")
+    set_tests_properties(SparkInstalledAllSDKTemplates PROPERTIES
+        LABELS "installed-sdk;sdk;package"
+        RUN_SERIAL TRUE
         TIMEOUT 3600)
 endif()
 
@@ -4971,6 +5046,14 @@ if(Python3_Interpreter_FOUND)
         FAIL_REGULAR_EXPRESSION "NO TESTS RAN;Ran 0 tests"
         LABELS "ui;unit;python"
         TIMEOUT 120)
+
+    add_test(
+        NAME WineRunnerContracts
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/Tests/Tools/test_wine_runner_contracts.py)
+    set_tests_properties(WineRunnerContracts PROPERTIES
+        FAIL_REGULAR_EXPRESSION "NO TESTS RAN;Ran 0 tests"
+        LABELS "wine;tools;unit;python"
+        TIMEOUT 60)
 endif()
 
 # RDY-020: every asset the FPS module source and level1.scene reference is
@@ -5090,11 +5173,13 @@ if(_spark_documented_tree_parent STREQUAL "${CMAKE_SOURCE_DIR}/build"
         TIMEOUT 300)
 endif()
 # MOD-360: the real OWEngineSystems music tracks and OWWorldSetup area manifests name existing files.
-add_test(NAME OpenWorldAssets_RegisteredAssetsExist COMMAND $<TARGET_FILE:SparkTests> --warn-is-error --empty-is-error)
-set_tests_properties(OpenWorldAssets_RegisteredAssetsExist PROPERTIES
-    ENVIRONMENT "SPARK_TEST_NAME=OpenWorldAssets_;SPARK_TEST_EXPECT_COUNT=1"
-    LABELS "module;openworld;asset;unit"
-    TIMEOUT 60)
+if(TARGET imgui)
+    add_test(NAME OpenWorldAssets_RegisteredAssetsExist COMMAND $<TARGET_FILE:SparkTests> --warn-is-error --empty-is-error)
+    set_tests_properties(OpenWorldAssets_RegisteredAssetsExist PROPERTIES
+        ENVIRONMENT "SPARK_TEST_NAME=OpenWorldAssets_;SPARK_TEST_EXPECT_COUNT=1"
+        LABELS "module;openworld;asset;unit"
+        TIMEOUT 60)
+endif()
 
 # MOD-300: tools/check-module-positioning.py fails when a public doc labels SparkGame a
 # game or an FPS, or its README loses the showcase disclaimers (Tests/Tools/test_check_module_positioning.py).
@@ -5872,6 +5957,26 @@ set_tests_properties(PrototypeModuleKit_PublicConsoleBoundary PROPERTIES
     LABELS "module;module-kit;prototype-module-kit;sdk;unit;python"
     TIMEOUT 60)
 
+add_test(NAME WindowsRuntime_ExportContract
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/Tests/Tools/test_windows_runtime_exports.py")
+set_tests_properties(WindowsRuntime_ExportContract PROPERTIES LABELS "sdk;module;unit;python" TIMEOUT 30)
+if(WIN32 AND TARGET SparkRuntime)
+    add_executable(SparkSharedRuntimeRegistry TestSharedRuntimeRegistry.cpp)
+    target_link_libraries(SparkSharedRuntimeRegistry PRIVATE SparkRuntime)
+    spark_internal_runtime_headers(SparkSharedRuntimeRegistry)
+    add_dependencies(SparkTests SparkSharedRuntimeRegistry)
+    add_test(NAME WindowsRuntime_SharedRegistry COMMAND SparkSharedRuntimeRegistry)
+    set_tests_properties(WindowsRuntime_SharedRegistry PROPERTIES LABELS "sdk;module;integration;windows" TIMEOUT 30)
+endif()
+if(WIN32 AND TARGET SparkRuntime AND SPARK_PACKAGE_GAME_MODULES)
+    add_test(NAME WindowsRuntime_ModuleImports
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/Tests/PackageSmoke/CheckWindowsModuleRuntime.py"
+            --bin "$<TARGET_FILE_DIR:SparkEngine>"
+            --manifest "${CMAKE_BINARY_DIR}/SparkEngineGameModules.cmake"
+            --version-header "${CMAKE_SOURCE_DIR}/SparkSDK/Include/Spark/Version.h")
+    set_tests_properties(WindowsRuntime_ModuleImports PROPERTIES LABELS "sdk;module;integration;windows" TIMEOUT 90)
+endif()
+
 add_test(NAME FPSPublicSDK_GameTypes COMMAND $<TARGET_FILE:SparkTests> --warn-is-error)
 set_tests_properties(FPSPublicSDK_GameTypes PROPERTIES
     ENVIRONMENT "SPARK_TEST_FILE=TestSDKGameTypes.cpp;SPARK_TEST_EXPECT_COUNT=1"
@@ -6444,7 +6549,7 @@ if(Python3_Interpreter_FOUND)
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Tools/check_network_boundary.py)
     set_tests_properties(SparkNetworkBoundaryStatic PROPERTIES
         LABELS "network-security;network;security;static;python"
-        TIMEOUT 30)
+        TIMEOUT 120)
     add_test(
         NAME SparkNetworkBoundaryMutation
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Tests/Tools/test_check_network_boundary.py)

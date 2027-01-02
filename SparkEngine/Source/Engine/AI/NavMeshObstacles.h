@@ -5,16 +5,9 @@
  * @date 2026
  *
  * @details
- * Implements R4.4 (NavMesh Dynamic Obstacles) from the architecture analysis. Provides
- * a manager that tracks axis-aligned box and cylinder obstacles, carves them out of
- * the NavMesh by flagging affected triangles as non-walkable, and supports real-time
- * updates as obstacles move, spawn, or are destroyed.
- *
- * ## Algorithm
- * When an obstacle is added or moved, the manager iterates NavMesh triangles and tests
- * each triangle's centroid (and vertices) against the obstacle's world-space bounds.
- * Affected triangles have their walkability flag cleared. When an obstacle is removed,
- * affected triangles are restored unless another obstacle still overlaps them.
+ * Convex XZ footprint subtraction for oriented boxes and upright cylinders.
+ * An active overlay replaces intersected faces and conforms shared edges. Replaying
+ * from the original mesh makes overlapping edits reversible without cumulative drift.
  *
  * ## Integration
  * The NavMeshObstacleManager operates on `NavMeshData` directly. It should be updated
@@ -55,7 +48,8 @@
 #include "NavMesh.h"
 
 #include <cstdint>
-#include <unordered_map>
+#include <map>
+#include <optional>
 #include <unordered_set>
 #include <vector>
 
@@ -72,7 +66,7 @@ namespace Spark::AI
      */
     enum class ObstacleShape : uint8_t
     {
-        Box,     ///< Axis-aligned box defined by half-extents.
+        Box,     ///< Yaw-oriented box defined by half-extents.
         Cylinder ///< Upright cylinder defined by radius and height.
     };
 
@@ -104,8 +98,7 @@ namespace Spark::AI
         /**
          * @brief Half-extents for Box obstacles (X, Y, Z).
          *
-         * Ignored for Cylinder shapes. The full box spans
-         * [position - halfExtents, position + halfExtents].
+         * Ignored for Cylinder shapes. Extents are in the local box frame.
          */
         XMFLOAT3 halfExtents{1.0f, 1.0f, 1.0f};
 
@@ -132,6 +125,9 @@ namespace Spark::AI
          * to account for agent radius and provide a safety buffer.
          */
         float margin = 0.0f;
+
+        float yawRadians = 0.0f; ///< Box rotation from +X toward +Z.
+        bool enabled = true;     ///< Disabled obstacles retain their handle without carving.
     };
 
     // =========================================================================
@@ -149,8 +145,8 @@ namespace Spark::AI
         /** @brief Set of NavMesh triangle indices affected (carved) by this obstacle. */
         std::unordered_set<uint32_t> affectedTriangles;
 
-        /** @brief Whether the obstacle's descriptor has changed since last carve. */
-        bool dirty = false;
+        /** @brief Deferred descriptor, committed by ApplyDirtyObstacles. */
+        std::optional<ObstacleDesc> pending;
     };
 
     // =========================================================================
@@ -164,17 +160,18 @@ namespace Spark::AI
      * The obstacle manager is a singleton that operates on a single NavMeshData
      * instance. It maintains a registry of active obstacles and tracks which
      * NavMesh triangles each obstacle affects. When obstacles are added, moved,
-     * or removed, the affected triangles' walkability flags are updated.
+     * or removed, the active overlay is rebuilt.
      *
      * ### Thread safety
      * All methods must be called from the main thread. The manager modifies
-     * NavMeshData triangle flags in place, so pathfinding queries should not
+     * NavMeshData geometry in place, so pathfinding queries should not
      * be executing concurrently with carve operations.
      *
      * ### Performance
-     * Triangle overlap testing is O(T) per obstacle where T is the total number
-     * of NavMesh triangles. For levels with many triangles (>50k), consider
-     * calling `ApplyDirtyObstacles()` instead of re-carving every frame.
+     * The active overlay owns a full baseline snapshot. Each rebuild scans
+     * the source faces per obstacle and rewelds the resulting mesh. Batch
+     * edits with ApplyDirtyObstacles() on large meshes. While carved, cellSize
+     * is zero to disable the query's centroid fallback across holes.
      */
     class NavMeshObstacleManager
     {
@@ -188,12 +185,11 @@ namespace Spark::AI
         /**
          * @brief Set the NavMesh that obstacles will carve into.
          *
-         * Must be called before any Add/Update/Remove operations. The manager
-         * stores a non-owning pointer; the NavMeshData must outlive the manager
+         * Obstacles added before attachment are deferred. The manager stores
+         * a non-owning pointer. The NavMeshData must outlive the manager
          * or be reset via another `SetNavMesh()` call.
          *
-         * Calling this clears all tracked obstacles and restores the previous
-         * NavMesh's triangle flags.
+         * Replacing an attached mesh clears its obstacles and restores it exactly.
          *
          * @param navMesh  Pointer to the NavMeshData to operate on, or nullptr to detach.
          */
@@ -205,6 +201,11 @@ namespace Spark::AI
          */
         NavMeshData* GetNavMesh() const;
 
+        /// @brief Borrow a query whose path cache is invalidated on each overlay edit.
+        /// Valid until the next SetNavMesh. Independently created queries must compare
+        /// GetRevision() before reusing their own caches.
+        NavMeshQuery* GetQuery() { return m_query ? &*m_query : nullptr; }
+
         // =====================================================================
         // Obstacle CRUD
         // =====================================================================
@@ -212,12 +213,10 @@ namespace Spark::AI
         /**
          * @brief Add a new dynamic obstacle and carve it into the NavMesh.
          *
-         * The obstacle is immediately carved: affected triangles have their
-         * walkability flag (bit 0) cleared.
+         * Carves immediately, or queues the obstacle until a mesh is attached.
          *
          * @param desc  Descriptor defining the obstacle's shape, position, and size.
-         * @return      Handle to the new obstacle. Use this handle for Update/Remove.
-         *              Returns `InvalidObstacleHandle` if no NavMesh is attached.
+         * @return      New handle, or InvalidObstacleHandle for invalid dimensions or pose.
          */
         ObstacleHandle AddObstacle(const ObstacleDesc& desc);
 
@@ -274,8 +273,8 @@ namespace Spark::AI
         /**
          * @brief Check whether a specific triangle is currently carved by any obstacle.
          *
-         * @param triangleIndex  Index into the NavMesh's triangle array.
-         * @return               `true` if the triangle is carved (non-walkable due to obstacles).
+         * @param triangleIndex  Triangle index in the original uncarved mesh.
+         * @return               `true` if any part of the original triangle was carved.
          */
         bool IsTriangleCarved(uint32_t triangleIndex) const;
 
@@ -309,88 +308,20 @@ namespace Spark::AI
          */
         std::string Console_ListObstacles() const;
 
+        /// @brief Increases on attachment or overlay replacement. Clear retained query
+        /// caches when this changes, even if the new mesh has the same triangle count.
+        uint64_t GetRevision() const { return m_revision; }
+
       private:
         NavMeshObstacleManager() = default;
+        void RebuildOverlay();
 
-        // -- Carving helpers --
-
-        /**
-         * @brief Compute which triangles an obstacle overlaps and carve them.
-         *
-         * Iterates all NavMesh triangles, tests overlap, clears the walkable
-         * flag on affected triangles, and records them in the obstacle's record.
-         *
-         * @param record  The obstacle record to populate and carve.
-         */
-        void CarveObstacle(ObstacleRecord& record);
-
-        /**
-         * @brief Restore triangles previously carved by an obstacle.
-         *
-         * Re-enables walkability on triangles that are no longer covered by
-         * ANY active obstacle (checks all other obstacles before restoring).
-         *
-         * @param record  The obstacle record whose triangles should be restored.
-         */
-        void RestoreObstacle(const ObstacleRecord& record);
-
-        /**
-         * @brief Test whether a point overlaps a box obstacle (with margin).
-         *
-         * @param point  World-space point to test.
-         * @param desc   Obstacle descriptor (must be Box shape).
-         * @return       `true` if the point is inside the box volume.
-         */
-        static bool PointInBox(const XMFLOAT3& point, const ObstacleDesc& desc);
-
-        /**
-         * @brief Test whether a point overlaps a cylinder obstacle (with margin).
-         *
-         * @param point  World-space point to test.
-         * @param desc   Obstacle descriptor (must be Cylinder shape).
-         * @return       `true` if the point is inside the cylinder volume.
-         */
-        static bool PointInCylinder(const XMFLOAT3& point, const ObstacleDesc& desc);
-
-        /**
-         * @brief Test whether a triangle overlaps an obstacle volume.
-         *
-         * Tests all three vertices and the centroid; if any is inside the obstacle
-         * the triangle is considered affected.
-         *
-         * @param tri   The NavMesh triangle to test.
-         * @param desc  The obstacle descriptor.
-         * @param data  The NavMeshData containing vertex positions.
-         * @return      `true` if the triangle overlaps the obstacle.
-         */
-        static bool TriangleOverlapsObstacle(const NavTriangle& tri, const ObstacleDesc& desc, const NavMeshData& data);
-
-        /**
-         * @brief Check if a triangle is covered by any obstacle OTHER than the excluded one.
-         *
-         * Used during restoration to avoid un-carving triangles still overlapped
-         * by a different obstacle.
-         *
-         * @param triangleIndex   Index of the triangle to check.
-         * @param excludeHandle   Handle of the obstacle being removed/updated (excluded from check).
-         * @return                `true` if another obstacle covers this triangle.
-         */
-        bool IsTriangleCoveredByOther(uint32_t triangleIndex, ObstacleHandle excludeHandle) const;
-
-        /** @brief Non-owning pointer to the active NavMesh. */
-        NavMeshData* m_navMesh = nullptr;
-
-        /** @brief Map from obstacle handle to internal record. */
-        std::unordered_map<ObstacleHandle, ObstacleRecord> m_obstacles;
-
-        /** @brief Obstacles added before a NavMesh was attached. Carve when SetNavMesh() is called. */
-        std::vector<std::pair<ObstacleHandle, ObstacleDesc>> m_pendingObstacles;
-
-        /** @brief Next handle to assign. Monotonically increasing starting at 1. */
+        NavMeshData* m_navMesh = nullptr; ///< Borrowed until detached.
+        std::optional<NavMeshData> m_original;
+        std::optional<NavMeshQuery> m_query;
+        std::map<ObstacleHandle, ObstacleRecord> m_obstacles; ///< Stable clipping order.
         ObstacleHandle m_nextHandle = 1;
-
-        /** @brief Walkable flag bit in NavTriangle::flags. */
-        static constexpr uint16_t WalkableFlag = 0x0001;
+        uint64_t m_revision = 0;
     };
 
 } // namespace Spark::AI

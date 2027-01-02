@@ -6,7 +6,8 @@
 
 #include "Game/Game.h"
 #include "Game/Player.h"
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/SparkEngineCamera.h>
+#include <Spark/SceneManager.h>
 #include "Graphics/GraphicsEngine.h"
 #include "Input/InputManager.h"
 

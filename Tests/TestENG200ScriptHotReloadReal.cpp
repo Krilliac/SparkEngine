@@ -17,6 +17,7 @@
 #ifdef SPARK_ANGELSCRIPT_SUPPORT
 
 #include "Engine/Scripting/AngelScriptEngine.h"
+#include "Game/PlayScriptWatch.h"
 
 #include <atomic>
 #include <chrono>
@@ -481,6 +482,92 @@ TEST(ScriptHotReload_ENG200_FromSourceReloadsInMemoryModule)
     EXPECT_FALSE(fx.engine.HotReloadModuleFromSource("ENG200ReloadInMemory", ""));
     EXPECT_STR_CONTAINS(fx.engine.GetLastError(), "is empty");
     EXPECT_EQ(fx.State(entity), std::string("v2:1|2.5|true|v1!|1"));
+}
+
+TEST(Wave36Editing_PlayScriptWatchDebouncesOnlyCompiledProjectScriptsAndRecoversAfterBadSave)
+{
+    using namespace std::chrono_literals;
+    using Watch = Spark::Templates::PlayScriptWatch;
+    HotReloadFixture fx;
+    ASSERT_TRUE(fx.ready);
+    const auto root = fs::canonical(fx.directory) / "Play Project";
+    const auto scripts = root / "Assets" / "Scripts";
+    const auto session = root / ".spark" / "Play" / "session-36";
+    const auto scene = session / "Snapshot.sparkscene";
+    const auto control = session / "Reload.enabled";
+    const auto status = session / "Reload.status";
+    ASSERT_TRUE(fs::create_directories(scripts));
+    ASSERT_TRUE(fs::create_directories(session));
+
+    // Give each save a distinct timestamp even on filesystems with coarse time resolution.
+    auto stamp = fs::file_time_type::clock::now() - 60s;
+    const auto save = [&](const fs::path& path, const char* contents)
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << contents;
+        out.close();
+        ASSERT_TRUE(out.good());
+        stamp += 2s;
+        fs::last_write_time(path, stamp);
+    };
+    const auto report = [&]()
+    {
+        std::ifstream in(status, std::ios::binary);
+        std::string text;
+        std::getline(in, text, '\0');
+        return text;
+    };
+    Watch watch;
+    const auto poll = [&](std::chrono::milliseconds elapsed)
+    { watch.Poll(&fx.engine, root, scene, Watch::Clock::time_point{} + elapsed); };
+
+    const EntityID entity = MakeEntity(31);
+    const auto live = scripts / "Live.as";
+    const auto outside = root.parent_path() / "Outside.as";
+    save(scene, "{}");
+    save(live, kKeeperV1);
+    save(outside, "class External {}");
+    ASSERT_TRUE(fx.engine.CompileScriptFile(live.string()));
+    ASSERT_TRUE(fx.engine.AttachScript(entity, "Keeper", "Live"));
+    ASSERT_TRUE(fx.engine.CompileScriptFile(outside.string()));
+    fx.engine.CallUpdate(entity, 1.0f);
+    const std::string original = "v1:1|2.5|true|v1!|1";
+    ASSERT_EQ(fx.State(entity), original);
+
+    poll(0ms);
+    EXPECT_FALSE(fs::exists(status));
+    save(control, "on");
+    poll(350ms);
+    EXPECT_EQ(report(), std::string("1 0 0\n"));
+    save(scripts / "Dropped.as", "class Uninvited {}");
+    save(outside, "class Replaced {}");
+    save(live, "class Keeper { void Update(float dt) { unknownEdit = 1; } }");
+    poll(700ms);
+    poll(1049ms); // Too soon for the second sample.
+    EXPECT_EQ(report(), std::string("1 0 0\n"));
+    poll(1050ms);
+    const auto rejected = report();
+    EXPECT_TRUE(rejected.starts_with("1 0 1\nLive: "));
+    EXPECT_STR_CONTAINS(rejected, "unknownEdit");
+    EXPECT_EQ(fx.State(entity), original);
+    poll(1400ms);
+    EXPECT_EQ(report(), rejected); // No retry until the next save.
+
+    save(live, R"(class Keeper { int counter; void Update(float dt) { debugTrace(1, "state", "v2:" + counter); } })");
+    poll(1750ms);
+    EXPECT_EQ(fx.State(entity), original);
+    poll(2100ms);
+    EXPECT_EQ(fx.State(entity), std::string("v2:1"));
+    EXPECT_EQ(report(), std::string("1 1 1\nReloaded Live"));
+    EXPECT_TRUE(fx.engine.HasScriptClass("Outside", "External"));
+    EXPECT_FALSE(fx.engine.HasScriptClass("Dropped", "Uninvited"));
+
+    ASSERT_TRUE(fs::remove(control));
+    save(live, kKeeperV1);
+    poll(2450ms);
+    poll(2800ms);
+    EXPECT_EQ(fx.State(entity), std::string("v2:1"));
+    EXPECT_EQ(report(), std::string("1 1 1\nReloaded Live"));
 }
 
 #endif // SPARK_ANGELSCRIPT_SUPPORT

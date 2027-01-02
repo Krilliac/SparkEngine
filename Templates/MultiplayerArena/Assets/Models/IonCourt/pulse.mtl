@@ -1,0 +1,85 @@
+# Ion Court | solid faceted diffuse palette
+
+newmtl IC_chrome
+Kd 0.7215686 0.8078431 0.8784314
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_coal
+Kd 0.0627451 0.0901961 0.1607843
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_gold
+Kd 1 0.7686275 0.3137255
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_ink
+Kd 0.027451 0.0509804 0.1058824
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_iron
+Kd 0.1254902 0.1607843 0.2627451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_orchid
+Kd 0.7607843 0.2156863 0.5137255
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_petal
+Kd 1 0.7411765 0.8509804
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_pink
+Kd 1 0.0980392 0.4470588
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_plum
+Kd 0.3176471 0.0784314 0.2588235
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_shadow
+Kd 0.0431373 0.0784314 0.1647059
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_snow
+Kd 0.9254902 0.9843137 1
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_steel
+Kd 0.2588235 0.3254902 0.4666667
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

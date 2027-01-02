@@ -13,13 +13,22 @@
       {
         "directory": "Assets/Localization/SparkGame",
         "manifest": "Assets/assets.integrity.json"
+      },
+      {
+        "directory": "Assets/Materials/Showcase",
+        "manifest": "Assets/assets.integrity.json"
+      },
+      {
+        "directory": "Assets/Textures/Showcase",
+        "manifest": "Assets/assets.integrity.json"
       }
     ]
   },
   "tests": {
     "files": [
       "Tests/TestModuleABI.cpp",
-      "Tests/TestMOD300ShowcaseLocalizationReal.cpp"
+      "Tests/TestMOD300ShowcaseLocalizationReal.cpp",
+      "Tests/TestShowcaseMeridian.cpp"
     ],
     "prefixes": [
       {
@@ -29,6 +38,10 @@
       {
         "prefix": "SparkGameShowcase_Localization",
         "count": 2
+      },
+      {
+        "prefix": "ShowcaseMeridian_",
+        "count": 11
       }
     ]
   },

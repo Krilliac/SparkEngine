@@ -87,8 +87,6 @@ HRESULT SoundEffect::LoadFromFile(const std::wstring& filename)
 HRESULT SoundEffect::LoadFromMemory(const BYTE* data, DWORD dataSize)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Audio);
-    SPARK_REQUIRE_NOT_NULL(Spark::LogCategory::Audio, data);
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Audio, dataSize > 0, "LoadFromMemory called with zero dataSize");
     return ParseWAVFile(data, dataSize);
 }
 
@@ -111,6 +109,19 @@ float SoundEffect::GetDuration() const
 // ---------------------------------------------------------------------------
 namespace
 {
+    // Decode file fields explicitly, independent of host integer widths,
+    // alignment and WAVEFORMATEX structure padding.
+    std::uint16_t ReadWav16(const BYTE* data)
+    {
+        return static_cast<std::uint16_t>(data[0]) | (static_cast<std::uint16_t>(data[1]) << 8u);
+    }
+
+    std::uint32_t ReadWav32(const BYTE* data)
+    {
+        return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8u) |
+               (static_cast<std::uint32_t>(data[2]) << 16u) | (static_cast<std::uint32_t>(data[3]) << 24u);
+    }
+
     // XAudio2's accepted source-voice sample-rate range (XAUDIO2_MIN/MAX_SAMPLE_RATE).
     constexpr DWORD kMinWavSampleRate = 1000;
     constexpr DWORD kMaxWavSampleRate = 200000;
@@ -196,9 +207,9 @@ HRESULT SoundEffect::ParseWAVFile(const BYTE* data, DWORD size)
     // this object unloaded instead of half-updated with an unvalidated format.
     Unload();
 
-    if (!data || size < 44)
+    if (!data || size < 44 || size > 256ULL * 1024u * 1024u)
     {
-        SPARK_LOG_ERROR(Spark::LogCategory::Audio, "SoundEffect: WAV data too small (%lu bytes)",
+        SPARK_LOG_ERROR(Spark::LogCategory::Audio, "SoundEffect: invalid WAV buffer size (%lu bytes)",
                         static_cast<unsigned long>(size));
         return E_FAIL;
     }
@@ -210,13 +221,18 @@ HRESULT SoundEffect::ParseWAVFile(const BYTE* data, DWORD size)
         return E_FAIL;
     }
 
-    // Copy at most the 18-byte WAVEFORMATEX; any extension bytes in the file
-    // are ignored, because only formats without an extension are accepted.
+    if (fmtSize < kMinFmtChunkBytes)
+    {
+        return E_FAIL;
+    }
     WAVEFORMATEX format;
     ZeroMemory(&format, sizeof(format));
-    const DWORD fmtCopy = std::min(fmtSize, static_cast<DWORD>(sizeof(format)));
-    if (FAILED(ReadChunkData(data, size, fmtPos, &format, fmtCopy)))
-        return E_FAIL;
+    format.wFormatTag = ReadWav16(data + fmtPos);
+    format.nChannels = ReadWav16(data + fmtPos + 2);
+    format.nSamplesPerSec = ReadWav32(data + fmtPos + 4);
+    format.nAvgBytesPerSec = ReadWav32(data + fmtPos + 8);
+    format.nBlockAlign = ReadWav16(data + fmtPos + 12);
+    format.wBitsPerSample = ReadWav16(data + fmtPos + 14);
 
     DWORD dataSize = 0, dataPos = 0;
     if (FAILED(FindChunk(data, size, 0x61746164, dataSize, dataPos))) // 'data'
@@ -226,7 +242,7 @@ HRESULT SoundEffect::ParseWAVFile(const BYTE* data, DWORD size)
     }
 
     // Validate that the declared data chunk actually fits in the buffer.
-    if (dataPos > size || dataSize > size - dataPos)
+    if (dataSize == 0 || dataPos > size || dataSize > size - dataPos)
     {
         SPARK_LOG_ERROR(Spark::LogCategory::Audio,
                         "SoundEffect: WAV 'data' chunk out of range (pos=%lu size=%lu fileSize=%lu)",
@@ -236,7 +252,22 @@ HRESULT SoundEffect::ParseWAVFile(const BYTE* data, DWORD size)
     }
 
     if (!IsSupportedWavFormat(format, fmtSize, dataSize))
+    {
         return E_FAIL;
+    }
+    if (format.wFormatTag == WAVE_FORMAT_IEEE_FLOAT)
+    {
+        for (DWORD offset = 0; offset < dataSize; offset += sizeof(float))
+        {
+            const std::uint32_t bits = ReadWav32(data + dataPos + offset);
+            float sample = 0.0f;
+            std::memcpy(&sample, &bits, sizeof(sample));
+            if (!std::isfinite(sample))
+            {
+                return E_FAIL;
+            }
+        }
+    }
     // PCM and IEEE float carry no extension: XAudio2 must read exactly the
     // 18 bytes this object stores, whatever the file wrote into cbSize.
     format.cbSize = 0;
@@ -257,57 +288,80 @@ HRESULT SoundEffect::ParseWAVFile(const BYTE* data, DWORD size)
 
 HRESULT SoundEffect::FindChunk(const BYTE* data, DWORD dataSize, DWORD fourCC, DWORD& outSize, DWORD& outPos)
 {
-    if (dataSize <= 12)
+    if (!data || dataSize < 12 || std::memcmp(data, "RIFF", 4) != 0 || std::memcmp(data + 8, "WAVE", 4) != 0)
     {
         SPARK_LOG_ERROR(Spark::LogCategory::Audio, "SoundEffect: WAV data too small for RIFF header");
         return E_FAIL;
     }
-    DWORD offset = 12; // skip RIFF + WAVE ids
-
-    // offset can end one past dataSize (a final odd chunk without its pad
-    // byte), so compare by subtraction instead of letting offset + 8 wrap.
-    while (offset < dataSize && dataSize - offset >= 8)
+    const std::uint32_t riffSize = ReadWav32(data + 4);
+    if (riffSize < 4 || riffSize > dataSize - 8)
     {
-        // RIFF chunk ids and sizes are 32-bit little-endian fields at 2-byte
-        // aligned offsets. Read them as std::uint32_t through memcpy: DWORD is
-        // 8 bytes on LP64 (Core/PlatformTypes.h), and a typed load would also
-        // be misaligned.
-        std::uint32_t type = 0;
-        std::uint32_t size = 0;
-        std::memcpy(&type, data + offset, sizeof(type));
-        std::memcpy(&size, data + offset + 4, sizeof(size));
+        return E_FAIL;
+    }
+    const DWORD riffEnd = static_cast<DWORD>(riffSize) + 8;
+    DWORD offset = 12;
+    DWORD foundSize = 0;
+    DWORD foundPos = 0;
+    bool found = false;
+
+    // Validate the complete declared container before exposing any chunk.
+    while (offset < riffEnd)
+    {
+        if (riffEnd - offset < 8)
+        {
+            return E_FAIL;
+        }
+        // RIFF fields are little-endian and may be unaligned. Decode bytes
+        // explicitly so host DWORD width and alignment do not affect parsing.
+        const std::uint32_t type = ReadWav32(data + offset);
+        const std::uint32_t size = ReadWav32(data + offset + 4);
 
         // Validate that the chunk body fits entirely in the buffer. Without
         // this check a corrupted size field would let us read past the end
         // when a caller subsequently copies data out.
         const DWORD bodyStart = offset + 8;
-        if (size > dataSize || bodyStart > dataSize || size > dataSize - bodyStart)
+        if (size > riffEnd - bodyStart)
+        {
             return E_FAIL;
+        }
 
         if (type == fourCC)
         {
-            outSize = size;
-            outPos = bodyStart;
-            return S_OK;
+            if (found)
+            {
+                return E_FAIL;
+            }
+            found = true;
+            foundSize = size;
+            foundPos = bodyStart;
         }
         // Advance with explicit overflow check on the pad byte.
-        DWORD pad = size & 1u;
-        if (size > 0xFFFFFFFFu - 8u - pad)
+        const DWORD pad = size & 1u;
+        if (pad > riffEnd - bodyStart - size)
+        {
             return E_FAIL;
-        DWORD step = 8u + size + pad;
-        if (offset > 0xFFFFFFFFu - step)
-            return E_FAIL;
-        offset += step;
+        }
+        offset = bodyStart + size + pad;
     }
-    return E_FAIL;
+    if (!found)
+    {
+        return E_FAIL;
+    }
+    outSize = foundSize;
+    outPos = foundPos;
+    return S_OK;
 }
 
 HRESULT SoundEffect::ReadChunkData(const BYTE* src, DWORD srcSize, DWORD pos, void* dst, DWORD bytes)
 {
     if (!src || !dst)
+    {
         return E_POINTER;
+    }
     if (pos > srcSize || bytes > srcSize - pos)
+    {
         return E_FAIL;
+    }
     memcpy(dst, src + pos, bytes);
     return S_OK;
 }

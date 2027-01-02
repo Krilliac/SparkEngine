@@ -4,7 +4,12 @@
  */
 
 #include "EventResponseSystem.h"
+#include "Audio/AudioEngine.h"
 #include "Core/EngineContext.h"
+#include <Spark/IDialogueService.h>
+#include "Engine/ECS/Components.h"
+#include "Graphics/WeatherSystem.h"
+#include "Physics/PhysicsSystem.h"
 #include "Utils/JsonUtils.h"
 #include "Utils/LogMacros.h"
 #include "Utils/SparkConsole.h"
@@ -12,6 +17,9 @@
 #include "Utils/ScopeGuard.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <entt/entt.hpp>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -31,6 +39,145 @@ namespace Spark::Gameplay
 {
     namespace
     {
+        constexpr uint32_t kNullEntityId = static_cast<uint32_t>(entt::null);
+
+        bool FitsFloat(double value)
+        {
+            return std::isfinite(value) && std::abs(value) <= (std::numeric_limits<float>::max)();
+        }
+
+        std::optional<float> Number(const GameplayAction& action, size_t index)
+        {
+            if (index >= action.params.size())
+            {
+                return std::nullopt;
+            }
+            const auto& param = action.params[index];
+            if (std::holds_alternative<std::monostate>(param) || std::holds_alternative<std::string>(param) ||
+                std::holds_alternative<bool>(param))
+            {
+                return std::nullopt;
+            }
+            const double value = ActionParamToDouble(param);
+            if (!FitsFloat(value))
+            {
+                return std::nullopt;
+            }
+            return static_cast<float>(value);
+        }
+
+        std::optional<DirectX::XMFLOAT3> VectorParam(const GameplayAction& action, size_t offset = 0)
+        {
+            const auto x = Number(action, offset);
+            const auto y = Number(action, offset + 1);
+            const auto z = Number(action, offset + 2);
+            if (!x || !y || !z)
+            {
+                return std::nullopt;
+            }
+            return DirectX::XMFLOAT3{*x, *y, *z};
+        }
+
+        entt::entity Target(::World& world, uint32_t contextEntity, const ActionParam* param)
+        {
+            if (!param || std::holds_alternative<std::monostate>(*param))
+            {
+                return static_cast<entt::entity>(contextEntity);
+            }
+            if (const auto* name = std::get_if<std::string>(param))
+            {
+                for (auto entity : world.GetEntitiesWith<NameComponent>())
+                {
+                    if (world.GetComponent<NameComponent>(entity)->name == *name)
+                    {
+                        return entity;
+                    }
+                }
+                return entt::null;
+            }
+            const double id = ActionParamToDouble(*param);
+            if (std::holds_alternative<bool>(*param) || !std::isfinite(id) || id < 0 || id > UINT32_MAX ||
+                id != std::trunc(id))
+            {
+                return entt::null;
+            }
+            return static_cast<entt::entity>(id == 0 || id == kNullEntityId ? contextEntity
+                                                                            : static_cast<uint32_t>(id));
+        }
+
+        PhysicsBody* LiveBody(IEngineContext* context, const RigidBodyComponent& rigid)
+        {
+            // As in PhysicsUpdateSystem, check membership before dereferencing an opaque handle.
+            auto* body = rigid.physicsBodyHandle.As<PhysicsBody>();
+            auto* physics = context && body ? context->GetPhysics() : nullptr;
+            if (physics &&
+                std::ranges::any_of(physics->GetBodies(), [body](const auto& p) { return p.get() == body; }) &&
+                body->GetOwningSystem() == physics && body->GetJoltBodyID() != UINT32_MAX)
+            {
+                return body;
+            }
+            return nullptr;
+        }
+
+        void ApplyPhysicsAction(IEngineContext* context, RigidBodyComponent& rigid, ActionType type,
+                                const DirectX::XMFLOAT3& vector)
+        {
+            if (rigid.type != RigidBodyComponent::Type::Dynamic)
+            {
+                return;
+            }
+            if (auto* body = LiveBody(context, rigid))
+            {
+                if (type == ActionType::ApplyForce)
+                {
+                    body->ApplyForce(vector);
+                }
+                else
+                {
+                    body->ApplyImpulse(vector);
+                }
+                return;
+            }
+            // Without a simulation clock, integrate a force over one unit of time.
+            const double mass = rigid.mass;
+            if (!std::isfinite(mass) || mass <= 0)
+            {
+                return;
+            }
+            auto& v = rigid.linearVelocity;
+            const double x = v.x + vector.x / mass;
+            const double y = v.y + vector.y / mass;
+            const double z = v.z + vector.z / mass;
+            if (FitsFloat(x) && FitsFloat(y) && FitsFloat(z))
+            {
+                v = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
+            }
+        }
+
+        void SetWeatherAction(IEngineContext& context, const GameplayAction& action)
+        {
+            // The SDK omits Cloudy, so its preset values differ from the renderer's enum.
+            constexpr std::array types = {WeatherType::Clear, WeatherType::Rain, WeatherType::Snow, WeatherType::Fog,
+                                          WeatherType::Storm};
+            const auto preset = Number(action, 0);
+            const auto intensity = action.params.size() > 1 ? Number(action, 1) : std::optional{-1.0f};
+            const auto duration = action.params.size() > 2 ? Number(action, 2) : std::optional{3.0f};
+            if (!preset || *preset < 0 || *preset >= static_cast<float>(types.size()) ||
+                *preset != std::trunc(*preset) || !intensity || !duration || *duration < 0)
+            {
+                return;
+            }
+            const auto index = static_cast<uint32_t>(*preset);
+            if (auto* service = context.GetWeatherService())
+            {
+                service->SetWeather(static_cast<WeatherPreset>(index), *intensity, *duration);
+            }
+            else if (auto* weather = context.GetWeather())
+            {
+                weather->SetWeather(types[index], *intensity, *duration);
+            }
+        }
+
         std::optional<std::string> ReadRulesFile(const std::string& path, size_t maxBytes)
         {
 #ifdef _WIN32
@@ -168,6 +315,40 @@ namespace Spark::Gameplay
         return instance;
     }
 
+    IEngineContext* EventResponseSystem::Context() const
+    {
+        return m_context ? m_context : EngineContext::Get();
+    }
+
+    ::World* EventResponseSystem::BoundWorld() const
+    {
+        if (m_world)
+        {
+            return m_world;
+        }
+        auto* context = Context();
+        return context ? context->GetWorld() : nullptr;
+    }
+
+    void EventResponseSystem::SetEngineContext(IEngineContext* context)
+    {
+        m_playbacks.clear();
+        m_context = context;
+    }
+
+    void EventResponseSystem::RegisterCustomAction(const std::string& actionName, CustomActionCallback callback)
+    {
+        if (!actionName.empty() && callback)
+        {
+            m_customActions.insert_or_assign(actionName, std::move(callback));
+        }
+    }
+
+    void EventResponseSystem::UnregisterCustomAction(const std::string& actionName)
+    {
+        m_customActions.erase(actionName);
+    }
+
     void EventResponseSystem::Initialize()
     {
         if (m_initialized)
@@ -195,35 +376,54 @@ namespace Spark::Gameplay
         m_delayedActions.clear();
         m_timers.clear();
         m_totalFired = 0;
+        m_world = nullptr;
+        SetEngineContext(nullptr);
+        m_customActions.clear();
+        m_actionCounts.fill(0);
+        m_lastPlayedSound.clear();
+        m_lastStoppedSound.clear();
+        m_activeDialogue.clear();
         m_initialized = false;
     }
 
     void EventResponseSystem::Update(float deltaTime)
     {
-        // Process timer-based rules
+        // Collect triggered timer rule names first so rule actions that add/remove rules
+        // cannot invalidate m_timers iterators (S4-HIGH-01).
+        std::vector<std::string> firedTimers;
         for (auto& [ruleName, timer] : m_timers)
         {
             timer.elapsed += deltaTime;
             if (timer.elapsed >= timer.interval)
             {
                 timer.elapsed -= timer.interval;
-                EvaluateRules(EventTriggerType::OnTimer, ruleName, 0);
+                firedTimers.push_back(ruleName);
             }
         }
+        for (const auto& ruleName : firedTimers)
+        {
+            EvaluateRules(EventTriggerType::OnTimer, ruleName, kNullEntityId);
+        }
 
-        // Process delayed actions
+        // Extract due delayed action batches before executing so nested Delay actions
+        // pushing onto m_delayedActions never invalidate iterators (S4-HIGH-01).
+        std::vector<DelayedActionBatch> dueBatches;
         for (auto it = m_delayedActions.begin(); it != m_delayedActions.end();)
         {
             it->remainingSeconds -= deltaTime;
             if (it->remainingSeconds <= 0.0f)
             {
-                ExecuteActions(it->actions, it->contextEntity);
+                dueBatches.push_back(std::move(*it));
                 it = m_delayedActions.erase(it);
             }
             else
             {
                 ++it;
             }
+        }
+        for (const auto& batch : dueBatches)
+        {
+            ExecuteActions(batch.actions, batch.contextEntity);
         }
     }
 
@@ -325,7 +525,7 @@ namespace Spark::Gameplay
             [this](const InputActionEvent& e)
             {
                 auto triggerType = e.pressed ? EventTriggerType::OnKeyPress : EventTriggerType::OnKeyRelease;
-                EvaluateRules(triggerType, e.actionName, 0);
+                EvaluateRules(triggerType, e.actionName, kNullEntityId);
             }));
 
         m_subscriptions.push_back(bus.Subscribe<CollisionEvent>(
@@ -338,11 +538,13 @@ namespace Spark::Gameplay
 
         m_subscriptions.push_back(bus.Subscribe<WeatherChangedEvent>(
             [this](const WeatherChangedEvent& e)
-            { EvaluateRules(EventTriggerType::OnWeatherChange, std::to_string(e.newType), 0); }));
+            { EvaluateRules(EventTriggerType::OnWeatherChange, std::to_string(e.newType), kNullEntityId); }));
 
         m_subscriptions.push_back(bus.Subscribe<TimeOfDayChangedEvent>(
-            [this](const TimeOfDayChangedEvent& e)
-            { EvaluateRules(EventTriggerType::OnTimeOfDay, std::to_string(static_cast<int>(e.currentHour)), 0); }));
+            [this](const TimeOfDayChangedEvent& e) {
+                EvaluateRules(EventTriggerType::OnTimeOfDay, std::to_string(static_cast<int>(e.currentHour)),
+                              kNullEntityId);
+            }));
 
         m_subscriptions.push_back(bus.Subscribe<EntityCreatedEvent>(
             [this](const EntityCreatedEvent& e) { EvaluateRules(EventTriggerType::OnEntityCreated, "", e.entityId); }));
@@ -364,18 +566,22 @@ namespace Spark::Gameplay
     void EventResponseSystem::EvaluateRules(EventTriggerType trigger, const std::string& triggerParam,
                                             uint32_t contextEntity)
     {
-        // Collect rules to disable after firing (one-shot) to avoid mutation during iteration
+        // Snapshot rules before executing actions so re-entrant AddRule/RemoveRule/ClearRules
+        // cannot invalidate m_rules references (S4-HIGH-01).
+        const auto rulesSnapshot = m_rules;
         std::vector<std::string> toDisable;
 
-        for (auto& rule : m_rules)
+        for (const auto& rule : rulesSnapshot)
         {
             if (!rule.enabled || rule.trigger != trigger)
             {
                 continue;
             }
 
-            // For entity-specific rules, check the source entity matches
-            if (rule.sourceEntityId != 0 && rule.sourceEntityId != contextEntity)
+            // For entity-specific rules, check the source entity matches.
+            // Both 0 (legacy JSON default) and entt::null indicate a global rule (S4-MED-05).
+            if (rule.sourceEntityId != 0 && rule.sourceEntityId != kNullEntityId &&
+                rule.sourceEntityId != contextEntity)
             {
                 continue;
             }
@@ -399,8 +605,7 @@ namespace Spark::Gameplay
             // Evaluate conditions (skip if no conditions defined)
             if (!rule.conditions.IsEmpty())
             {
-                auto* ctx = EngineContext::Get();
-                World* world = ctx ? ctx->GetWorld() : nullptr;
+                auto* world = BoundWorld();
                 if (world)
                 {
                     bool conditionsPassed =
@@ -453,7 +658,22 @@ namespace Spark::Gameplay
         // for them) and give 0 for a double outside int64 instead of an undefined conversion.
         const auto getStr = &ActionParamToString;
         const auto getDbl = &ActionParamToDouble;
-        const auto getInt = &ActionParamToInt64;
+        const auto getInt = [](const ActionParam& param) -> int64_t
+        {
+            if (const auto* flag = std::get_if<bool>(&param))
+            {
+                return *flag ? 1 : 0;
+            }
+            return ActionParamToInt64(param);
+        };
+
+        if (action.type >= ActionType::Count)
+        {
+            return true;
+        }
+        ++m_actionCounts[static_cast<size_t>(action.type)];
+        const auto& params = action.params;
+        auto* context = Context();
 
         switch (action.type)
         {
@@ -464,15 +684,38 @@ namespace Spark::Gameplay
             break;
         }
         case ActionType::PlaySound:
-        {
-            std::string sound = action.params.empty() ? "" : getStr(action.params[0]);
-            console.LogInfo("[EventResponse] PlaySound: " + sound);
-            break;
-        }
         case ActionType::StopSound:
         {
-            std::string sound = action.params.empty() ? "" : getStr(action.params[0]);
-            console.LogInfo("[EventResponse] StopSound: " + sound);
+            const auto name = params.empty() ? "" : getStr(params.front());
+            if (name.empty())
+            {
+                break;
+            }
+            auto* audio = context ? context->GetAudio() : nullptr;
+            if (action.type == ActionType::PlaySound)
+            {
+                m_lastPlayedSound = name;
+                if (audio)
+                {
+                    if (auto* source = audio->PlaySound(name))
+                    {
+                        m_playbacks[name] = {source, source->Generation};
+                    }
+                }
+            }
+            else
+            {
+                m_lastStoppedSound = name;
+                if (auto it = m_playbacks.find(name); it != m_playbacks.end())
+                {
+                    const auto playback = it->second;
+                    m_playbacks.erase(it);
+                    if (audio && audio->IsSourceLive(playback.source, playback.generation))
+                    {
+                        audio->StopSound(playback.source);
+                    }
+                }
+            }
             break;
         }
         case ActionType::PlayAnimation:
@@ -483,66 +726,204 @@ namespace Spark::Gameplay
         }
         case ActionType::SpawnEntity:
         {
-            std::string name = action.params.empty() ? "Entity" : getStr(action.params[0]);
-            console.LogInfo("[EventResponse] SpawnEntity: " + name);
+            auto* world = BoundWorld();
+            const auto position =
+                params.size() > 1 ? VectorParam(action, 1) : std::optional{DirectX::XMFLOAT3{0, 0, 0}};
+            if (world && position)
+            {
+                const auto name = params.empty() ? "" : getStr(params.front());
+                const auto entity = world->CreateEntity(name.empty() ? "Entity" : name);
+                world->AddComponent<Transform>(entity).position = *position;
+            }
             break;
         }
         case ActionType::DestroyEntity:
-        {
-            uint32_t eid = action.params.empty() ? contextEntity : static_cast<uint32_t>(getInt(action.params[0]));
-            if (eid == 0)
-                eid = contextEntity;
-            console.LogInfo("[EventResponse] DestroyEntity: " + std::to_string(eid));
-            break;
-        }
         case ActionType::EnableEntity:
         case ActionType::DisableEntity:
         {
-            uint32_t eid = action.params.empty() ? contextEntity : static_cast<uint32_t>(getInt(action.params[0]));
-            std::string op = (action.type == ActionType::EnableEntity) ? "Enable" : "Disable";
-            console.LogInfo("[EventResponse] " + op + "Entity: " + std::to_string(eid));
+            auto* world = BoundWorld();
+            if (!world)
+            {
+                break;
+            }
+            // Preserve the typed uint32 entity-id form. A lone bool or integer toggles the context entity.
+            const bool flagOnly =
+                action.type == ActionType::EnableEntity && params.size() == 1 &&
+                (std::holds_alternative<bool>(params.front()) || std::holds_alternative<int64_t>(params.front()) ||
+                 (std::holds_alternative<double>(params.front()) &&
+                  (getDbl(params.front()) == 0 || getDbl(params.front()) == 1)));
+            const auto target = Target(*world, contextEntity, params.empty() || flagOnly ? nullptr : &params.front());
+            if (!world->GetRegistry().valid(target))
+            {
+                break;
+            }
+            if (action.type == ActionType::DestroyEntity)
+            {
+                world->DestroyEntity(target);
+                break;
+            }
+            bool active = action.type == ActionType::EnableEntity;
+            if (active && (flagOnly || params.size() >= 2))
+            {
+                const size_t index = flagOnly ? 0 : 1;
+                if (const auto* flag = std::get_if<bool>(&params[index]))
+                {
+                    active = *flag;
+                }
+                else if (auto value = Number(action, index))
+                {
+                    active = *value != 0;
+                }
+                else
+                {
+                    break;
+                }
+            }
+            world->GetRegistry().get_or_emplace<ActiveComponent>(target).active = active;
+            if (auto* mesh = world->GetComponent<MeshRenderer>(target))
+            {
+                mesh->visible = active;
+            }
             break;
         }
         case ActionType::SetPosition:
-        {
-            double x = action.params.size() > 0 ? getDbl(action.params[0]) : 0.0;
-            double y = action.params.size() > 1 ? getDbl(action.params[1]) : 0.0;
-            double z = action.params.size() > 2 ? getDbl(action.params[2]) : 0.0;
-            console.LogInfo("[EventResponse] SetPosition: (" + std::to_string(x) + ", " + std::to_string(y) + ", " +
-                            std::to_string(z) + ")");
-            break;
-        }
         case ActionType::MoveToward:
         case ActionType::TeleportEntity:
         case ActionType::RotateEntity:
+        {
+            auto* world = BoundWorld();
+            const bool explicitTarget = action.type == ActionType::TeleportEntity && params.size() == 4;
+            const auto vector = VectorParam(action, explicitTarget ? 1 : 0);
+            if (!world || !vector)
+            {
+                break;
+            }
+            const auto entity = Target(*world, contextEntity, explicitTarget ? &params.front() : nullptr);
+            auto* transform = world->GetRegistry().try_get<Transform>(entity);
+            if (!transform)
+            {
+                break;
+            }
+            auto& position = transform->position;
+            if (action.type == ActionType::MoveToward)
+            {
+                const auto step = Number(action, 3);
+                const double dx = static_cast<double>(vector->x) - position.x;
+                const double dy = static_cast<double>(vector->y) - position.y;
+                const double dz = static_cast<double>(vector->z) - position.z;
+                const double distance = std::hypot(dx, dy, dz);
+                if (!step || *step <= 0 || !std::isfinite(distance) || distance == 0)
+                {
+                    break;
+                }
+                const double fraction = (std::min)(1.0, *step / distance);
+                const auto interpolate = [fraction](double start, double end)
+                { return static_cast<float>(std::lerp(start, end, fraction)); };
+                position = {interpolate(position.x, vector->x), interpolate(position.y, vector->y),
+                            interpolate(position.z, vector->z)};
+            }
+            else if (action.type == ActionType::RotateEntity)
+            {
+                transform->rotation = *vector;
+            }
+            else
+            {
+                position = *vector;
+            }
+            if (auto* mesh = world->GetComponent<MeshRenderer>(entity))
+            {
+                mesh->worldMatrixDirty = true;
+            }
+            if (action.type == ActionType::TeleportEntity)
+            {
+                if (auto* rigid = world->GetComponent<RigidBodyComponent>(entity))
+                {
+                    rigid->linearVelocity = {0, 0, 0};
+                    rigid->angularVelocity = {0, 0, 0};
+                    if (auto* body = LiveBody(context, *rigid))
+                    {
+                        body->SetTransform(transform->GetLocalMatrix());
+                        body->SetLinearVelocity({0, 0, 0});
+                        body->SetAngularVelocity({0, 0, 0});
+                    }
+                }
+            }
+            break;
+        }
         case ActionType::ApplyForce:
         case ActionType::ApplyImpulse:
         {
-            console.LogInfo("[EventResponse] Transform/Physics action type " +
-                            std::to_string(static_cast<int>(action.type)));
+            auto* world = BoundWorld();
+            const auto vector = VectorParam(action);
+            if (world && vector)
+            {
+                if (auto* rigid =
+                        world->GetRegistry().try_get<RigidBodyComponent>(static_cast<entt::entity>(contextEntity)))
+                {
+                    ApplyPhysicsAction(context, *rigid, action.type, *vector);
+                }
+            }
             break;
         }
         case ActionType::SetHealth:
         case ActionType::DealDamage:
         case ActionType::HealEntity:
         {
-            double amount = action.params.empty() ? 0.0 : getDbl(action.params[0]);
-            std::string op = (action.type == ActionType::SetHealth)    ? "SetHealth"
-                             : (action.type == ActionType::DealDamage) ? "DealDamage"
-                                                                       : "HealEntity";
-            console.LogInfo("[EventResponse] " + op + ": " + std::to_string(amount));
+            auto* world = BoundWorld();
+            const auto amount = Number(action, 0);
+            if (!world || !amount)
+            {
+                break;
+            }
+            auto* health = world->GetRegistry().try_get<HealthComponent>(static_cast<entt::entity>(contextEntity));
+            if (!health || !std::isfinite(health->maxHealth) || health->maxHealth < 0)
+            {
+                break;
+            }
+            if (action.type == ActionType::SetHealth)
+            {
+                health->SetHealth(std::clamp(*amount, 0.0f, health->maxHealth));
+            }
+            else if (*amount > 0 && action.type == ActionType::DealDamage)
+            {
+                health->TakeDamage(*amount);
+            }
+            else if (*amount > 0)
+            {
+                health->Heal(*amount);
+            }
             break;
         }
         case ActionType::ShowDialogue:
         {
-            std::string dlg = action.params.empty() ? "" : getStr(action.params[0]);
-            console.LogInfo("[EventResponse] ShowDialogue: " + dlg);
+            const auto name = params.empty() ? "" : getStr(params.front());
+            if (!name.empty())
+            {
+                auto* dialogue = context ? context->GetDialogueService() : nullptr;
+                if (!dialogue || dialogue->StartConversation(name))
+                {
+                    m_activeDialogue = name;
+                }
+            }
             break;
         }
         case ActionType::SetWeather:
         {
-            int64_t weatherType = action.params.empty() ? 0 : getInt(action.params[0]);
-            console.LogInfo("[EventResponse] SetWeather: " + std::to_string(weatherType));
+            if (context)
+            {
+                SetWeatherAction(*context, action);
+            }
+            break;
+        }
+        case ActionType::Custom:
+        {
+            const auto name = params.empty() ? "" : getStr(params.front());
+            if (auto it = m_customActions.find(name); it != m_customActions.end())
+            {
+                // A callback can unregister or replace itself.
+                auto callback = it->second;
+                callback(action, contextEntity);
+            }
             break;
         }
         case ActionType::SetTimeOfDay:

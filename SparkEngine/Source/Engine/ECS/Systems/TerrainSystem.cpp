@@ -21,9 +21,14 @@ using namespace DirectX;
 namespace Spark::ECS
 {
 
-    void TerrainSystem::Update(World& world, float /*deltaTime*/)
+    void TerrainSystem::Update(World& world, float deltaTime)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::ECS);
+        if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
+            deltaTime = 0.0f;
+        }
+        (void)deltaTime;
         m_activeTerrainCount = 0;
 
         auto& clipmap = Spark::Graphics::ClipmapTerrain::GetInstance();
@@ -47,6 +52,7 @@ namespace Spark::ECS
         // Feed camera position to the clipmap system so it can update LOD centers
         clipmap.Update(m_cameraPosition);
 
+        const auto& registry = world.GetRegistry();
         auto view = world.GetEntitiesWith<TerrainComponent, Transform>();
         SPARK_LOG_TRACE(Spark::LogCategory::ECS, "TerrainSystem updating %zu terrain entities",
                         static_cast<size_t>(view.size_hint()));
@@ -58,11 +64,15 @@ namespace Spark::ECS
 
             // Skip invisible terrains
             if (!terrain.visible)
+            {
                 continue;
+            }
 
-            auto* active = world.GetComponent<ActiveComponent>(entity);
+            auto* active = registry.try_get<ActiveComponent>(entity);
             if (active && !active->active)
+            {
                 continue;
+            }
 
             ++m_activeTerrainCount;
 
@@ -72,17 +82,26 @@ namespace Spark::ECS
             float dz = m_cameraPosition.z - transform.position.z;
             float distSq = dx * dx + dy * dy + dz * dz;
 
-            float baseDist = terrain.terrainSize * terrain.lodBias;
-            int selectedLOD = 0;
-            float lodDist = baseDist;
-            for (int i = 0; i < terrain.lodLevels; ++i)
+            if (terrain.lodLevels > 0 && std::isfinite(distSq))
             {
-                if (distSq > lodDist * lodDist)
-                    selectedLOD = i + 1;
-                lodDist *= 2.0f;
+                float baseDist = terrain.terrainSize * terrain.lodBias;
+                int selectedLOD = 0;
+                float lodDist = baseDist;
+                for (int i = 0; i < terrain.lodLevels; ++i)
+                {
+                    if (distSq > lodDist * lodDist)
+                    {
+                        selectedLOD = i + 1;
+                    }
+                    lodDist *= 2.0f;
+                }
+                selectedLOD = std::min(selectedLOD, terrain.lodLevels - 1);
+                terrain.selectedLOD = static_cast<uint32_t>(selectedLOD);
             }
-            selectedLOD = std::min(selectedLOD, terrain.lodLevels - 1);
-            terrain.selectedLOD = static_cast<uint32_t>(selectedLOD);
+            else
+            {
+                terrain.selectedLOD = 0u;
+            }
 
             // An authored .sparkterrain asset with no heightmap yet: load it once per
             // entity *and* asset, so a missing or corrupt file cannot spam the log

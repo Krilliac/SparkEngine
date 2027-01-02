@@ -47,7 +47,7 @@ from __future__ import annotations
 import re
 import struct
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 # ---------------------------------------------------------------------------
 # AT&T operand helpers shared with the guard-dominance analysis.
@@ -111,9 +111,8 @@ def falls_through(mnemonic: str) -> bool:
 
 
 def continues(insn: "Record", noreturn: frozenset[int]) -> bool:
-    """Execution can continue at the next instruction (a direct call to a
-    procedure the PDB flags noreturn does not return)."""
-    if not falls_through(insn.mnemonic):
+    """Fallthrough excludes proven non-returning direct calls and UCRT imports."""
+    if not falls_through(insn.mnemonic) or insn.noreturn_import:
         return False
     return not (insn.mnemonic in ("call", "callq") and direct_target(insn.mnemonic, insn.operands) in noreturn)
 
@@ -167,6 +166,7 @@ class Record:
     annotation: int | None
     evex: bool = False
     text: str = ""
+    noreturn_import: bool = False
 
     @property
     def end(self) -> int:
@@ -189,6 +189,15 @@ class CodeMap:
     dispatch_targets: dict[int, tuple[int, ...]]  # indirect jmp address -> case addresses
     padding: int = 0  # 0x90/0xCC bytes accepted between tables / before the end
 
+    @property
+    def table_bytes(self) -> int:
+        """Count physical bytes once when multiple dispatches prove overlapping RVA runs."""
+        total = through = 0
+        for table in sorted(self.tables, key=lambda t: t.start):
+            total += max(0, table.end - max(through, table.start))
+            through = max(through, table.end)
+        return total
+
 
 class ImageBytes:
     """Executable-section file bytes of a PE image."""
@@ -199,6 +208,7 @@ class ImageBytes:
         # sections: (virtual address, size backed by file bytes, file offset)
         self.image_base = image_base
         self._redecode = redecode
+        self.noreturn_imports: frozenset[int] = frozenset()
         self._sections = []
         self._data = []
         self._entered: list[int] = []  # sorted; set via set_entered()
@@ -339,6 +349,16 @@ def _base_reaches_as_image_base(records: list[Record], preds: list[list[int]], l
     return True
 
 
+def _compare_bounds_index(compare: Record, tracked: str, narrow: tuple[str, str] | None) -> bool:
+    """A byte/word comparison bounds a full index only through its exact zero extension."""
+    operands = split_operands(compare.operands)
+    if len(operands) != 2 or not operands[0].startswith("$") or family(operands[1]) != tracked:
+        return False
+    if narrow is not None:
+        return (compare.mnemonic, operands[1].lower()) == narrow
+    return compare.mnemonic in ("cmpl", "cmpq")
+
+
 def _bound(records: list[Record], before: int, index: str, leaders: set[int]) -> int | None:
     """Entry count from "cmp $N, idx; ja/jae default" on the straight-line path to records[before].
 
@@ -347,6 +367,7 @@ def _bound(records: list[Record], before: int, index: str, leaders: set[int]) ->
     between families.
     """
     j = before - 1
+    narrow = None
     while j >= 0:
         if j + 1 in leaders:
             return None
@@ -357,21 +378,21 @@ def _bound(records: list[Record], before: int, index: str, leaders: set[int]) ->
                 return None
             compare = records[j - 1]
             compare_ops = split_operands(compare.operands)
-            # The compiler sized the table by the bound it checks, whatever the
-            # compare width (cmpb when it knows the index is a zero-extended byte).
-            if (compare.mnemonic in ("cmpb", "cmpw", "cmpl", "cmpq") and len(compare_ops) == 2
-                    and compare_ops[0].startswith("$") and family(compare_ops[1]) == index):
+            if _compare_bounds_index(compare, index, narrow):
                 limit = int(compare_ops[0][1:], 0)
                 if limit < 0:
                     return None
                 count = limit + 1 if insn.mnemonic in ("ja", "jnbe") else limit
                 return count
             return None
-        if insn.mnemonic == "cltq" and index == "a":
+        if insn.mnemonic == "cltq" and index == "a" and narrow is None:
             j -= 1
             continue
-        if (insn.mnemonic in ("movslq", "movl") and len(operands) == 2 and family(operands[1]) == index
+        if (narrow is None and insn.mnemonic in ("movslq", "movl", "movzbl", "movzwl")
+                and len(operands) == 2 and family(operands[1]) == index
                 and family(operands[0])):
+            if insn.mnemonic in ("movzbl", "movzwl"):
+                narrow = ("cmpb" if insn.mnemonic == "movzbl" else "cmpw", operands[0].lower())
             index = family(operands[0])
             j -= 1
             continue
@@ -401,41 +422,47 @@ def _bound_all_paths(records: list[Record], preds: list[list[int]], before: int,
     """
     best = 0
     seen = set()
-    stack = [(before, index, 0)]  # (node, tracked family, offset: idx = family + offset)
+    # A narrow tracked value also records the exact source register and width.
+    stack = [(before, index, 0, None)]
     while stack:
-        node, tracked, offset = stack.pop()
-        if (node, tracked, offset) in seen:
+        node, tracked, offset, narrow = stack.pop()
+        if (node, tracked, offset, narrow) in seen:
             continue
-        seen.add((node, tracked, offset))
+        seen.add((node, tracked, offset, narrow))
         if node == 0 or not preds[node]:
             return None
         for p in preds[node]:
             insn = records[p]
             operands = split_operands(insn.operands)
-            if insn.mnemonic in ("ja", "jnbe", "jae", "jnb"):
+            if insn.mnemonic in ("ja", "jnbe", "jae", "jnb", "jne", "jnz"):
                 if p + 1 != node or direct_target(insn.mnemonic, insn.operands) == records[node].address:
                     return None  # the above edge carries no bound
                 compare = records[p - 1] if p > 0 and preds[p] == [p - 1] else None
                 compare_ops = split_operands(compare.operands) if compare is not None else []
-                if (compare is not None and compare.mnemonic in ("cmpb", "cmpw", "cmpl", "cmpq")
-                        and len(compare_ops) == 2 and compare_ops[0].startswith("$")
-                        and family(compare_ops[1]) == tracked and offset == 0):
+                if compare is not None and _compare_bounds_index(compare, tracked, narrow) and offset == 0:
                     limit = int(compare_ops[0][1:], 0)
                     if limit < 0:
                         return None
-                    best = max(best, limit + 1 if insn.mnemonic in ("ja", "jnbe") else limit)
+                    # A fall-through from jne/jnz proves equality to the
+                    # immediate. MSVC 14.51 tail-merges that path with a ja-
+                    # bounded path before a byte-indexed switch table.
+                    best = max(best, limit + 1 if insn.mnemonic in ("ja", "jnbe", "jne", "jnz") else limit)
                     continue
-                stack.append((p, tracked, offset))
+                stack.append((p, tracked, offset, narrow))
                 continue
             written = written_families(insn)
             if written is None:
                 return None
-            if tracked not in written or (insn.mnemonic == "cltq" and tracked == "a"):
-                stack.append((p, tracked, offset))
+            if tracked not in written or (insn.mnemonic == "cltq" and tracked == "a" and narrow is None):
+                stack.append((p, tracked, offset, narrow))
                 continue
-            if insn.mnemonic in ("movslq", "movl") and len(operands) == 2 and family(operands[1]) == tracked:
+            if narrow is not None:
+                return None  # A write before the extension invalidates the exact byte/word proof.
+            if insn.mnemonic in ("movslq", "movl", "movzbl", "movzwl") and len(operands) == 2 and family(operands[1]) == tracked:
                 if family(operands[0]):
-                    stack.append((p, family(operands[0]), offset))
+                    source = (("cmpb" if insn.mnemonic == "movzbl" else "cmpw", operands[0].lower())
+                              if insn.mnemonic in ("movzbl", "movzwl") else None)
+                    stack.append((p, family(operands[0]), offset, source))
                     continue
                 if operands[0].startswith("$"):
                     value = int(operands[0][1:], 0) + offset
@@ -443,10 +470,18 @@ def _bound_all_paths(records: list[Record], preds: list[list[int]], before: int,
                         return None
                     best = max(best, value + 1)
                     continue
+            if (insn.mnemonic in ("xorl", "xorq") and len(operands) == 2
+                    and operands[0] == operands[1] and family(operands[0]) == tracked):
+                # MSVC materializes case zero with xor r32,r32. A byte-sized
+                # xor would leave upper index bits unknown and grants nothing.
+                if not 0 <= offset < MAX_TABLE_ENTRIES:
+                    return None
+                best = max(best, offset + 1)
+                continue
             memory = MEMORY_RE.match(operands[0]) if insn.mnemonic == "leal" and len(operands) == 2 else None
             if (memory is not None and memory.group(2) is not None and memory.group(3) is None
                     and family(operands[1]) == tracked and family(memory.group(2))):
-                stack.append((p, family(memory.group(2)), offset + int(memory.group(1) or "0", 16)))
+                stack.append((p, family(memory.group(2)), offset + int(memory.group(1) or "0", 16), None))
                 continue
             return None
     return best or None
@@ -458,8 +493,9 @@ def _entry_target(image: ImageBytes, address: int) -> int | None:
 
 
 def _reachable(records: list[Record], index_of: dict[int, int], dispatch: dict[int, tuple[int, ...]],
-               noreturn: frozenset[int]) -> set[int]:
-    seen, stack = {0}, [0]
+               noreturn: frozenset[int], roots=()) -> set[int]:
+    seen = {0, *roots}
+    stack = list(seen)
     while stack:
         node = stack.pop()
         insn = records[node]
@@ -568,6 +604,38 @@ def _walk_back_to(records: list[Record], i: int, leaders: set[int], register: st
     return None
 
 
+def _constant_variant_extent(records, i, load, leaders, index, table, end, count, image):
+    """Prove a complete terminal variant cleanup table despite a constant selector.
+
+    MSVC /O1 retains the entire switch even when a single movl fixes the
+    selected alternative. A constant bounds the lookup, not the emitted
+    extent. Require every slot through the exact procedure end to name either
+    the single cleanup arm immediately after the dispatch (lea; call) or its
+    shared continuation. Include both paths in the rebuilt control flow.
+    """
+    length = end - table
+    if length % 4 or table % 4 or not count < length // 4 <= MAX_TABLE_ENTRIES or i + 3 >= len(records):
+        return count
+
+    def selected(insn):
+        args = split_operands(insn.operands)
+        return (insn.mnemonic == "movl" and len(args) == 2 and family(args[1]) == index
+                and re.fullmatch(r"\$(?:0x[0-9a-f]+|[0-9]+)", args[0]) and int(args[0][1:], 0) == count - 1)
+
+    if _walk_back_to(records, load, leaders, index, selected) is None:
+        return count
+    cleanup, call, join = records[i + 1:i + 4]
+    if not (cleanup.address == records[i].end and cleanup.mnemonic == "leaq"
+            and cleanup.operands.endswith(", %rcx") and call.address == cleanup.end
+            and call.mnemonic in ("call", "callq") and direct_target(call.mnemonic, call.operands) is not None
+            and join.address == call.end and join.address < table):
+        return count
+    targets = [_entry_target(image, slot) for slot in range(table, end, 4)]
+    if targets.count(cleanup.address) != 1 or targets.count(join.address) != len(targets) - 1:
+        return count
+    return len(targets)
+
+
 def _dispatch_tables(records, i, preds, leaders, index_of, start, end, image, edges, noreturn,
                      assume_base: bool = False) -> list[SwitchTable]:
     """Tables of the dispatch at records[i]; assume_base skips the image-base proofs (candidates only)."""
@@ -655,6 +723,8 @@ def _dispatch_tables(records, i, preds, leaders, index_of, start, end, image, ed
             return []
     elif count > MAX_TABLE_ENTRIES:
         return []
+    elif index_table is None:
+        count = _constant_variant_extent(records, i, load, leaders, index, jump_table, end, count, image)
     found = []
     if index_table is not None:
         if count > 256:
@@ -735,7 +805,7 @@ def _after_table(cursor: int, tables: list[SwitchTable], out: list[Record]) -> b
 
 
 def validate(records: list[Record], start: int, tables: list[SwitchTable],
-             noreturn: frozenset[int] = frozenset()) -> SwitchTable | None:
+             noreturn: frozenset[int] = frozenset(), *, image=None, end=None) -> SwitchTable | None:
     """Return a table the rebuilt stream contradicts, or None when every table holds."""
     if not records or records[0].address != start:
         return tables[0] if tables else None
@@ -755,7 +825,24 @@ def validate(records: list[Record], start: int, tables: list[SwitchTable],
         target = direct_target(insn.mnemonic, insn.operands)
         if target is not None and inside(target):
             return inside(target)
-    for node in _reachable(records, index_of, dispatch, noreturn):
+    # A call that cannot return only cuts its own fallthrough edge. A
+    # cross-procedure branch, computed target or PE entry can still reach
+    # alignment instructions after it and fall through into table bytes.
+    roots = []
+    if tables and image is not None:
+        for table in tables:
+            if image.entered_within(table.start, table.end):
+                return table
+        for i, insn in enumerate(records):
+            if image.entered_within(insn.address, insn.address + 1):
+                roots.append(i)
+            limit = records[i + 1].address if i + 1 < len(records) else (end or insn.end)
+            # No instruction in the rebuilt stream explains an entry into
+            # the middle of an instruction or into skipped alignment. Drop
+            # the proof rather than assuming execution from a nearby boundary.
+            if insn.address + 1 < limit and image.entered_within(insn.address + 1, limit):
+                return tables[0]
+    for node in _reachable(records, index_of, dispatch, noreturn, roots):
         insn = records[node]
         if continues(insn, noreturn) and inside(insn.end):
             return inside(insn.end)
@@ -769,18 +856,25 @@ def map_procedure(records: list[Record], start: int, end: int, image: ImageBytes
         # The sweep entered the procedure out of step (after a table in the
         # previous one); decode it again from its entry.
         records = [insn for insn in image.redecode(start, end) if start <= insn.address < end]
+    # A reviewed, non-returning import may immediately precede a table, with
+    # alignment nops between. Confirm the exact RIP-relative call encoding and
+    # displacement against the image, never just an objdump annotation.
+    slots = getattr(image, "noreturn_imports", ())
+    if slots:
+        records = list(records)
+        for i, r in enumerate(records):
+            if (r.mnemonic in ("callq", "call") and r.size == 6 and r.annotation in slots
+                    and re.fullmatch(r"\*-?(?:0x)?[0-9a-f]+\(%rip\)", r.operands)):
+                raw = image.read(r.address, r.size)
+                if raw and raw[:2] == b"\xff\x15" and r.end + int.from_bytes(raw[2:], "little", signed=True) == r.annotation:
+                    records[i] = replace(r, noreturn_import=True)
     tables = find_switch_tables(records, start, end, image, noreturn, reachable_only=True) if records else []
     # Accept a set of tables only when the stream rebuilt around them
     # contradicts none of them and, re-read without any table bytes in it,
     # yields exactly the same tables (a fixed point).
     for _ in range(MAX_ROUNDS):
         rebuilt, padding = rebuild(records, start, end, image, tables)
-        wrong = validate(rebuilt, start, tables, noreturn)
-        # A table whose bytes are reached as code from anywhere in the image (a
-        # cross-procedure branch, an address-taken value, a .pdata/export/reloc
-        # or guard-CF entry) is not data; keep those bytes classified.
-        if wrong is None:
-            wrong = next((t for t in tables if image.entered_within(t.start, t.end)), None)
+        wrong = validate(rebuilt, start, tables, noreturn, image=image, end=end)
         if wrong is None:
             wrong = next((t for t in tables if image.table_masks_code(t.start, t.end)), None)
         if wrong is not None:

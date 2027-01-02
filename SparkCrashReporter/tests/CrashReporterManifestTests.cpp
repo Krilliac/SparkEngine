@@ -1,5 +1,6 @@
 #include "CrashReporterApp.h"
 #include "CrashAutoIssues.h"
+#include "CrashReporterValidation.h"
 #include "Utils/CrashHandlerSupport.h"
 
 #include <algorithm>
@@ -13,14 +14,18 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #else
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -403,6 +408,90 @@ namespace
               "default dump disclosure is minimal rather than full-memory");
     }
 
+    void TestPortableArtifactNamesAndWriterBounds(const fs::path& scratch)
+    {
+        const fs::path root = scratch / "portable-artifacts";
+        fs::create_directories(root);
+        Check(WriteText(root / "inside.log", "local diagnostics"), "write portable artifact fixture");
+        // Both aliases used to normalize to the valid file before validation.
+        const std::vector<std::string> aliases = {"subdir/../inside.log",
+                                                  "./inside.log",
+                                                  "subdir\\..\\inside.log",
+                                                  "inside.log:stream",
+                                                  "NUL.log",
+                                                  "COM1.txt",
+                                                  "inside.log.",
+                                                  "inside.log ",
+                                                  "//server/share/inside.log",
+                                                  std::string("inside.log\0suffix", 17)};
+        size_t index = 0;
+        for (const auto& alias : aliases)
+        {
+            SparkCrashReporter::CrashManifest manifest;
+            manifest.logFile = alias;
+            const fs::path path = root / ("alias-" + std::to_string(index++) + ".json");
+            Check(SparkCrashReporter::WriteManifest(path.string(), manifest), "write invalid artifact name fixture");
+            SparkCrashReporter::CrashManifest loaded;
+            Check(!SparkCrashReporter::LoadManifest(path.string(), loaded),
+                  "reject portable artifact name aliases before file access");
+        }
+#ifndef _WIN32
+        const fs::path fifo = root / "pipe.log";
+        Check(mkfifo(fifo.c_str(), S_IRUSR | S_IWUSR) == 0, "create nonregular artifact fixture");
+        const fs::path fifoManifest = root / "fifo.json";
+        Check(WriteText(fifoManifest, R"({"logFile":"pipe.log"})"), "write FIFO manifest fixture");
+        SparkCrashReporter::CrashManifest fifoLoaded;
+        Check(!SparkCrashReporter::LoadManifest(fifoManifest.string(), fifoLoaded),
+              "reject FIFO without waiting for a writer");
+#endif
+        SparkCrashReporter::CrashManifest huge;
+        huge.logFile = "inside.log";
+        huge.crashTitle.assign(256 * 1024 + 1, 'x');
+        const fs::path hugePath = root / "huge-writer.json";
+        Check(!SparkCrashReporter::WriteManifest(hugePath.string(), huge) && !fs::exists(hugePath),
+              "writer refuses oversized text before creating a manifest");
+        huge.crashTitle.assign(256 * 1024, '\x01');
+        Check(!SparkCrashReporter::WriteManifest(hugePath.string(), huge) && !fs::exists(hugePath),
+              "writer enforces serialized size after JSON escape expansion");
+#ifdef _WIN32
+        const fs::path invalidUtf8Path = root / "invalid-utf8.json";
+        Check(WriteText(invalidUtf8Path, std::string("{\"logFile\":\"bad-") + '\xff' + ".log\"}"),
+              "write invalid UTF-8 artifact path fixture");
+        SparkCrashReporter::CrashManifest invalidUtf8;
+        Check(!SparkCrashReporter::LoadManifest(invalidUtf8Path.string(), invalidUtf8),
+              "reject invalid UTF-8 artifact path without throwing a filesystem exception");
+#endif
+    }
+
+    void TestDiagnosticRedaction(const fs::path& scratch)
+    {
+        SparkCrashReporter::CrashManifest manifest;
+        manifest.logFile = "redaction.log";
+        manifest.crashTitle = "Authorization: Basic private-auth\nCookie: private-cookie\n"
+                              "SERVICE_TOKEN=private-env\nhttps://user:private-pass@host.invalid/\n"
+                              "https://host.invalid/?unknown=private-query\nSIGSEGV";
+        manifest.timestamp = "password: private-timestamp";
+        Check(WriteText(scratch / "redaction.log", "raw private local artifact"), "write redaction artifact fixture");
+        const fs::path path = scratch / "diagnostic-redaction.json";
+        Check(SparkCrashReporter::WriteManifest(path.string(), manifest), "write redacted diagnostics");
+        std::ifstream input(path, std::ios::binary);
+        const std::string serialized((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        Check(serialized.find("private-") == std::string::npos && serialized.find("SIGSEGV") != std::string::npos,
+              "manifest writer removes sensitive diagnostic lines and preserves ordinary diagnostics");
+        SparkCrashReporter::CrashManifest loaded;
+        Check(SparkCrashReporter::LoadManifest(path.string(), loaded), "load redacted manifest");
+        // Engine-generated manifests can bypass this writer, so verify display too.
+        loaded.crashTitle = manifest.crashTitle;
+        loaded.timestamp = manifest.timestamp;
+        loaded.requireConsent = false;
+        std::ostringstream captured;
+        std::streambuf* previous = std::cerr.rdbuf(captured.rdbuf());
+        const int result = SparkCrashReporter::RunCrashReporter(loaded);
+        std::cerr.rdbuf(previous);
+        Check(result == 0 && captured.str().find("private-") == std::string::npos,
+              "reporter redacts sensitive metadata from directly loaded manifests before display");
+    }
+
     void TestPrivateArtifactDirectoryCreation(const fs::path& scratch)
     {
         const fs::path preplanted = scratch / "preplanted-crash-root";
@@ -705,8 +794,27 @@ namespace
 #ifndef _WIN32
         fs::permissions(fakeExecutable, fs::perms::owner_exec, fs::perm_options::add, copyError);
 #endif
-        const fs::path capture = scratch / "fake-gh-arguments.txt";
         ScopedEnvironment path("PATH", fakeDirectory.string());
+#ifndef _WIN32
+        {
+            const fs::path marker = scratch / "successful-gh-descendant.txt";
+            ScopedEnvironment descendantMode("SPARK_FAKE_GH_MODE", "successful-parent-with-descendant");
+            ScopedEnvironment descendantMarker("SPARK_FAKE_GH_DESCENDANT_MARKER", marker.string());
+            Check(SparkCrashReporter::ProbeGhVersion(fs::absolute(fakeExecutable)) == "ok",
+                  "successful gh parent is reaped normally");
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            while (!fs::exists(marker) && std::chrono::steady_clock::now() < deadline)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            Check(fs::exists(marker), "successful reap never signals the former child process group");
+        }
+#endif
+        {
+            ScopedEnvironment noisyMode("SPARK_FAKE_GH_MODE", "output-overflow");
+            Check(SparkCrashReporter::ProbeGhVersion(fs::absolute(fakeExecutable)).find("output-limit-exceeded") !=
+                      std::string::npos,
+                  "gh output overflow fails promptly rather than blocking the child pipe");
+        }
+        const fs::path capture = scratch / "fake-gh-arguments.txt";
         ScopedEnvironment capturePath("SPARK_FAKE_GH_CAPTURE", capture.string());
         ScopedEnvironment mode("SPARK_FAKE_GH_MODE", "success");
         ScopedEnvironment inheritedHost("GH_HOST", "example.invalid");
@@ -905,6 +1013,7 @@ int main(int argc, char* argv[])
     if (group == "path-escape")
     {
         TestArtifactConfinementAndDisclosure(scratch.path);
+        TestPortableArtifactNamesAndWriterBounds(scratch.path);
         TestPrivateArtifactDirectoryCreation(scratch.path);
         TestManifestAndArtifactSubstitutionRejection(scratch.path);
         TestIdentitySwapAndBoundedLogRead(scratch.path);
@@ -914,15 +1023,18 @@ int main(int argc, char* argv[])
     {
         TestNoUploadPathIsTruthfulAndDoesNotExposeCredentials(scratch.path);
         TestWriterRoundTrip(scratch.path);
+        TestDiagnosticRedaction(scratch.path);
     }
     else
     {
         TestEngineWriterSpacingAndEscapes(scratch.path);
         TestWriterRoundTrip(scratch.path);
+        TestDiagnosticRedaction(scratch.path);
         TestMalformedInputRejectedWithoutPartialMutation(scratch.path);
         TestNoUploadPathIsTruthfulAndDoesNotExposeCredentials(scratch.path);
         TestConsentArchiveAllowlistAndReporterResolution(scratch.path);
         TestArtifactConfinementAndDisclosure(scratch.path);
+        TestPortableArtifactNamesAndWriterBounds(scratch.path);
         TestPrivateArtifactDirectoryCreation(scratch.path);
         TestManifestAndArtifactSubstitutionRejection(scratch.path);
         TestIdentitySwapAndBoundedLogRead(scratch.path);

@@ -363,8 +363,8 @@ namespace Platformer
 
     bool PlatformerLevelSystem::TryCompleteAtPosition(float playerX, float playerY, float playerZ, int deaths)
     {
-        (void)playerY;
-        if (!m_levelActive || m_currentLevel >= m_levels.size())
+        if (!m_levelActive || m_currentLevel >= m_levels.size() || !std::isfinite(playerX) || !std::isfinite(playerY) ||
+            !std::isfinite(playerZ))
         {
             return false;
         }
@@ -373,7 +373,8 @@ namespace Platformer
         const float dx = playerX - goal.x;
         const float dz = playerZ - goal.z;
         constexpr float kGoalRadius = 3.0f;
-        if (dx * dx + dz * dz > kGoalRadius * kGoalRadius)
+        // Position is at the feet. Crossing under the island or high above the gate is not a finish.
+        if (playerY < goal.y - 0.05f || playerY > goal.y + kGoalRadius || dx * dx + dz * dz > kGoalRadius * kGoalRadius)
         {
             return false;
         }

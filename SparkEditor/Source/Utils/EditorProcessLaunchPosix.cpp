@@ -17,6 +17,11 @@
 #include <signal.h>
 #include <string_view>
 #include <sys/wait.h>
+#include <sys/resource.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
+#include <limits>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -30,7 +35,8 @@ namespace SparkEditor
 
         ProcessLaunchResult LaunchEditorProcessImpl(const std::filesystem::path& exePath,
                                                     const std::wstring& commandLine,
-                                                    const std::filesystem::path& workingDir, bool ownProcessTree)
+                                                    const std::filesystem::path& workingDir, bool ownProcessTree,
+                                                    bool inferManifest)
         {
             ProcessLaunchResult result;
             std::vector<std::wstring> wideArguments;
@@ -55,7 +61,8 @@ namespace SparkEditor
             const bool hasManifest = std::find(arguments.begin() + 1, arguments.end(), "-manifest") != arguments.end();
             const std::filesystem::path manifest = workingDir / "spark.modules.json";
             std::error_code filesystemError;
-            if (!hasManifest && std::filesystem::is_regular_file(manifest, filesystemError) && !filesystemError)
+            if (inferManifest && !hasManifest && std::filesystem::is_regular_file(manifest, filesystemError) &&
+                !filesystemError)
             {
                 arguments.emplace_back("-manifest");
                 arguments.push_back(LaunchContext::PathToUtf8(manifest));
@@ -87,6 +94,21 @@ namespace SparkEditor
                 }
             }
 
+            struct rlimit descriptorLimit
+            {
+            };
+            if (getrlimit(RLIMIT_NOFILE, &descriptorLimit) != 0)
+            {
+                close(errorPipe[0]);
+                close(errorPipe[1]);
+                result.error = "Launch failed: could not determine inherited descriptor limit";
+                return result;
+            }
+            const rlim_t descriptorMaximum = descriptorLimit.rlim_max == RLIM_INFINITY
+                                                 ? static_cast<rlim_t>(sysconf(_SC_OPEN_MAX))
+                                                 : descriptorLimit.rlim_max;
+            const rlim_t maxDescriptor =
+                std::min<rlim_t>(descriptorMaximum, static_cast<rlim_t>(std::numeric_limits<int>::max()));
             auto handle = std::make_unique<PosixProcessHandle>();
             const pid_t child = fork();
             if (child < 0)
@@ -102,9 +124,30 @@ namespace SparkEditor
                 close(errorPipe[0]);
                 const auto fail = [&](int error)
                 {
-                    (void)write(errorPipe[1], &error, sizeof(error));
+                    ssize_t written;
+                    do
+                    {
+                        written = write(errorPipe[1], &error, sizeof(error));
+                    } while (written < 0 && errno == EINTR);
                     _exit(127);
                 };
+#if defined(__linux__) && defined(SYS_close_range)
+                const bool closedLow =
+                    errorPipe[1] <= 3 ||
+                    syscall(SYS_close_range, 3U, static_cast<unsigned int>(errorPipe[1] - 1), 0U) == 0;
+                const bool closedHigh =
+                    syscall(SYS_close_range, static_cast<unsigned int>(errorPipe[1] + 1), ~0U, 0U) == 0;
+                if (!closedLow || !closedHigh)
+#endif
+                {
+                    for (rlim_t descriptor = 3; descriptor < maxDescriptor; ++descriptor)
+                    {
+                        if (static_cast<int>(descriptor) != errorPipe[1])
+                        {
+                            close(static_cast<int>(descriptor));
+                        }
+                    }
+                }
                 if (ownProcessTree && setpgid(0, 0) != 0)
                     fail(errno);
                 if (!workingDir.empty() && chdir(workingDir.c_str()) != 0)
@@ -118,7 +161,9 @@ namespace SparkEditor
             {
                 const int error = errno;
                 (void)kill(child, SIGKILL);
-                (void)waitpid(child, nullptr, 0);
+                while (waitpid(child, nullptr, 0) < 0 && errno == EINTR)
+                {
+                }
                 close(errorPipe[0]);
                 result.error = "Launch failed: could not establish process group: " + std::string(std::strerror(error));
                 return result;
@@ -133,15 +178,19 @@ namespace SparkEditor
             close(errorPipe[0]);
             if (errorBytes > 0)
             {
-                (void)waitpid(child, nullptr, 0);
-                result.error = "Launch failed: exec failed: " + std::string(std::strerror(execError));
+                while (waitpid(child, nullptr, 0) < 0 && errno == EINTR)
+                {
+                }
+                result.error = "Launch failed: chdir/exec failed: " + std::string(std::strerror(execError));
                 return result;
             }
             if (errorBytes < 0)
             {
                 const int error = errno;
                 (void)kill(child, SIGKILL);
-                (void)waitpid(child, nullptr, 0);
+                while (waitpid(child, nullptr, 0) < 0 && errno == EINTR)
+                {
+                }
                 result.error = "Launch failed: could not read exec status: " + std::string(std::strerror(error));
                 return result;
             }
@@ -156,15 +205,15 @@ namespace SparkEditor
     } // namespace
 
     ProcessLaunchResult LaunchEditorProcess(const std::filesystem::path& exePath, const std::wstring& commandLine,
-                                            const std::filesystem::path& workingDir)
+                                            const std::filesystem::path& workingDir, bool inferManifest)
     {
-        return LaunchEditorProcessImpl(exePath, commandLine, workingDir, false);
+        return LaunchEditorProcessImpl(exePath, commandLine, workingDir, false, inferManifest);
     }
 
     ProcessLaunchResult LaunchOwnedEditorProcess(const std::filesystem::path& exePath, const std::wstring& commandLine,
-                                                 const std::filesystem::path& workingDir)
+                                                 const std::filesystem::path& workingDir, bool inferManifest)
     {
-        return LaunchEditorProcessImpl(exePath, commandLine, workingDir, true);
+        return LaunchEditorProcessImpl(exePath, commandLine, workingDir, true, inferManifest);
     }
 
     bool PollProcessExited(void* processHandle, unsigned long& outExitCode)

@@ -21,12 +21,10 @@
 
 #include "Core/TFTypes.h"
 #include "Core/TFEvents.h"
+#include "World/TFOutpostShowcase.h"
 #include "World/TFTerrainModel.h"
 
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
+#include <Spark/NativeTypes.h> // DirectXMath on Windows / vector-math stubs on Linux
 
 #include <filesystem>
 #include <memory>
@@ -36,9 +34,9 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace Spark::World
+namespace Spark
 {
-    class WorldOriginSystem;
+    struct NativeWorldOriginSystem;
 }
 #ifdef ENABLE_NETWORKING
 namespace Spark::Net
@@ -140,6 +138,11 @@ namespace Terrafront
         /// Initialize. Every render-time asset lookup is confined beneath it.
         std::string_view ContentRoot() const { return m_contentRootUtf8; }
 
+        /// Live 3D Tactical Outpost & Sanctuary ECS showcase backdrop (client-only, skipped headless).
+        void SyncShowcaseOutpost();
+        void ClearShowcaseOutpost();
+        const TFOutpostShowcase& OutpostShowcase() const { return m_outpostShowcase; }
+
       private:
         void LoadSceneAndTerrain();
         void LoadSanctuaryScene(); ///< additive sanctuary_haven.scene visuals (continents lane)
@@ -176,7 +179,7 @@ namespace Terrafront
         // roles. Resolved right after m_collision in ResolveMoveCollision.
         std::unique_ptr<TFWorldCollision> m_sanctuaryCollision;
 
-        std::unique_ptr<Spark::World::WorldOriginSystem> m_origin;
+        Spark::NativeWorldOriginSystem* m_origin{nullptr};
 
         // --- rendering (client-side only; null when headless) ---
         std::unique_ptr<SparkEngineCamera> m_camera;
@@ -187,6 +190,7 @@ namespace Terrafront
         // RenderWorld draws both through the same device-direct path.
         std::unique_ptr<SceneManager> m_sanctuaryScene;
         bool m_sanctuaryLoaded{false};
+        TFOutpostShowcase m_outpostShowcase;
 
         // Device-direct mesh cache for ECS visuals (pawns/vehicles/deployables).
         // The engine's SubmitMeshForRendering/ProcessDrawList path loads meshes
@@ -224,8 +228,8 @@ namespace Terrafront
         void DrawSceneObjects(SceneManager* sm, const DirectX::XMMATRIX& view, const DirectX::XMMATRIX& proj);
 
 #ifdef ENABLE_NETWORKING
-        std::unique_ptr<Spark::Net::WorldServer> m_worldServer;
-        std::unique_ptr<Spark::Net::AreaServer> m_areaServer;
+        Spark::Net::WorldServer* m_worldServer{nullptr};
+        Spark::Net::AreaServer* m_areaServer{nullptr};
         std::unordered_set<uint32_t> m_knownClients; // Spark::Net::ClientID
 #endif
         bool m_netBooted{false}; // this module booted NetworkManager (so it pumps + tears down)

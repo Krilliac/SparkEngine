@@ -382,9 +382,10 @@ namespace SparkEditor
         /**
      * @brief Calculate tile priority
      * @param tile Tile to calculate priority for
+     * @param adjustment Priority offset applied before saturation
      * @return Calculated priority
      */
-        int CalculateTilePriority(const WorldTile& tile) const;
+        int CalculateTilePriority(const WorldTile& tile, int adjustment = 0) const;
 
         /**
      * @brief Get memory usage of tile

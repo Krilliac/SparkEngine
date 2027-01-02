@@ -14,6 +14,8 @@
 
 #include <cstdarg>
 #include "Logger.h"
+#include "ScopeGuard.h"
+#include "ScriptDiagnostic.h"
 #include "StackTrace.h"
 #include "DebugHookManager.h"
 
@@ -33,6 +35,17 @@
 
 namespace Spark
 {
+    namespace
+    {
+        void LocalTimeSafe(std::time_t timeVal, std::tm& outTm) noexcept
+        {
+#ifdef _WIN32
+            localtime_s(&outTm, &timeVal);
+#else
+            localtime_r(&timeVal, &outTm);
+#endif
+        }
+    } // namespace
 
     // ============================================================================
     // FormatLogMessage (free function)
@@ -45,8 +58,10 @@ namespace Spark
         auto ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(msg.timestamp.time_since_epoch()).count() % 1000;
 
+        std::tm localTm{};
+        LocalTimeSafe(timeT, localTm);
         char timeBuf[32];
-        std::strftime(timeBuf, sizeof(timeBuf), "%H:%M:%S", std::localtime(&timeT));
+        std::strftime(timeBuf, sizeof(timeBuf), "%H:%M:%S", &localTm);
 
         // Thread ID to integer
         std::ostringstream tidStream;
@@ -124,6 +139,7 @@ namespace Spark
 
     void Logger::Initialize(bool enableAsync)
     {
+        std::lock_guard<std::mutex> lifecycleLock(m_lifecycleMutex);
         if (m_initialized.load(std::memory_order_acquire))
         {
             return;
@@ -160,6 +176,7 @@ namespace Spark
 
     void Logger::Shutdown()
     {
+        std::lock_guard<std::mutex> lifecycleLock(m_lifecycleMutex);
         if (!m_initialized.exchange(false, std::memory_order_acq_rel))
         {
             return;
@@ -376,6 +393,16 @@ namespace Spark
     namespace
     {
         constexpr size_t kFormattedMessageCapacity = 4096;
+        thread_local const std::string* s_scriptDiagnostic = nullptr;
+    } // namespace
+
+    void LogScriptCompileError(const std::string& message, bool hasSourceDiagnostic, std::source_location site)
+    {
+        // The caller owns the string. Restore the marker even when Log filters the entry or throws.
+        const auto restore = MakeScopeExit([previous = s_scriptDiagnostic] { s_scriptDiagnostic = previous; });
+        s_scriptDiagnostic = hasSourceDiagnostic ? &message : nullptr;
+        Logger::Get().Log(LogLevel::Error, LogCategory::Scripting, site.file_name(), static_cast<int>(site.line()),
+                          site.function_name(), message);
     }
 
     void Logger::LogFormatted(LogLevel level, LogCategory category, const char* file, int line, const char* func,
@@ -423,9 +450,14 @@ namespace Spark
         msg.timestamp = std::chrono::system_clock::now();
         msg.threadId = std::this_thread::get_id();
 
-        // Auto-capture stack trace when level meets threshold
-        LogLevel stLevel = m_stackTraceLevel.load(std::memory_order_relaxed);
-        if (stLevel != LogLevel::Off && level >= stLevel)
+        // Resolving a native stack for an edit-time syntax error stalls the game thread.
+        // Consume the exact marker before hooks can log again, even with the same string.
+        const LogLevel stLevel = m_stackTraceLevel.load(std::memory_order_relaxed);
+        if (level == LogLevel::Error && category == LogCategory::Scripting && s_scriptDiagnostic == &message)
+        {
+            s_scriptDiagnostic = nullptr;
+        }
+        else if (stLevel != LogLevel::Off && level >= stLevel)
         {
             // Skip 0 caller frames beyond Capture() itself — show the full
             // call chain from Logger::Log upward.  In optimized builds,
@@ -701,8 +733,10 @@ namespace Spark
         // Generate timestamped filename
         auto now = std::chrono::system_clock::now();
         std::time_t t = std::chrono::system_clock::to_time_t(now);
+        std::tm localTm{};
+        LocalTimeSafe(t, localTm);
         char timeBuf[64];
-        std::strftime(timeBuf, sizeof(timeBuf), "%Y%m%d_%H%M%S", std::localtime(&t));
+        std::strftime(timeBuf, sizeof(timeBuf), "%Y%m%d_%H%M%S", &localTm);
 
         m_currentFilePath = m_config.directory + m_config.prefix + "_" + timeBuf + ".log";
         m_file.open(m_currentFilePath, std::ios::out | std::ios::trunc);

@@ -142,6 +142,44 @@ TEST(SceneManager_ReflectedGameplayRejectsHierarchy)
     fixture.ExpectRejectedWithRollback(document.dump());
 }
 
+TEST(Wave13MeshTint_PackagedGameplayRetainsDefaultSupportAndRejectsLoss)
+{
+    for (const char* tint : {"1,1,1", "1,1,1,1", "1,0.5,1", "1,1,1,0.5"})
+    {
+        ReflectedGameplayFixture fixture;
+        ASSERT_TRUE(fixture.original.find("\"baseColorTint\"") == std::string::npos);
+        auto document = nlohmann::json::parse(fixture.original);
+        bool found = false;
+        for (auto& entity : document["entities"])
+        {
+            for (auto& component : entity["components"])
+            {
+                if (component["type"] == "MeshRenderer")
+                {
+                    component["fields"]["baseColorTint"] = tint;
+                    found = true;
+                }
+            }
+        }
+        ASSERT_TRUE(found);
+        const auto text = document.dump();
+        // The reflected reader must accept the scene before the gameplay adapter can reject loss.
+        World world;
+        ASSERT_TRUE(Spark::DeserializeInto(world, text, Spark::SceneDeserializeMode::StrictRecovery));
+        if (std::string(tint) == "1,1,1" || std::string(tint) == "1,1,1,1")
+        {
+            fixture.Write(text);
+            SceneManager scene(nullptr, nullptr);
+            ASSERT_TRUE(scene.LoadScene(fixture.scene.wstring()));
+            EXPECT_EQ(scene.GetNodeCount(), 2);
+        }
+        else
+        {
+            fixture.ExpectRejectedWithRollback(text);
+        }
+    }
+}
+
 TEST(SceneManager_ReflectedGameplayRejectsMaterialLoss)
 {
     ReflectedGameplayFixture fixture;
@@ -194,6 +232,15 @@ TEST(SceneManager_ReflectedGameplaySpawnSelectionAndRespawnUseAuthoredPoint)
     ASSERT_TRUE(respawn.HasLastRespawnPoint());
     EXPECT_EQ(respawn.GetLastRespawnPoint().rotation.y, selected.rotation.y);
     auto tied = Spark::RespawnSystem::CollectAuthoredSpawnPoints(scene);
+    for (auto& spawn : tied)
+        spawn.priority = spawn.name == "AuthoredSpawn0" ? 5 : 1;
+    ASSERT_EQ(respawn.BindSpawnPoints(tied), 2);
+    EXPECT_EQ(respawn.GetBestSpawnPoint(-1).name, std::string("AuthoredSpawn0"));
+    respawn.OnPlayerDeath("Enemy", "Rifle", false);
+    respawn.Update(delay);
+    EXPECT_EQ(published, 2);
+    EXPECT_EQ(event.spawnX, 7.0f);
+    EXPECT_EQ(respawn.GetLastRespawnPoint().name, std::string("AuthoredSpawn0"));
     for (auto& spawn : tied)
         spawn.priority = 4;
     ASSERT_EQ(respawn.BindSpawnPoints(tied), 2);

@@ -152,8 +152,12 @@ namespace MMO
         /// Durable store for character IDs and records (non-owning; null keeps
         /// IDs in memory). With a store, IDs come from its persisted counter, so
         /// a restarted server never hands out an ID an earlier run used, and a
-        /// deleted character's stored records are deleted with it.
-        void SetPersistence(MMOPersistenceSystem* persistence) { m_persistence = persistence; }
+        /// deleted character's stored records are deleted with it. When the store
+        /// is already initialized, persisted characters are restored into memory.
+        void SetPersistence(MMOPersistenceSystem* persistence);
+
+        /// Restore persisted character summaries from the bound persistence store.
+        size_t RestoreFromPersistence();
 
         // === Race/Class Registry ===
         const RaceDef* GetRace(RaceId id) const;

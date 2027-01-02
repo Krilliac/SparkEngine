@@ -58,6 +58,32 @@ namespace Spark::Graphics
         float falloffEnd = 1.0f;     ///< End of distance falloff
         float depthThreshold = 0.1f; ///< Bilateral filter depth edge threshold
         float normalBias = 0.01f;    ///< Small offset to prevent self-occlusion
+
+        /// Pure bounded value normalization, suitable for GPU constant uploads.
+        void Sanitize() noexcept
+        {
+            auto bounded = [](float value, float low, float high, float fallback)
+            { return std::isfinite(value) ? std::clamp(value, low, high) : fallback; };
+            directions = std::clamp(directions, 1, 8);
+            stepsPerDirection = std::clamp(stepsPerDirection, 1, 8);
+            radius = bounded(radius, 0.0001f, 1000000.0f, 1.5f);
+            power = bounded(power, 0.0001f, 100.0f, 1.5f);
+            falloffStart = bounded(falloffStart, 0.0f, 0.999f, 0.2f);
+            falloffEnd = bounded(falloffEnd, falloffStart + 0.001f, 1.0f, 1.0f);
+            depthThreshold = bounded(depthThreshold, 0.0001f, 1000000.0f, 0.1f);
+            normalBias = bounded(normalBias, 0.0f, radius, std::min(0.01f, radius));
+        }
+
+        /// Pure validation; settings are copied by Initialize, with no retained caller ownership.
+        bool IsValid() const noexcept
+        {
+            return directions > 0 && directions <= 8 && stepsPerDirection > 0 && stepsPerDirection <= 8 &&
+                   std::isfinite(radius) && radius > 0.0f && radius <= 1000000.0f && std::isfinite(power) &&
+                   power > 0.0f && power <= 100.0f && std::isfinite(falloffStart) && std::isfinite(falloffEnd) &&
+                   falloffStart >= 0.0f && falloffStart < falloffEnd && falloffEnd <= 1.0f &&
+                   std::isfinite(depthThreshold) && depthThreshold > 0.0f && depthThreshold <= 1000000.0f &&
+                   std::isfinite(normalBias) && normalBias >= 0.0f && normalBias <= radius;
+        }
     };
 
     // =========================================================================
@@ -65,11 +91,13 @@ namespace Spark::Graphics
     // =========================================================================
 
     /**
-     * @brief CPU reference implementation of Ground Truth Ambient Occlusion
-     *
-     * On GPU, ComputeGTAO maps to a full-screen compute dispatch and
-     * SpatialDenoise to a second pass. The CPU path is for validation.
-     */
+ * @brief CPU reference implementation of Ground Truth Ambient Occlusion
+ *
+ * On GPU, ComputeGTAO maps to a full-screen compute dispatch and
+ * SpatialDenoise to a second pass. The CPU path is for validation.
+ * Render-thread confined; owns AO buffers and copies settings. Input arrays are borrowed.
+ * Initialize allocates, computation does not allocate; no shared or GPU state.
+ */
     class GTAOEffect
     {
       public:
@@ -79,13 +107,15 @@ namespace Spark::Graphics
         /// @brief Initialize with screen dimensions
         bool Initialize(uint32_t width, uint32_t height, const GTAOSettings& settings)
         {
-            if (width == 0 || height == 0 || width > 16384 || height > 16384)
+            if (width == 0 || height == 0 || width > 16384 || height > 16384 || !settings.IsValid())
+            {
                 return false;
+            }
             m_width = width;
             m_height = height;
             m_settings = settings;
-            m_aoBuffer.resize(static_cast<size_t>(width) * height, 1.0f);
-            m_denoisedBuffer.resize(static_cast<size_t>(width) * height, 1.0f);
+            m_aoBuffer.assign(static_cast<size_t>(width) * height, 1.0f);
+            m_denoisedBuffer.assign(static_cast<size_t>(width) * height, 1.0f);
             m_initialized = true;
             return true;
         }
@@ -115,7 +145,15 @@ namespace Spark::Graphics
         void ComputeGTAO(const float* depthBuffer, const float* normalBuffer, float projScale)
         {
             if (!m_initialized || !depthBuffer || !normalBuffer)
+            {
                 return;
+            }
+
+            if (!std::isfinite(projScale) || projScale <= 0.0f)
+            {
+                std::fill(m_aoBuffer.begin(), m_aoBuffer.end(), 1.0f);
+                return;
+            }
 
             for (uint32_t y = 0; y < m_height; ++y)
             {
@@ -124,7 +162,7 @@ namespace Spark::Graphics
                     uint32_t pixelIdx = y * m_width + x;
                     float centerDepth = depthBuffer[pixelIdx];
 
-                    if (centerDepth <= 0.0f)
+                    if (!std::isfinite(centerDepth) || centerDepth <= 0.0f)
                     {
                         m_aoBuffer[pixelIdx] = 1.0f;
                         continue;
@@ -134,6 +172,12 @@ namespace Spark::Graphics
                     float nx = normalBuffer[pixelIdx * 3 + 0];
                     float ny = normalBuffer[pixelIdx * 3 + 1];
                     float nz = normalBuffer[pixelIdx * 3 + 2];
+
+                    if (!std::isfinite(nx) || !std::isfinite(ny) || !std::isfinite(nz))
+                    {
+                        m_aoBuffer[pixelIdx] = 1.0f;
+                        continue;
+                    }
 
                     // Screen-space radius from world-space radius
                     float screenRadius = (m_settings.radius * projScale) / centerDepth;
@@ -145,7 +189,12 @@ namespace Spark::Graphics
 
                     // Horizon vectors use +Z toward the camera, like the normal buffer,
                     // so the view vector (surface to camera) is +Z.
-                    const float nLen = std::sqrt(nx * nx + ny * ny + nz * nz);
+                    const float nLen = std::hypot(nx, ny, nz);
+                    if (!std::isfinite(nLen))
+                    {
+                        m_aoBuffer[pixelIdx] = 1.0f;
+                        continue;
+                    }
 
                     // March in evenly-spaced directions around the pixel
                     for (int d = 0; d < dirs; ++d)
@@ -188,8 +237,10 @@ namespace Spark::Graphics
                             uint32_t sampleIdx = sampleY * m_width + sampleX;
                             float sampleDepth = depthBuffer[sampleIdx];
 
-                            if (sampleDepth <= 0.0f)
+                            if (!std::isfinite(sampleDepth) || sampleDepth <= 0.0f)
+                            {
                                 continue;
+                            }
 
                             // Compute horizon vector in view space (+Z toward the camera)
                             float deltaX = (sampleX - static_cast<float>(x)) / projScale * centerDepth;
@@ -197,8 +248,10 @@ namespace Spark::Graphics
                             float deltaZ = centerDepth - sampleDepth;
 
                             float horizLen = std::sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
-                            if (horizLen < 0.0001f)
+                            if (!std::isfinite(horizLen) || horizLen < 0.0001f)
+                            {
                                 continue;
+                            }
 
                             // Horizon angle cosine relative to the view vector
                             float horizCos = deltaZ / horizLen;
@@ -239,16 +292,20 @@ namespace Spark::Graphics
                             uint32_t sampleIdx = sampleY * m_width + sampleX;
                             float sampleDepth = depthBuffer[sampleIdx];
 
-                            if (sampleDepth <= 0.0f)
+                            if (!std::isfinite(sampleDepth) || sampleDepth <= 0.0f)
+                            {
                                 continue;
+                            }
 
                             float deltaX = (sampleX - static_cast<float>(x)) / projScale * centerDepth;
                             float deltaY = (sampleY - static_cast<float>(y)) / projScale * centerDepth;
                             float deltaZ = centerDepth - sampleDepth;
 
                             float horizLen = std::sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
-                            if (horizLen < 0.0001f)
+                            if (!std::isfinite(horizLen) || horizLen < 0.0001f)
+                            {
                                 continue;
+                            }
 
                             float horizCos = deltaZ / horizLen;
 
@@ -292,7 +349,9 @@ namespace Spark::Graphics
         void SpatialDenoise(const float* depthBuffer)
         {
             if (!m_initialized || !depthBuffer)
+            {
                 return;
+            }
 
             // 3x3 cross-bilateral offsets
             static constexpr int offsets[][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
@@ -304,6 +363,11 @@ namespace Spark::Graphics
                     uint32_t centerIdx = y * m_width + x;
                     float centerDepth = depthBuffer[centerIdx];
                     float centerAO = m_aoBuffer[centerIdx];
+                    if (!std::isfinite(centerDepth) || centerDepth <= 0.0f)
+                    {
+                        m_denoisedBuffer[centerIdx] = centerAO;
+                        continue;
+                    }
 
                     float weightedSum = centerAO;
                     float totalWeight = 1.0f;
@@ -321,6 +385,11 @@ namespace Spark::Graphics
                         uint32_t sampleIdx = sy * m_width + sx;
                         float sampleDepth = depthBuffer[sampleIdx];
                         float sampleAO = m_aoBuffer[sampleIdx];
+
+                        if (!std::isfinite(sampleDepth) || sampleDepth <= 0.0f)
+                        {
+                            continue;
+                        }
 
                         // Depth-based bilateral weight
                         float depthDiff = std::abs(centerDepth - sampleDepth);
@@ -351,6 +420,12 @@ namespace Spark::Graphics
          */
         static float SliceVisibility(float n, float projLen, float h0, float h1)
         {
+            if (!std::isfinite(n) || !std::isfinite(projLen) || !std::isfinite(h0) || !std::isfinite(h1))
+            {
+                return 1.0f;
+            }
+            n = std::clamp(n, -GTAO_HALF_PI, GTAO_HALF_PI);
+            projLen = std::clamp(projLen, 0.0f, 1.0f);
             h0 = n + std::clamp(h0 - n, -GTAO_HALF_PI, GTAO_HALF_PI);
             h1 = n + std::clamp(h1 - n, -GTAO_HALF_PI, GTAO_HALF_PI);
             const float cosN = std::cos(n);
@@ -413,27 +488,39 @@ float SliceArc(float h, float n)
 [numthreads(8, 8, 1)]
 void CSMain(uint3 DTid : SV_DispatchThreadID)
 {
-    if (DTid.x >= (uint)ScreenParams.x || DTid.y >= (uint)ScreenParams.y)
+    if (!all(isfinite(ScreenParams)) || any(ScreenParams.xy <= 0.0) || any(ScreenParams.xy > 16384.0))
+    {
         return;
-
-    float2 uv = (DTid.xy + 0.5) * ScreenParams.zw;
+    }
+    if (DTid.x >= (uint)ScreenParams.x || DTid.y >= (uint)ScreenParams.y)
+    {
+        return;
+    }
     float  depth = DepthTex[DTid.xy];
     float3 normal = NormalTex[DTid.xy] * 2.0 - 1.0;
 
-    if (depth <= 0.0)
+    if (!isfinite(depth) || depth <= 0.0 || !all(isfinite(normal)) ||
+        !isfinite(ProjScale) || ProjScale <= 0.0)
     {
         AOOutput[DTid.xy] = 1.0;
         return;
     }
 
-    float screenRadius = max(1.0, min(Radius * ProjScale / depth, 256.0));
+    float radius = isfinite(Radius) ? clamp(Radius, 0.0001, 1000000.0) : 1.5;
+    float power = isfinite(Power) ? clamp(Power, 0.0001, 100.0) : 1.5;
+    int directions = clamp(Directions, 1, 8);
+    int steps = clamp(StepsPerDir, 1, 8);
+    float falloffStart = isfinite(FalloffStart) ? clamp(FalloffStart, 0.0, 0.999) : 0.2;
+    float falloffEnd = isfinite(FalloffEnd) ? clamp(FalloffEnd, falloffStart + 0.001, 1.0) : 1.0;
+    float screenRadius = max(1.0, min(radius * ProjScale / depth, 256.0));
     float totalAO = 0.0;
     // +Z faces the camera (as in the normal texture), so the view vector is +Z.
-    normal = normalize(normal);
+    float normalLength = length(normal);
+    normal = isfinite(normalLength) && normalLength > 0.0001 ? normal / normalLength : float3(0.0, 0.0, 1.0);
 
-    for (int d = 0; d < Directions; d++)
+    for (int d = 0; d < directions; d++)
     {
-        float angle = PI * d / (float)Directions;
+        float angle = PI * d / (float)directions;
         float2 dir = float2(cos(angle), sin(angle));
 
         float nAlongDir = dot(normal.xy, dir);
@@ -444,44 +531,62 @@ void CSMain(uint3 DTid : SV_DispatchThreadID)
         float lowCosNeg = cos(n - HALF_PI);
 
         float maxH = lowCos;
-        for (int s = 1; s <= StepsPerDir; s++)
+        for (int s = 1; s <= steps; s++)
         {
-            float2 samplePos = DTid.xy + dir * (s / (float)StepsPerDir * screenRadius);
+            float2 samplePos = DTid.xy + dir * (s / (float)steps * screenRadius);
             int2 sp = (int2)samplePos;
             if (sp.x < 0 || sp.x >= (int)ScreenParams.x ||
-                sp.y < 0 || sp.y >= (int)ScreenParams.y) continue;
+                sp.y < 0 || sp.y >= (int)ScreenParams.y)
+            {
+                continue;
+            }
 
             float sd = DepthTex[sp];
-            if (sd <= 0.0) continue;
+            if (!isfinite(sd) || sd <= 0.0)
+            {
+                continue;
+            }
 
             float3 delta = float3((sp - (int2)DTid.xy) / ProjScale * depth, depth - sd);
             float len = length(delta);
-            if (len < 0.0001) continue;
+            if (!isfinite(len) || len < 0.0001)
+            {
+                continue;
+            }
 
             float hc = delta.z / len;
-            float falloff = 1.0 - saturate((len - FalloffStart * Radius) /
-                                            (FalloffEnd * Radius - FalloffStart * Radius + 0.001));
+            float falloff = 1.0 - saturate((len - falloffStart * radius) /
+                                            (falloffEnd * radius - falloffStart * radius + 0.001));
             maxH = max(maxH, lerp(lowCos, hc, falloff));
         }
 
         float maxHNeg = lowCosNeg;
-        for (int s = 1; s <= StepsPerDir; s++)
+        for (int s = 1; s <= steps; s++)
         {
-            float2 samplePos = DTid.xy - dir * (s / (float)StepsPerDir * screenRadius);
+            float2 samplePos = DTid.xy - dir * (s / (float)steps * screenRadius);
             int2 sp = (int2)samplePos;
             if (sp.x < 0 || sp.x >= (int)ScreenParams.x ||
-                sp.y < 0 || sp.y >= (int)ScreenParams.y) continue;
+                sp.y < 0 || sp.y >= (int)ScreenParams.y)
+            {
+                continue;
+            }
 
             float sd = DepthTex[sp];
-            if (sd <= 0.0) continue;
+            if (!isfinite(sd) || sd <= 0.0)
+            {
+                continue;
+            }
 
             float3 delta = float3((sp - (int2)DTid.xy) / ProjScale * depth, depth - sd);
             float len = length(delta);
-            if (len < 0.0001) continue;
+            if (!isfinite(len) || len < 0.0001)
+            {
+                continue;
+            }
 
             float hc = delta.z / len;
-            float falloff = 1.0 - saturate((len - FalloffStart * Radius) /
-                                            (FalloffEnd * Radius - FalloffStart * Radius + 0.001));
+            float falloff = 1.0 - saturate((len - falloffStart * radius) /
+                                            (falloffEnd * radius - falloffStart * radius + 0.001));
             maxHNeg = max(maxHNeg, lerp(lowCosNeg, hc, falloff));
         }
 
@@ -490,7 +595,7 @@ void CSMain(uint3 DTid : SV_DispatchThreadID)
         totalAO += max(projLen * (SliceArc(h0, n) + SliceArc(h1, n)), 0.0);
     }
 
-    float ao = pow(saturate(totalAO / (float)Directions), Power);
+    float ao = pow(saturate(totalAO / (float)directions), power);
     AOOutput[DTid.xy] = ao;
 }
 )";

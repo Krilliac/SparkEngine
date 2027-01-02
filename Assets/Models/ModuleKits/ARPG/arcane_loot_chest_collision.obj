@@ -1,7 +1,7 @@
-# Blender 5.2.0 LTS
+# Blender 5.2.1 LTS
 # www.blender.org
 mtllib arcane_loot_chest_collision.mtl
-g arpg_chest_collision_Cube.143
+g arpg_chest_collision_Cube.229
 v 0.550000 0.000000 -0.340000
 v 0.550000 0.790000 -0.340000
 v 0.550000 0.000000 0.340000

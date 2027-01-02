@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.25)
 # actually producing.
 #
 # SPARK_ENGINE_VERSION is a cache variable the release pipeline overrides from
-# the git tag, but the nine Templates/*.sparkproject files hard-code
+# the git tag, but the Templates/*/*.sparkproject files hard-code
 # "engineVersion" and are installed verbatim. Without this gate a 1.1.0 package
 # shipped templates announcing 1.0.0 and nothing failed.
 

@@ -46,6 +46,7 @@
 #include <chrono>
 #include <cstdint>
 #include <span>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -321,6 +322,8 @@ namespace Spark::Net
          * @return Number of packets received in the current window
          */
         uint32_t GetPacketCount(uint64_t addressHash) const;
+        static constexpr size_t kMaxTrackedClients = 4096;
+        [[nodiscard]] size_t GetTrackedClientCount() const { return m_clients.size(); }
 
       private:
         struct ClientRateInfo
@@ -329,8 +332,10 @@ namespace Spark::Net
             std::chrono::steady_clock::time_point windowStart; ///< Start of the current 1-second counting window.
         };
 
-        uint32_t m_maxPacketsPerSecond;                         ///< Hard limit before packets are dropped.
-        uint32_t m_burstAllowance;                              ///< Extra packets allowed in short bursts.
+        uint32_t m_maxPacketsPerSecond; ///< Hard limit before packets are dropped.
+        uint32_t m_burstAllowance;      ///< Extra packets allowed in short bursts.
+        // Oldest refill first, so rotating addresses never force a full table scan.
+        std::set<std::pair<std::chrono::steady_clock::time_point, uint64_t>> m_windows;
         std::unordered_map<uint64_t, ClientRateInfo> m_clients; ///< Per-client rate tracking (keyed by address hash).
     };
 

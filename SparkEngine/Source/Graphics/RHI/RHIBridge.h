@@ -120,6 +120,8 @@ namespace Spark
 
             /**
      * @brief Resize the swap chain and related render targets
+     * Render-thread only. If a changed surface cannot acquire matching depth,
+     * frame operations and attachment access stop until Resize or Initialize succeeds.
      */
             bool Resize(uint32_t width, uint32_t height);
 
@@ -136,10 +138,10 @@ namespace Spark
             // ========================================================================
 
             IRHIDevice* GetDevice() const { return m_device.get(); }
-            IRHISwapChain* GetSwapChain() const { return m_swapChain.get(); }
+            IRHISwapChain* GetSwapChain() const { return m_surfaceValid ? m_swapChain.get() : nullptr; }
             IRHICommandList* GetCommandList() const;
             IRHITexture* GetBackBuffer() const;
-            IRHITexture* GetDepthBuffer() const { return m_depthBuffer.get(); }
+            IRHITexture* GetDepthBuffer() const { return m_surfaceValid ? m_depthBuffer.get() : nullptr; }
             GraphicsBackend GetActiveBackend() const;
 
             /** @brief True when running on NullRHIDevice (no GPU / headless). */
@@ -206,7 +208,9 @@ namespace Spark
             // deregister (or re-register with nullptr) before the underlying
             // `IRHITexture` is destroyed. Typical pattern: register right
             // after GBuffer creation in `GraphicsEngine::Initialize*`,
-            // deregister in the matching Shutdown.
+            // deregister in the matching Shutdown. The bridge also clears all
+            // slots on shutdown and whenever a resize changes the surface, including
+            // failure to allocate matching depth after a constrained resize.
 
             enum class RenderTargetSlot : uint32_t
             {
@@ -280,8 +284,8 @@ namespace Spark
             static GraphicsBackend GetRecommendedBackend();
 
           private:
+            friend struct Wave12RHIBridgeFixture;
             GraphicsBackend SelectBestBackend() const;
-            bool CreateDepthBufferInternal(uint32_t width, uint32_t height);
 
             std::unique_ptr<IRHIDevice> m_device;
             std::unique_ptr<IRHISwapChain> m_swapChain;
@@ -298,6 +302,8 @@ namespace Spark
             uint32_t m_width = 0;
             uint32_t m_height = 0;
             bool m_initialized = false;
+            // Owned surface/depth may remain alive for recovery while rendering is suspended.
+            bool m_surfaceValid = false;
             bool m_headless = false;
             std::optional<uint32_t> m_nullResourcesLiveAtShutdown;
         };

@@ -28,6 +28,8 @@
 #include <Jolt/Physics/Collision/CollisionGroup.h>
 #include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/Shape/MutableCompoundShape.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 
@@ -35,9 +37,28 @@ JPH_SUPPRESS_WARNINGS
 #include "JoltWarningRestore.h"
 
 #include <algorithm>
+#include <cmath>
 #include <mutex>
 
 using namespace DirectX;
+
+namespace
+{
+    bool IsFiniteDescVec3(const XMFLOAT3& v) noexcept
+    {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    }
+
+    XMFLOAT3 SanitizeDescVec3(const XMFLOAT3& v, const XMFLOAT3& fallback = {0.0f, 0.0f, 0.0f}) noexcept
+    {
+        return IsFiniteDescVec3(v) ? v : fallback;
+    }
+
+    float SanitizeDescScalar(float value, float fallback) noexcept
+    {
+        return std::isfinite(value) ? value : fallback;
+    }
+} // namespace
 
 // Legacy global removed — PhysicsBodyImpl now uses EngineContext::Get()->GetPhysics()
 
@@ -50,22 +71,45 @@ std::shared_ptr<PhysicsBody> PhysicsSystem::CreateBody(const PhysicsBodyDesc& de
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
     SPARK_VALIDATE_NOT_NULL_RET(Spark::LogCategory::Physics, m_joltSystem, nullptr);
 
-    // PhysicsSystem is registered with EngineContext at engine startup
+    if (!IsFiniteDescVec3(desc.position) || !IsFiniteDescVec3(desc.rotation))
+    {
+        SPARK_LOG_WARN(Spark::LogCategory::Physics, "CreateBody('%s') rejected due to non-finite position or rotation",
+                       desc.name.c_str());
+        return nullptr;
+    }
+
+    PhysicsBodyDesc sanitizedDesc = desc;
+    sanitizedDesc.linearVelocity = SanitizeDescVec3(desc.linearVelocity);
+    sanitizedDesc.angularVelocity = SanitizeDescVec3(desc.angularVelocity);
+    sanitizedDesc.mass = (std::isfinite(desc.mass) && desc.mass >= 0.0f) ? desc.mass : 0.0f;
+    sanitizedDesc.material.friction = SanitizeDescScalar(desc.material.friction, 0.5f);
+    sanitizedDesc.material.restitution = SanitizeDescScalar(desc.material.restitution, 0.1f);
+    sanitizedDesc.material.linearDamping = SanitizeDescScalar(desc.material.linearDamping, 0.1f);
+    sanitizedDesc.material.angularDamping = SanitizeDescScalar(desc.material.angularDamping, 0.1f);
+    sanitizedDesc.material.density = SanitizeDescScalar(desc.material.density, 1.0f);
+    sanitizedDesc.gravityFactor = SanitizeDescScalar(desc.gravityFactor, 1.0f);
+    sanitizedDesc.maxLinearVelocity =
+        (std::isfinite(desc.maxLinearVelocity) && desc.maxLinearVelocity > 0.0f) ? desc.maxLinearVelocity : 500.0f;
+    sanitizedDesc.maxAngularVelocity = (std::isfinite(desc.maxAngularVelocity) && desc.maxAngularVelocity > 0.0f)
+                                           ? desc.maxAngularVelocity
+                                           : 47.12389f;
 
     // Create collision shape
-    void* shapePtr = CreateCollisionShape(desc.shape);
+    void* shapePtr = CreateCollisionShape(sanitizedDesc.shape);
     if (!shapePtr)
+    {
         return nullptr;
+    }
 
     auto* shapeRef = static_cast<JPH::ShapeRefC*>(shapePtr);
 
     // Determine motion type
     JPH::EMotionType motionType = JPH::EMotionType::Dynamic;
-    if (desc.type == PhysicsBodyType::Static || (desc.mass <= 0.0f && !desc.isKinematic))
+    if (sanitizedDesc.type == PhysicsBodyType::Static || (sanitizedDesc.mass <= 0.0f && !sanitizedDesc.isKinematic))
     {
         motionType = JPH::EMotionType::Static;
     }
-    else if (desc.isKinematic || desc.type == PhysicsBodyType::Kinematic)
+    else if (sanitizedDesc.isKinematic || sanitizedDesc.type == PhysicsBodyType::Kinematic)
     {
         motionType = JPH::EMotionType::Kinematic;
     }
@@ -73,67 +117,74 @@ std::shared_ptr<PhysicsBody> PhysicsSystem::CreateBody(const PhysicsBodyDesc& de
     // Determine object layer
     JPH::ObjectLayer objectLayer = 1; // MOVING
     if (motionType == JPH::EMotionType::Static)
+    {
         objectLayer = 0; // NON_MOVING
-    if (desc.isTrigger)
+    }
+    if (sanitizedDesc.isTrigger)
+    {
         objectLayer = 2; // TRIGGER
+    }
 
     // Create body settings
     JPH::BodyCreationSettings bodySettings(
-        *shapeRef, JPH::RVec3(desc.position.x, desc.position.y, desc.position.z),
-        JPH::Quat::sEulerAngles(JPH::Vec3(desc.rotation.x, desc.rotation.y, desc.rotation.z)), motionType, objectLayer);
+        *shapeRef, JPH::RVec3(sanitizedDesc.position.x, sanitizedDesc.position.y, sanitizedDesc.position.z),
+        JPH::Quat::sEulerAngles(
+            JPH::Vec3(sanitizedDesc.rotation.x, sanitizedDesc.rotation.y, sanitizedDesc.rotation.z)),
+        motionType, objectLayer);
 
     // Set material properties
-    bodySettings.mFriction = desc.material.friction;
-    bodySettings.mRestitution = desc.material.restitution;
-    bodySettings.mLinearDamping = desc.material.linearDamping;
-    bodySettings.mAngularDamping = desc.material.angularDamping;
+    bodySettings.mFriction = sanitizedDesc.material.friction;
+    bodySettings.mRestitution = sanitizedDesc.material.restitution;
+    bodySettings.mLinearDamping = sanitizedDesc.material.linearDamping;
+    bodySettings.mAngularDamping = sanitizedDesc.material.angularDamping;
 
     // Set mass for dynamic bodies
-    if (motionType == JPH::EMotionType::Dynamic && desc.mass > 0.0f)
+    if (motionType == JPH::EMotionType::Dynamic && sanitizedDesc.mass > 0.0f)
     {
         bodySettings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
-        bodySettings.mMassPropertiesOverride.mMass = desc.mass;
+        bodySettings.mMassPropertiesOverride.mMass = sanitizedDesc.mass;
     }
 
     // Set initial velocities
     if (motionType == JPH::EMotionType::Dynamic)
     {
-        bodySettings.mLinearVelocity = JPH::Vec3(desc.linearVelocity.x, desc.linearVelocity.y, desc.linearVelocity.z);
-        bodySettings.mAngularVelocity =
-            JPH::Vec3(desc.angularVelocity.x, desc.angularVelocity.y, desc.angularVelocity.z);
+        bodySettings.mLinearVelocity =
+            JPH::Vec3(sanitizedDesc.linearVelocity.x, sanitizedDesc.linearVelocity.y, sanitizedDesc.linearVelocity.z);
+        bodySettings.mAngularVelocity = JPH::Vec3(sanitizedDesc.angularVelocity.x, sanitizedDesc.angularVelocity.y,
+                                                  sanitizedDesc.angularVelocity.z);
     }
 
     // Set trigger (sensor) flag
-    if (desc.isTrigger)
+    if (sanitizedDesc.isTrigger)
     {
         bodySettings.mIsSensor = true;
     }
 
     // Set CCD / motion quality
-    if (desc.motionQuality == MotionQuality::LinearCast)
+    if (sanitizedDesc.motionQuality == MotionQuality::LinearCast)
     {
         bodySettings.mMotionQuality = JPH::EMotionQuality::LinearCast;
     }
 
     // Set allowed degrees of freedom
-    bodySettings.mAllowedDOFs = static_cast<JPH::EAllowedDOFs>(static_cast<uint8_t>(desc.allowedDOFs));
+    bodySettings.mAllowedDOFs = static_cast<JPH::EAllowedDOFs>(static_cast<uint8_t>(sanitizedDesc.allowedDOFs));
 
     // Set gravity factor
-    bodySettings.mGravityFactor = desc.gravityFactor;
+    bodySettings.mGravityFactor = sanitizedDesc.gravityFactor;
 
     // Set velocity limits
-    bodySettings.mMaxLinearVelocity = desc.maxLinearVelocity;
-    bodySettings.mMaxAngularVelocity = desc.maxAngularVelocity;
+    bodySettings.mMaxLinearVelocity = sanitizedDesc.maxLinearVelocity;
+    bodySettings.mMaxAngularVelocity = sanitizedDesc.maxAngularVelocity;
 
     // Set collision group filtering (GroupFilterTable)
-    if (desc.collisionGroupDesc.groupFilterID != 0 &&
-        desc.collisionGroupDesc.groupFilterID <= m_groupFilterTables.size())
+    if (sanitizedDesc.collisionGroupDesc.groupFilterID != 0 &&
+        sanitizedDesc.collisionGroupDesc.groupFilterID <= m_groupFilterTables.size())
     {
         auto* tableRef = static_cast<JPH::Ref<JPH::GroupFilterTable>*>(
-            m_groupFilterTables[desc.collisionGroupDesc.groupFilterID - 1]);
+            m_groupFilterTables[sanitizedDesc.collisionGroupDesc.groupFilterID - 1]);
         bodySettings.mCollisionGroup.SetGroupFilter(tableRef->GetPtr());
-        bodySettings.mCollisionGroup.SetGroupID(desc.collisionGroupDesc.groupID);
-        bodySettings.mCollisionGroup.SetSubGroupID(desc.collisionGroupDesc.subGroupID);
+        bodySettings.mCollisionGroup.SetGroupID(sanitizedDesc.collisionGroupDesc.groupID);
+        bodySettings.mCollisionGroup.SetSubGroupID(sanitizedDesc.collisionGroupDesc.subGroupID);
     }
 
     // Create the body via Jolt
@@ -142,27 +193,32 @@ std::shared_ptr<PhysicsBody> PhysicsSystem::CreateBody(const PhysicsBodyDesc& de
 
     if (bodyID.IsInvalid())
     {
-        SPARK_LOG_ERROR(Spark::LogCategory::Physics, "Failed to create Jolt body: %s", desc.name.c_str());
+        SPARK_LOG_ERROR(Spark::LogCategory::Physics, "Failed to create Jolt body: %s", sanitizedDesc.name.c_str());
         return nullptr;
     }
 
+    const uint32_t rawBodyID = bodyID.GetIndexAndSequenceNumber();
+    PurgeBodyTracking(rawBodyID);
+
     // Create the PhysicsBody wrapper
-    auto body = std::make_shared<PhysicsBody>(desc, bodyID.GetIndexAndSequenceNumber());
-    body->SetCollisionGroup(desc.collisionGroup);
-    body->SetCollisionMask(desc.collisionMask);
+    auto body = std::make_shared<PhysicsBody>(sanitizedDesc, rawBodyID);
+    body->SetOwningSystem(this);
+    body->SetCollisionGroup(sanitizedDesc.collisionGroup);
+    body->SetCollisionMask(sanitizedDesc.collisionMask);
 
     // Store user data on the Jolt body for collision lookup
     bodyInterface.SetUserData(bodyID, reinterpret_cast<uint64_t>(body.get()));
 
     m_bodies.push_back(body);
-    m_bodyIDMap[bodyID.GetIndexAndSequenceNumber()] = body.get();
+    m_bodyIDMap[rawBodyID] = body.get();
+    m_bodyInstanceIds[rawBodyID] = m_nextBodyInstanceId++;
 
-    if (!desc.name.empty())
+    if (!sanitizedDesc.name.empty())
     {
-        m_namedBodies[desc.name] = body;
+        m_namedBodies[sanitizedDesc.name] = body;
     }
 
-    Spark::SimpleConsole::GetInstance().LogInfo("Created physics body: " + desc.name);
+    Spark::SimpleConsole::GetInstance().LogInfo("Created physics body: " + sanitizedDesc.name);
     return body;
 }
 
@@ -171,46 +227,83 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
     if (!body)
         return;
 
-    // Teardown guard (W10 exit AV): module destructors can release
-    // shared_ptr<PhysicsBody> handles through here AFTER Shutdown() destroyed
-    // the Jolt world (e.g. a module that failed OnLoad is only destroyed at
-    // UnloadAll, which runs after engine physics teardown). Every Jolt body was
-    // already removed and destroyed with the world, so this must be a safe
-    // no-op on the Jolt side — just purge any stale bookkeeping below and WARN
-    // once so the ordering bug stays visible instead of crashing at exit.
-    if (!m_joltSystem)
+    // ID sequences restart per world. Only an owned handle may touch this world's
+    // constraints, vehicles, ID maps or Jolt bodies, even if the raw ID matches.
+    const auto owned = std::find(m_bodies.begin(), m_bodies.end(), body);
+    if (owned == m_bodies.end())
     {
-        if (!m_warnedRemoveAfterTeardown)
+        if (!m_joltSystem && !m_warnedRemoveAfterTeardown)
         {
             m_warnedRemoveAfterTeardown = true;
             SPARK_LOG_WARN(Spark::LogCategory::Physics,
-                           "RemoveBody('%s') called after the Jolt world was destroyed — no-op "
+                           "RemoveBody('%s') called after the Jolt world was destroyed - no-op "
                            "(caller should release physics bodies before PhysicsSystem::Shutdown; "
                            "further occurrences suppressed)",
                            body->GetName().c_str());
         }
+        return;
     }
-    else
+
+    const JPH::BodyID removedBodyID(body->GetJoltBodyID());
+    for (auto* vehicle : m_vehicles)
+    {
+        if (vehicle && vehicle->GetBody() == body)
+            vehicle->DetachFromPhysicsSystem();
+    }
+    std::erase_if(m_vehicles,
+                  [body](VehiclePhysics* vehicle) { return vehicle == nullptr || vehicle->GetBody() == body; });
+
+    if (m_joltSystem && !removedBodyID.IsInvalid())
+    {
+        // Jolt's couplings retain their hinge/slider constraints, but those retain raw body
+        // pointers. Remove dependent couplings before destroying a third (support) body.
+        const auto touches = [removedBodyID](const std::shared_ptr<PhysicsConstraint>& joint)
+        {
+            auto* native = joint ? joint->GetJoltConstraint() : nullptr;
+            if (!native || native->GetType() != JPH::EConstraintType::TwoBodyConstraint)
+            {
+                return false;
+            }
+            auto* pair = static_cast<JPH::TwoBodyConstraint*>(native);
+            return pair->GetBody1()->GetID() == removedBodyID || pair->GetBody2()->GetID() == removedBodyID;
+        };
+        const auto detach = [this](const std::shared_ptr<PhysicsConstraint>& joint)
+        {
+            m_joltSystem->RemoveConstraint(joint->GetJoltConstraint());
+            joint->DetachFromJolt();
+        };
+        for (const auto& joint : m_constraints)
+        {
+            if (joint && joint->GetJoltConstraint() && (touches(joint->m_driverA) || touches(joint->m_driverB)))
+            {
+                detach(joint);
+            }
+        }
+        std::erase_if(m_constraints,
+                      [&](const auto& joint)
+                      {
+                          if (touches(joint))
+                          {
+                              detach(joint);
+                          }
+                          return !joint || !joint->GetJoltConstraint();
+                      });
+    }
+
+    if (m_joltSystem)
     {
         // Remove from Jolt world
         auto& bodyInterface = m_joltSystem->GetBodyInterface();
         JPH::BodyID bodyID(body->GetJoltBodyID());
-        if (bodyInterface.IsAdded(bodyID))
+        if (!bodyID.IsInvalid() && bodyInterface.IsAdded(bodyID))
         {
             bodyInterface.RemoveBody(bodyID);
             bodyInterface.DestroyBody(bodyID);
         }
     }
 
-    // Remove from ID map
-    m_bodyIDMap.erase(body->GetJoltBodyID());
-
-    // Forget its trigger overlaps. The caller may drop the last reference right after this, and a stale pair
-    // would hand the freed wrapper to the trigger-exit dispatch (or mask a later enter by a body reusing the
-    // address). No exit fires for a removed body.
-    PhysicsBody* removed = body.get();
-    std::erase_if(m_activeTriggerPairs,
-                  [removed](const auto& pair) { return pair.first == removed || pair.second == removed; });
+    // Purge ID map, active/in-flight trigger overlaps, pending listener contacts, and surface velocities.
+    PurgeBodyTracking(body->GetJoltBodyID());
 
     // Remove from named bodies
     const std::string& name = body->GetName();
@@ -219,16 +312,46 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
         m_namedBodies.erase(name);
     }
 
-    // Remove from bodies list
-    auto it = std::find(m_bodies.begin(), m_bodies.end(), body);
-    if (it != m_bodies.end())
+    m_bodies.erase(owned);
+
+    body->DetachFromJolt();
+}
+
+void PhysicsSystem::DetachSoftBodies()
+{
+    for (auto* softBody : m_softBodies)
     {
-        m_bodies.erase(it);
+        softBody->DetachFromPhysicsSystem();
     }
+    m_softBodies.clear();
 }
 
 void PhysicsSystem::RemoveAllBodies()
 {
+    for (VehiclePhysics* vehicle : m_vehicles)
+    {
+        if (vehicle)
+            vehicle->DetachFromPhysicsSystem();
+    }
+    m_vehicles.clear();
+    if (m_joltSystem)
+    {
+        for (auto& constraint : m_constraints)
+        {
+            if (constraint && constraint->GetJoltConstraint())
+            {
+                m_joltSystem->RemoveConstraint(constraint->GetJoltConstraint());
+                constraint->DetachFromJolt();
+            }
+        }
+    }
+    for (auto& constraint : m_constraints)
+    {
+        if (constraint)
+            constraint->DetachFromJolt();
+    }
+    m_constraints.clear();
+    DetachSoftBodies();
     if (m_joltSystem)
     {
         auto& bodyInterface = m_joltSystem->GetBodyInterface();
@@ -237,19 +360,39 @@ void PhysicsSystem::RemoveAllBodies()
             if (body)
             {
                 JPH::BodyID bodyID(body->GetJoltBodyID());
-                if (bodyInterface.IsAdded(bodyID))
+                if (!bodyID.IsInvalid() && bodyInterface.IsAdded(bodyID))
                 {
                     bodyInterface.RemoveBody(bodyID);
                     bodyInterface.DestroyBody(bodyID);
                 }
+                body->DetachFromJolt();
+            }
+        }
+    }
+    else
+    {
+        for (auto& body : m_bodies)
+        {
+            if (body)
+            {
+                body->DetachFromJolt();
             }
         }
     }
 
     m_bodies.clear();
     m_namedBodies.clear();
-    m_bodyIDMap.clear();
-    m_activeTriggerPairs.clear();
+    PurgeAllBodyTracking();
+}
+
+void PhysicsSystem::RegisterVehicle(VehiclePhysics* vehicle)
+{
+    m_vehicles.push_back(vehicle);
+}
+
+void PhysicsSystem::UnregisterVehicle(VehiclePhysics* vehicle)
+{
+    std::erase(m_vehicles, vehicle);
 }
 
 // ============================================================================
@@ -283,8 +426,10 @@ std::unique_ptr<SoftBody> PhysicsSystem::CreateSoftBody(const SoftBodyDesc& desc
 
 void PhysicsSystem::SetSurfaceVelocity(std::shared_ptr<PhysicsBody> body, const XMFLOAT3& velocity)
 {
-    if (!body)
+    if (!body || !IsFiniteDescVec3(velocity))
+    {
         return;
+    }
 
     uint32_t bodyID = body->GetJoltBodyID();
 
@@ -377,8 +522,18 @@ PhysicsSystem::PhysicsMetrics PhysicsSystem::GetMetrics() const
 void PhysicsSystem::ApplyBuoyancy(std::shared_ptr<PhysicsBody> body, const XMFLOAT3& waterSurface,
                                   const XMFLOAT3& waterNormal, float waterDensity, float linearDrag, float angularDrag)
 {
-    if (!m_joltSystem || !body)
+    if (!m_joltSystem || !body || !IsFiniteDescVec3(waterSurface) || !IsFiniteDescVec3(waterNormal) ||
+        !std::isfinite(waterDensity) || !std::isfinite(linearDrag) || !std::isfinite(angularDrag) ||
+        !std::isfinite(m_timeStep) || m_timeStep <= 0.0f)
+    {
         return;
+    }
+    const float normalLenSq =
+        waterNormal.x * waterNormal.x + waterNormal.y * waterNormal.y + waterNormal.z * waterNormal.z;
+    if (!std::isfinite(normalLenSq) || normalLenSq <= 1.0e-12f)
+    {
+        return;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID bodyID(body->GetJoltBodyID());
@@ -649,8 +804,17 @@ std::shared_ptr<PhysicsBody> PhysicsSystem::CreateMutableCompoundBody(const Phys
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID bodyID = bodyInterface.CreateAndAddBody(bodySettings, JPH::EActivation::Activate);
+    if (bodyID.IsInvalid())
+    {
+        SPARK_LOG_ERROR(Spark::LogCategory::Physics, "Failed to create compound Jolt body: %s", desc.name.c_str());
+        return nullptr;
+    }
 
-    auto body = std::make_shared<PhysicsBody>(desc, bodyID.GetIndexAndSequenceNumber());
+    const uint32_t rawBodyID = bodyID.GetIndexAndSequenceNumber();
+    PurgeBodyTracking(rawBodyID);
+
+    auto body = std::make_shared<PhysicsBody>(desc, rawBodyID);
+    body->SetOwningSystem(this);
 
     // Mirror CreateBody(): seed the wrapper's layer bits and register the wrapper as
     // Jolt user data so filtered queries and collision callbacks can classify this body.
@@ -659,9 +823,12 @@ std::shared_ptr<PhysicsBody> PhysicsSystem::CreateMutableCompoundBody(const Phys
     bodyInterface.SetUserData(bodyID, reinterpret_cast<uint64_t>(body.get()));
 
     m_bodies.push_back(body);
-    m_bodyIDMap[bodyID.GetIndexAndSequenceNumber()] = body.get();
+    m_bodyIDMap[rawBodyID] = body.get();
+    m_bodyInstanceIds[rawBodyID] = m_nextBodyInstanceId++;
     if (!desc.name.empty())
+    {
         m_namedBodies[desc.name] = body;
+    }
 
     return body;
 }
@@ -676,12 +843,12 @@ uint32_t PhysicsSystem::AddSubShape(std::shared_ptr<PhysicsBody> body, const Mut
     if (!bodyInterface.IsAdded(bodyID))
         return UINT32_MAX;
 
-    JPH::Body* joltBody = const_cast<JPH::Body*>(m_joltSystem->GetBodyLockInterface().TryGetBody(bodyID));
-    if (!joltBody)
+    JPH::BodyLockWrite lock(m_joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || lock.GetBody().GetShape()->GetSubType() != JPH::EShapeSubType::MutableCompound)
         return UINT32_MAX;
 
-    auto* compound =
-        const_cast<JPH::MutableCompoundShape*>(static_cast<const JPH::MutableCompoundShape*>(joltBody->GetShape()));
+    auto* compound = const_cast<JPH::MutableCompoundShape*>(
+        static_cast<const JPH::MutableCompoundShape*>(lock.GetBody().GetShape()));
     if (!compound)
         return UINT32_MAX;
 
@@ -700,6 +867,7 @@ uint32_t PhysicsSystem::AddSubShape(std::shared_ptr<PhysicsBody> body, const Mut
                                         shapeRef->GetPtr(), subShape.userData);
 
     compound->AdjustCenterOfMass();
+    lock.ReleaseLock();
     bodyInterface.NotifyShapeChanged(bodyID, JPH::Vec3::sZero(), true, JPH::EActivation::Activate);
 
     return index;
@@ -715,17 +883,18 @@ void PhysicsSystem::RemoveSubShape(std::shared_ptr<PhysicsBody> body, uint32_t i
     if (!bodyInterface.IsAdded(bodyID))
         return;
 
-    JPH::Body* joltBody = const_cast<JPH::Body*>(m_joltSystem->GetBodyLockInterface().TryGetBody(bodyID));
-    if (!joltBody)
+    JPH::BodyLockWrite lock(m_joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || lock.GetBody().GetShape()->GetSubType() != JPH::EShapeSubType::MutableCompound)
         return;
 
-    auto* compound =
-        const_cast<JPH::MutableCompoundShape*>(static_cast<const JPH::MutableCompoundShape*>(joltBody->GetShape()));
-    if (!compound)
+    auto* compound = const_cast<JPH::MutableCompoundShape*>(
+        static_cast<const JPH::MutableCompoundShape*>(lock.GetBody().GetShape()));
+    if (!compound || index >= compound->GetNumSubShapes())
         return;
 
     compound->RemoveShape(index);
     compound->AdjustCenterOfMass();
+    lock.ReleaseLock();
     bodyInterface.NotifyShapeChanged(bodyID, JPH::Vec3::sZero(), true, JPH::EActivation::Activate);
 }
 
@@ -735,8 +904,10 @@ void PhysicsSystem::RemoveSubShape(std::shared_ptr<PhysicsBody> body, uint32_t i
 
 void PhysicsSystem::SetCenterOfMassOffset(std::shared_ptr<PhysicsBody> body, const XMFLOAT3& offset)
 {
-    if (!m_joltSystem || !body)
+    if (!m_joltSystem || !body || !IsFiniteDescVec3(offset))
+    {
         return;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID bodyID(body->GetJoltBodyID());

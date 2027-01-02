@@ -29,8 +29,7 @@
 #pragma once
 
 #include "../Core/Platform.h"
-#include "../Utils/MathUtils.h"
-#include "../Utils/Validate.h"
+#include "FogMathUtilities.h"
 
 #include <algorithm>
 #include <cmath>
@@ -72,7 +71,11 @@ namespace Spark
 
             FogColor Lerp(const FogColor& other, float t) const
             {
-                return {r + (other.r - r) * t, g + (other.g - g) * t, b + (other.b - b) * t, a + (other.a - a) * t};
+                t = std::clamp(FogMath::FiniteOr(t), 0.0f, 1.0f);
+                return {std::lerp(FogMath::FiniteOr(r), FogMath::FiniteOr(other.r), t),
+                        std::lerp(FogMath::FiniteOr(g), FogMath::FiniteOr(other.g), t),
+                        std::lerp(FogMath::FiniteOr(b), FogMath::FiniteOr(other.b), t),
+                        std::lerp(FogMath::FiniteOr(a), FogMath::FiniteOr(other.a), t)};
             }
         };
 
@@ -121,22 +124,27 @@ namespace Spark
             /// Linear fog factor: 0 = no fog, 1 = full fog
             inline float LinearFog(float distance, float start, float end)
             {
-                if (end <= start)
+                if (!std::isfinite(distance) || !std::isfinite(start) || !std::isfinite(end) || end <= start)
+                {
                     return 0.0f;
-                return std::clamp((distance - start) / (end - start), 0.0f, 1.0f);
+                }
+                return static_cast<float>(
+                    std::clamp((static_cast<double>(distance) - start) / (static_cast<double>(end) - start), 0.0, 1.0));
             }
 
             /// Exponential fog factor
             inline float ExponentialFog(float distance, float density)
             {
-                return 1.0f - std::exp(-density * distance);
+                distance = NonNegative(distance);
+                density = NonNegative(density);
+                return 1.0f - BeerLambert(SaturateNonNegative(static_cast<double>(density) * distance));
             }
 
             /// Exponential squared fog factor
             inline float ExponentialSquaredFog(float distance, float density)
             {
-                float d = density * distance;
-                float exponent = -(d * d);
+                const double d = static_cast<double>(NonNegative(density)) * NonNegative(distance);
+                float exponent = -SaturateNonNegative(d * d);
                 // Clamp to prevent constant-arithmetic overflow (MSVC C4756)
                 exponent = std::max(exponent, -87.0f);
                 return 1.0f - std::exp(exponent);
@@ -145,10 +153,14 @@ namespace Spark
             /// Height-based fog density at a given altitude
             inline float HeightDensity(float y, float baseHeight, float heightFalloff, float baseDensity)
             {
-                float heightAboveBase = y - baseHeight;
-                if (heightAboveBase < 0.0f)
+                const double heightAboveBase = static_cast<double>(FiniteOr(y)) - FiniteOr(baseHeight);
+                baseDensity = NonNegative(baseDensity);
+                heightFalloff = NonNegative(heightFalloff);
+                if (heightAboveBase <= 0.0 || heightFalloff == 0.0f)
+                {
                     return baseDensity;
-                return baseDensity * std::exp(-heightFalloff * heightAboveBase);
+                }
+                return baseDensity * BeerLambert(SaturateNonNegative(heightFalloff * heightAboveBase));
             }
 
             /// Integrated height fog along a ray from camera to fragment
@@ -156,29 +168,15 @@ namespace Spark
                                              float heightFalloff, float baseDensity)
             {
                 if (heightFalloff < 0.0001f)
+                {
                     return ExponentialFog(distance, baseDensity);
+                }
 
                 float densityCam = HeightDensity(camY, baseHeight, heightFalloff, baseDensity);
                 float densityFrag = HeightDensity(fragY, baseHeight, heightFalloff, baseDensity);
-                float avgDensity = (densityCam + densityFrag) * 0.5f;
+                float avgDensity = densityCam * 0.5f + densityFrag * 0.5f;
 
-                return 1.0f - std::exp(-avgDensity * distance);
-            }
-
-            /// Henyey-Greenstein phase function for volumetric scattering
-            inline float HenyeyGreenstein(float cosTheta, float g)
-            {
-                float g2 = g * g;
-                float denom = 1.0f + g2 - 2.0f * g * cosTheta;
-                if (denom < 0.0001f)
-                    return 1.0f;
-                return (1.0f - g2) / (4.0f * MathUtils::PI * std::pow(denom, 1.5f));
-            }
-
-            /// Beer-Lambert transmittance
-            inline float BeerLambert(float opticalDepth)
-            {
-                return std::exp(-opticalDepth);
+                return ExponentialFog(distance, avgDensity);
             }
 
         } // namespace FogMath
@@ -195,6 +193,8 @@ namespace Spark
             int volumetricSamples = 0;
         };
 
+        // Render-thread owned settings; callers serialize access. Setters copy
+        // their input, queries are const, and fog arithmetic never allocates.
         class FogSystem
         {
           public:
@@ -216,7 +216,11 @@ namespace Spark
             void SetEnabled(bool enabled) { m_enabled = enabled; }
             bool IsEnabled() const { return m_enabled; }
 
-            void SetColor(const FogColor& color) { m_color = color; }
+            void SetColor(const FogColor& color)
+            {
+                m_color = {FogMath::NonNegative(color.r), FogMath::NonNegative(color.g), FogMath::NonNegative(color.b),
+                           std::clamp(FogMath::FiniteOr(color.a, 1.0f), 0.0f, 1.0f)};
+            }
             const FogColor& GetColor() const { return m_color; }
 
             /// @brief Set fog density for exponential and height modes
@@ -228,13 +232,14 @@ namespace Spark
             const LinearFogSettings& GetLinearSettings() const { return m_linearSettings; }
 
             // Height fog settings
-            void SetBaseHeight(float height) { m_heightSettings.baseHeight = height; }
-            void SetHeightFalloff(float falloff) { m_heightSettings.heightFalloff = std::max(falloff, 0.0f); }
-            void SetMaxHeight(float maxHeight) { m_heightSettings.maxHeight = maxHeight; }
+            void SetBaseHeight(float height) { m_heightSettings.baseHeight = FogMath::FiniteOr(height); }
+            void SetHeightFalloff(float falloff) { m_heightSettings.heightFalloff = FogMath::NonNegative(falloff); }
+            void SetMaxHeight(float maxHeight) { m_heightSettings.maxHeight = FogMath::FiniteOr(maxHeight); }
             const HeightFogSettings& GetHeightSettings() const { return m_heightSettings; }
 
             // Volumetric fog settings
-            void SetVolumetricSettings(const VolumetricFogSettings& settings) { m_volumetricSettings = settings; }
+            /// Copies and sanitizes settings on the owning render thread; no allocation.
+            void SetVolumetricSettings(const VolumetricFogSettings& settings);
             const VolumetricFogSettings& GetVolumetricSettings() const { return m_volumetricSettings; }
 
             // ---- Fog Computation ----

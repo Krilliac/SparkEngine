@@ -1,0 +1,64 @@
+# Breakwater 07 | solid faceted diffuse palette
+
+newmtl G07_buoy
+Kd 1 0.6470588 0.1686275
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl G07_flare
+Kd 0.9647059 0.3568627 0.1254902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl G07_ivory
+Kd 0.8745098 0.8431373 0.7215686
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl G07_seal
+Kd 0.0745098 0.1333333 0.1960784
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl G07_sound
+Kd 0.0431373 0.345098 0.372549
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl G07_steel
+Kd 0.3137255 0.4431373 0.5333333
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl G07_storm
+Kd 0.1490196 0.2431373 0.3137255
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl G07_tar
+Kd 0.0352941 0.0784314 0.1294118
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl G07_teal
+Kd 0.054902 0.6039216 0.6039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

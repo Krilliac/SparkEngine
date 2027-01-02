@@ -1,8 +1,10 @@
 #include "SceneManager/ReflectedSceneSerializer.h"
 
+#include "Core/PlayScene.h"
 #include "Core/Reflection.h"
 #include "Engine/ECS/Components.h"
 #include "Utils/LogMacros.h"
+#include "Utils/SaveFileDurability.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -36,8 +38,15 @@ namespace Spark
         bool ReadTextFile(const std::filesystem::path& path, std::string& text, std::string& reason)
         {
             text.clear();
+            if (SaveFileDurability::HasUnsafePathComponents(path, /*rejectTraversalSegments=*/true) ||
+                SaveFileDurability::PathContainsLinkOrReparseEscape(path))
+            {
+                reason = "file path is unsafe or traverses a link";
+                return false;
+            }
             std::error_code statusError;
-            if (!std::filesystem::is_regular_file(path, statusError))
+            if (std::filesystem::symlink_status(path, statusError).type() != std::filesystem::file_type::regular ||
+                statusError)
             {
                 reason = "file is not a regular file";
                 return false;
@@ -97,109 +106,79 @@ namespace Spark
             return true;
         }
 
-        bool FlushFileDurably(const std::filesystem::path& path, std::error_code& error)
-        {
-#if defined(_WIN32)
-            const HANDLE file = ::CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                                              FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (file == INVALID_HANDLE_VALUE)
-            {
-                error = std::error_code(static_cast<int>(::GetLastError()), std::system_category());
-                return false;
-            }
-
-            const bool flushed = ::FlushFileBuffers(file) != FALSE;
-            const DWORD flushError = flushed ? ERROR_SUCCESS : ::GetLastError();
-            ::CloseHandle(file);
-            if (!flushed)
-            {
-                error = std::error_code(static_cast<int>(flushError), std::system_category());
-                return false;
-            }
-            return true;
-#else
-            const int file = ::open(path.c_str(), O_RDONLY);
-            if (file < 0)
-            {
-                error = std::error_code(errno, std::generic_category());
-                return false;
-            }
-
-            const bool flushed = ::fsync(file) == 0;
-            const int flushError = flushed ? 0 : errno;
-            ::close(file);
-            if (!flushed)
-            {
-                error = std::error_code(flushError, std::generic_category());
-                return false;
-            }
-            return true;
-#endif
-        }
-
-        bool ReplaceFileAtomically(const std::filesystem::path& temporary, const std::filesystem::path& destination,
-                                   std::error_code& error)
-        {
-#if defined(_WIN32)
-            if (::MoveFileExW(temporary.c_str(), destination.c_str(),
-                              MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            {
-                return true;
-            }
-            error = std::error_code(static_cast<int>(::GetLastError()), std::system_category());
-            return false;
-#else
-            std::filesystem::rename(temporary, destination, error);
-            if (error)
-                return false;
-
-            const std::filesystem::path directory = destination.has_parent_path() ? destination.parent_path() : ".";
-#if defined(O_DIRECTORY)
-            const int directoryFile = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY);
-#else
-            const int directoryFile = ::open(directory.c_str(), O_RDONLY);
-#endif
-            if (directoryFile < 0)
-            {
-                error = std::error_code(errno, std::generic_category());
-                return false;
-            }
-            const bool flushed = ::fsync(directoryFile) == 0;
-            const int flushError = flushed ? 0 : errno;
-            ::close(directoryFile);
-            if (!flushed)
-            {
-                error = std::error_code(flushError, std::generic_category());
-                return false;
-            }
-            return true;
-#endif
-        }
-
-        bool WriteDurableText(const std::filesystem::path& path, const std::string& text, std::error_code& error)
-        {
-            std::ofstream output(path, std::ios::binary | std::ios::trunc);
-            if (!output.is_open())
-                return false;
-            output.write(text.data(), static_cast<std::streamsize>(text.size()));
-            output.close();
-            if (output.fail())
-                return false;
-            return FlushFileDurably(path, error);
-        }
-
         void RemoveFileNoThrow(const std::filesystem::path& path)
         {
             std::error_code ignored;
             std::filesystem::remove(path, ignored);
         }
+
+        bool IsConfinedUtf8ScenePath(const std::string& rawPath, std::filesystem::path& outNative, std::string& reason)
+        {
+            if (rawPath.empty() || SaveFileDurability::HasControlOrNullChars(rawPath))
+            {
+                reason = "scene path is empty or contains control characters";
+                return false;
+            }
+            try
+            {
+                outNative = std::filesystem::u8path(rawPath);
+                if (SaveFileDurability::HasUnsafePathComponents(outNative, /*rejectTraversalSegments=*/true))
+                {
+                    reason = "scene path contains unsafe or reserved components";
+                    return false;
+                }
+                if (SaveFileDurability::PathContainsLinkOrReparseEscape(outNative))
+                {
+                    reason = "scene path traverses a symlink or reparse point";
+                    return false;
+                }
+                return true;
+            }
+            catch (const std::exception& ex)
+            {
+                reason = ex.what();
+                return false;
+            }
+        }
     } // namespace
+
+    bool ReflectedSceneDetail::ReadPlaySceneSnapshot(::World& staging, const std::filesystem::path& path,
+                                                     std::string& reason)
+    {
+        std::string text;
+        return ReadTextFile(path, text, reason) &&
+               DeserializeInto(staging, text, SceneDeserializeMode::StrictRecovery, &reason);
+    }
 
     bool SaveWorld(const World& world, const std::string& path, std::string* error)
     {
         if (error)
         {
             error->clear();
+        }
+
+        std::filesystem::path destination;
+        std::string pathReason;
+        if (!IsConfinedUtf8ScenePath(path, destination, pathReason))
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Core, "[ReflectedScene] refusing unsafe path %s: %s", path.c_str(),
+                            pathReason.c_str());
+            if (error)
+            {
+                *error = "Scene '" + path + "' was not saved: " + pathReason + ".";
+            }
+            return false;
+        }
+
+        std::filesystem::path backup = destination;
+        backup += ".bak";
+        if (SaveFileDurability::IsLinkOrReparsePoint(backup))
+        {
+            if (error)
+            {
+                *error = "Scene '" + path + "' was not saved: backup path is a link or reparse point.";
+            }
+            return false;
         }
 
         // Serialize before touching any file. A world the reader would refuse (a
@@ -219,16 +198,10 @@ namespace Spark
             return false;
         }
 
-        const std::filesystem::path destination = std::filesystem::u8path(path);
         std::filesystem::path temporary = destination;
         temporary += ".tmp";
-        std::filesystem::path backup = destination;
-        backup += ".bak";
         std::filesystem::path backupTemporary = backup;
         backupTemporary += ".tmp";
-
-        RemoveFileNoThrow(temporary);
-        RemoveFileNoThrow(backupTemporary);
 
         const auto fail = [&](const char* stage, const std::error_code& ioError)
         {
@@ -242,7 +215,7 @@ namespace Spark
         };
 
         std::error_code ioError;
-        if (!WriteDurableText(temporary, serialized, ioError))
+        if (!SaveFileDurability::WriteStagingFile(temporary, serialized, ioError))
         {
             RemoveFileNoThrow(temporary);
             return fail("durable staging write", ioError);
@@ -259,8 +232,9 @@ namespace Spark
             World validationWorld(World::EntityEventCleanupMode::Suppressed);
             if (DeserializeInto(validationWorld, previous))
             {
-                if (!WriteDurableText(backupTemporary, previous, ioError) ||
-                    !ReplaceFileAtomically(backupTemporary, backup, ioError))
+                if (!SaveFileDurability::WriteStagingFile(backupTemporary, previous, ioError) ||
+                    SaveFileDurability::ReplaceFileAtomically(backupTemporary, backup, ioError) ==
+                        SaveFileDurability::ReplaceOutcome::NotCommitted)
                 {
                     RemoveFileNoThrow(temporary);
                     RemoveFileNoThrow(backupTemporary);
@@ -269,7 +243,8 @@ namespace Spark
             }
         }
 
-        if (!ReplaceFileAtomically(temporary, destination, ioError))
+        if (SaveFileDurability::ReplaceFileAtomically(temporary, destination, ioError) ==
+            SaveFileDurability::ReplaceOutcome::NotCommitted)
         {
             RemoveFileNoThrow(temporary);
             return fail("atomic replace", ioError);
@@ -280,16 +255,33 @@ namespace Spark
     bool LoadWorld(World& world, const std::string& path, std::string* error)
     {
         if (error)
+        {
             error->clear();
+        }
 
-        const std::filesystem::path primary = std::filesystem::u8path(path);
+        std::filesystem::path primary;
+        std::string pathReason;
+        if (!IsConfinedUtf8ScenePath(path, primary, pathReason))
+        {
+            if (error)
+            {
+                *error = "Scene '" + path + "' was rejected: " + pathReason + ".";
+            }
+            return false;
+        }
         std::filesystem::path backup = primary;
         backup += ".bak";
 
         const auto loadCandidate = [&](const std::filesystem::path& candidatePath, std::string& reason) -> bool
         {
+            if (SaveFileDurability::PathContainsLinkOrReparseEscape(candidatePath))
+            {
+                reason = "file is a link or traverses a link";
+                return false;
+            }
             std::error_code existsError;
-            if (!std::filesystem::exists(candidatePath, existsError))
+            const auto candidateStatus = std::filesystem::symlink_status(candidatePath, existsError);
+            if (existsError || candidateStatus.type() == std::filesystem::file_type::not_found)
             {
                 reason = "file does not exist";
                 return false;

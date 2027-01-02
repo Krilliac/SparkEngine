@@ -14,12 +14,20 @@
  */
 
 #include "D3D11Device.h"
+#include "D3DValidation.h"
 #include "../RHIFormatUtils.h"
 #include "../../../Utils/LogMacros.h"
 #include "../../../Utils/Validate.h"
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cassert>
+#include <chrono>
 #include <climits>
+#include <cstring>
+#include <cwchar>
+#include <thread>
+#include <vector>
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -36,6 +44,12 @@ namespace Spark
             {
                 /// D3DCompile source name for a shader with neither a debug name nor a file path.
                 const std::string kUnnamedShaderSource = "SparkShader";
+
+                uint64_t NextD3D11ResourceId() noexcept
+                {
+                    static std::atomic<uint64_t> s_counter{1};
+                    return s_counter.fetch_add(1, std::memory_order_relaxed);
+                }
             } // namespace
 
             // ============================================================================
@@ -44,7 +58,8 @@ namespace Spark
 
             D3D11Buffer::D3D11Buffer(const RHIBufferDesc& desc, ComPtr<ID3D11Buffer> buffer,
                                      ComPtr<ID3D11ShaderResourceView> srv, ComPtr<ID3D11UnorderedAccessView> uav)
-                : m_desc(desc), m_buffer(std::move(buffer)), m_srv(std::move(srv)), m_uav(std::move(uav))
+                : m_desc(desc), m_buffer(std::move(buffer)), m_srv(std::move(srv)), m_uav(std::move(uav)),
+                  m_resourceId(NextD3D11ResourceId())
             {
                 Spark::Graphics::RHIValidationLayer::GetInstance().TrackResource(
                     reinterpret_cast<uint64_t>(m_buffer.Get()), m_desc.debugName, "Buffer");
@@ -64,10 +79,11 @@ namespace Spark
                                        ComPtr<ID3D11ShaderResourceView> srv, ComPtr<ID3D11RenderTargetView> rtv,
                                        ComPtr<ID3D11DepthStencilView> dsv)
                 : m_desc(desc), m_resource(std::move(resource)), m_srv(std::move(srv)), m_rtv(std::move(rtv)),
-                  m_dsv(std::move(dsv))
+                  m_dsv(std::move(dsv)), m_resourceId(NextD3D11ResourceId())
             {
+                const char* kind = (m_desc.type == RHITextureType::Texture3D) ? "Texture3D" : "Texture2D";
                 Spark::Graphics::RHIValidationLayer::GetInstance().TrackResource(
-                    reinterpret_cast<uint64_t>(m_resource.Get()), m_desc.debugName, "Texture2D");
+                    reinterpret_cast<uint64_t>(m_resource.Get()), m_desc.debugName, kind);
             }
 
             D3D11Texture::~D3D11Texture()
@@ -155,7 +171,7 @@ namespace Spark
             // ============================================================================
 
             D3D11Sampler::D3D11Sampler(const RHISamplerDesc& desc, ComPtr<ID3D11SamplerState> sampler)
-                : m_desc(desc), m_sampler(std::move(sampler))
+                : m_desc(desc), m_sampler(std::move(sampler)), m_resourceId(NextD3D11ResourceId())
             {
             }
 
@@ -171,7 +187,8 @@ namespace Spark
                                                    D3D11Shader* ps)
                 : m_desc(desc), m_inputLayout(std::move(inputLayout)), m_rasterizerState(std::move(rasterizerState)),
                   m_depthStencilState(std::move(depthStencilState)), m_blendState(std::move(blendState)),
-                  m_vertexShader(vs), m_pixelShader(ps)
+                  m_vertexShader(vs ? vs->GetVertexShader() : nullptr),
+                  m_pixelShader(ps ? ps->GetPixelShader() : nullptr), m_resourceId(NextD3D11ResourceId())
             {
             }
 
@@ -295,17 +312,29 @@ namespace Spark
 
             bool D3D11SwapChain::Resize(uint32_t width, uint32_t height)
             {
-                if (!m_swapChain)
+                if (!m_swapChain || !IsValidTextureExtent(width, height, D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION))
+                {
                     return false;
+                }
 
+                // A bound RTV retains the old DXGI buffer even after its wrapper is dropped.
+                ComPtr<ID3D11DeviceContext> context;
+                m_device->GetImmediateContext(&context);
+                if (context)
+                {
+                    context->OMSetRenderTargets(0, nullptr, nullptr);
+                }
+                MarkDestructiveResize();
                 m_backBuffer.reset();
-                m_desc.width = width;
-                m_desc.height = height;
-
                 HRESULT hr = m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
                 if (FAILED(hr))
+                {
+                    CreateBackBufferViews();
                     return false;
+                }
 
+                m_desc.width = width;
+                m_desc.height = height;
                 return CreateBackBufferViews();
             }
 
@@ -347,6 +376,15 @@ namespace Spark
             D3D11CommandList::D3D11CommandList(ID3D11DeviceContext* context, bool isImmediate)
                 : m_context(context), m_isImmediate(isImmediate)
             {
+                if (context && isImmediate)
+                {
+                    ComPtr<ID3D11Device> device;
+                    context->GetDevice(&device);
+                    if (device && device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_1)
+                    {
+                        m_computeSlots = D3D11_1_UAV_SLOT_COUNT;
+                    }
+                }
             }
 
             D3D11CommandList::D3D11CommandList(ComPtr<ID3D11DeviceContext> deferredContext)
@@ -354,10 +392,41 @@ namespace Spark
             {
             }
 
+            void D3D11CommandList::InvalidateStateCache()
+            {
+                m_currentPipeline = nullptr;
+                m_currentPipelineId = 0;
+                m_topologyValid = false;
+                std::memset(m_boundVBIds, 0, sizeof(m_boundVBIds));
+                std::memset(m_boundVBStrides, 0, sizeof(m_boundVBStrides));
+                std::memset(m_boundVBOffsets, 0, sizeof(m_boundVBOffsets));
+                m_boundIBId = 0;
+                m_boundIBFormat = DXGI_FORMAT_UNKNOWN;
+                m_boundIBOffset = 0;
+                std::memset(m_boundCBIds, 0, sizeof(m_boundCBIds));
+                std::memset(m_boundSRVIds, 0, sizeof(m_boundSRVIds));
+                std::memset(m_srvSlotValid, 0, sizeof(m_srvSlotValid));
+                std::memset(m_boundSamplerIds, 0, sizeof(m_boundSamplerIds));
+                std::memset(m_samplerSlotValid, 0, sizeof(m_samplerSlotValid));
+                std::memset(m_deferredInputs, 0, sizeof(m_deferredInputs));
+                for (auto& target : m_deferredTargets)
+                {
+                    target.Reset();
+                }
+                m_deferredDepth.Reset();
+                m_redundantBindCount = 0;
+            }
+
             void D3D11CommandList::Begin()
             {
+                if (!m_isImmediate && m_context)
+                {
+                    m_context->ClearState();
+                    ComPtr<ID3D11CommandList> discarded;
+                    (void)m_context->FinishCommandList(FALSE, &discarded);
+                }
                 m_recordedCommands.Reset();
-                m_currentPipeline = nullptr;
+                InvalidateStateCache();
             }
 
             void D3D11CommandList::End()
@@ -375,12 +444,148 @@ namespace Spark
                                     "D3D11CommandList::End: FinishCommandList failed (HRESULT 0x%08lX)", hr);
                     m_recordedCommands.Reset();
                 }
+                InvalidateStateCache();
             }
 
             void D3D11CommandList::Reset()
             {
+                if (!m_isImmediate && m_context)
+                {
+                    m_context->ClearState();
+                    ComPtr<ID3D11CommandList> discarded;
+                    (void)m_context->FinishCommandList(FALSE, &discarded);
+                }
                 m_recordedCommands.Reset();
-                m_currentPipeline = nullptr;
+                InvalidateStateCache();
+            }
+
+            namespace
+            {
+                bool ReferencesAny(ID3D11View* view, ID3D11Resource* const* resources, UINT count)
+                {
+                    if (!view)
+                    {
+                        return false;
+                    }
+                    ComPtr<ID3D11Resource> resource;
+                    view->GetResource(&resource);
+                    return std::find(resources, resources + count, resource.Get()) != resources + count;
+                }
+
+                // Indexed by the six graphics/compute RHIShaderStage values.
+                constexpr auto kGetInputs =
+                    std::array{&ID3D11DeviceContext::VSGetShaderResources, &ID3D11DeviceContext::PSGetShaderResources,
+                               &ID3D11DeviceContext::GSGetShaderResources, &ID3D11DeviceContext::HSGetShaderResources,
+                               &ID3D11DeviceContext::DSGetShaderResources, &ID3D11DeviceContext::CSGetShaderResources};
+                constexpr auto kSetInputs =
+                    std::array{&ID3D11DeviceContext::VSSetShaderResources, &ID3D11DeviceContext::PSSetShaderResources,
+                               &ID3D11DeviceContext::GSSetShaderResources, &ID3D11DeviceContext::HSSetShaderResources,
+                               &ID3D11DeviceContext::DSSetShaderResources, &ID3D11DeviceContext::CSSetShaderResources};
+            } // namespace
+
+            void D3D11CommandList::UnbindShaderInputs(ID3D11Resource* const* resources, UINT count)
+            {
+                // Native draws share the immediate context. Query it once per stage for the
+                // entire MRT set, including slots bound outside the RHI or before Begin().
+                for (UINT stage = 0; stage < kShaderStageCount; ++stage)
+                {
+                    ID3D11ShaderResourceView* views[kCachedSRVSlots]{};
+                    if (m_isImmediate)
+                    {
+                        (m_context->*kGetInputs[stage])(0, kCachedSRVSlots, views);
+                    }
+                    for (UINT slot = 0; slot < kCachedSRVSlots; ++slot)
+                    {
+                        auto* input = m_deferredInputs[stage][slot];
+                        if (!views[slot] && !input)
+                        {
+                            continue;
+                        }
+                        ComPtr<ID3D11ShaderResourceView> view;
+                        view.Attach(views[slot]);
+                        const bool conflict = m_isImmediate
+                                                  ? ReferencesAny(view.Get(), resources, count)
+                                                  : std::find(resources, resources + count, input) != resources + count;
+                        if (conflict)
+                        {
+                            ID3D11ShaderResourceView* empty = nullptr;
+                            (m_context->*kSetInputs[stage])(slot, 1, &empty);
+                            m_deferredInputs[stage][slot] = nullptr;
+                            m_boundSRVIds[stage][slot] = 0;
+                            m_srvSlotValid[stage][slot] = true;
+                        }
+                    }
+                }
+            }
+
+            void D3D11CommandList::UnbindComputeWrites(ID3D11Resource* const* resources, UINT count)
+            {
+                if (!m_isImmediate)
+                {
+                    return; // Only native immediate callers bind UAVs in this RHI.
+                }
+                ID3D11UnorderedAccessView* views[D3D11_1_UAV_SLOT_COUNT]{};
+                m_context->CSGetUnorderedAccessViews(0, m_computeSlots, views);
+                for (UINT i = 0; i < m_computeSlots; ++i)
+                {
+                    if (!views[i])
+                    {
+                        continue;
+                    }
+                    ComPtr<ID3D11UnorderedAccessView> view;
+                    view.Attach(views[i]);
+                    if (ReferencesAny(view.Get(), resources, count))
+                    {
+                        ID3D11UnorderedAccessView* empty = nullptr;
+                        m_context->CSSetUnorderedAccessViews(i, 1, &empty, nullptr);
+                    }
+                }
+            }
+
+            void D3D11CommandList::UnbindOutputs(ID3D11Resource* resource)
+            {
+                UnbindComputeWrites(&resource, 1);
+                constexpr UINT slots = D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;
+                ID3D11RenderTargetView* targets[slots]{};
+                ComPtr<ID3D11DepthStencilView> depth;
+                if (m_isImmediate)
+                {
+                    m_context->OMGetRenderTargets(slots, targets, &depth);
+                }
+                else
+                {
+                    depth = m_deferredDepth;
+                }
+                bool changed = ReferencesAny(depth.Get(), &resource, 1);
+                if (changed)
+                {
+                    depth.Reset();
+                    m_deferredDepth.Reset();
+                }
+                ComPtr<ID3D11RenderTargetView> retained[slots];
+                UINT count = 0;
+                for (UINT i = 0; i < slots; ++i)
+                {
+                    retained[i].Attach(targets[i]);
+                    if (!m_isImmediate)
+                    {
+                        targets[i] = m_deferredTargets[i].Get();
+                    }
+                    if (ReferencesAny(targets[i], &resource, 1))
+                    {
+                        targets[i] = nullptr;
+                        m_deferredTargets[i].Reset();
+                        changed = true;
+                    }
+                    if (targets[i])
+                    {
+                        count = i + 1;
+                    }
+                }
+                if (changed)
+                {
+                    m_context->OMSetRenderTargets(count, targets, depth.Get());
+                }
             }
 
             void D3D11CommandList::SetRenderTargets(IRHITexture* const* renderTargets, uint32_t count,
@@ -399,8 +604,12 @@ namespace Spark
                     count = kMaxTargets;
                 }
                 if (count > 0 && !renderTargets)
+                {
                     count = 0;
+                }
 
+                ID3D11Resource* writes[kMaxTargets + 1]{};
+                UINT writeCount = 0;
                 ID3D11RenderTargetView* rtvs[kMaxTargets] = {};
                 for (uint32_t i = 0; i < count; ++i)
                 {
@@ -408,6 +617,10 @@ namespace Spark
                     {
                         auto* d3dTex = static_cast<D3D11Texture*>(renderTargets[i]);
                         rtvs[i] = d3dTex->GetD3D11RTV();
+                        if (rtvs[i])
+                        {
+                            writes[writeCount++] = d3dTex->GetD3D11Resource();
+                        }
                         if (!rtvs[i])
                         {
                             // Binding nullptr here silently discards every draw into this
@@ -425,8 +638,25 @@ namespace Spark
                 {
                     auto* d3dDS = static_cast<D3D11Texture*>(depthStencil);
                     dsv = d3dDS->GetD3D11DSV();
+                    if (dsv)
+                    {
+                        writes[writeCount++] = d3dDS->GetD3D11Resource();
+                    }
                 }
 
+                if (writeCount)
+                {
+                    UnbindShaderInputs(writes, writeCount);
+                    UnbindComputeWrites(writes, writeCount);
+                }
+                if (!m_isImmediate)
+                {
+                    for (UINT i = 0; i < kMaxTargets; ++i)
+                    {
+                        m_deferredTargets[i] = rtvs[i];
+                    }
+                    m_deferredDepth = dsv;
+                }
                 m_context->OMSetRenderTargets(count, rtvs, dsv);
             }
 
@@ -458,32 +688,34 @@ namespace Spark
 
             void D3D11CommandList::SetViewport(const RHIViewport& viewport)
             {
-                D3D11_VIEWPORT vp;
-                vp.TopLeftX = viewport.x;
-                vp.TopLeftY = viewport.y;
-                vp.Width = viewport.width;
-                vp.Height = viewport.height;
-                vp.MinDepth = viewport.minDepth;
-                vp.MaxDepth = viewport.maxDepth;
+                auto safe = viewport;
+                if (!D3D::SanitizeViewport(safe))
+                {
+                    return;
+                }
+                const D3D11_VIEWPORT vp = {safe.x, safe.y, safe.width, safe.height, safe.minDepth, safe.maxDepth};
                 m_context->RSSetViewports(1, &vp);
             }
 
             void D3D11CommandList::SetScissorRect(const RHIScissorRect& rect)
             {
-                D3D11_RECT r;
-                r.left = rect.left;
-                r.top = rect.top;
-                r.right = rect.right;
-                r.bottom = rect.bottom;
+                const auto safe = D3D::SanitizeScissor(rect);
+                const D3D11_RECT r = {safe.left, safe.top, safe.right, safe.bottom};
                 m_context->RSSetScissorRects(1, &r);
             }
 
             void D3D11CommandList::SetPipelineState(IRHIPipelineState* pipelineState)
             {
-                if (!pipelineState || pipelineState == m_currentPipeline)
-                    return; // Skip redundant pipeline bind (saves 7 D3D11 state calls)
-                m_currentPipeline = pipelineState;
+                if (!pipelineState)
+                    return;
                 auto* d3dPSO = static_cast<D3D11PipelineState*>(pipelineState);
+                if (pipelineState == m_currentPipeline && d3dPSO->GetResourceId() == m_currentPipelineId)
+                {
+                    ++m_redundantBindCount;
+                    return; // Skip redundant pipeline bind (saves 7 D3D11 state calls)
+                }
+                m_currentPipeline = pipelineState;
+                m_currentPipelineId = d3dPSO->GetResourceId();
 
                 m_context->IASetInputLayout(d3dPSO->GetInputLayout());
                 m_context->RSSetState(d3dPSO->GetRasterizerState());
@@ -492,25 +724,28 @@ namespace Spark
                 float blendFactor[4] = {0, 0, 0, 0};
                 m_context->OMSetBlendState(d3dPSO->GetBlendState(), blendFactor, 0xFFFFFFFF);
 
-                if (d3dPSO->GetVertexShader())
-                {
-                    auto* vs = d3dPSO->GetVertexShader()->GetVertexShader();
-                    m_context->VSSetShader(vs, nullptr, 0);
-                }
-                if (d3dPSO->GetPixelShader())
-                {
-                    auto* ps = d3dPSO->GetPixelShader()->GetPixelShader();
-                    m_context->PSSetShader(ps, nullptr, 0);
-                }
+                m_context->VSSetShader(d3dPSO->GetVertexShader(), nullptr, 0);
+                // A depth-only pass must clear the previous pixel shader.
+                m_context->PSSetShader(d3dPSO->GetPixelShader(), nullptr, 0);
             }
 
             void D3D11CommandList::SetPrimitiveTopology(RHIPrimitiveTopology topology)
             {
+                if (m_topologyValid && m_currentTopology == topology)
+                {
+                    ++m_redundantBindCount;
+                    return;
+                }
                 static const D3D11_PRIMITIVE_TOPOLOGY d3dTopology[] = {
                     D3D11_PRIMITIVE_TOPOLOGY_POINTLIST,     D3D11_PRIMITIVE_TOPOLOGY_LINELIST,
                     D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP,     D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
                     D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED};
-                m_context->IASetPrimitiveTopology(d3dTopology[static_cast<int>(topology)]);
+                const int idx = static_cast<int>(topology);
+                if (idx < 0 || idx >= static_cast<int>(sizeof(d3dTopology) / sizeof(d3dTopology[0])))
+                    return;
+                m_currentTopology = topology;
+                m_topologyValid = true;
+                m_context->IASetPrimitiveTopology(d3dTopology[idx]);
             }
 
             void D3D11CommandList::SetVertexBuffer(IRHIBuffer* buffer, uint32_t slot, uint32_t offset)
@@ -518,9 +753,23 @@ namespace Spark
                 if (!buffer)
                     return;
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
+                const uint64_t resId = d3dBuf->GetResourceId();
+                d3dBuf->FinalizeTransientUploads();
+                const UINT stride = d3dBuf->GetBindingStride(offset);
+                const UINT off = offset;
+                if (slot < kCachedVBSlots)
+                {
+                    if (m_boundVBIds[slot] == resId && m_boundVBStrides[slot] == stride &&
+                        m_boundVBOffsets[slot] == off)
+                    {
+                        ++m_redundantBindCount;
+                        return;
+                    }
+                    m_boundVBIds[slot] = resId;
+                    m_boundVBStrides[slot] = stride;
+                    m_boundVBOffsets[slot] = off;
+                }
                 ID3D11Buffer* buf = d3dBuf->GetD3D11Buffer();
-                UINT stride = d3dBuf->GetStride();
-                UINT off = offset;
                 m_context->IASetVertexBuffers(slot, 1, &buf, &stride, &off);
             }
 
@@ -529,7 +778,18 @@ namespace Spark
                 if (!buffer)
                     return;
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
-                DXGI_FORMAT fmt = (d3dBuf->GetStride() == 4) ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT;
+                const uint64_t resId = d3dBuf->GetResourceId();
+                d3dBuf->FinalizeTransientUploads();
+                const DXGI_FORMAT fmt =
+                    (d3dBuf->GetBindingStride(offset) == 4) ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT;
+                if (m_boundIBId == resId && m_boundIBFormat == fmt && m_boundIBOffset == offset)
+                {
+                    ++m_redundantBindCount;
+                    return;
+                }
+                m_boundIBId = resId;
+                m_boundIBFormat = fmt;
+                m_boundIBOffset = offset;
                 m_context->IASetIndexBuffer(d3dBuf->GetD3D11Buffer(), fmt, offset);
             }
 
@@ -538,6 +798,17 @@ namespace Spark
                 if (!buffer)
                     return;
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
+                const uint32_t stageIdx = static_cast<uint32_t>(stage);
+                if (stageIdx < kShaderStageCount && slot < kCachedCBSlots)
+                {
+                    const uint64_t resId = d3dBuf->GetResourceId();
+                    if (m_boundCBIds[stageIdx][slot] == resId)
+                    {
+                        ++m_redundantBindCount;
+                        return;
+                    }
+                    m_boundCBIds[stageIdx][slot] = resId;
+                }
                 ID3D11Buffer* buf = d3dBuf->GetD3D11Buffer();
 
                 switch (stage)
@@ -567,45 +838,62 @@ namespace Spark
 
             void D3D11CommandList::SetShaderResource(RHIShaderStage stage, uint32_t slot, IRHITexture* texture)
             {
-                ID3D11ShaderResourceView* srv = nullptr;
-                if (texture)
+                const auto index = static_cast<UINT>(stage);
+                if (index >= kShaderStageCount || slot >= kCachedSRVSlots)
                 {
-                    auto* d3dTex = static_cast<D3D11Texture*>(texture);
-                    srv = d3dTex->GetD3D11SRV();
+                    return;
                 }
-
-                switch (stage)
+                auto* tex = static_cast<D3D11Texture*>(texture);
+                auto* srv = tex ? tex->GetD3D11SRV() : nullptr;
+                auto* resource = srv ? tex->GetD3D11Resource() : nullptr;
+                const uint64_t id = srv ? tex->GetResourceId() : 0;
+                if (m_srvSlotValid[index][slot] && m_boundSRVIds[index][slot] == id)
                 {
-                case RHIShaderStage::Vertex:
-                    m_context->VSSetShaderResources(slot, 1, &srv);
-                    break;
-                case RHIShaderStage::Pixel:
-                    m_context->PSSetShaderResources(slot, 1, &srv);
-                    break;
-                case RHIShaderStage::Geometry:
-                    m_context->GSSetShaderResources(slot, 1, &srv);
-                    break;
-                case RHIShaderStage::Hull:
-                    m_context->HSSetShaderResources(slot, 1, &srv);
-                    break;
-                case RHIShaderStage::Domain:
-                    m_context->DSSetShaderResources(slot, 1, &srv);
-                    break;
-                case RHIShaderStage::Compute:
-                    m_context->CSSetShaderResources(slot, 1, &srv);
-                    break;
-                default:
-                    break;
+                    ComPtr<ID3D11ShaderResourceView> current;
+                    if (m_isImmediate)
+                    {
+                        (m_context->*kGetInputs[index])(slot, 1, &current);
+                    }
+                    if (!m_isImmediate || current.Get() == srv)
+                    {
+                        ++m_redundantBindCount;
+                        return;
+                    }
                 }
+                if (resource)
+                {
+                    UnbindOutputs(resource);
+                }
+                (m_context->*kSetInputs[index])(slot, 1, &srv);
+                if (!m_isImmediate)
+                {
+                    m_deferredInputs[index][slot] = resource;
+                }
+                m_boundSRVIds[index][slot] = id;
+                m_srvSlotValid[index][slot] = true;
             }
 
             void D3D11CommandList::SetSampler(RHIShaderStage stage, uint32_t slot, IRHISampler* sampler)
             {
                 ID3D11SamplerState* ss = nullptr;
+                uint64_t resId = 0;
                 if (sampler)
                 {
                     auto* d3dSamp = static_cast<D3D11Sampler*>(sampler);
                     ss = d3dSamp->GetD3D11Sampler();
+                    resId = ss ? d3dSamp->GetResourceId() : 0;
+                }
+
+                const uint32_t stageIdx = static_cast<uint32_t>(stage);
+                if (stageIdx < kShaderStageCount && slot < kCachedSamplerSlots)
+                {
+                    if (m_samplerSlotValid[stageIdx][slot] && m_boundSamplerIds[stageIdx][slot] == resId)
+                    {
+                        ++m_redundantBindCount;
+                        return;
+                    }
+                    m_boundSamplerIds[stageIdx][slot] = resId;
+                    m_samplerSlotValid[stageIdx][slot] = true;
                 }
 
                 switch (stage)
@@ -776,35 +1064,220 @@ namespace Spark
 
                 ComPtr<ID3D11Device> device;
                 ComPtr<ID3D11DeviceContext> context;
-                D3D_FEATURE_LEVEL achievedLevel;
+                D3D_FEATURE_LEVEL achievedLevel{};
 
-                // Try hardware first, fall back to WARP (Microsoft's software rasterizer)
-                // if no GPU is available (e.g. CI runners, headless servers)
-                HRESULT hr =
-                    D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, createFlags, featureLevels,
-                                      _countof(featureLevels), D3D11_SDK_VERSION, &device, &achievedLevel, &context);
+                wchar_t driverEnv[16] = {};
+                const DWORD driverLen = GetEnvironmentVariableW(L"SPARK_D3D11_DRIVER", driverEnv, _countof(driverEnv));
+                wchar_t adapterEnv[32] = {};
+                const DWORD adapterLen =
+                    GetEnvironmentVariableW(L"SPARK_RHI_ADAPTER", adapterEnv, _countof(adapterEnv));
 
-                if (FAILED(hr))
+                if (driverLen != 0 && !(driverLen == 4 && _wcsicmp(driverEnv, L"warp") == 0))
                 {
-                    // Wine/DXVK does not support WARP (D3D_DRIVER_TYPE_WARP) and
-                    // will crash with ACCESS_VIOLATION instead of returning a clean
-                    // HRESULT failure. Skip WARP entirely when running under Wine.
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                    "D3D11: Unsupported SPARK_D3D11_DRIVER value; expected 'warp' or unset");
+                    return false;
+                }
+
+                const bool forceWarp = (driverLen == 4 && _wcsicmp(driverEnv, L"warp") == 0) ||
+                                       (adapterLen == 4 && _wcsicmp(adapterEnv, L"warp") == 0);
+                const bool preferIgpu = !forceWarp && adapterLen == 4 && _wcsicmp(adapterEnv, L"igpu") == 0;
+                UINT explicitVendor = 0;
+                UINT explicitDevice = 0;
+                bool hasExplicitIds = false;
+                if (!forceWarp && !preferIgpu && adapterLen != 0)
+                {
+                    auto parseHex16 = [](const wchar_t* begin, const wchar_t* end, UINT& out) -> bool
+                    {
+                        if (begin >= end || (end - begin) > 4)
+                        {
+                            return false;
+                        }
+                        UINT val = 0;
+                        for (const wchar_t* p = begin; p < end; ++p)
+                        {
+                            UINT nibble = 0;
+                            if (*p >= L'0' && *p <= L'9')
+                            {
+                                nibble = static_cast<UINT>(*p - L'0');
+                            }
+                            else if (*p >= L'a' && *p <= L'f')
+                            {
+                                nibble = static_cast<UINT>(*p - L'a') + 10u;
+                            }
+                            else if (*p >= L'A' && *p <= L'F')
+                            {
+                                nibble = static_cast<UINT>(*p - L'A') + 10u;
+                            }
+                            else
+                            {
+                                return false;
+                            }
+                            val = (val << 4) | nibble;
+                        }
+                        out = val;
+                        return true;
+                    };
+
+                    const wchar_t* colon = (adapterLen < _countof(adapterEnv)) ? wcschr(adapterEnv, L':') : nullptr;
+                    if (colon && parseHex16(adapterEnv, colon, explicitVendor) &&
+                        parseHex16(colon + 1, adapterEnv + adapterLen, explicitDevice))
+                    {
+                        hasExplicitIds = true;
+                    }
+                    else
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                        "D3D11: Unsupported SPARK_RHI_ADAPTER value; expected 'warp', 'igpu', or "
+                                        "'<vendor>:<device>'");
+                        return false;
+                    }
+                }
+
+                HRESULT hr = E_FAIL;
+                if (forceWarp)
+                {
                     if (s_wineDetected)
                     {
                         SPARK_LOG_WARN(Spark::LogCategory::Graphics,
-                                       "D3D11: Running under Wine — WARP fallback unavailable");
+                                       "D3D11: Running under Wine — explicit WARP device unavailable");
                         s_wineD3D11Failed = true;
                         return false;
                     }
-
-                    SPARK_LOG_WARN(Spark::LogCategory::Graphics,
-                                   "D3D11: Hardware device creation failed — falling back to WARP software rasterizer");
                     hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, createFlags, featureLevels,
                                            _countof(featureLevels), D3D11_SDK_VERSION, &device, &achievedLevel,
                                            &context);
                     if (FAILED(hr))
+                    {
                         return false;
+                    }
                     m_isSoftwareDevice = true;
+                }
+                else if (preferIgpu || hasExplicitIds || !s_wineDetected)
+                {
+                    // Share the explicit hardware probes. Only the default path may fall back
+                    // to the system adapter if DXGI enumeration or every probe fails.
+                    ComPtr<IDXGIFactory1> factory;
+                    const HRESULT factoryResult = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
+                    struct AdapterCandidate
+                    {
+                        ComPtr<IDXGIAdapter1> adapter;
+                        SIZE_T dedicatedVram = 0;
+                    };
+                    std::vector<AdapterCandidate> candidates;
+                    constexpr SIZE_T kMaxIgpuDedicatedCarveout =
+                        static_cast<SIZE_T>(4ULL * 1024ULL * 1024ULL * 1024ULL);
+                    for (UINT i = 0; SUCCEEDED(factoryResult); ++i)
+                    {
+                        ComPtr<IDXGIAdapter1> candidate;
+                        if (FAILED(factory->EnumAdapters1(i, &candidate)))
+                        {
+                            break;
+                        }
+                        DXGI_ADAPTER_DESC1 adapterDesc{};
+                        if (FAILED(candidate->GetDesc1(&adapterDesc)))
+                        {
+                            continue;
+                        }
+                        if ((adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
+                            (adapterDesc.VendorId == 0x1414 && adapterDesc.DeviceId == 0x8C))
+                        {
+                            continue;
+                        }
+                        if (hasExplicitIds &&
+                            (adapterDesc.VendorId != explicitVendor || adapterDesc.DeviceId != explicitDevice))
+                        {
+                            continue;
+                        }
+                        if (preferIgpu && (adapterDesc.DedicatedVideoMemory > kMaxIgpuDedicatedCarveout ||
+                                           (adapterDesc.SharedSystemMemory > 0 &&
+                                            adapterDesc.DedicatedVideoMemory >= adapterDesc.SharedSystemMemory)))
+                        {
+                            continue;
+                        }
+                        candidates.push_back({candidate, adapterDesc.DedicatedVideoMemory});
+                    }
+                    if (preferIgpu)
+                    {
+                        std::stable_sort(candidates.begin(), candidates.end(),
+                                         [](const AdapterCandidate& a, const AdapterCandidate& b)
+                                         { return a.dedicatedVram < b.dedicatedVram; });
+                    }
+                    else if (!hasExplicitIds)
+                    {
+                        // Match D3D12's strict ">" comparison: the first adapter wins ties.
+                        std::stable_sort(candidates.begin(), candidates.end(),
+                                         [](const AdapterCandidate& a, const AdapterCandidate& b)
+                                         { return a.dedicatedVram > b.dedicatedVram; });
+                    }
+                    for (const auto& entry : candidates)
+                    {
+                        ComPtr<ID3D11Device> probeDevice;
+                        ComPtr<ID3D11DeviceContext> probeContext;
+                        D3D_FEATURE_LEVEL probeLevel{};
+                        if (FAILED(D3D11CreateDevice(entry.adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, createFlags,
+                                                     featureLevels, _countof(featureLevels), D3D11_SDK_VERSION,
+                                                     &probeDevice, &probeLevel, &probeContext)))
+                        {
+                            continue;
+                        }
+                        if (preferIgpu)
+                        {
+                            D3D11_FEATURE_DATA_D3D11_OPTIONS2 options2{};
+                            if (FAILED(probeDevice->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &options2,
+                                                                        sizeof(options2))) ||
+                                !options2.UnifiedMemoryArchitecture)
+                            {
+                                continue;
+                            }
+                        }
+                        device = probeDevice;
+                        context = probeContext;
+                        achievedLevel = probeLevel;
+                        hr = S_OK;
+                        break;
+                    }
+                    if ((preferIgpu || hasExplicitIds) && (FAILED(hr) || !device))
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                        "D3D11: Requested SPARK_RHI_ADAPTER hardware adapter was not found");
+                        return false;
+                    }
+                }
+
+                if (FAILED(hr) || !device)
+                {
+                    // Try hardware first, fall back to WARP (Microsoft's software rasterizer)
+                    // if no GPU is available (e.g. CI runners, headless servers)
+                    hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, createFlags, featureLevels,
+                                           _countof(featureLevels), D3D11_SDK_VERSION, &device, &achievedLevel,
+                                           &context);
+
+                    if (FAILED(hr))
+                    {
+                        // Wine/DXVK does not support WARP (D3D_DRIVER_TYPE_WARP) and
+                        // will crash with ACCESS_VIOLATION instead of returning a clean
+                        // HRESULT failure. Skip WARP entirely when running under Wine.
+                        if (s_wineDetected)
+                        {
+                            SPARK_LOG_WARN(Spark::LogCategory::Graphics,
+                                           "D3D11: Running under Wine — WARP fallback unavailable");
+                            s_wineD3D11Failed = true;
+                            return false;
+                        }
+
+                        SPARK_LOG_WARN(
+                            Spark::LogCategory::Graphics,
+                            "D3D11: Hardware device creation failed — falling back to WARP software rasterizer");
+                        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, createFlags, featureLevels,
+                                               _countof(featureLevels), D3D11_SDK_VERSION, &device, &achievedLevel,
+                                               &context);
+                        if (FAILED(hr))
+                        {
+                            return false;
+                        }
+                        m_isSoftwareDevice = true;
+                    }
                 }
 
                 hr = device.As(&m_device);
@@ -943,8 +1416,10 @@ namespace Spark
 
             std::unique_ptr<IRHISwapChain> D3D11Device::CreateSwapChain(const RHISwapChainDesc& desc)
             {
-                if (!m_device)
+                if (!m_device || !IsValidTextureExtent(desc.width, desc.height, m_capabilities.maxTextureSize))
+                {
                     return nullptr;
+                }
 
                 auto swapChain = std::make_unique<D3D11SwapChain>(m_device.Get(), desc);
                 if (!swapChain->IsValid())
@@ -961,6 +1436,11 @@ namespace Spark
 
             std::unique_ptr<IRHIBuffer> D3D11Device::CreateBuffer(const RHIBufferDesc& desc)
             {
+                if (!m_device || desc.size == 0 || desc.size > UINT32_MAX)
+                {
+                    return nullptr;
+                }
+
                 // A D3D11 buffer UAV only exists on a DEFAULT-usage resource, so honouring a
                 // Storage request can require moving the allocation off Dynamic. effectiveDesc
                 // is what the buffer is really created with and what D3D11Buffer reports, so
@@ -968,7 +1448,12 @@ namespace Spark
                 RHIBufferDesc effectiveDesc = desc;
 
                 D3D11_BUFFER_DESC d3dDesc = {};
-                d3dDesc.ByteWidth = static_cast<UINT>(effectiveDesc.size);
+                d3dDesc.ByteWidth = (desc.usage & RHIBufferUsage::Constant) ? D3D::ConstantBufferWidth(desc.size, 16)
+                                                                            : static_cast<UINT>(desc.size);
+                if (!d3dDesc.ByteWidth)
+                {
+                    return nullptr;
+                }
                 // D3D11 only accepts a structure stride on structured buffers; the RHI
                 // stride for vertex/index buffers lives in D3D11Buffer::GetStride().
                 if (effectiveDesc.usage & RHIBufferUsage::Structured)
@@ -1075,6 +1560,19 @@ namespace Spark
 
                 D3D11_SUBRESOURCE_DATA initData = {};
                 initData.pSysMem = effectiveDesc.initialData;
+                // CreateBuffer reads ByteWidth bytes, even when the caller supplied fewer.
+                const bool keepShadow =
+                    (effectiveDesc.usage & RHIBufferUsage::Constant) && effectiveDesc.access == RHIBufferAccess::Static;
+                std::vector<uint8_t> padded;
+                if (keepShadow || (desc.initialData && d3dDesc.ByteWidth > desc.size))
+                {
+                    padded.resize(d3dDesc.ByteWidth);
+                    if (desc.initialData)
+                    {
+                        std::memcpy(padded.data(), desc.initialData, static_cast<size_t>(desc.size));
+                        initData.pSysMem = padded.data();
+                    }
+                }
 
                 ComPtr<ID3D11Buffer> buffer;
                 HRESULT hr = m_device->CreateBuffer(&d3dDesc, effectiveDesc.initialData ? &initData : nullptr, &buffer);
@@ -1128,7 +1626,13 @@ namespace Spark
 
                 // effectiveDesc, not desc: a promoted Storage buffer must report Static so
                 // MapBuffer refuses it and UpdateBuffer takes the UpdateSubresource path.
-                return std::make_unique<D3D11Buffer>(effectiveDesc, std::move(buffer), std::move(srv), std::move(uav));
+                auto result =
+                    std::make_unique<D3D11Buffer>(effectiveDesc, std::move(buffer), std::move(srv), std::move(uav));
+                if (keepShadow)
+                {
+                    result->m_constantData = std::move(padded);
+                }
+                return result;
             }
 
             namespace
@@ -1169,11 +1673,12 @@ namespace Spark
 
             std::unique_ptr<IRHITexture> D3D11Device::CreateTexture(const RHITextureDesc& desc)
             {
-                if (desc.type != RHITextureType::Texture2D && desc.type != RHITextureType::Texture2DArray)
+                if (desc.type != RHITextureType::Texture2D && desc.type != RHITextureType::Texture2DArray &&
+                    desc.type != RHITextureType::Texture3D)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                                     "D3D11Device::CreateTexture: '%s' requested texture type %d — the D3D11 backend "
-                                    "only implements Texture2D/Texture2DArray",
+                                    "only implements Texture2D/Texture2DArray/Texture3D",
                                     desc.debugName.c_str(), static_cast<int>(desc.type));
                     return nullptr;
                 }
@@ -1185,6 +1690,64 @@ namespace Spark
                                     "D3D11Device::CreateTexture: '%s' has an unsupported pixel format",
                                     desc.debugName.c_str());
                     return nullptr;
+                }
+
+                if (desc.type == RHITextureType::Texture3D)
+                {
+                    if (desc.width == 0 || desc.height == 0 || desc.depth == 0 ||
+                        (desc.usage & RHITextureUsage::DepthStencil))
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                        "D3D11Device::CreateTexture: '%s' invalid Texture3D dimensions or usage",
+                                        desc.debugName.c_str());
+                        return nullptr;
+                    }
+
+                    D3D11_TEXTURE3D_DESC tex3dDesc = {};
+                    tex3dDesc.Width = desc.width;
+                    tex3dDesc.Height = desc.height;
+                    tex3dDesc.Depth = desc.depth;
+                    tex3dDesc.MipLevels = desc.mipLevels;
+                    tex3dDesc.Format = format;
+                    tex3dDesc.Usage = D3D11_USAGE_DEFAULT;
+
+                    if (desc.usage & RHITextureUsage::ShaderResource)
+                        tex3dDesc.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
+                    if (desc.usage & RHITextureUsage::RenderTarget)
+                        tex3dDesc.BindFlags |= D3D11_BIND_RENDER_TARGET;
+                    if (desc.usage & RHITextureUsage::UnorderedAccess)
+                        tex3dDesc.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
+
+                    ComPtr<ID3D11Texture3D> tex3d;
+                    if (FAILED(m_device->CreateTexture3D(&tex3dDesc, nullptr, &tex3d)))
+                        return nullptr;
+
+                    ComPtr<ID3D11ShaderResourceView> srv3d;
+                    if (desc.usage & RHITextureUsage::ShaderResource)
+                    {
+                        D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+                        srvDesc.Format = format;
+                        srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D;
+                        srvDesc.Texture3D.MostDetailedMip = 0;
+                        srvDesc.Texture3D.MipLevels = desc.mipLevels;
+                        if (FAILED(m_device->CreateShaderResourceView(tex3d.Get(), &srvDesc, &srv3d)))
+                            return nullptr;
+                    }
+
+                    ComPtr<ID3D11RenderTargetView> rtv3d;
+                    if (desc.usage & RHITextureUsage::RenderTarget)
+                    {
+                        D3D11_RENDER_TARGET_VIEW_DESC rtvDesc = {};
+                        rtvDesc.Format = format;
+                        rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE3D;
+                        rtvDesc.Texture3D.MipSlice = 0;
+                        rtvDesc.Texture3D.FirstWSlice = 0;
+                        rtvDesc.Texture3D.WSize = desc.depth;
+                        if (FAILED(m_device->CreateRenderTargetView(tex3d.Get(), &rtvDesc, &rtv3d)))
+                            return nullptr;
+                    }
+
+                    return std::make_unique<D3D11Texture>(desc, tex3d, std::move(srv3d), std::move(rtv3d), nullptr);
                 }
 
                 if (desc.sampleCount > 1)
@@ -1627,6 +2190,11 @@ namespace Spark
                                                                                 IRHIShader* vertexShader,
                                                                                 IRHIShader* pixelShader)
             {
+                if (!m_device || !IsValidPipelineInput(desc, D3D11_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT,
+                                                       D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT, true))
+                {
+                    return nullptr;
+                }
                 auto* d3dVS = static_cast<D3D11Shader*>(vertexShader);
                 auto* d3dPS = static_cast<D3D11Shader*>(pixelShader);
 
@@ -1733,11 +2301,19 @@ namespace Spark
 
             void* D3D11Device::MapBuffer(IRHIBuffer* buffer)
             {
+                if (!buffer || !buffer->GetSize() || !m_immediateContext)
+                {
+                    return nullptr;
+                }
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
+                if (!d3dBuf->GetD3D11Buffer())
+                {
+                    return nullptr;
+                }
 
                 // The map type must match how the buffer was created. A ReadBack/Staging
                 // buffer has CPU read access and D3D11 rejects a WRITE_DISCARD map on it.
-                D3D11_MAP mapType;
+                D3D11_MAP mapType{};
                 switch (d3dBuf->GetDesc().access)
                 {
                 case RHIBufferAccess::Dynamic:
@@ -1754,25 +2330,47 @@ namespace Spark
                     return nullptr;
                 }
 
-                D3D11_MAPPED_SUBRESOURCE mapped;
-                HRESULT hr = m_immediateContext->Map(d3dBuf->GetD3D11Buffer(), 0, mapType, 0, &mapped);
-                return SUCCEEDED(hr) ? mapped.pData : nullptr;
+                D3D11_MAPPED_SUBRESOURCE mapped{};
+                const HRESULT hr = m_immediateContext->Map(d3dBuf->GetD3D11Buffer(), 0, mapType, 0, &mapped);
+                if (FAILED(hr) || !mapped.pData)
+                {
+                    return nullptr;
+                }
+                if (mapType == D3D11_MAP_WRITE_DISCARD && (d3dBuf->GetDesc().usage & RHIBufferUsage::Constant))
+                {
+                    const auto size = d3dBuf->GetSize();
+                    const auto width = D3D::ConstantBufferWidth(size, 16);
+                    if (width > size)
+                    {
+                        std::memset(static_cast<uint8_t*>(mapped.pData) + size, 0, static_cast<size_t>(width - size));
+                    }
+                }
+                return mapped.pData;
             }
 
             void D3D11Device::UnmapBuffer(IRHIBuffer* buffer)
             {
+                if (!buffer || !m_immediateContext)
+                {
+                    return;
+                }
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
+                if (!d3dBuf->GetD3D11Buffer())
+                {
+                    return;
+                }
                 m_immediateContext->Unmap(d3dBuf->GetD3D11Buffer(), 0);
             }
 
             void D3D11Device::UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset)
             {
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
-                if (!d3dBuf || !data)
+                if (!d3dBuf || !d3dBuf->IsValid() || !m_immediateContext || !data || !size ||
+                    d3dBuf->GetDesc().access == RHIBufferAccess::ReadBack)
+                {
                     return;
-                // Reject a range outside the buffer before either path: the Dynamic path memcpys
-                // into a mapping of exactly GetSize() bytes, and the static path narrows the range
-                // to UINT for the D3D11_BOX. D3D11 ByteWidth is a UINT, so a larger size is invalid.
+                }
+                // Check the logical size, never the extra bytes reserved for alignment.
                 const uint64_t bufferSize = d3dBuf->GetSize();
                 if (!IsBufferRangeValid(bufferSize, offset, size) || bufferSize > UINT_MAX)
                 {
@@ -1785,7 +2383,8 @@ namespace Spark
                     return;
                 }
 
-                if (d3dBuf->GetDesc().access == RHIBufferAccess::Dynamic)
+                if (d3dBuf->GetDesc().access == RHIBufferAccess::Dynamic ||
+                    d3dBuf->GetDesc().access == RHIBufferAccess::Staging)
                 {
                     void* mapped = MapBuffer(buffer);
                     if (mapped)
@@ -1793,6 +2392,17 @@ namespace Spark
                         memcpy(static_cast<uint8_t*>(mapped) + offset, data, size);
                         UnmapBuffer(buffer);
                     }
+                }
+                else if (d3dBuf->GetDesc().usage & RHIBufferUsage::Constant)
+                {
+                    // D3D11 forbids a box for constant buffers. Supply every byte, including padding.
+                    auto& bytes = d3dBuf->m_constantData;
+                    if (bytes.size() < bufferSize)
+                    {
+                        return;
+                    }
+                    std::memcpy(bytes.data() + offset, data, size);
+                    m_immediateContext->UpdateSubresource(d3dBuf->GetD3D11Buffer(), 0, nullptr, bytes.data(), 0, 0);
                 }
                 else
                 {
@@ -1819,22 +2429,37 @@ namespace Spark
             void D3D11Device::UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel,
                                             uint32_t arraySlice)
             {
+                if (!texture || !data || !m_immediateContext)
+                    return;
                 auto* d3dTex = static_cast<D3D11Texture*>(texture);
-                uint32_t subresource = D3D11CalcSubresource(mipLevel, arraySlice, d3dTex->GetMipLevels());
-
-                // Row pitch must be computed for the target mip's dimensions, not the
-                // base mip. For block-compressed formats the pitch is measured in rows
-                // of 4x4 blocks, so use ceil(width/4) blocks * bytes-per-block.
-                const PixelFormat fmt = d3dTex->GetFormat();
-                const uint32_t mipWidth = std::max(1u, d3dTex->GetWidth() >> mipLevel);
-                uint32_t rowPitch;
-                if (Spark::RHI::IsCompressedFormat(fmt))
-                    rowPitch = ((mipWidth + 3) / 4) * Spark::RHI::GetFormatSize(fmt);
-                else
-                    rowPitch = mipWidth * Spark::RHI::GetFormatSize(fmt);
-
-                m_immediateContext->UpdateSubresource(d3dTex->GetD3D11Resource(), subresource, nullptr, data, rowPitch,
-                                                      0);
+                const auto& desc = d3dTex->GetDesc();
+                const auto layout = GetTextureUploadLayout(desc, mipLevel);
+                const auto planeBytes = layout.ByteSize();
+                if (!planeBytes || planeBytes > UINT32_MAX || desc.sampleCount != 1 ||
+                    (desc.usage & RHITextureUsage::DepthStencil))
+                {
+                    return;
+                }
+                const bool volume = desc.type == RHITextureType::Texture3D;
+                if (!volume && (arraySlice >= desc.arraySize || arraySlice > (UINT32_MAX - mipLevel) / desc.mipLevels))
+                {
+                    return;
+                }
+                D3D11_BOX slice = {};
+                const bool onePlane = volume && arraySlice != ALL_DEPTH_SLICES;
+                if (onePlane)
+                {
+                    if (arraySlice >= std::max(1u, desc.depth >> mipLevel))
+                    {
+                        return;
+                    }
+                    slice = {0, 0, arraySlice, layout.width, layout.height, arraySlice + 1};
+                }
+                const uint32_t subresource = D3D11CalcSubresource(mipLevel, volume ? 0 : arraySlice, desc.mipLevels);
+                const auto pitch = static_cast<UINT>(layout.rowBytes);
+                m_immediateContext->UpdateSubresource(d3dTex->GetD3D11Resource(), subresource,
+                                                      onePlane ? &slice : nullptr, data, pitch,
+                                                      static_cast<UINT>(planeBytes));
             }
 
             IRHICommandList* D3D11Device::GetImmediateCommandList()
@@ -1893,6 +2518,10 @@ namespace Spark
             void D3D11Device::BeginFrame()
             {
                 ResetStatistics();
+                if (m_immediateCommandList)
+                {
+                    m_immediateCommandList->InvalidateStateCache();
+                }
                 // Phase Z Theme 3B: pump the transient allocator each frame.
                 m_transientBuffers.BeginFrame(this);
             }
@@ -1903,7 +2532,44 @@ namespace Spark
             }
             void D3D11Device::WaitForIdle()
             {
+                if (!m_device || !m_immediateContext)
+                {
+                    return;
+                }
+
+                const D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT, 0};
+                ComPtr<ID3D11Query> query;
+                if (FAILED(m_device->CreateQuery(&desc, query.GetAddressOf())))
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Graphics, "D3D11 idle query unavailable, flushing only");
+                    m_immediateContext->Flush();
+                    return;
+                }
+
+                m_immediateContext->End(query.Get());
                 m_immediateContext->Flush();
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                for (unsigned poll = 0; std::chrono::steady_clock::now() < deadline; ++poll)
+                {
+                    BOOL completed = FALSE;
+                    const HRESULT hr = m_immediateContext->GetData(query.Get(), &completed, sizeof(completed),
+                                                                   D3D11_ASYNC_GETDATA_DONOTFLUSH);
+                    if (hr == S_OK && completed != FALSE)
+                    {
+                        return;
+                    }
+                    if (FAILED(hr))
+                    {
+                        SPARK_LOG_WARN(Spark::LogCategory::Graphics, "D3D11 idle query failed (0x%08lX)",
+                                       static_cast<unsigned long>(hr));
+                        return;
+                    }
+                    if (poll >= 32)
+                    {
+                        std::this_thread::yield();
+                    }
+                }
+                SPARK_LOG_WARN(Spark::LogCategory::Graphics, "D3D11 GPU idle wait timed out after 2000 ms");
             }
 
             std::string D3D11Device::GetDeviceInfo() const
@@ -2121,14 +2787,24 @@ namespace Spark
                     return DXGI_FORMAT_R32_SINT;
                 case RHIVertexFormat::Int2:
                     return DXGI_FORMAT_R32G32_SINT;
+                case RHIVertexFormat::Int3:
+                    return DXGI_FORMAT_R32G32B32_SINT;
                 case RHIVertexFormat::Int4:
                     return DXGI_FORMAT_R32G32B32A32_SINT;
                 case RHIVertexFormat::UInt1:
                     return DXGI_FORMAT_R32_UINT;
+                case RHIVertexFormat::UInt2:
+                    return DXGI_FORMAT_R32G32_UINT;
+                case RHIVertexFormat::UInt3:
+                    return DXGI_FORMAT_R32G32B32_UINT;
+                case RHIVertexFormat::UInt4:
+                    return DXGI_FORMAT_R32G32B32A32_UINT;
                 case RHIVertexFormat::UNorm8x4:
                     return DXGI_FORMAT_R8G8B8A8_UNORM;
+                case RHIVertexFormat::SNorm8x4:
+                    return DXGI_FORMAT_R8G8B8A8_SNORM;
                 default:
-                    return DXGI_FORMAT_R32G32B32_FLOAT;
+                    return DXGI_FORMAT_UNKNOWN;
                 }
             }
 

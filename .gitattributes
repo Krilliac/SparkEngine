@@ -8,16 +8,19 @@
 # Exception: .obj/.mtl are text-normalized to LF (see below), so their
 # manifest hashes describe LF-normalized bytes, not raw committed blobs.
 Assets/** -text
+Assets/Engine/TemplatePreviews/*.rgba binary
 # A trailing ** does not match a direct child in every Git attributes parser;
 # cover direct Asset-root files such as Assets/README.md explicitly as well.
 Assets/* -text
 # Blender MMO provenance hashes bind the authoring script and license bytes.
 # Keep both LF-stable so Windows autocrlf cannot invalidate the evidence.
 tools/blender/author_mmo_props.py text eol=lf
+tools/blender/author_vesper.py text eol=lf
 LICENSE text eol=lf
 # Runtime-sheet descriptors are content-addressed in Templates/assets.lock.json.
 # Keep their on-disk bytes stable across Windows, Linux, and macOS checkouts.
 Templates/*/Assets/runtime_sheet.json text eol=lf
+Templates/PlatformerKit/ArtSource/*.py text eol=lf
 # Wavefront .obj/.mtl are text-normalized to LF. This OVERRIDES the -text
 # rule above for these extensions. Their integrity hashes describe the
 # LF-normalized checkout bytes, not opaque blobs. This ensures stable

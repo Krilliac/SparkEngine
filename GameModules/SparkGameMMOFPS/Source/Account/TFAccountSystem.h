@@ -138,7 +138,7 @@ namespace Terrafront
         uint64_t AccountForClient(uint32_t clientId) const; // 0 if not logged in
         void ClearSession(uint32_t clientId);               // also drops the connection's pending login challenge
 
-        /// Random-byte source with the Spark::SecureRandom::Fill signature.
+        /// Random-byte source for deterministic tests and failure injection.
         using RandomFillFn = bool (*)(void* buffer, size_t size) noexcept;
 
         /**
@@ -155,7 +155,7 @@ namespace Terrafront
 
         /**
          * @brief Generate a 16-byte hex-encoded salt from the OS CSPRNG.
-         * @param fill Random source; nullptr means Spark::SecureRandom::Fill.
+         * @param fill Random source; nullptr means the SDK CSPRNG.
          * @return The hex salt, or an empty string when the random source fails.
          */
         static std::string GenerateSalt(RandomFillFn fill = nullptr);
@@ -180,7 +180,7 @@ namespace Terrafront
         bool ReservePendingSlot(uint32_t clientId, int64_t nowMs);
 
         TFDatabase* m_db = nullptr;
-        RandomFillFn m_randomFill = nullptr;                        // nullptr -> Spark::SecureRandom::Fill
+        RandomFillFn m_randomFill = nullptr;                        // nullptr -> the SDK CSPRNG
         std::unordered_map<uint32_t, uint64_t> m_sessions;          // clientId -> accountId
         std::unordered_map<uint64_t, uint32_t> m_accountOwners;     // accountId -> clientId (exclusive)
         ClockFn m_clock = nullptr;                                  // nullptr -> steady_clock

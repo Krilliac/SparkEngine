@@ -357,7 +357,7 @@ ctest --test-dir build/linux-gcc-release -L '^(opengl-golden|vulkan-golden)$' --
 
 ### Lane parity
 
-`Tests/Tools/test_golden_manifest.py` (CTest `GoldenImage_ManifestIntegrity`) ties each committed baseline to exactly one comparing lane. A lane is a `Tests/TestRHI*Golden*.cpp` source that declares `kRow` and `kScenes` and is registered with `SPARK_TEST_FILE=<lane>;`. One row may be split across several lanes (one fixture per source file): the union of their `kScenes` must equal the manifest scenes for that row, and a scene declared by two lanes of the same row is an error.
+`Tests/Tools/test_golden_manifest.py` (CTest `GoldenImage_ManifestIntegrity`) ties each committed baseline to exactly one comparing lane. A lane is a source under `Tests/` matching `TestRHI*Golden*.cpp` that declares `kRow` and `kScenes` and is registered with `SPARK_TEST_FILE=<lane>;`. One row may be split across several lanes (one fixture per source file): the union of their `kScenes` must equal the manifest scenes for that row, and a scene declared by two lanes of the same row is an error.
 
 ### D3D11 WARP capture and review
 
@@ -460,10 +460,12 @@ auto pixels = Spark::GoldenImageTestRunner::LoadPNG("input.png", w, h);
 - [[RHI-Overview]] -- RHI abstraction layer and backend implementations
 - [[Testing]] -- Unit test infrastructure and CTest setup
 
-## RHI-210 capture continuation (2026-10-01)
+## D3D11 frame, FPS and world comparisons
 
-The new capture plans and their current deferred-pass blockers are documented in
-[the RHI-210 capture handoff](../../Tests/GoldenImages/RHI210-CAPTURE.md). Pending
-manifest entries carry no baseline or numeric threshold and are excluded from
-the reviewed comparison set. The registered lanes fail closed until capture and
-owner review; no readiness promotion follows from the tooling changes.
+The owner approved review set `340ac42250058f77` on 2026-12-26 (updated
+2026-12-27 with `2 / 0.5%` cross-OS WARP `10.0.20348` filter tolerance on
+`Frame_ForwardMaterial` and `Frame_DrawList`, keeping the other five scenes
+at exact `0 / 0`). The `D3D11FrameGolden`, `D3D11SceneGolden` and
+`D3D11WorldGolden` tests compare all seven images on WARP. The [capture handoff](../../Tests/GoldenImages/RHI210-CAPTURE.md)
+records the software rasterizer, the repeatability measurements and the pixel
+mismatches produced by disabling each pass. Hardware qualification is separate.

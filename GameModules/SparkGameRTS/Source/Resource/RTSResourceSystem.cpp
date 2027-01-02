@@ -234,7 +234,7 @@ namespace RTS
             result += "Minerals=" + std::to_string(res.minerals);
             result += " Gas=" + std::to_string(res.gas);
             result += " Supply=" + std::to_string(res.currentSupply);
-            result += "/" + std::to_string(res.maxSupply) + "\n";
+            result += "/" + std::to_string(res.maxSupply) + " Free=" + std::to_string(res.FreeSupply()) + "\n";
         }
 
         result += "Resource nodes: " + std::to_string(m_nodes.size()) + "\n";

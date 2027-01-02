@@ -6,7 +6,9 @@
 #include <thread>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #else
 #include <unistd.h>
@@ -39,6 +41,34 @@ int main(int argc, char* argv[])
         output << "--end-call--\n";
     }
     const std::string mode = std::getenv("SPARK_FAKE_GH_MODE") ? std::getenv("SPARK_FAKE_GH_MODE") : "success";
+#ifndef _WIN32
+    if (mode == "successful-parent-with-descendant")
+    {
+        const char* configuredMarker = std::getenv("SPARK_FAKE_GH_DESCENDANT_MARKER");
+        if (!configuredMarker || !*configuredMarker)
+            return 1;
+        const std::string marker(configuredMarker);
+        const pid_t descendant = fork();
+        if (descendant < 0)
+            return 1;
+        if (descendant == 0)
+        {
+            close(STDIN_FILENO);
+            close(STDOUT_FILENO);
+            close(STDERR_FILENO);
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            std::ofstream output(marker, std::ios::binary);
+            output << "completed\n";
+            output.close();
+            _exit(output ? 0 : 1);
+        }
+    }
+#endif
+    if (mode == "output-overflow")
+    {
+        std::cout << std::string(16 * 1024, 'x') << std::flush;
+        return 0;
+    }
     if (mode == "timeout")
     {
         std::this_thread::sleep_for(std::chrono::seconds(3));

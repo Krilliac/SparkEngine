@@ -30,6 +30,9 @@ bool EngineSdkWeather::SetWeather(Spark::WeatherPreset preset, float intensity, 
     case Spark::WeatherPreset::Storm:
         type = Spark::WeatherType::Storm;
         break;
+    case Spark::WeatherPreset::Cloudy:
+        type = Spark::WeatherType::Cloudy;
+        break;
     default:
         return false;
     }

@@ -20,7 +20,7 @@ class CommandParser
      * @param commandLine  Raw input string (e.g. "teleport 10 20 30").
      * @param commandName  [out] Receives the first token (the command name).
      * @param args         [out] Receives the remaining tokens (arguments).
-     * @return True if at least a command name was extracted.
+     * @return False for malformed or oversized lines. Outputs are unchanged on failure.
      */
     static bool ParseCommandLine(const std::string& commandLine, std::string& commandName, CommandArgs& args);
 

@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "template": "RPGStarter",
+  "title": "Ciderwake",
+  "blender_version": "5.2.1 LTS",
+  "material_tools": {
+    "Python": "3.12.10",
+    "NumPy": "2.5.2",
+    "Pillow": "12.3.0"
+  },
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0",
+    "line_endings": "LF"
+  },
+  "author_script": {
+    "path": "Art/Blender/StarterTemplates/RPGStarter/author.py",
+    "sha256": "cef1f151610d6b8c599295e90bc2573468a1a5ae002297c97cb648808e5542dd"
+  },
+  "blend": {
+    "path": "Art/Blender/StarterTemplates/RPGStarter/ciderwake.blend",
+    "sha256": "cc4098fac0c4f29da0253191a138f3c993ebea07b92940893155adefbb991cc5"
+  },
+  "source_files": [
+    {
+      "path": "Art/Blender/StarterTemplates/RPGStarter/canvas.py",
+      "sha256": "978e44fb2f4645a6af8b0506b0200468fa3e8700f0df92e2655aef453de79897"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/RPGStarter/characters.py",
+      "sha256": "15b7210834c80bacd6ea51d6b70a005c60883a79e5914bdb0b261782e8498a71"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/RPGStarter/countryside.py",
+      "sha256": "bc4739484a7a7fb69201d1f5afd7c91bee4c2a8f5df61d3975592d4f8b755e0d"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/RPGStarter/export_village.py",
+      "sha256": "5b6521edb4ec1c0b772157d22be8e05d43c9e04caed8127aa18bda0d3c73a04b"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/RPGStarter/highstreet.py",
+      "sha256": "ca54b92fd8e752d79bd1513714e8ebab84b078125a9512dba5e7d74fc4e6f541"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/RPGStarter/landmarks.py",
+      "sha256": "739e376fce332518e27f5d80a982f765832fab88cb3f781012b018404378237e"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/RPGStarter/layout.py",
+      "sha256": "639c5dddf72728ea95fa8dd2dae497738e7aebf5262bc5af0ff51ea7937ddcb1"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/RPGStarter/surface.py",
+      "sha256": "d32ecdedae9473fe97c5e61468b69ddcb5c1034c514b636cf71da31ea7111ff6"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/reexport.py",
+      "sha256": "c28da51f901e04f9783f5e1a786130bbc79de6db2f386f23b36bf7c9fad41ec1"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/author_io.py",
+      "sha256": "2207664af19b9acf8bedd86b0a75cf77861fd5fa00cd0f0dfc434fb6e660ef80"
+    }
+  ],
+  "inputs": [
+    {
+      "path": "Assets/Models/RPG/Kit/barrel.obj",
+      "sha256": "7818273d64a9465ee6cefc2c2d9c4d479345620c075561ae9d0f8b99488c42a9"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/hearth_brazier.obj",
+      "sha256": "e9078191a887a2421456de34ce1d83e21bcb7c14f02204525c667b35ce74be3b"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/oath_altar.obj",
+      "sha256": "e0abf386010cc4b1a967e6817b0031b79544deaf0bb2d013e6ea3597578584d4"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/quest_signpost.obj",
+      "sha256": "ad4f7491749a30abcb5d2e8077a176cd309afe1ce93b609feffbb6cd8b824023"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/rpg_citadel_gatehouse.obj",
+      "sha256": "52ea096cf4eb13ce2bf6b2fe7ea4aa741b2be85707cda0c92762cf736b2bb344"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/rpg_harvest_windmill.obj",
+      "sha256": "b1c2a902b44f2fdb8a56d9552b09a2d778dfd6d495b64e119595f8318a34e21d"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/rpg_sunspire_gazebo.obj",
+      "sha256": "a81baaca23c820e3f9616bea387b60e8a7947a8a7915e0c0ebf4267d15b39355"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/village_cottage.obj",
+      "sha256": "407ae8548ca7160070a1b05e8ea2578ea295f630d0f03e54c29eac06b8bcb66a"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/village_well.obj",
+      "sha256": "dfba1274c1b1ae0aa7586b7b4703cc99bb1b7ae5dd0bb06af87a5e06f9a003c8"
+    }
+  ],
+  "runtime_assets": [
+    {
+      "path": "Templates/RPGStarter/Assets/Materials/ciderwake.json",
+      "sha256": "f4e1fc13f0a259f7a5f0357f5ef341a60dcaf4588b8dfc5e0070c0c1432758ab"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/altar.mtl",
+      "sha256": "258ca523aa96dcb4575fe632aa1c04cd756226fdb36e19be929c477336d194b9"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/altar.obj",
+      "sha256": "a95006cf8860ecdaffb0f1b3237829b66f63d4e1533d53d42644c0affe567aa1"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/bakery.mtl",
+      "sha256": "31f5cb40383ac56fcca860f916f19c6949bb138616fc8190c675e4261c69621d"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/bakery.obj",
+      "sha256": "cd8f6d9866b793afdf7ea54f52c1422788daa2307dc17668dc177e685d49dc71"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/cider_star.mtl",
+      "sha256": "2b19375d2ba0a7cc291605acd580259ac1db0596ba7cdb01c91cd942b0a2acd9"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/cider_star.obj",
+      "sha256": "d4923928117be6fa4ace015c9603d4bb1fae2d6743acab9e3871bd0260bba7ba"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/elder.mtl",
+      "sha256": "b9c4102909737279d9b6e95711551ad2630450353281ff690d6f82a1ef39b43d"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/elder.obj",
+      "sha256": "9852eec2919f11493397db991e47c603405524653204923f4f30b7a4cfa4ff36"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/factor.mtl",
+      "sha256": "a0aca0a51000850be0fc627c4788088f04f904b20b3a9f7b7dbd1b5e6cc8d392"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/factor.obj",
+      "sha256": "ff700a36d3347a26eba3624b315faf640a9ec3a80310c4ff664a3cde412dcc13"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/inn.mtl",
+      "sha256": "a6de90ea06b00428a406ccad8f0106b83fa1e2fa8723a48630b8ae0408b57289"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/inn.obj",
+      "sha256": "b4458d9b47a3d491a3328c08d0f79de70887acca122410c0aebef871b9570f03"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/orchard.mtl",
+      "sha256": "c7a2f94d9f9d7982e758e16a2aa8abab9942b188bf03b5acd044b561f10aa389"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/orchard.obj",
+      "sha256": "c04e6876e86fd655e7306a8ef9632dc8273ace17f3626e6e78cfdcf7ecfc07f4"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/pip.mtl",
+      "sha256": "50ee5bbe747309c2e9221cfaedb068461530b36c9a4f79b30f71787b54b9fcff"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/pip.obj",
+      "sha256": "de2c84187f18a4181ae24c06e7c0e5028362c5de73b4b25fd37cc95de395d310"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/sentry.mtl",
+      "sha256": "b4e570cc2a660fa5e657c05a88c2957e4a503d89586201c818ba6167ccff0338"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/sentry.obj",
+      "sha256": "9984c36a95580c3b95486f2a7f05524617769167bc68b9a7357d0f32c36f9758"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/shelter.mtl",
+      "sha256": "2dfea45931ac65be63cfb180d4da9c82ab27b73ae28c09b9092cf3f9ea3ad09e"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/shelter.obj",
+      "sha256": "1dc693205bce36117ec63414fb52cb0a86adca7312910224b6531361bc793b3d"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/stall.mtl",
+      "sha256": "7b183e56be1248417cf28c10d9b4422ed7a4b53b3afeb59623d3c9df47f6fed0"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/stall.obj",
+      "sha256": "9fe2bcd78eb37faa8869eee5fe0ec47b61a147c5bc59629ebaf1bd1f8fd28c38"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/valley.mtl",
+      "sha256": "6cf4d3843b419cd839f45bd0505c0b072d4d99be1c5bee193d06e752a2715425"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/valley.obj",
+      "sha256": "b6ba603aaa2c74c890a763837de22ef5abeff48c215d5ad08e100c5e5afe2883"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/warden.mtl",
+      "sha256": "68982ba3d1b1a3c9f0b5ae7e20356b298d4bc37b3ab15490dae6d9ba74595e80"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Models/Ciderwake/warden.obj",
+      "sha256": "109e1fb7e9bde2d05de8b5381d6511e5d23d2e4b6eb85fe6917db461488657d3"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Textures/Ciderwake/vale.png",
+      "sha256": "7743e3fc92e92e2264378263623b92f2594ff01fb648b7d0b8eb7ad4d53409a6"
+    },
+    {
+      "path": "Templates/RPGStarter/Assets/Textures/Ciderwake/vale_n.png",
+      "sha256": "d73415b63bb016576f6941e9d52e57e09052b6aee8411af7438a496991640d5f"
+    }
+  ],
+  "landmarks": {
+    "path": "Templates/RPGStarter/Source/VillageLandmarks.h",
+    "sha256": "7a59e3d61899edcf6affb6abe8268e88866dca517f25dc592119a1e4efe85e4f"
+  }
+}

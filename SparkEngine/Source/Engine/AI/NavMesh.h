@@ -71,6 +71,7 @@
 #include <functional>
 #include <queue>
 #include <algorithm>
+#include <mutex>
 
 
 namespace Spark::AI
@@ -87,7 +88,8 @@ namespace Spark::AI
  * Each AI agent should hold its own NavMeshQuery instance (the AISystem creates
  * them and stores the pointer in `AIComponent::navQueryHandle`). Multiple query
  * objects may reference the same underlying `NavMeshData` concurrently because
- * all operations are read-only with respect to the NavMesh.
+ * all operations are read-only with respect to the NavMesh. Search scratch is
+ * local to each call. Cached queries synchronize their cache on the same instance.
  *
  * ### Available operations
  * - **FindNearestPoint** – snap any world position to the closest NavMesh surface.
@@ -96,16 +98,16 @@ namespace Spark::AI
  * - **IsPointOnNavMesh** – check if a point lies on walkable ground.
  * - **GetRandomPoint**   – pick a uniformly random point on the NavMesh for patrol.
  *
- * @note NavMeshQuery stores a raw non-owning pointer to `NavMeshData`. The data
- *       must remain alive for the lifetime of the query object; the NavMeshManager
- *       guarantees this when queries are created via `NavMeshManager::CreateQuery()`.
+ * @note Manager queries retain their mesh even after removal or replacement.
+ *       Callers supplying unregistered data must keep it alive for the query's lifetime.
  */
     class NavMeshQuery
     {
       public:
         /**
      * @brief Construct a query object bound to the given NavMesh data.
-     * @param navMesh  Non-owning pointer to the NavMesh to query. Must not be null.
+     * Construction checks the registry for an owner and must not race registry mutations.
+     * @param navMesh  Registered mesh or caller-owned data. Must not be null.
      */
         explicit NavMeshQuery(const NavMeshData* navMesh);
 
@@ -189,8 +191,7 @@ namespace Spark::AI
         XMFLOAT3 GetRandomPointInCircle(const XMFLOAT3& center, float radius) const;
 
       private:
-        /** @brief Non-owning pointer to the NavMesh data this query operates on. */
-        const NavMeshData* m_navMesh;
+        std::shared_ptr<const NavMeshData> m_navMesh;
 
         /**
      * @brief Find the index of the NavTriangle containing the given world position.
@@ -231,16 +232,35 @@ namespace Spark::AI
         /// Quantizes positions to a grid to allow cache hits for nearby queries.
         static uint64_t HashPathKey(const XMFLOAT3& start, const XMFLOAT3& goal);
 
-        /// Cached path entry with expiry tracking.
+        struct PathKey
+        {
+            uint64_t positions;
+            const NavMeshData* mesh;
+            size_t triangleCount;
+            uint16_t includeFlags;
+            uint16_t excludeFlags;
+
+            bool operator==(const PathKey&) const = default;
+        };
+
+        struct PathKeyHash
+        {
+            size_t operator()(const PathKey& key) const noexcept
+            {
+                return std::hash<uint64_t>{}(key.positions) ^ std::hash<const NavMeshData*>{}(key.mesh) ^
+                       key.triangleCount ^ (static_cast<size_t>(key.includeFlags) << 16) ^ key.excludeFlags;
+            }
+        };
+
         struct CachedPath
         {
             PathResult result;
-            float timestamp = 0.0f;    ///< Time when cached
-            uint32_t navMeshVersion{}; ///< NavMesh version at cache time
+            float timestamp = 0.0f;
         };
 
-        /// Cache of recent path queries. Key = hashed (start, goal).
-        mutable std::unordered_map<uint64_t, CachedPath> m_pathCache;
+        mutable std::unordered_map<PathKey, CachedPath, PathKeyHash> m_pathCache;
+        // Shared lock preserves query copy/move support. Allocated once at construction.
+        std::shared_ptr<std::mutex> m_pathCacheMutex = std::make_shared<std::mutex>();
 
         /// Maximum number of cached paths before LRU eviction.
         static constexpr size_t MAX_CACHED_PATHS = 64;
@@ -253,8 +273,8 @@ namespace Spark::AI
          * @brief Find a path with caching (Redot-inspired optimization).
          *
          * Checks the cache first. If a valid cached path exists for the
-         * same quantized start+goal, returns it immediately. Otherwise
-         * runs FindPath() and caches the result.
+         * same mesh, triangle count, quantized endpoints and surface filters,
+         * returns it after checking the path's triangle flags. Otherwise runs FindPath().
          *
          * @param request  Path query parameters.
          * @param currentTime  Current game time for cache expiry.
@@ -263,10 +283,18 @@ namespace Spark::AI
         PathResult FindPathCached(const PathRequest& request, float currentTime) const;
 
         /** @brief Clear all cached paths (call when NavMesh changes). */
-        void ClearPathCache() { m_pathCache.clear(); }
+        void ClearPathCache()
+        {
+            const std::lock_guard lock(*m_pathCacheMutex);
+            m_pathCache.clear();
+        }
 
         /** @brief Get current cache size. */
-        size_t GetPathCacheSize() const { return m_pathCache.size(); }
+        size_t GetPathCacheSize() const
+        {
+            const std::lock_guard lock(*m_pathCacheMutex);
+            return m_pathCache.size();
+        }
     };
 
     // =============================================================================
@@ -446,16 +474,14 @@ namespace Spark::AI
      * @brief Look up a NavMesh by name.
      *
      * @param name  Name of the NavMesh to retrieve.
-     * @return      Const pointer to the NavMeshData, or `nullptr` if not found.
+     * @return      Borrowed pointer valid until replacement or removal, or `nullptr` if not found.
      */
         const NavMeshData* GetNavMesh(const std::string& name) const;
 
         /**
      * @brief Create a NavMeshQuery object for the named NavMesh.
      *
-     * The returned query references the stored NavMeshData by pointer. The
-     * NavMeshManager retains ownership of the data; do not call `Clear()` or
-     * `RemoveNavMesh()` while active queries exist.
+     * The returned query retains the current mesh independently of the registry.
      *
      * @param name  Name of the NavMesh to create a query for.
      * @return      Unique pointer to a new NavMeshQuery, or `nullptr` if the name is unknown.
@@ -463,20 +489,14 @@ namespace Spark::AI
         std::unique_ptr<NavMeshQuery> CreateQuery(const std::string& name) const;
 
         /**
-     * @brief Unregister and free a single NavMesh by name.
-     *
-     * All existing NavMeshQuery objects referencing this NavMesh become dangling
-     * after this call. Ensure no active queries exist before removing.
+     * @brief Unregister a single NavMesh. Existing queries retain its data.
      *
      * @param name  Name of the NavMesh to remove.
      */
         void RemoveNavMesh(const std::string& name);
 
         /**
-     * @brief Unregister and free all stored NavMeshes.
-     *
-     * Typically called during level unload. Ensure all NavMeshQuery objects have
-     * been destroyed before calling Clear().
+     * @brief Unregister all NavMeshes. Existing queries retain their data.
      */
         void Clear();
 
@@ -502,8 +522,8 @@ namespace Spark::AI
         /** @brief Singleton constructor — use GetInstance(). */
         NavMeshManager() = default;
 
-        /** @brief Map from registered name to owned NavMeshData. */
-        std::unordered_map<std::string, std::unique_ptr<NavMeshData>> m_navMeshes;
+        friend class NavMeshQuery;
+        std::unordered_map<std::string, std::shared_ptr<NavMeshData>> m_navMeshes;
     };
 
 } // namespace Spark::AI

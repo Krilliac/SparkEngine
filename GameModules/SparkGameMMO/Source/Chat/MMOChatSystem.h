@@ -32,11 +32,14 @@
 #include "Spark/IEngineContext.h"
 #include <cstdint>
 #include <deque>
+#include <functional>
+#include <unordered_map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Windows.h defines SendMessage as SendMessageA/SendMessageW — undo that
@@ -101,6 +104,16 @@ namespace MMO
         size_t GetChannelCount() const;
         const std::deque<ChatMessage>& GetHistory() const { return m_history; }
 
+        /// Game-thread policy for server-side session admission. Empty preserves standalone behavior.
+        void SetSenderAdmissionPolicy(std::function<bool(uint32_t)> policy)
+        {
+            m_senderAdmissionPolicy = std::move(policy);
+        }
+        [[nodiscard]] bool AllowsSender(uint32_t senderClientId) const
+        {
+            return !m_senderAdmissionPolicy || m_senderAdmissionPolicy(senderClientId);
+        }
+
         /// Area and Global are routable over the network. Party and Whisper are not: the wire format
         /// carries no recipient or party id and this module keeps no server-side membership state, so the
         /// only way to deliver them would be broadcasting "private" text to every connected client.
@@ -153,6 +166,7 @@ namespace MMO
 #endif
 
       private:
+        static bool IsChatTextValid(std::string_view text);
         void SetupNetworkHandlers();
 #ifdef ENABLE_NETWORKING
         /// A received chat datagram awaiting game-thread processing.
@@ -186,6 +200,7 @@ namespace MMO
         std::deque<ChatMessage> m_history;
         float m_time{0.0f};
         bool m_initialized{false};
+        std::function<bool(uint32_t)> m_senderAdmissionPolicy;
 #ifdef ENABLE_NETWORKING
         std::shared_ptr<PendingNetworkInbox> m_pendingInbox;
 #endif

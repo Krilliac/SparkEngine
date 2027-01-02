@@ -37,7 +37,7 @@ VSOutput main(uint vertexId : SV_VertexID) {
 
     static const char* kPrefilterPS = R"(
 cbuffer BloomCB : register(b0) {
-    float4 thresholdParams; // x=threshold, y=threshold-knee, z=2*knee, w=0.25/knee
+    float4 thresholdParams; // x=threshold, y=knee, z=2*knee, w=0.25/knee
     float4 texelSize;       // x=1/w, y=1/h, z=scatter, w=intensity
     float4 params;          // x=clampMax
 };
@@ -82,29 +82,32 @@ SamplerState linearSampler : register(s0);
 float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     float2 ts = texelSize.xy;
 
-    // 13-tap downsample (Call of Duty: Advanced Warfare presentation)
-    // Center cross (4 taps)
-    float4 a = inputTex.Sample(linearSampler, uv + float2(-ts.x, -ts.y));
-    float4 b = inputTex.Sample(linearSampler, uv + float2( 0.0,  -ts.y));
-    float4 c = inputTex.Sample(linearSampler, uv + float2( ts.x, -ts.y));
-    float4 d = inputTex.Sample(linearSampler, uv + float2(-ts.x,  0.0));
+    // 13-tap energy-conserving downsample (Jimenez 2014, CoD: Advanced Warfare):
+    // Outer 3x3 grid at +-2 texels (4 overlapping boxes, total weight 0.5):
+    //   corners (a,c,g,i) = 0.03125 each (sum 0.125)
+    //   edges   (b,d,f,h) = 0.0625  each (sum 0.250)
+    //   center  (e)       = 0.125        (sum 0.125)
+    // Inner 2x2 box at +-1 texel (j,k,l,m) = 0.125 each (sum 0.500)
+    // Total weight = 0.125 + 0.250 + 0.125 + 0.500 = 1.000 (exact energy conservation).
+    float4 a = inputTex.Sample(linearSampler, uv + float2(-2.0 * ts.x, -2.0 * ts.y));
+    float4 b = inputTex.Sample(linearSampler, uv + float2( 0.0,        -2.0 * ts.y));
+    float4 c = inputTex.Sample(linearSampler, uv + float2( 2.0 * ts.x, -2.0 * ts.y));
+    float4 d = inputTex.Sample(linearSampler, uv + float2(-2.0 * ts.x,  0.0));
     float4 e = inputTex.Sample(linearSampler, uv);
-    float4 f = inputTex.Sample(linearSampler, uv + float2( ts.x,  0.0));
-    float4 g = inputTex.Sample(linearSampler, uv + float2(-ts.x,  ts.y));
-    float4 h = inputTex.Sample(linearSampler, uv + float2( 0.0,   ts.y));
-    float4 i = inputTex.Sample(linearSampler, uv + float2( ts.x,  ts.y));
+    float4 f = inputTex.Sample(linearSampler, uv + float2( 2.0 * ts.x,  0.0));
+    float4 g = inputTex.Sample(linearSampler, uv + float2(-2.0 * ts.x,  2.0 * ts.y));
+    float4 h = inputTex.Sample(linearSampler, uv + float2( 0.0,         2.0 * ts.y));
+    float4 i = inputTex.Sample(linearSampler, uv + float2( 2.0 * ts.x,  2.0 * ts.y));
 
-    // Corner diagonals (4 taps at half-texel offsets)
-    float4 j = inputTex.Sample(linearSampler, uv + float2(-ts.x, -ts.y) * 2.0);
-    float4 k = inputTex.Sample(linearSampler, uv + float2( ts.x, -ts.y) * 2.0);
-    float4 l = inputTex.Sample(linearSampler, uv + float2(-ts.x,  ts.y) * 2.0);
-    float4 m = inputTex.Sample(linearSampler, uv + float2( ts.x,  ts.y) * 2.0);
+    float4 j = inputTex.Sample(linearSampler, uv + float2(-ts.x, -ts.y));
+    float4 k = inputTex.Sample(linearSampler, uv + float2( ts.x, -ts.y));
+    float4 l = inputTex.Sample(linearSampler, uv + float2(-ts.x,  ts.y));
+    float4 m = inputTex.Sample(linearSampler, uv + float2( ts.x,  ts.y));
 
-    // Weighted combination: center 4 get 0.5 weight, edges get 0.125
     float4 result = e * 0.125;
     result += (a + c + g + i) * 0.03125;
     result += (b + d + f + h) * 0.0625;
-    result += (j + k + l + m) * 0.03125;
+    result += (j + k + l + m) * 0.125;
 
     return result;
 }
@@ -152,37 +155,85 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
 
     bool BloomEffect::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, uint32_t width, uint32_t height)
     {
+        if (!device || !context || width == 0 || height == 0)
+        {
+            return false;
+        }
+        ComPtr<ID3D11Device> owner;
+        context->GetDevice(owner.GetAddressOf());
+        if (owner.Get() != device)
+        {
+            return false;
+        }
+        Shutdown();
+        m_settings.Sanitize();
         m_device = device;
         m_context = context;
         m_width = width;
         m_height = height;
 
         if (!CompileShaders())
+        {
+            Shutdown();
             return false;
+        }
         if (!CreateResources())
+        {
+            Shutdown();
             return false;
-
+        }
         m_initialized = true;
         return true;
     }
 
-    void BloomEffect::Shutdown()
+    void BloomEffect::ReleaseTargets()
     {
         for (auto& mip : m_mipChain)
+        {
             mip = {};
+        }
         for (auto& mip : m_upsampleChain)
+        {
             mip = {};
+        }
         m_prefilterTarget = {};
+        m_linearClampSampler.Reset();
         m_initialized = false;
+        m_mipCount = 0;
+    }
+
+    void BloomEffect::Shutdown()
+    {
+        ReleaseTargets();
+        m_fullscreenVS.Reset();
+        m_prefilterPS.Reset();
+        m_downsamplePS.Reset();
+        m_upsamplePS.Reset();
+        m_device = nullptr;
+        m_context = nullptr;
+        m_width = 0;
+        m_height = 0;
     }
 
     void BloomEffect::Resize(uint32_t width, uint32_t height)
     {
-        if (width == m_width && height == m_height)
+        m_settings.Sanitize();
+        if (m_initialized && width == m_width && height == m_height &&
+            m_mipCount == ComputeMipCount(width, height, m_settings.maxIterations))
+        {
             return;
+        }
         m_width = width;
         m_height = height;
-        CreateResources();
+        ReleaseTargets();
+        if (m_device && width > 0 && height > 0)
+        {
+            m_initialized = CreateResources();
+            if (!m_initialized)
+            {
+                ReleaseTargets();
+            }
+        }
     }
 
     bool BloomEffect::CompileShaders()
@@ -195,12 +246,15 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         HRESULT hr = D3DCompile(kBloomFullscreenVS, strlen(kBloomFullscreenVS), "BloomVS", nullptr, nullptr, "main",
                                 "vs_5_0", flags, 0, &vsBlob, &errorBlob);
         if (FAILED(hr))
+        {
             return false;
+        }
         hr =
             m_device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &m_fullscreenVS);
         if (FAILED(hr))
+        {
             return false;
-
+        }
         // Prefilter PS
         auto compilePS = [&](const char* src, const char* name, ComPtr<ID3D11PixelShader>& outPS) -> bool
         {
@@ -208,39 +262,38 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             ComPtr<ID3DBlob> err;
             hr = D3DCompile(src, strlen(src), name, nullptr, nullptr, "main", "ps_5_0", flags, 0, &blob, &err);
             if (FAILED(hr))
+            {
                 return false;
+            }
             hr = m_device->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &outPS);
             return SUCCEEDED(hr);
         };
 
         if (!compilePS(kPrefilterPS, "BloomPrefilter", m_prefilterPS))
+        {
             return false;
+        }
         if (!compilePS(kDownsamplePS, "BloomDownsample", m_downsamplePS))
+        {
             return false;
+        }
         if (!compilePS(kUpsamplePS, "BloomUpsample", m_upsamplePS))
+        {
             return false;
-
+        }
         return true;
     }
 
     bool BloomEffect::CreateResources()
     {
-        // Calculate mip chain dimensions
-        m_mipCount = std::min(m_settings.maxIterations, kMaxMips);
-        uint32_t w = m_width / 2;
-        uint32_t h = m_height / 2;
-
-        // Ensure we don't go below 1x1
-        int actualMips = 0;
-        for (int i = 0; i < m_mipCount; ++i)
+        m_settings.Sanitize();
+        m_mipCount = ComputeMipCount(m_width, m_height, m_settings.maxIterations);
+        if (!m_device || m_mipCount == 0)
         {
-            if (w < 1 || h < 1)
-                break;
-            actualMips = i + 1;
-            w /= 2;
-            h /= 2;
+            return false;
         }
-        m_mipCount = actualMips;
+        uint32_t w = 0;
+        uint32_t h = 0;
 
         // Create mip chain textures
         auto createTarget = [&](MipLevel& mip, uint32_t tw, uint32_t th) -> bool
@@ -261,54 +314,63 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
 
             HRESULT hr = m_device->CreateTexture2D(&desc, nullptr, &mip.texture);
             if (FAILED(hr))
+            {
                 return false;
-
+            }
             ComPtr<ID3D11RenderTargetView> rtv;
             hr = m_device->CreateRenderTargetView(mip.texture.Get(), nullptr, &rtv);
             if (FAILED(hr))
+            {
                 return false;
+            }
             mip.rtv = rtv;
 
             ComPtr<ID3D11ShaderResourceView> srv;
             hr = m_device->CreateShaderResourceView(mip.texture.Get(), nullptr, &srv);
             if (FAILED(hr))
+            {
                 return false;
+            }
             mip.srv = srv;
 
-            return true;
+            // Keep the prefilter threshold independent of later passes even when
+            // software rendering defers execution until readback.
+            D3D11_BUFFER_DESC cbDesc{};
+            cbDesc.ByteWidth = sizeof(BloomCB);
+            cbDesc.Usage = D3D11_USAGE_DYNAMIC;
+            cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            cbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            return SUCCEEDED(m_device->CreateBuffer(&cbDesc, nullptr, mip.constants.GetAddressOf()));
         };
 
-        // Prefilter at half resolution
-        if (!createTarget(m_prefilterTarget, m_width / 2, m_height / 2))
+        // Prefilter at half resolution (clamped to >= 1x1)
+        const uint32_t preW = std::max(m_width / 2, 1u);
+        const uint32_t preH = std::max(m_height / 2, 1u);
+        if (!createTarget(m_prefilterTarget, preW, preH))
+        {
             return false;
-
+        }
         // Downsample chain
-        w = m_width / 2;
-        h = m_height / 2;
+        w = preW;
+        h = preH;
         for (int i = 0; i < m_mipCount; ++i)
         {
             w = std::max(w / 2, 1u);
             h = std::max(h / 2, 1u);
             if (!createTarget(m_mipChain[i], w, h))
+            {
                 return false;
-            if (!createTarget(m_upsampleChain[i], w, h))
+            }
+            if (i + 1 < m_mipCount && !createTarget(m_upsampleChain[i], w, h))
+            {
                 return false;
-        }
-
-        // Constant buffer
-        D3D11_BUFFER_DESC cbDesc = {};
-        cbDesc.ByteWidth = sizeof(BloomCB);
-        cbDesc.Usage = D3D11_USAGE_DYNAMIC;
-        cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        cbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-        if (FAILED(m_device->CreateBuffer(&cbDesc, nullptr, &m_constantBuffer)))
-        {
-            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "BloomEffect: Failed to create constant buffer");
-            return false;
+            }
         }
 
         // Linear clamp sampler
         D3D11_SAMPLER_DESC sampDesc = {};
+        sampDesc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        sampDesc.MaxAnisotropy = 1;
         sampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         sampDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
         sampDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -322,22 +384,39 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         return true;
     }
 
-    void BloomEffect::PrefilterPass(ID3D11ShaderResourceView* input)
+    bool BloomEffect::WriteConstants(MipLevel& target, const BloomCB& constants)
     {
-        float knee = m_settings.threshold * m_settings.softKnee;
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(m_context->Map(target.constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+        {
+            return false;
+        }
+        if (mapped.pData)
+        {
+            memcpy(mapped.pData, &constants, sizeof(constants));
+        }
+        m_context->Unmap(target.constants.Get(), 0);
+        if (!mapped.pData)
+            return false;
+        m_context->PSSetConstantBuffers(0, 1, target.constants.GetAddressOf());
+        return true;
+    }
+
+    bool BloomEffect::PrefilterPass(ID3D11ShaderResourceView* input)
+    {
+        const auto threshold = m_settings.ThresholdParameters();
 
         BloomCB cb = {};
-        cb.thresholdParams = {m_settings.threshold, knee, 2.0f * knee, knee > 0.0f ? 0.25f / knee : 0.0f};
+        cb.thresholdParams = {threshold[0], threshold[1], threshold[2], threshold[3]};
         cb.texelSize = {(m_prefilterTarget.width > 0) ? (1.0f / m_prefilterTarget.width) : 0.0f,
                         (m_prefilterTarget.height > 0) ? (1.0f / m_prefilterTarget.height) : 0.0f, m_settings.scatter,
                         m_settings.intensity};
         cb.params = {m_settings.clampMax, 0.0f, m_settings.anamorphicRatio, 0.0f};
 
-        D3D11_MAPPED_SUBRESOURCE mapped = {};
-        if (FAILED(m_context->Map(m_constantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || !mapped.pData)
-            return;
-        memcpy(mapped.pData, &cb, sizeof(cb));
-        m_context->Unmap(m_constantBuffer.Get(), 0);
+        if (!WriteConstants(m_prefilterTarget, cb))
+        {
+            return false;
+        }
 
         D3D11_VIEWPORT vp = {};
         vp.Width = static_cast<float>(m_prefilterTarget.width);
@@ -350,15 +429,14 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         m_context->VSSetShader(m_fullscreenVS.Get(), nullptr, 0);
         m_context->PSSetShader(m_prefilterPS.Get(), nullptr, 0);
         m_context->PSSetShaderResources(0, 1, &input);
-        ID3D11Buffer* cbs[] = {m_constantBuffer.Get()};
-        m_context->PSSetConstantBuffers(0, 1, cbs);
         ID3D11SamplerState* samplers[] = {m_linearClampSampler.Get()};
         m_context->PSSetSamplers(0, 1, samplers);
         m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         m_context->Draw(3, 0);
+        return true;
     }
 
-    void BloomEffect::DownsamplePass(int srcMip)
+    bool BloomEffect::DownsamplePass(int srcMip)
     {
         auto& src = (srcMip == 0) ? m_prefilterTarget : m_mipChain[srcMip - 1];
         auto& dst = m_mipChain[srcMip];
@@ -367,11 +445,10 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         cb.texelSize = {1.0f / src.width, 1.0f / src.height, m_settings.scatter, m_settings.intensity};
         cb.params = {m_settings.clampMax, static_cast<float>(srcMip), 0.0f, 0.0f};
 
-        D3D11_MAPPED_SUBRESOURCE mapped = {};
-        if (FAILED(m_context->Map(m_constantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || !mapped.pData)
-            return;
-        memcpy(mapped.pData, &cb, sizeof(cb));
-        m_context->Unmap(m_constantBuffer.Get(), 0);
+        if (!WriteConstants(dst, cb))
+        {
+            return false;
+        }
 
         D3D11_VIEWPORT vp = {};
         vp.Width = static_cast<float>(dst.width);
@@ -385,22 +462,23 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         ID3D11ShaderResourceView* srv = src.srv.Get();
         m_context->PSSetShaderResources(0, 1, &srv);
         m_context->Draw(3, 0);
+        return true;
     }
 
-    void BloomEffect::UpsamplePass(int dstMip)
+    bool BloomEffect::UpsamplePass(int dstMip)
     {
-        auto& src = (dstMip + 1 < m_mipCount) ? m_upsampleChain[dstMip + 1] : m_mipChain[m_mipCount - 1];
+        // The first upsample starts at the last written downsample level.
+        auto& src = (dstMip + 1 == m_mipCount - 1) ? m_mipChain[dstMip + 1] : m_upsampleChain[dstMip + 1];
         auto& higher = m_mipChain[dstMip];
         auto& dst = m_upsampleChain[dstMip];
 
         BloomCB cb = {};
         cb.texelSize = {1.0f / src.width, 1.0f / src.height, m_settings.scatter, m_settings.intensity};
 
-        D3D11_MAPPED_SUBRESOURCE mapped = {};
-        if (FAILED(m_context->Map(m_constantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || !mapped.pData)
-            return;
-        memcpy(mapped.pData, &cb, sizeof(cb));
-        m_context->Unmap(m_constantBuffer.Get(), 0);
+        if (!WriteConstants(dst, cb))
+        {
+            return false;
+        }
 
         D3D11_VIEWPORT vp = {};
         vp.Width = static_cast<float>(dst.width);
@@ -415,35 +493,62 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         ID3D11ShaderResourceView* srvs[2] = {src.srv.Get(), higher.srv.Get()};
         m_context->PSSetShaderResources(0, 2, srvs);
         m_context->Draw(3, 0);
+        return true;
     }
 
     ID3D11ShaderResourceView* BloomEffect::Execute(ID3D11ShaderResourceView* inputSRV)
     {
-        if (!m_initialized || !m_settings.enabled || m_mipCount < 1)
+        m_settings.Sanitize();
+        if (!inputSRV || !m_initialized || !m_settings.enabled || m_mipCount < 1)
+        {
             return nullptr;
+        }
+        ComPtr<ID3D11Device> owner;
+        inputSRV->GetDevice(owner.GetAddressOf());
+        if (owner.Get() != m_device)
+        {
+            return nullptr;
+        }
+        ComPtr<ID3D11ShaderResourceView> retainedInput;
+        if (m_mipCount != ComputeMipCount(m_width, m_height, m_settings.maxIterations))
+        {
+            // The input may be the borrowed result of a previous execution.
+            retainedInput = inputSRV;
+            Resize(m_width, m_height);
+            if (!m_initialized)
+            {
+                return nullptr;
+            }
+        }
 
-        // 1. Prefilter bright pixels
-        PrefilterPass(inputSRV);
-
+        // A failed constant update must never publish the preceding frame's bloom.
+        bool complete = PrefilterPass(inputSRV);
         // Unbind SRVs between passes
         ID3D11ShaderResourceView* nullSRVs[2] = {nullptr, nullptr};
 
         // 2. Progressive downsample
-        for (int i = 0; i < m_mipCount; ++i)
+        for (int i = 0; complete && i < m_mipCount; ++i)
         {
             m_context->PSSetShaderResources(0, 2, nullSRVs);
-            DownsamplePass(i);
+            complete = DownsamplePass(i);
         }
 
         // 3. Progressive upsample (bottom to top)
-        for (int i = m_mipCount - 2; i >= 0; --i)
+        for (int i = m_mipCount - 2; complete && i >= 0; --i)
         {
             m_context->PSSetShaderResources(0, 2, nullSRVs);
-            UpsamplePass(i);
+            complete = UpsamplePass(i);
         }
 
-        // Return the finest upsample level as the bloom texture
-        return m_upsampleChain[0].srv.Get();
+        // Unbind SRVs cleanly after the final pass
+        m_context->PSSetShaderResources(0, 2, nullSRVs);
+        m_context->OMSetRenderTargets(0, nullptr, nullptr);
+        if (!complete)
+        {
+            return nullptr;
+        }
+        // When m_mipCount == 1, no upsample pass runs; return m_mipChain[0] rather than uninitialized m_upsampleChain[0].
+        return (m_mipCount > 1) ? m_upsampleChain[0].srv.Get() : m_mipChain[0].srv.Get();
     }
 
 } // namespace Spark::Graphics

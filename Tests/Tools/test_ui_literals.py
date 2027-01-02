@@ -65,8 +65,12 @@ class UiLiteralRatchetTests(unittest.TestCase):
               f"({result.missing} listed but not present yet), {result.total} literals")
         self.assertGreaterEqual(result.scanned, MIN_SCANNED_FILES,
                                 f"the ratchet scanned only {result.scanned} files; lane lists are broken")
-        self.assertGreater(result.total, 0, "no literal counted anywhere: the scanner stopped scanning")
+        self.assertEqual(sum(sum(b.files.values()) for b in baselines), 0, "all 11 UI literal baselines must be sealed at 0")
+        self.assertEqual(result.total, 0, f"expected 0 UI literals across all 11 lanes, found {result.total}")
         self.assertEqual(result.regressions, [], "\n".join(result.regressions))
+        probe_file = ROOT / "GameModules/SparkGameMMOFPS/Source/UI/TFLoadoutScreen.cpp"
+        probe_sites = literals.scan_text(probe_file.read_text(encoding="utf-8") + '\nImGui::Button("x", ImVec2(12, 34));\n')
+        self.assertEqual(len(probe_sites), 1, "scanner stopped detecting synthetic literals on a live repo file")
 
     def test_scanner_counts_the_fixture_exactly(self) -> None:
         sites = literals.scan_text(FIXTURE)

@@ -115,6 +115,8 @@ namespace Spark
             uint32_t byteOffset = 0;
             bool perInstance = false;
             uint32_t instanceStepRate = 0;
+
+            bool operator==(const RHIInputElement&) const = default;
         };
 
         struct RHIInputLayoutDesc
@@ -138,6 +140,8 @@ namespace Spark
             bool scissorEnable = false;
             bool multisampleEnable = false;
             bool antialiasedLineEnable = false;
+
+            bool operator==(const RHIRasterizerDesc&) const = default;
         };
 
         struct RHIBlendTargetDesc
@@ -150,6 +154,8 @@ namespace Spark
             RHIBlendFactor dstBlendAlpha = RHIBlendFactor::Zero;
             RHIBlendOp blendOpAlpha = RHIBlendOp::Add;
             uint8_t writeMask = 0x0F;
+
+            bool operator==(const RHIBlendTargetDesc&) const = default;
         };
 
         struct RHIBlendDesc
@@ -157,6 +163,8 @@ namespace Spark
             bool alphaToCoverageEnable = false;
             bool independentBlendEnable = false;
             RHIBlendTargetDesc renderTargets[8];
+
+            bool operator==(const RHIBlendDesc&) const = default;
         };
 
         struct RHIDepthStencilOpDesc
@@ -165,6 +173,8 @@ namespace Spark
             RHIStencilOp stencilDepthFail = RHIStencilOp::Keep;
             RHIStencilOp stencilPass = RHIStencilOp::Keep;
             RHICompareOp stencilFunc = RHICompareOp::Always;
+
+            bool operator==(const RHIDepthStencilOpDesc&) const = default;
         };
 
         struct RHIDepthStencilDesc
@@ -177,6 +187,8 @@ namespace Spark
             uint8_t stencilWriteMask = 0xFF;
             RHIDepthStencilOpDesc frontFace;
             RHIDepthStencilOpDesc backFace;
+
+            bool operator==(const RHIDepthStencilDesc&) const = default;
         };
 
         struct RHIPipelineStateDesc

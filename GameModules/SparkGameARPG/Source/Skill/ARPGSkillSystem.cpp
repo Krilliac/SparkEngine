@@ -4,9 +4,9 @@
  */
 
 #include "ARPGSkillSystem.h"
-#include "Engine/Security/MemoryIntegrity.h"
 #include "Hero/ARPGHeroSystem.h"
 #include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -205,27 +205,39 @@ namespace ARPG
         }
 
         // Check if on cooldown — bypassing allows instant ability spam
-        SPARK_BRANCH_GUARD_BEGIN("arpg_cooldown_check")
-        auto cdIt = m_cooldowns.find(heroId);
-        if (cdIt != m_cooldowns.end())
-        {
-            for (const auto& cd : cdIt->second)
+        bool onCooldown = false;
+        static const Spark::NativeBranchGuard kCooldownCheckGuard("arpg_cooldown_check");
+        kCooldownCheckGuard.Run(
+            [&]()
             {
-                if (cd.skillId == skillId && cd.remainingCooldown > 0.0f)
+                auto cdIt = m_cooldowns.find(heroId);
+                if (cdIt != m_cooldowns.end())
                 {
-                    return false; // Still on cooldown
+                    for (const auto& cd : cdIt->second)
+                    {
+                        if (cd.skillId == skillId && cd.remainingCooldown > 0.0f)
+                        {
+                            onCooldown = true;
+                            return;
+                        }
+                    }
                 }
-            }
+            });
+        if (onCooldown)
+        {
+            return false; // Still on cooldown
         }
-        SPARK_BRANCH_GUARD_END("arpg_cooldown_check")
 
         // Apply cooldown if skill has one — bypassing skips cooldown entirely
-        SPARK_BRANCH_GUARD_BEGIN("arpg_cooldown_apply")
-        if (skill->cooldown > 0.0f)
-        {
-            m_cooldowns[heroId].push_back({skillId, skill->cooldown});
-        }
-        SPARK_BRANCH_GUARD_END("arpg_cooldown_apply")
+        static const Spark::NativeBranchGuard kCooldownApplyGuard("arpg_cooldown_apply");
+        kCooldownApplyGuard.Run(
+            [&]()
+            {
+                if (skill->cooldown > 0.0f)
+                {
+                    m_cooldowns[heroId].push_back({skillId, skill->cooldown});
+                }
+            });
         Spark::ModuleLog::Debug(m_context, "ARPG skill used: {} (cd={:.1f}s)", skill->name.c_str(), skill->cooldown);
 
         return true;

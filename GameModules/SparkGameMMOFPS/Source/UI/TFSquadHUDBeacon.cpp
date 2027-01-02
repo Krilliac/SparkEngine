@@ -16,9 +16,8 @@
 #include "UI/TFSquadHUDInternal.h"
 #include "UI/TFUiCommon.h"
 #include "World/TFWorldSetup.h"
-#include "Camera/SparkEngineCamera.h"
-
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs elsewhere
+#include <Spark/NativeTypes.h>
+#include <Spark/SparkEngineCamera.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -130,13 +129,13 @@ namespace Terrafront
         const ImVec2 dia[4] = {ImVec2(sMark.x, sMark.y - r), ImVec2(sMark.x + r, sMark.y), ImVec2(sMark.x, sMark.y + r),
                                ImVec2(sMark.x - r, sMark.y)};
         dl->AddConvexPolyFilled(dia, 4, SquadCol(static_cast<int>(230.0f * pulse)));
-        dl->AddPolyline(dia, 4, IM_COL32(16, 40, 24, 200), ImDrawFlags_Closed, 1.5f);
+        dl->AddPolyline(dia, 4, TFUi::Ink(TFUi::Role::SurfaceOverlay, 200), ImDrawFlags_Closed, 1.5f);
 
         const float dxc = wp[0] - cp.x, dzc = wp[2] - cp.z;
         char dtxt[16];
         std::snprintf(dtxt, sizeof(dtxt), "%.0fm", std::sqrt(dxc * dxc + dzc * dzc));
         TFUi::AddTextCentered(dl, ImGui::GetFontSize() * 0.95f, ImVec2(sMark.x + 1.0f, sMark.y + r + 9.0f),
-                              IM_COL32(0, 0, 0, 190), dtxt);
+                              TFUi::Ink(TFUi::Role::SurfaceOverlay, 190), dtxt);
         TFUi::AddTextCentered(dl, ImGui::GetFontSize() * 0.95f, ImVec2(sMark.x, sMark.y + r + 8.0f), SquadCol(235),
                               dtxt);
 

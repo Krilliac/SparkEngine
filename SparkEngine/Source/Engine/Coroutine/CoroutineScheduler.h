@@ -65,11 +65,15 @@ namespace Spark
     class CoroutineScheduler
     {
       public:
+#if defined(_WIN32)
+        static CoroutineScheduler& GetInstance();
+#else
         static CoroutineScheduler& GetInstance()
         {
             static CoroutineScheduler instance;
             return instance;
         }
+#endif
 
         /**
          * @brief Start a new named coroutine and return it for builder-pattern setup.
@@ -170,49 +174,19 @@ namespace Spark
          */
         void Update(float deltaTime)
         {
-            // Iterate by index over a cached size rather than range-for: a ticking
-            // coroutine may call StartCoroutine()/Schedule(), which push_back onto
-            // these same vectors and can reallocate them. Caching the count means
-            // coroutines spawned mid-tick are deferred to the next frame (and the
-            // reallocation cannot invalidate a live range-for iterator). The pointed-to
-            // Coroutine objects live on the heap behind unique_ptr, so a reallocation
-            // moves the unique_ptr slots but never the object a tick is running inside.
-
-            // A step may call StopCoroutine()/StopAll(); removal must then wait until
-            // the loops below are done with the vectors.
-            struct UpdatingScope
+            // Never resume the same coroutine recursively. Starts from either kind
+            // of callback are visible to cancellation, but run next frame.
+            if (m_updating || !std::isfinite(deltaTime) || deltaTime < 0.0f)
             {
-                bool& updating;
-                bool previous;
-                explicit UpdatingScope(bool& flag) : updating(flag), previous(flag) { updating = true; }
-                ~UpdatingScope() { updating = previous; }
-                UpdatingScope(const UpdatingScope&) = delete;
-                UpdatingScope& operator=(const UpdatingScope&) = delete;
-            } updatingScope{m_updating};
-
-            // Tick builder-pattern coroutines
-            for (size_t i = 0, n = m_coroutines.size(); i < n; ++i)
-            {
-                auto& co = m_coroutines[i];
-                if (co && !co->IsCancelled() && !co->IsFinished())
-                {
-                    co->Update(deltaTime);
-                }
+                return;
             }
-
-            // Tick C++20 native coroutines
-            for (size_t i = 0, n = m_nativeCoroutines.size(); i < n; ++i)
-            {
-                auto& co = m_nativeCoroutines[i];
-                if (co && !co->IsCancelled() && !co->IsFinished())
-                {
-                    co->Update(deltaTime);
-                }
-            }
-
-            // Nested Update() from inside a step leaves removal to the outermost tick.
-            if (!updatingScope.previous)
-                RemoveInactive();
+            m_updating = true;
+            const size_t builders = m_coroutines.size();
+            const size_t native = m_nativeCoroutines.size();
+            TickBatch(m_coroutines, builders, deltaTime);
+            TickBatch(m_nativeCoroutines, native, deltaTime);
+            RemoveInactive();
+            m_updating = false;
         }
 
         /** @brief Number of active coroutines (builder + native). */
@@ -220,6 +194,28 @@ namespace Spark
 
       private:
         CoroutineScheduler() = default;
+
+        template <typename T>
+        static void TickBatch(const std::vector<std::unique_ptr<T>>& batch, size_t count, float deltaTime) noexcept
+        {
+            for (size_t i = 0; i < count; ++i)
+            {
+                // A callback may reallocate the vector. Only the pointee is stable.
+                T* co = batch[i].get();
+                if (!co || co->IsCancelled() || co->IsFinished())
+                    continue;
+                try
+                {
+                    co->Update(deltaTime);
+                }
+                catch (...)
+                {
+                    // Native bodies terminate via promise_type::unhandled_exception.
+                    // Treat throwing builder actions and wait predicates the same way.
+                    co->Cancel();
+                }
+            }
+        }
 
         /** @brief Destroy every finished or cancelled coroutine. Never called while Update() iterates. */
         void RemoveInactive()

@@ -5,8 +5,8 @@
 #pragma once
 
 #include "Core/TFTypes.h"
-#include "Utils/ScopeGuard.h"
-#include "Utils/SecureMemory.h"
+#include <Spark/ScopeGuard.h>
+#include <Spark/SecureMemory.h>
 
 #include <algorithm>
 #include <cctype>

@@ -68,13 +68,15 @@ namespace SparkInstaller
             return {};
         }
         const int inputSize = static_cast<int>(wide.size());
-        const int size = ::WideCharToMultiByte(CP_UTF8, 0, wide.data(), inputSize, nullptr, 0, nullptr, nullptr);
+        const int size =
+            ::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), inputSize, nullptr, 0, nullptr, nullptr);
         if (size <= 0)
         {
             return {};
         }
         std::string utf8(static_cast<std::size_t>(size), '\0');
-        if (::WideCharToMultiByte(CP_UTF8, 0, wide.data(), inputSize, utf8.data(), size, nullptr, nullptr) != size)
+        if (::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), inputSize, utf8.data(), size, nullptr,
+                                  nullptr) != size)
         {
             return {};
         }
@@ -166,6 +168,15 @@ namespace SparkInstaller
 
     bool ProcessArgFromUtf8(std::string_view utf8, std::string& narrow)
     {
+        if (utf8.find('\0') != std::string_view::npos || !IsValidUtf8(utf8))
+        {
+            return false;
+        }
+        if (utf8.empty())
+        {
+            narrow.clear();
+            return true;
+        }
 #ifdef _WIN32
         std::wstring wide;
         if (!WideFromUtf8(utf8, MB_ERR_INVALID_CHARS, wide))

@@ -6,24 +6,22 @@
  * the per-frame game loop and rendering.
  */
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSLog.h"
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <windows.h>
 #endif // SPARK_PLATFORM_WINDOWS
 #include <cstdint>
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 
 #include "Game.h"
+#include <Spark/SceneManager.h>
+#include <Spark/SparkEngineCamera.h>
 #include "ClassSystem.h"
 #include "Enemy.h"
 #include "WaveSpawner.h"
 #include "ProgressionSystem.h"
 #include "LootSystem.h"
 
-#include "Graphics/GraphicsEngine.h"
 #include <Spark/CubeObject.h>
 #include <Spark/PlaneObject.h>
 #include <Spark/SphereObject.h>
@@ -55,8 +53,8 @@ void Game::InitializeInteractionObjects()
     // The code below shows the equivalent C++ approach for reference.
 
     // --- Code-based approach (kept for reference; scene file is now primary) ---
-    // auto* dev = m_graphics->GetDevice();
-    // auto* ctx = m_graphics->GetContext();
+    // auto* dev = NativeRenderer().GetDevice();
+    // auto* ctx = NativeRenderer().GetContext();
     //
     // // Doors
     // auto* door1 = m_interactionSystem->SpawnDoor({10.0f, 1.5f, 0.0f}, {0.2f, 3.0f, 2.0f}, dev, ctx);
@@ -129,9 +127,13 @@ void Game::InitializeRespawnAndVehicles()
             [this]()
             {
                 if (m_respawnSystem)
+                {
                     m_respawnSystem->OnPlayerDeath("Enemy", "Unknown", false);
+                }
                 if (m_gameMode)
+                {
                     m_gameMode->RecordKill("Enemy", "Player1");
+                }
             });
     }
 
@@ -139,7 +141,9 @@ void Game::InitializeRespawnAndVehicles()
     // exists, so absent/invalid scenes still remain playable.
     std::vector<Spark::RespawnPoint> authoredSpawns;
     if (m_sceneManager)
+    {
         authoredSpawns = Spark::RespawnSystem::CollectAuthoredSpawnPoints(*m_sceneManager);
+    }
     const int authoredRespawns = m_respawnSystem->BindSpawnPoints(authoredSpawns);
     const Spark::RespawnPoint preferred = m_respawnSystem->GetBestSpawnPoint(-1);
     FPS_CONSOLE("Scene-authored respawn points: " + std::to_string(authoredRespawns) + "; preferred at (" +
@@ -150,8 +154,8 @@ void Game::InitializeRespawnAndVehicles()
     // NOTE: Vehicles are now defined in the scene file as [Vehicle] entries.
     // The code below shows the equivalent C++ approach for reference.
     //
-    // auto* dev = m_graphics->GetDevice();
-    // auto* ctx = m_graphics->GetContext();
+    // auto* dev = NativeRenderer().GetDevice();
+    // auto* ctx = NativeRenderer().GetContext();
     // m_vehicleSystem->SpawnVehicle(SparkEditor::VehicleType::BUGGY, {25.0f, 0.5f, 0.0f}, dev, ctx);
     // m_vehicleSystem->SpawnVehicle(SparkEditor::VehicleType::MOTORCYCLE, {-25.0f, 0.5f, 0.0f}, dev, ctx);
     // m_vehicleSystem->SpawnVehicle(SparkEditor::VehicleType::TANK, {0.0f, 0.5f, 25.0f}, dev, ctx);
@@ -176,19 +180,65 @@ void Game::InitializeGameModeAndHUD()
     m_hudSystem->SetCurrentClass(GetPlayerClass());
     FPS_CONSOLE("HUD system initialized", "SUCCESS");
 
+    if (m_player)
+    {
+        m_player->SetDamageCallback(
+            [this](float appliedDamage, const DirectX::XMFLOAT3& sourcePos, bool hasSource)
+            {
+                if (!m_hudSystem || !m_player)
+                {
+                    return;
+                }
+                const float maxRef = std::max(1.0f, m_player->GetMaxHealth());
+                const float intensity = std::clamp(appliedDamage / maxRef, 0.12f, 1.0f);
+                m_hudSystem->TriggerDamageFlash(intensity);
+                if (hasSource)
+                {
+                    m_hudSystem->AddDamageFromWorldPos(sourcePos, m_player->GetPosition(),
+                                                       m_player->GetForwardDirection(), intensity);
+                }
+                else
+                {
+                    m_hudSystem->AddDamageIndicator(0.0f, intensity);
+                }
+            });
+
+        m_player->SetWeaponSwitchCallback(
+            [this](WeaponType type, int slotIndex)
+            {
+                if (m_hudSystem)
+                {
+                    m_hudSystem->ShowWeaponSwitch(WeaponTypeToString(type), slotIndex + 1);
+                }
+            });
+
+        m_player->SetAbilityActivatedCallback(
+            [this](SparkEditor::ClassAbility ability, bool isPrimary)
+            {
+                if (m_hudSystem)
+                {
+                    m_hudSystem->ShowAbilityActivation(Spark::ClassSystem::GetAbilityName(ability), isPrimary);
+                }
+            });
+    }
+
     // Wire GameMode event callbacks to HUD system
     auto& events = m_gameMode->GetEvents();
 
     events.onPlayerKill = [this](const std::string&)
     {
-        if (m_hudSystem)
-            m_hudSystem->ShowHitMarker(false);
+        if (m_hudSystem && !m_hudSystem->IsHitMarkerVisible())
+        {
+            m_hudSystem->ShowKillHitMarker(false);
+        }
     };
 
     events.onPlayerDeath = [this](const std::string&)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->AddDamageIndicator(0.0f, 1.0f, 2.0f);
+        }
     };
 
     events.onRoundStart = [this](int roundNum)
@@ -226,7 +276,9 @@ void Game::InitializeGameModeAndHUD()
     events.onFirstBlood = [this](const std::string& player)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->AddKillFeedEntry(player, "", "First Blood");
+        }
     };
 
     events.onScoreUpdate = [this](Spark::Team, int)
@@ -344,8 +396,8 @@ void Game::InitializeQuestSystem()
 
 Enemy* Game::SpawnEnemy(EnemyType type, float x, float y, float z)
 {
-    auto* dev = m_graphics->GetDevice();
-    auto* ctx = m_graphics->GetContext();
+    auto* dev = NativeRenderer().GetDevice();
+    auto* ctx = NativeRenderer().GetContext();
 
     auto enemy = std::make_unique<Enemy>();
     HRESULT hr = enemy->Initialize(dev, ctx, type, m_player.get());
@@ -371,7 +423,9 @@ size_t Game::GetAliveEnemyCount() const
     for (const auto* e : m_enemies)
     {
         if (e && e->IsAlive())
+        {
             ++count;
+        }
     }
     return count;
 }
@@ -387,13 +441,21 @@ void Game::InitializeEnemies()
     auto* g4 = SpawnEnemy(EnemyType::Grunt, -15.0f, 1.0f, -15.0f);
 
     if (g1)
+    {
         g1->SetPatrolPoints({{15, 1, 15}, {15, 1, -5}, {5, 1, -5}});
+    }
     if (g2)
+    {
         g2->SetPatrolPoints({{-15, 1, 15}, {-15, 1, -5}, {-5, 1, -5}});
+    }
     if (g3)
+    {
         g3->SetPatrolPoints({{15, 1, -15}, {5, 1, -15}, {5, 1, -5}});
+    }
     if (g4)
+    {
         g4->SetPatrolPoints({{-15, 1, -15}, {-5, 1, -15}, {-5, 1, -5}});
+    }
 
     // Scouts — fast flankers on the sides
     SpawnEnemy(EnemyType::Scout, 10.0f, 1.0f, 0.0f);
@@ -434,10 +496,14 @@ void Game::InitializeGameplaySystems()
         {
             const SceneNode* node = m_sceneManager->GetNode(i);
             if (!node || node->type != "SpawnPoint")
+            {
                 continue;
+            }
             const auto tag = node->properties.find("tag");
             if (tag != node->properties.end() && tag->second == "wave_spawn")
+            {
                 enemySpawnPoints.push_back(node->position);
+            }
         }
     }
     m_waveSpawner->Initialize(enemySpawnPoints);
@@ -455,7 +521,9 @@ void Game::InitializeGameplaySystems()
         std::string message = "LEVEL UP! Now level " + std::to_string(newLevel);
         FPS_CONSOLE(message, "SUCCESS");
         if (m_hudSystem)
+        {
             m_hudSystem->AddKillFeedEntry("", "Player1", "LEVEL UP: " + std::to_string(newLevel));
+        }
 
         // Apply level bonuses to player
         if (m_player)
@@ -468,7 +536,9 @@ void Game::InitializeGameplaySystems()
     m_progression->GetCallbacks().onUnlock = [this](const Spark::LevelUnlock& unlock)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->AddKillFeedEntry("", "UNLOCK", unlock.name + " - " + unlock.description);
+        }
     };
 
     m_progression->GetCallbacks().onXPAwarded = [](int base, const std::string& source, int modified)
@@ -477,6 +547,10 @@ void Game::InitializeGameplaySystems()
     // --- Loot System ---
     m_lootSystem = std::make_unique<Spark::LootSystem>();
     m_lootSystem->Initialize();
+    if (m_player)
+    {
+        m_player->SetLootSystem(m_lootSystem.get());
+    }
 
     // Wire loot callbacks
     m_lootSystem->GetCallbacks().onPowerUpCollected = [this](Spark::PowerUpType type, float duration)
@@ -493,7 +567,9 @@ void Game::InitializeGameplaySystems()
     m_waveSpawner->GetCallbacks().onWaveStart = [this](int waveNum, const std::string& announcement)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->AddKillFeedEntry("", "WAVE", announcement);
+        }
         FPS_CONSOLE(std::string(announcement.begin(), announcement.end()) + " starting!", "INFO");
     };
 
@@ -501,7 +577,9 @@ void Game::InitializeGameplaySystems()
     {
         // Award XP for wave clear
         if (m_progression)
+        {
             m_progression->AwardXP(Spark::ProgressionSystem::XP_PER_WAVE_CLEAR, "wave_clear");
+        }
 
         if (m_hudSystem)
         {
@@ -514,9 +592,13 @@ void Game::InitializeGameplaySystems()
     m_waveSpawner->GetCallbacks().onAllWavesComplete = [this](int totalWaves)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->AddKillFeedEntry("", "VICTORY", "All " + std::to_string(totalWaves) + " waves cleared!");
+        }
         if (m_gameMode && m_gameMode->IsMatchActive())
+        {
             m_gameMode->EndRound(Spark::Team::None);
+        }
     };
 
     FPS_CONSOLE("Gameplay systems initialized (waves, progression, loot)", "SUCCESS");

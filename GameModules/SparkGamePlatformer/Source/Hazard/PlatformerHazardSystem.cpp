@@ -4,10 +4,11 @@
  */
 
 #include "PlatformerHazardSystem.h"
-#include "Engine/ECS/Components.h"
 #include "Spark/ModuleLog.h"
 
-#ifdef SPARK_HAS_IMGUI
+#include <Spark/ITemplateSceneService.h>
+
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
 #include <imgui.h>
 #endif
 
@@ -24,12 +25,25 @@ namespace Platformer
         m_context = context;
 
         BuildDemoHazards();
-        PlaceSpikeTiles();
+        PlaceHazardMeshes();
 
         m_initialized = true;
 
         Spark::ModuleLog::Info(m_context, "[Platformer Hazard] System initialized with {} hazards", m_hazards.size());
         return true;
+    }
+
+    uint32_t PlatformerHazardSystem::AddHazard(HazardInstance hazard)
+    {
+        hazard.id = m_nextId++;
+        m_hazards.push_back(hazard);
+        // An appended trap already participates in collision before the next update.
+        if (m_sceneService && m_context && m_context->GetTemplateSceneService() == m_sceneService &&
+            !m_context->IsHeadless() && m_sceneService->IsSessionActive(m_sceneSession))
+        {
+            SyncHazardMeshes();
+        }
+        return m_hazards.back().id;
     }
 
     void PlatformerHazardSystem::BuildDemoHazards()
@@ -146,7 +160,7 @@ namespace Platformer
 
     void PlatformerHazardSystem::Update(float deltaTime)
     {
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         {
             return;
         }
@@ -157,6 +171,28 @@ namespace Platformer
         UpdateSawblades(deltaTime);
         UpdateProjectiles(deltaTime);
         UpdateLasers(deltaTime);
+
+        auto* service = m_context ? m_context->GetTemplateSceneService() : nullptr;
+        if (m_context && m_context->IsHeadless())
+        {
+            if (m_sceneService)
+            {
+                RemoveHazardMeshes();
+            }
+        }
+        else if (service)
+        {
+            if (service != m_sceneService || !service->IsSessionActive(m_sceneSession) ||
+                (!m_spikeTileEntities.empty() &&
+                 !service->HasMeshRenderer(m_sceneSession, m_spikeTileEntities.front())))
+            {
+                PlaceHazardMeshes();
+            }
+            else
+            {
+                SyncHazardMeshes();
+            }
+        }
     }
 
     void PlatformerHazardSystem::UpdateCrushers(float deltaTime)
@@ -168,20 +204,22 @@ namespace Platformer
                 continue;
             }
 
-            if (hazard.crusherSpeed <= 0.0f)
+            if (!std::isfinite(hazard.crusherSpeed) || hazard.crusherSpeed <= 0.0f || !std::isfinite(hazard.originY) ||
+                !std::isfinite(hazard.crusherEndY) || !std::isfinite(hazard.crusherPauseTime) ||
+                hazard.crusherPauseTime < 0.0f)
             {
                 continue;
             }
 
             // Simple oscillation between start Y and crusherEndY
             float cycleTime = std::abs(hazard.originY - hazard.crusherEndY) / hazard.crusherSpeed;
-            if (cycleTime <= 0.0f)
+            if (!std::isfinite(cycleTime) || cycleTime <= 0.0f)
             {
                 continue;
             }
 
             float totalCycle = cycleTime * 2.0f + hazard.crusherPauseTime * 2.0f;
-            if (totalCycle <= 0.0f)
+            if (!std::isfinite(totalCycle) || totalCycle <= 0.0f)
             {
                 continue;
             }
@@ -300,64 +338,176 @@ namespace Platformer
         }
     }
 
-    void PlatformerHazardSystem::PlaceSpikeTiles()
+    void PlatformerHazardSystem::PlaceHazardMeshes()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world)
+        RemoveHazardMeshes();
+        auto* service = m_context ? m_context->GetTemplateSceneService() : nullptr;
+        if (!service || m_context->IsHeadless())
         {
             return;
         }
 
-        // spike_hazard (tools/blender/author_platformer_kit.py) is a 1 x 1 m tile whose spike tips stand 0.64 m
-        // above its base; metres, pivot at the base centre. Each spike pit's damage box is tiled edge to edge from
-        // its floor, and the tiles are stretched so the tips reach the top of the box: what hurts is exactly what
-        // looks sharp. The spikes are static, so the tiles are placed once and never updated.
-        constexpr float TileHeight = 0.64f;
-        for (const HazardInstance& hazard : m_hazards)
+        const Spark::TemplateSceneSessionId session = service->OpenLiveWorldSession("SparkGamePlatformer.Hazards");
+        if (session == Spark::InvalidTemplateSceneSession)
         {
-            if (hazard.type != HazardType::Spikes || hazard.width <= 0.0f || hazard.depth <= 0.0f)
-            {
-                continue;
-            }
+            return;
+        }
 
-            const int columns = std::max(1, static_cast<int>(std::lround(hazard.width)));
-            const int rows = std::max(1, static_cast<int>(std::lround(hazard.depth)));
-            const float tileWidth = hazard.width / static_cast<float>(columns);
-            const float tileDepth = hazard.depth / static_cast<float>(rows);
-            const DirectX::XMFLOAT3 scale{tileWidth, hazard.height / TileHeight, tileDepth};
-            const float floorY = hazard.posY - hazard.height * 0.5f;
-            for (int row = 0; row < rows; ++row)
+        m_sceneService = service;
+        m_sceneSession = session;
+
+        SyncHazardMeshes();
+    }
+
+    void PlatformerHazardSystem::PlaceSpikeTiles(const HazardInstance& hazard)
+    {
+        // Tiled only once per session, including traps added at runtime. Preserve the exact damage
+        // footprint by stretching the tiles even when a very large custom box needs coarser coverage.
+        if (!std::isfinite(hazard.width) || !std::isfinite(hazard.depth) || !std::isfinite(hazard.height) ||
+            hazard.width <= 0 || hazard.depth <= 0 || hazard.height <= 0)
+        {
+            return;
+        }
+
+        constexpr float TileHeight = 0.64f;
+        const auto tileCount = [](float extent)
+        { return static_cast<int>(std::lround(std::clamp(extent, 1.0f, 64.0f))); };
+        const int columns = tileCount(hazard.width);
+        const int rows = tileCount(hazard.depth);
+        const float tileWidth = hazard.width / static_cast<float>(columns);
+        const float tileDepth = hazard.depth / static_cast<float>(rows);
+        const float scaleY = hazard.height / TileHeight;
+        const float floorY = hazard.posY - hazard.height * 0.5f;
+        for (int row = 0; row < rows; ++row)
+        {
+            for (int column = 0; column < columns; ++column)
             {
-                for (int column = 0; column < columns; ++column)
+                const float posX = hazard.posX - hazard.width * 0.5f + (static_cast<float>(column) + 0.5f) * tileWidth;
+                const float posZ = hazard.posZ - hazard.depth * 0.5f + (static_cast<float>(row) + 0.5f) * tileDepth;
+                const Spark::TemplateTransform transform{posX, floorY, posZ, 0, 0, 0, tileWidth, scaleY, tileDepth};
+                const auto tile = m_sceneService->CreateMeshProp(
+                    m_sceneSession, "Platformer_SpikeTile", "Assets/Models/Platformer/Kit/spike_hazard.obj", transform);
+                if (tile != Spark::InvalidTemplateEntity)
                 {
-                    const DirectX::XMFLOAT3 position{
-                        hazard.posX - hazard.width * 0.5f + (static_cast<float>(column) + 0.5f) * tileWidth, floorY,
-                        hazard.posZ - hazard.depth * 0.5f + (static_cast<float>(row) + 0.5f) * tileDepth};
-                    EntityID entity = world->CreateEntity("Platformer_SpikeTile");
-                    world->AddComponent<Transform>(entity, Transform{position, {0.0f, 0.0f, 0.0f}, scale});
-                    world->AddComponent<MeshRenderer>(entity).meshPath =
-                        "Assets/Models/Platformer/Kit/spike_hazard.obj";
-                    m_spikeTileEntities.push_back(static_cast<uint32_t>(entity));
+                    m_sceneService->SetEntityVisible(m_sceneSession, tile, hazard.active);
+                    m_sceneService->SetEntityColorTint(m_sceneSession, tile, {0.9f, 0.42f, 0.37f, 1});
+                    m_spikeTileEntities.push_back(tile);
                 }
             }
         }
     }
 
-    void PlatformerHazardSystem::RemoveSpikeTiles()
+    void PlatformerHazardSystem::SyncHazardMeshes()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world)
+        // One slot per hazard, including an empty slot for tiled spikes. Reposition only the moving
+        // props. Every box is modelled around its centre and every disc is authored at unit radius.
+        for (size_t i = 0; i < m_hazards.size(); ++i)
         {
-            for (uint32_t entityId : m_spikeTileEntities)
+            const auto& hazard = m_hazards[i];
+            Spark::TemplateTransform pose{hazard.posX, hazard.posY,  hazard.posZ,   0,           0,
+                                          0,           hazard.width, hazard.height, hazard.depth};
+            if (hazard.type == HazardType::Sawblade)
             {
-                const auto entity = static_cast<EntityID>(entityId);
-                if (world->GetRegistry().valid(entity))
+                pose.scaleX = pose.scaleY = pose.scaleZ = hazard.bladeRadius;
+                pose.rotZ = std::fmod(m_globalTimer * -210.0f, 360.0f);
+            }
+            const bool create = i == m_hazardEntities.size();
+            if (create)
+            {
+                const auto spawn = [&](const char* name, const char* path)
+                { return m_sceneService->CreateMeshProp(m_sceneSession, name, path, pose); };
+                auto entity = Spark::InvalidTemplateEntity;
+                switch (hazard.type)
                 {
-                    world->DestroyEntity(entity);
+                case HazardType::Spikes:
+                    PlaceSpikeTiles(hazard);
+                    break;
+                case HazardType::Sawblade:
+                    entity = spawn("Platformer_Blade", "Assets/Models/Platformer/Quay/blade.obj");
+                    break;
+                case HazardType::Crusher:
+                    entity = spawn("Platformer_Press", "Assets/Models/Platformer/Quay/press.obj");
+                    break;
+                case HazardType::Projectile:
+                    entity = spawn("Platformer_Launcher", "Assets/Models/Platformer/Quay/launcher.obj");
+                    break;
+                case HazardType::LaserBeam:
+                    entity = spawn("Platformer_Beam", "Assets/Models/Platformer/Quay/beam.obj");
+                    break;
+                case HazardType::Lava:
+                    entity = spawn("Platformer_Lava", "Assets/Models/Platformer/Quay/lava.obj");
+                    break;
+                case HazardType::WindZone:
+                    entity = spawn("Platformer_Updraft", "Assets/Models/Platformer/Quay/updraft.obj");
+                    break;
+                default:
+                    break;
                 }
+                m_hazardEntities.push_back(entity);
+            }
+            const auto id = m_hazardEntities[i];
+            if (id == Spark::InvalidTemplateEntity)
+            {
+                continue;
+            }
+            if (!create && (hazard.type == HazardType::Sawblade || hazard.type == HazardType::Crusher))
+            {
+                m_sceneService->SetTransform(m_sceneSession, id, pose);
+            }
+            if (create || hazard.type == HazardType::LaserBeam)
+            {
+                m_sceneService->SetEntityVisible(m_sceneSession, id, hazard.active);
             }
         }
+
+        // Expiry compacts m_projectiles. Reuse the matching prefix and release the removed tail.
+        while (m_projectileEntities.size() > m_projectiles.size())
+        {
+            const auto id = m_projectileEntities.back();
+            if (id != Spark::InvalidTemplateEntity)
+            {
+                m_sceneService->DestroyOwnedEntity(m_sceneSession, id);
+            }
+            m_projectileEntities.pop_back();
+        }
+        for (size_t i = 0; i < m_projectiles.size(); ++i)
+        {
+            const auto& p = m_projectiles[i];
+            const Spark::TemplateTransform pose{p.posX, p.posY, p.posZ, 0, 0, 0, p.radius, p.radius, p.radius};
+            if (i == m_projectileEntities.size())
+            {
+                m_projectileEntities.push_back(m_sceneService->CreateMeshProp(
+                    m_sceneSession, "Platformer_Shot", "Assets/Models/Platformer/Quay/shot.obj", pose));
+            }
+            else if (m_projectileEntities[i] != Spark::InvalidTemplateEntity)
+            {
+                m_sceneService->SetTransform(m_sceneSession, m_projectileEntities[i], pose);
+            }
+        }
+    }
+
+    void PlatformerHazardSystem::RemoveHazardMeshes()
+    {
+        if (m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession && m_context &&
+            m_context->GetTemplateSceneService() == m_sceneService)
+        {
+            for (const auto* owned : {&m_spikeTileEntities, &m_hazardEntities, &m_projectileEntities})
+            {
+                for (const auto id : *owned)
+                {
+                    if (id != Spark::InvalidTemplateEntity)
+                    {
+                        m_sceneService->DestroyOwnedEntity(m_sceneSession, id);
+                    }
+                }
+            }
+            m_sceneService->CloseSession(m_sceneSession);
+        }
         m_spikeTileEntities.clear();
+        m_hazardEntities.clear();
+        m_projectileEntities.clear();
+        m_sceneSession = Spark::InvalidTemplateSceneSession;
+        m_sceneService = nullptr;
     }
 
     bool PlatformerHazardSystem::PointInBox(float px, float py, float pz, const HazardInstance& hazard) const
@@ -480,19 +630,12 @@ namespace Platformer
             return;
         }
 
-        // Spike pits are drawn by the engine's RenderSystem from the kit tiles PlaceSpikeTiles adds to the world.
-        // In a full implementation, this would also render:
-        // - Lava with animated scrolling texture and glow
-        // - Crusher block with chains/pistons
-        // - Sawblade spinning mesh on its patrol path
-        // - Projectile meshes in flight with trails
-        // - Wind zone particle effects (rising dust/leaves)
-        // - Laser beam with glow shader (hidden when inactive)
+        // RenderSystem draws the session-owned props synchronized alongside hazard motion.
     }
 
     void PlatformerHazardSystem::Shutdown()
     {
-        RemoveSpikeTiles();
+        RemoveHazardMeshes();
         m_hazards.clear();
         m_projectiles.clear();
         m_initialized = false;
@@ -500,7 +643,7 @@ namespace Platformer
 
     void PlatformerHazardSystem::RenderDebugUI()
     {
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
         if (!ImGui::CollapsingHeader("Platformer Hazards"))
         {
             return;

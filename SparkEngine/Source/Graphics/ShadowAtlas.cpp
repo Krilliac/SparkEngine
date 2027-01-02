@@ -8,14 +8,20 @@
  */
 
 #include "ShadowAtlas.h"
-#include "../Utils/Validate.h"
+#include "../Utils/LogMacros.h"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <limits>
 
 namespace Spark::Graphics
 {
 
     bool ShadowAtlas::Initialize(uint32_t atlasSize, uint32_t minTileSize)
     {
-        if (atlasSize == 0 || minTileSize == 0)
+        // The atlas and the pixel counters must fit the D3D11 texture and uint32_t limits.
+        if (atlasSize == 0 || atlasSize > 16384 || minTileSize == 0)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                             "ShadowAtlas::Initialize: invalid size (atlas=%u, minTile=%u)", atlasSize, minTileSize);
@@ -37,6 +43,15 @@ namespace Spark::Graphics
                            atlasSize);
         }
 
+        const uint32_t gridSize = atlasSize / minTileSize;
+        if (static_cast<uint64_t>(gridSize) * gridSize > m_gridCells.max_size())
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "ShadowAtlas::Initialize: grid size overflow");
+            return false;
+        }
+
+        // A successful reinitialization invalidates the old texture as well as tile IDs.
+        m_gpuAtlasTexture.reset();
         m_atlasSize = atlasSize;
         m_minTileSize = minTileSize;
         m_tiles.clear();
@@ -44,8 +59,7 @@ namespace Spark::Graphics
         m_frameIndex = 0;
 
         // Pre-subdivide atlas into a grid of minimum-size tiles
-        uint32_t gridSize = atlasSize / minTileSize;
-        m_gridCells.resize(static_cast<size_t>(gridSize) * gridSize, false);
+        m_gridCells.assign(static_cast<size_t>(gridSize) * gridSize, false);
         m_gridSize = gridSize;
 
         m_initialized = true;
@@ -57,9 +71,12 @@ namespace Spark::Graphics
     void ShadowAtlas::Shutdown()
     {
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "ShadowAtlas shutting down (%zu tiles)", m_tiles.size());
+        m_gpuAtlasTexture.reset();
         m_tiles.clear();
         m_tileMap.clear();
         m_gridCells.clear();
+        m_gridSize = 0;
+        m_frameIndex = 0;
         m_initialized = false;
     }
 
@@ -75,14 +92,12 @@ namespace Spark::Graphics
 
     bool ShadowAtlas::RequestTile(uint32_t lightId, float priority, uint32_t desiredSize)
     {
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(priority) || desiredSize == 0 || desiredSize > m_atlasSize)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Graphics, "ShadowAtlas::RequestTile called before initialization");
+            SPARK_LOG_WARN(Spark::LogCategory::Graphics,
+                           "ShadowAtlas::RequestTile: invalid tile request or inactive atlas");
             return false;
         }
-
-        // Clamp to valid tile sizes (power of 2, within bounds)
-        desiredSize = std::clamp(desiredSize, m_minTileSize, m_atlasSize);
 
         auto it = m_tileMap.find(lightId);
         if (it != m_tileMap.end())
@@ -95,40 +110,65 @@ namespace Spark::Graphics
             return true;
         }
 
-        // Allocate new tile from grid
-        uint32_t cellsNeeded = desiredSize / m_minTileSize;
-        if (cellsNeeded == 0)
+        // Only whole cells can be allocated. Reject oversized requests before
+        // rounding, but don't let power-of-two padding push a valid tile off the grid.
+        const uint32_t gridExtent = m_gridSize * m_minTileSize;
+        if (desiredSize > gridExtent)
         {
-            cellsNeeded = 1;
+            return false;
         }
+        desiredSize = std::min(std::bit_ceil(desiredSize), gridExtent);
+        const uint32_t cellsNeeded = 1 + (desiredSize - 1) / m_minTileSize;
 
         // Find a free region in the grid (shelf-based scan: row by row, left to right)
-        for (uint32_t gy = 0; gy + cellsNeeded <= m_gridSize; ++gy)
+        for (uint32_t gy = 0; gy <= m_gridSize - cellsNeeded; ++gy)
         {
-            for (uint32_t gx = 0; gx + cellsNeeded <= m_gridSize; ++gx)
+            for (uint32_t gx = 0; gx <= m_gridSize - cellsNeeded; ++gx)
             {
                 if (IsRegionFree(gx, gy, cellsNeeded))
                 {
-                    MarkRegion(gx, gy, cellsNeeded, true);
-
-                    ShadowTile tile;
-                    tile.x = gx * m_minTileSize;
-                    tile.y = gy * m_minTileSize;
-                    tile.size = cellsNeeded * m_minTileSize;
-                    tile.lightId = lightId;
-                    tile.priority = priority;
-                    tile.lastUsedFrame = m_frameIndex;
-                    tile.active = true;
-
-                    m_tileMap[lightId] = static_cast<uint32_t>(m_tiles.size());
-                    m_tiles.push_back(tile);
-                    return true;
+                    return AllocateRegion(lightId, priority, gx, gy, cellsNeeded);
                 }
             }
         }
 
         // Evict lowest-priority inactive tile if atlas is full
         return EvictAndAllocate(lightId, priority, cellsNeeded);
+    }
+
+    bool ShadowAtlas::AllocateRegion(uint32_t lightId, float priority, uint32_t gx, uint32_t gy, uint32_t cellsNeeded)
+    {
+        MarkRegion(gx, gy, cellsNeeded, true);
+
+        ShadowTile tile;
+        tile.x = gx * m_minTileSize;
+        tile.y = gy * m_minTileSize;
+        tile.size = cellsNeeded * m_minTileSize;
+        tile.lightId = lightId;
+        tile.priority = priority;
+        tile.lastUsedFrame = m_frameIndex;
+        tile.active = true;
+
+        // Reuse an empty tombstone slot from a previously freed tile before growing m_tiles.
+        auto slotIndex = static_cast<uint32_t>(m_tiles.size());
+        for (uint32_t idx = 0; idx < static_cast<uint32_t>(m_tiles.size()); ++idx)
+        {
+            if (m_tiles[idx].size == 0)
+            {
+                slotIndex = idx;
+                break;
+            }
+        }
+        if (slotIndex < static_cast<uint32_t>(m_tiles.size()))
+        {
+            m_tiles[slotIndex] = tile;
+        }
+        else
+        {
+            m_tiles.push_back(tile);
+        }
+        m_tileMap[lightId] = slotIndex;
+        return true;
     }
 
     void ShadowAtlas::ReleaseTile(uint32_t lightId)
@@ -157,7 +197,7 @@ namespace Spark::Graphics
         constexpr uint32_t kStaleFrames = 10;
         for (size_t i = 0; i < m_tiles.size(); ++i)
         {
-            if (!m_tiles[i].active && m_frameIndex - m_tiles[i].lastUsedFrame > kStaleFrames)
+            if (m_tiles[i].size != 0 && !m_tiles[i].active && m_frameIndex - m_tiles[i].lastUsedFrame > kStaleFrames)
             {
                 FreeTile(static_cast<uint32_t>(i));
             }
@@ -168,18 +208,21 @@ namespace Spark::Graphics
     {
         ShadowAtlasMetrics m;
         m.atlasSize = m_atlasSize;
-        m.totalTiles = static_cast<uint32_t>(m_tiles.size());
         uint32_t usedPixels = 0;
         for (const auto& t : m_tiles)
         {
-            if (t.active)
+            if (t.size > 0)
             {
-                m.activeTiles++;
-                usedPixels += t.size * t.size;
+                m.totalTiles++;
+                if (t.active)
+                {
+                    m.activeTiles++;
+                    usedPixels += t.size * t.size;
+                }
             }
         }
         uint32_t totalPixels = m_atlasSize * m_atlasSize;
-        m.wastedPixels = totalPixels - usedPixels;
+        m.wastedPixels = (totalPixels > usedPixels) ? (totalPixels - usedPixels) : 0u;
         m.utilization = totalPixels > 0 ? static_cast<float>(usedPixels) / totalPixels : 0.0f;
         return m;
     }
@@ -198,11 +241,15 @@ namespace Spark::Graphics
 
     bool ShadowAtlas::IsRegionFree(uint32_t gx, uint32_t gy, uint32_t cells) const
     {
+        if (cells == 0 || gx > m_gridSize || gy > m_gridSize || cells > m_gridSize - gx || cells > m_gridSize - gy)
+        {
+            return false;
+        }
         for (uint32_t dy = 0; dy < cells; ++dy)
         {
             for (uint32_t dx = 0; dx < cells; ++dx)
             {
-                if (m_gridCells[(gy + dy) * m_gridSize + (gx + dx)])
+                if (m_gridCells[static_cast<size_t>(gy + dy) * m_gridSize + (gx + dx)])
                 {
                     return false;
                 }
@@ -213,11 +260,15 @@ namespace Spark::Graphics
 
     void ShadowAtlas::MarkRegion(uint32_t gx, uint32_t gy, uint32_t cells, bool used)
     {
+        if (cells == 0 || gx > m_gridSize || gy > m_gridSize || cells > m_gridSize - gx || cells > m_gridSize - gy)
+        {
+            return;
+        }
         for (uint32_t dy = 0; dy < cells; ++dy)
         {
             for (uint32_t dx = 0; dx < cells; ++dx)
             {
-                m_gridCells[(gy + dy) * m_gridSize + (gx + dx)] = used;
+                m_gridCells[static_cast<size_t>(gy + dy) * m_gridSize + (gx + dx)] = used;
             }
         }
     }
@@ -241,7 +292,7 @@ namespace Spark::Graphics
         uint32_t gy = tile.y / m_minTileSize;
         uint32_t cells = tile.size / m_minTileSize;
 
-        if (gx + cells <= m_gridSize && gy + cells <= m_gridSize)
+        if (gx <= m_gridSize && gy <= m_gridSize && cells <= m_gridSize - gx && cells <= m_gridSize - gy)
         {
             MarkRegion(gx, gy, cells, false);
         }
@@ -252,42 +303,68 @@ namespace Spark::Graphics
 
     bool ShadowAtlas::EvictAndAllocate(uint32_t lightId, float priority, uint32_t cellsNeeded)
     {
-        // Find lowest-priority inactive tile large enough to evict
-        float lowestPri = priority;
-        int evictIdx = -1;
-        for (size_t i = 0; i < m_tiles.size(); ++i)
+        // Find a complete reclaimable region before evicting anything. One large
+        // request can replace several smaller inactive tiles, but a failed request
+        // must leave every existing allocation intact.
+        uint32_t bestCount = std::numeric_limits<uint32_t>::max();
+        uint32_t bestX = 0;
+        uint32_t bestY = 0;
+        double bestPriority = std::numeric_limits<double>::max();
+        for (uint32_t gy = 0; gy <= m_gridSize - cellsNeeded; ++gy)
         {
-            if (!m_tiles[i].active && m_tiles[i].size >= cellsNeeded * m_minTileSize && m_tiles[i].priority < lowestPri)
+            for (uint32_t gx = 0; gx <= m_gridSize - cellsNeeded; ++gx)
             {
-                lowestPri = m_tiles[i].priority;
-                evictIdx = static_cast<int>(i);
+                const uint32_t x = gx * m_minTileSize;
+                const uint32_t y = gy * m_minTileSize;
+                const uint32_t size = cellsNeeded * m_minTileSize;
+                uint32_t count = 0;
+                double prioritySum = 0.0;
+                bool reclaimable = true;
+                for (const auto& tile : m_tiles)
+                {
+                    if (tile.size == 0 || tile.x >= x + size || tile.x + tile.size <= x || tile.y >= y + size ||
+                        tile.y + tile.size <= y)
+                    {
+                        continue;
+                    }
+                    if (tile.active || tile.priority >= priority)
+                    {
+                        reclaimable = false;
+                        break;
+                    }
+                    ++count;
+                    prioritySum += tile.priority;
+                }
+                if (reclaimable && (count < bestCount || (count == bestCount && prioritySum < bestPriority)))
+                {
+                    bestCount = count;
+                    bestPriority = prioritySum;
+                    bestX = x;
+                    bestY = y;
+                }
             }
         }
-        if (evictIdx < 0)
+        if (bestCount == std::numeric_limits<uint32_t>::max())
         {
             SPARK_LOG_WARN(Spark::LogCategory::Graphics,
                            "ShadowAtlas tile allocation failed for light %u (no eviction candidate)", lightId);
             return false;
         }
 
-        uint32_t gx = m_tiles[evictIdx].x / m_minTileSize;
-        uint32_t gy = m_tiles[evictIdx].y / m_minTileSize;
-        FreeTile(static_cast<uint32_t>(evictIdx));
-
-        // Reuse the freed region
-        MarkRegion(gx, gy, cellsNeeded, true);
-        ShadowTile tile;
-        tile.x = gx * m_minTileSize;
-        tile.y = gy * m_minTileSize;
-        tile.size = cellsNeeded * m_minTileSize;
-        tile.lightId = lightId;
-        tile.priority = priority;
-        tile.lastUsedFrame = m_frameIndex;
-        tile.active = true;
-
-        m_tileMap[lightId] = static_cast<uint32_t>(evictIdx);
-        m_tiles[evictIdx] = tile;
-        return true;
+        const uint32_t size = cellsNeeded * m_minTileSize;
+        for (size_t index = 0; index < m_tiles.size(); ++index)
+        {
+            const auto& tile = m_tiles[index];
+            if (tile.size != 0 && tile.x < bestX + size && tile.x + tile.size > bestX && tile.y < bestY + size &&
+                tile.y + tile.size > bestY)
+            {
+                FreeTile(static_cast<uint32_t>(index));
+            }
+        }
+        // The scan proved a region is free; this request cannot recurse into eviction.
+        // The selected span is already cell-aligned. Rounding that span to a power of two
+        // again could enlarge it when the atlas has a non-power-of-two minimum tile size.
+        return AllocateRegion(lightId, priority, bestX / m_minTileSize, bestY / m_minTileSize, cellsNeeded);
     }
 
     // =========================================================================
@@ -311,7 +388,7 @@ namespace Spark::Graphics
         Spark::RHI::RHITextureDesc desc;
         desc.width = m_atlasSize;
         desc.height = m_atlasSize;
-        desc.format = Spark::RHI::PixelFormat::R32_FLOAT;
+        desc.format = Spark::RHI::PixelFormat::D32_FLOAT;
         desc.type = Spark::RHI::RHITextureType::Texture2D;
         desc.usage = Spark::RHI::RHITextureUsage::DepthStencil | Spark::RHI::RHITextureUsage::ShaderResource;
         desc.clearDepth = 1.0f;
@@ -327,7 +404,7 @@ namespace Spark::Graphics
             return false;
         }
 
-        SPARK_LOG_INFO(Spark::LogCategory::Graphics, "ShadowAtlas GPU depth texture created (%ux%u, R32_FLOAT)",
+        SPARK_LOG_INFO(Spark::LogCategory::Graphics, "ShadowAtlas GPU depth texture created (%ux%u, D32_FLOAT)",
                        m_atlasSize, m_atlasSize);
         return true;
     }
@@ -347,6 +424,8 @@ namespace Spark::Graphics
             return;
         }
 
+        cmdList->SetRenderTargets(nullptr, 0, m_gpuAtlasTexture.get());
+
         Spark::RHI::RHIViewport viewport;
         viewport.x = static_cast<float>(tile->x);
         viewport.y = static_cast<float>(tile->y);
@@ -354,8 +433,14 @@ namespace Spark::Graphics
         viewport.height = static_cast<float>(tile->size);
         viewport.minDepth = 0.0f;
         viewport.maxDepth = 1.0f;
-
         cmdList->SetViewport(viewport);
+
+        Spark::RHI::RHIScissorRect scissor;
+        scissor.left = static_cast<int32_t>(tile->x);
+        scissor.top = static_cast<int32_t>(tile->y);
+        scissor.right = static_cast<int32_t>(tile->x + tile->size);
+        scissor.bottom = static_cast<int32_t>(tile->y + tile->size);
+        cmdList->SetScissorRect(scissor);
     }
 
     Spark::RHI::IRHITexture* ShadowAtlas::GetAtlasTexture() const

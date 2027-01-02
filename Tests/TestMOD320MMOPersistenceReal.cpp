@@ -8,6 +8,7 @@
  * instance, exactly as a restarted server does.
  */
 #include "TestFramework.h"
+#include "Engine/Persistence/AsyncDatabase.h"
 #include "Persistence/MMOCharacterRecord.h"
 #include "Persistence/MMOPersistenceSystem.h"
 

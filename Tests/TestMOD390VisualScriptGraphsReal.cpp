@@ -863,3 +863,77 @@ TEST(VisualScriptGraphs_CustomEventChainsRunInAngelScript)
         std::printf("%s\n", run.source.c_str());
 }
 #endif // SPARK_ANGELSCRIPT_SUPPORT
+
+#ifdef SPARK_ANGELSCRIPT_SUPPORT
+#include "Panels/VisualScriptStarters.h"
+#include "VisualScriptGameplayHarness.h"
+
+TEST(Wave38UX_StarterGraphsRoundTripAndRunInAngelScript)
+{
+    using Starter = SparkEditor::VisualScriptStarter;
+    for (const auto starter : {Starter::StartMessage, Starter::MoveOnKey, Starter::ScoreOnKey})
+    {
+        const auto graph = SparkEditor::MakeVisualScriptStarter(starter);
+        const auto parsed = VisualScriptGraphIO::Parse(VisualScriptGraphIO::Serialize(graph));
+        if (!parsed)
+            std::printf("  %s: %s\n", graph.className.c_str(), parsed.error().c_str());
+        ASSERT_TRUE(parsed.has_value());
+        EXPECT_TRUE(SameGraph(graph, *parsed));
+
+        CompiledGraphRun run(*parsed);
+        ASSERT_TRUE(run.ran);
+        if (starter == Starter::StartMessage)
+        {
+            ASSERT_EQ(run.printed.size(), 1u);
+            EXPECT_EQ(run.printed.front(), std::string("Ready to play!"));
+            continue;
+        }
+
+        // CompiledGraphRun detaches its Start probe. Attach the same compiled class to
+        // a different entity so a hard-coded selfEntity of zero cannot pass the move test.
+        ASSERT_TRUE(run.printed.empty());
+        const auto target = run.world.CreateEntity("Starter target");
+        run.world.AddComponent<::Transform>(target).position = {5.0f, -3.0f, 8.0f};
+        InputManager input;
+        EngineContext context;
+        context.SetInput(&input);
+        context.SetWorld(&run.world);
+        VisualScriptGameplayHarness::ScopedInjectedContext injected(&context);
+        ASSERT_TRUE(run.engine.AttachScript(target, graph.className, graph.className));
+        run.engine.CallStart(target);
+        const auto tick = [&]()
+        {
+            input.Update();
+            run.engine.CallUpdate(target, VisualScriptGameplayHarness::kFrameDelta);
+            ASSERT_FALSE(run.engine.IsScriptFaulted(target));
+        };
+        const auto check = [&](unsigned presses)
+        {
+            const auto* transform = run.world.GetComponent<::Transform>(target);
+            ASSERT_TRUE(transform != nullptr);
+            const auto steps = starter == Starter::MoveOnKey ? presses : 0u;
+            EXPECT_EQ(transform->position.x, 5.0f + static_cast<float>(steps));
+            EXPECT_EQ(transform->position.y, -3.0f);
+            EXPECT_EQ(transform->position.z, 8.0f);
+            ASSERT_EQ(run.printed.size(), starter == Starter::ScoreOnKey ? presses : 0u);
+            if (!run.printed.empty())
+                EXPECT_EQ(run.printed.back(), std::string("Score: ") + std::to_string(10u * presses));
+        };
+        tick();
+        check(0);
+        const int key = starter == Starter::MoveOnKey ? 'D' : 'E';
+        input.HandleMessage(WM_KEYDOWN, key, 0);
+        tick();
+        check(1);
+        tick(); // still held
+        check(1);
+        input.HandleMessage(WM_KEYUP, key, 0);
+        tick();
+        check(1);
+        input.HandleMessage(WM_KEYDOWN, key, 0);
+        tick();
+        check(2);
+        run.engine.DetachScript(target);
+    }
+}
+#endif // SPARK_ANGELSCRIPT_SUPPORT

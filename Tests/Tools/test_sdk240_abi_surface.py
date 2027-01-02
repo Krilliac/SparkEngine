@@ -121,11 +121,29 @@ class SdkAbiSurfaceTests(unittest.TestCase):
         # Declaration order is vtable order; the destructor is declared first.
         self.assertTrue(slots[0].startswith("~IEngineContext"), slots[0])
         self.assertEqual(slots[1], "GraphicsEngine* GetGraphics()")
-        self.assertEqual(slots[-2], "IStateValidation* GetStateValidation()")
-        self.assertEqual(slots[-1], "IWeatherService* GetWeatherService()")
+        # Retain the v9 and v10 slots in place and independently lock the v12 tail.
+        self.assertEqual(slots[90:92], ["IStateValidation* GetStateValidation()", "IWeatherService* GetWeatherService()"])
+        self.assertEqual(slots[92:98], [
+            "ISaveService* GetSaveService()", "Audio::IMusicService* GetMusicService()",
+            "IDialogueService* GetDialogueService()", "IDestructionService* GetDestructionService()",
+            "IReplayService* GetReplayService()", "Cinematic::ISequenceService* GetSequenceService()",
+        ])
+        self.assertEqual(slots[98:], ["ITemplateSceneService* GetTemplateSceneService()"])
+        scene = golden["surface"]["interfaces"]["Spark::ITemplateSceneService"]["virtuals"]
+        self.assertEqual(len(scene), 53)
+        self.assertEqual(scene[0], "~ITemplateSceneService()")
+        self.assertEqual(scene[17], "bool IsKeyDown(int virtualKey) const")
+        self.assertEqual(scene[31], "bool IsMouseCaptured() const")
+        self.assertEqual(
+            scene[42],
+            "bool LoadLocalizationLanguage(std::string_view languageCode, std::string_view relativeFilePath)",
+        )
+        self.assertEqual(scene[-1], "void SetOriginRebasing(bool enabled, float thresholdMeters)")
+        for name, size in (("TemplateTransform", 36), ("TemplateSpriteUvRect", 16), ("TemplateColorRgba", 16)):
+            self.assertEqual(golden["surface"]["structs"]["Spark::" + name]["lp64_size"], size)
         weather = golden["surface"]["enums"]["Spark::WeatherPreset"]
         self.assertEqual(weather, {"underlying": "uint32_t", "values": [
-            "Clear = 0", "Rain = 1", "Snow = 2", "Fog = 3", "Storm = 4"]})
+            "Clear = 0", "Rain = 1", "Snow = 2", "Fog = 3", "Storm = 4", "Cloudy = 5"]})
         self.assertEqual(golden["surface"]["interfaces"]["Spark::IWeatherService"]["virtuals"],
                          ["~IWeatherService()",
                           "bool SetWeather(WeatherPreset preset, float intensity, float transitionSeconds)"])
@@ -142,6 +160,25 @@ class SdkAbiSurfaceTests(unittest.TestCase):
                          ["name", "version", "sdkVersion", "loadOrder", "dependencies", "dependencyCount", "kind"])
         self.assertEqual(golden["surface"]["structs"]["SparkModuleCompatibilityDescriptor"]["lp64_size"], 64)
 
+    def test_promoted_network_interfaces_preserve_slot_order(self) -> None:
+        interfaces = json.loads(GOLDEN.read_text(encoding="utf-8"))["surface"]["interfaces"]
+        self.assertEqual(interfaces["Spark::Net::IAreaSimulation"]["virtuals"], [
+            "~IAreaSimulation()", "void OnAreaTick(float fixedDt)",
+        ])
+        self.assertEqual(interfaces["Spark::Net::IAreaHandoffParticipant"]["virtuals"], [
+            "~IAreaHandoffParticipant()",
+            *(f"HandoffResult {method}(const HandoffRequest& request)"
+              for method in ("Prepare", "Transfer", "Commit", "Acknowledge", "Abort")),
+        ])
+        self.assertEqual(interfaces["Spark::Gateway::IGatewayAuthenticator"]["virtuals"], [
+            "~IGatewayAuthenticator()", "AuthenticationResult Authenticate(const AdmissionRequest& request)",
+            "bool IsReady() const",
+        ])
+
+    def test_native_graphics_overload_removal_requires_version_bump(self) -> None:
+        self.sdk.edit("NativeGraphics.h", "void UpdateBasicConstants(", "void RenamedBasicConstants(")
+        self.assertFails(self.sdk.run(), "native_records.Spark::NativeGraphics")
+
     def test_appended_virtual_without_version_bump_fails(self) -> None:
         # The exact change the old literal-vs-literal static_assert let through.
         self.sdk.append_engine_context_virtual()
@@ -152,6 +189,18 @@ class SdkAbiSurfaceTests(unittest.TestCase):
         self.sdk.append_engine_context_virtual()
         self.sdk.set_engine_context_count(GROWN_COUNT)
         self.assertFails(self.sdk.run("update"), "without a SPARK_SDK_VERSION bump")
+
+    def test_template_transform_reorder_requires_version_bump(self) -> None:
+        self.sdk.edit("ITemplateSceneService.h", "float posX;\n        float posY;", "float posY;\n        float posX;")
+        self.assertFails(self.sdk.run(), "Spark::TemplateTransform")
+
+    def test_template_handle_width_requires_version_bump(self) -> None:
+        self.sdk.edit("ITemplateSceneService.h", "TemplateEntityId = uint32_t", "TemplateEntityId = uint64_t")
+        self.assertFails(self.sdk.run(), "TemplateEntityId")
+
+    def test_template_service_signature_requires_version_bump(self) -> None:
+        self.sdk.edit("ITemplateSceneService.h", "float offsetRight", "double offsetRight")
+        self.assertFails(self.sdk.run(), "Spark::ITemplateSceneService")
 
     def test_weather_enum_change_requires_version_bump(self) -> None:
         self.sdk.edit("IWeatherService.h", "Rain = 1", "Rain = 5")
@@ -226,6 +275,26 @@ class SdkAbiSurfaceTests(unittest.TestCase):
         self.assertEqual(native["Vertex"]["methods"], [
             "Vertex()", "Vertex(const XMFLOAT3& p, const XMFLOAT3& n, const XMFLOAT2& t)"])
         self.assertNotIn("lp64_", json.dumps(native))
+
+    def test_native_input_signature_is_pinned(self) -> None:
+        self.sdk.edit("NativeInput.h", "IsKeyDown(int key)", "IsKeyDown(unsigned key)")
+        self.assertFails(self.sdk.run(), "native_records.Spark::NativeInput")
+
+    def test_nested_camera_state_is_pinned(self) -> None:
+        self.sdk.edit("SparkEngineCamera.h", "float currentFov;", "double currentFov;")
+        self.assertFails(self.sdk.run(), "native_records.SparkEngineCamera")
+
+    def test_sequence_definition_fields_are_pinned(self) -> None:
+        self.sdk.edit("ISequenceService.h", "std::vector<EventCue> events;", "std::vector<SubtitleCue> events;")
+        self.assertFails(self.sdk.run(), "native_records.Spark::Cinematic::SequenceDefinition")
+
+    def test_v17_record_field_change_requires_version_bump(self) -> None:
+        self.sdk.edit("NativeNetwork.h", "bool requiresAuth = false;", "int requiresAuth = 0;")
+        self.assertFails(self.sdk.run(), "native_records.Spark::Net::NativeMessageSchema")
+
+    def test_v17_enum_change_requires_version_bump(self) -> None:
+        self.sdk.edit("AreaHandoffParticipant.h", "Commit = 3", "Commit = 9")
+        self.assertFails(self.sdk.run(), "enums.Spark::Net::HandoffPhase")
 
     def test_older_sdk_without_native_classes_retains_legacy_schema(self) -> None:
         for name in ("GameObject", "Model", "CubeObject", "PlaneObject", "SphereObject", "WallObject", "Mesh",

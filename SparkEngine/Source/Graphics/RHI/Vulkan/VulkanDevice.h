@@ -11,9 +11,88 @@
 
 #pragma once
 
+#ifdef SPARK_VULKAN_SUPPORT
+#ifndef VK_NO_PROTOTYPES
+#define VK_NO_PROTOTYPES
+#endif
+#endif
+
 #include "../RHIDevice.h"
 #include "../RHIDeviceBase.h"
+#include "../RHIFormatUtils.h"
 #include "../RHIResources.h"
+#include "../DeferredDeletionQueue.h"
+
+namespace Spark::RHI::Vulkan
+{
+    // Same preflight for the live pipeline and GPU-independent boundary tests.
+    [[nodiscard]] inline bool IsValidVertexInput(const RHIPipelineStateDesc& desc, uint32_t maxAttributes,
+                                                 uint32_t maxBindings, uint32_t maxOffset, uint32_t maxStride) noexcept
+    {
+        if (!IsValidPipelineInput(desc, maxAttributes, maxBindings))
+        {
+            return false;
+        }
+        const auto& elements = desc.inputLayout.elements;
+        for (size_t i = 0; i < elements.size(); ++i)
+        {
+            const auto& element = elements[i];
+            // This backend sets VkVertexInputRate once per binding and enables no divisor extension.
+            if (element.instanceStepRate != (element.perInstance ? 1u : 0u))
+            {
+                return false;
+            }
+            for (size_t j = 0; j < i; ++j)
+            {
+                if (elements[j].inputSlot == element.inputSlot && elements[j].perInstance != element.perInstance)
+                {
+                    return false;
+                }
+            }
+            // The common check has already rejected unknown formats and offset + size overflow.
+            if (element.byteOffset > maxOffset || element.byteOffset + GetVertexFormatSize(element.format) > maxStride)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Vulkan buffer usage flags are stable ABI values, also available to SDK-free builds.
+    inline uint32_t TranslateVulkanBufferUsageBits(RHIBufferUsage usage, RHIBufferAccess access)
+    {
+        uint32_t bits = 0;
+        if (usage & RHIBufferUsage::Vertex)
+        {
+            bits |= 0x00000080u;
+        }
+        if (usage & RHIBufferUsage::Index)
+        {
+            bits |= 0x00000040u;
+        }
+        if (usage & RHIBufferUsage::Constant)
+        {
+            bits |= 0x00000010u;
+        }
+        if (usage & RHIBufferUsage::Storage)
+        {
+            bits |= 0x00000020u;
+        }
+        if (usage & RHIBufferUsage::IndirectArgs)
+        {
+            bits |= 0x00000100u;
+        }
+        if (usage & RHIBufferUsage::CopySrc)
+        {
+            bits |= 0x00000001u;
+        }
+        if ((usage & RHIBufferUsage::CopyDst) || access == RHIBufferAccess::Static)
+        {
+            bits |= 0x00000002u;
+        }
+        return bits;
+    }
+} // namespace Spark::RHI::Vulkan
 
 // Vulkan availability is checked at build time
 #ifdef SPARK_VULKAN_SUPPORT
@@ -45,37 +124,10 @@
 #endif
 
 #include <vulkan/vulkan.h>
+#include "VulkanLoader.h"
 
-// Xlib's headers — pulled in transitively on Linux via
-// VK_USE_PLATFORM_XLIB_KHR — #define a handful of unqualified macros
-// (`None`, `Status`, `Success`, `Bool`, `True`, `False`, `Always`) that
-// collide with identifiers in the engine (e.g. `RHICullMode::None`).
-// Undefine them immediately after the Vulkan include so the rest of
-// the engine isn't poisoned. This is the standard mitigation used by
-// every cross-platform C++ codebase that has to coexist with Xlib.
-#if defined(__linux__) && defined(VK_USE_PLATFORM_XLIB_KHR)
-#ifdef None
-#undef None
-#endif
-#ifdef Status
-#undef Status
-#endif
-#ifdef Success
-#undef Success
-#endif
-#ifdef Bool
-#undef Bool
-#endif
-#ifdef True
-#undef True
-#endif
-#ifdef False
-#undef False
-#endif
-#ifdef Always
-#undef Always
-#endif
-#endif
+static_assert(VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT == 0x00000100u);
+
 #include <vector>
 #include <unordered_map>
 #include <optional>
@@ -109,7 +161,12 @@ namespace Spark
             class VulkanBuffer : public IRHIBuffer
             {
               public:
-                VulkanBuffer(const RHIBufferDesc& desc, VkBuffer buffer, VkDeviceMemory memory, VkDevice device);
+                VulkanBuffer(const RHIBufferDesc& desc, VkBuffer buffer, VkDeviceMemory memory, VkDevice device,
+                             const VulkanLoader::DeviceFunctions& functions,
+                             std::shared_ptr<DeferredDeletionQueue> deletionQueue = {});
+                // Null-handle wrappers can exercise deferred lifetime without a native device.
+                VulkanBuffer(const RHIBufferDesc& desc, std::nullptr_t, std::nullptr_t, std::nullptr_t,
+                             std::shared_ptr<DeferredDeletionQueue> deletionQueue);
                 ~VulkanBuffer() override;
 
                 const std::string& GetDebugName() const override { return m_desc.debugName; }
@@ -134,14 +191,17 @@ namespace Spark
                 VkBuffer m_buffer;
                 VkDeviceMemory m_memory;
                 VkDevice m_deviceRef;
+                VulkanLoader::DeviceFunctions m_deviceFns;
                 void* m_mappedPtr = nullptr;
+                std::shared_ptr<DeferredDeletionQueue> m_deletionQueue;
             };
 
             class VulkanTexture : public IRHITexture
             {
               public:
                 VulkanTexture(const RHITextureDesc& desc, VkImage image, VkDeviceMemory memory, VkImageView imageView,
-                              VkDevice device, bool ownsImage = true);
+                              VkDevice device, const VulkanLoader::DeviceFunctions& functions, bool ownsImage = true,
+                              std::shared_ptr<DeferredDeletionQueue> deletionQueue = {});
                 ~VulkanTexture() override;
 
                 const std::string& GetDebugName() const override { return m_desc.debugName; }
@@ -170,15 +230,18 @@ namespace Spark
                 VkDeviceMemory m_memory;
                 VkImageView m_imageView;
                 VkDevice m_deviceRef;
+                VulkanLoader::DeviceFunctions m_deviceFns;
                 VkImageLayout m_currentLayout = VK_IMAGE_LAYOUT_UNDEFINED;
                 bool m_ownsImage;
+                std::shared_ptr<DeferredDeletionQueue> m_deletionQueue;
             };
 
             class VulkanShader : public IRHIShader
             {
               public:
                 VulkanShader(const RHIShaderDesc& desc, VkShaderModule module, VkDevice device,
-                             std::vector<uint8_t> spirvCode);
+                             const VulkanLoader::DeviceFunctions& functions, std::vector<uint8_t> spirvCode);
+                VulkanShader(const RHIShaderDesc& desc, std::nullptr_t, std::nullptr_t, std::vector<uint8_t> spirvCode);
                 ~VulkanShader() override;
 
                 const std::string& GetDebugName() const override { return m_desc.debugName; }
@@ -192,18 +255,23 @@ namespace Spark
                 size_t GetBytecodeSize() const override { return m_spirvCode.size(); }
 
                 VkShaderModule GetVkModule() const { return m_module; }
+                uint32_t GetBindingMask() const { return m_bindingMask; }
 
               private:
                 RHIShaderDesc m_desc;
                 VkShaderModule m_module;
                 VkDevice m_deviceRef;
+                VulkanLoader::DeviceFunctions m_deviceFns;
                 std::vector<uint8_t> m_spirvCode;
+                uint32_t m_bindingMask = 0;
             };
 
             class VulkanSampler : public IRHISampler
             {
               public:
-                VulkanSampler(const RHISamplerDesc& desc, VkSampler sampler, VkDevice device);
+                VulkanSampler(const RHISamplerDesc& desc, VkSampler sampler, VkDevice device,
+                              const VulkanLoader::DeviceFunctions& functions,
+                              std::shared_ptr<DeferredDeletionQueue> deletionQueue = {});
                 ~VulkanSampler() override;
 
                 const std::string& GetDebugName() const override { return m_debugName; }
@@ -219,14 +287,18 @@ namespace Spark
                 RHISamplerDesc m_desc;
                 VkSampler m_sampler;
                 VkDevice m_deviceRef;
+                VulkanLoader::DeviceFunctions m_deviceFns;
                 std::string m_debugName;
+                std::shared_ptr<DeferredDeletionQueue> m_deletionQueue;
             };
 
             class VulkanPipelineState : public IRHIPipelineState
             {
               public:
                 VulkanPipelineState(const RHIPipelineStateDesc& desc, VkPipeline pipeline, VkPipelineLayout layout,
-                                    VkDevice device);
+                                    VkDevice device, const VulkanLoader::DeviceFunctions& functions,
+                                    std::shared_ptr<DeferredDeletionQueue> deletionQueue = {},
+                                    uint32_t bindingMask = 0);
                 ~VulkanPipelineState() override;
 
                 const std::string& GetDebugName() const override { return m_desc.debugName; }
@@ -238,12 +310,16 @@ namespace Spark
 
                 VkPipeline GetVkPipeline() const { return m_pipeline; }
                 VkPipelineLayout GetVkLayout() const { return m_layout; }
+                uint32_t GetBindingMask() const { return m_bindingMask; }
 
               private:
                 RHIPipelineStateDesc m_desc;
+                uint32_t m_bindingMask;
                 VkPipeline m_pipeline;
                 VkPipelineLayout m_layout;
                 VkDevice m_deviceRef;
+                VulkanLoader::DeviceFunctions m_deviceFns;
+                std::shared_ptr<DeferredDeletionQueue> m_deletionQueue;
             };
 
             // ============================================================================
@@ -256,7 +332,8 @@ namespace Spark
                 /// Takes ownership of @p surface; it is destroyed with @p instance when the swap chain dies.
                 VulkanSwapChain(VkInstance instance, VkDevice device, VkPhysicalDevice physDevice, VkSurfaceKHR surface,
                                 const RHISwapChainDesc& desc, const QueueFamilyIndices& queueFamilies,
-                                VkQueue presentQueue);
+                                VkQueue presentQueue, const VulkanLoader::InstanceFunctions* instanceFns = nullptr,
+                                const VulkanLoader::DeviceFunctions* deviceFns = nullptr);
                 ~VulkanSwapChain() override;
 
                 /// Transitions the acquired image to PRESENT_SRC and queues it. Waits for the present queue to
@@ -274,7 +351,7 @@ namespace Spark
                 uint32_t GetCurrentBufferIndex() const override { return m_currentImageIndex; }
 
                 VkSwapchainKHR GetVkSwapChain() const { return m_swapChain; }
-                bool IsValid() const { return m_swapChain != VK_NULL_HANDLE; }
+                bool IsValid() const { return m_swapChain != VK_NULL_HANDLE && !m_backBuffers.empty(); }
 
                 /// Acquire the next swap chain image (host-synchronized); returns false if a resize is needed.
                 bool AcquireNextImage();
@@ -287,6 +364,8 @@ namespace Spark
                 void Cleanup();
 
                 RHISwapChainDesc m_desc;
+                VulkanLoader::InstanceFunctions m_instanceFns;
+                VulkanLoader::DeviceFunctions m_deviceFns;
                 VkInstance m_instance;
                 VkDevice m_device;
                 VkPhysicalDevice m_physDevice;
@@ -317,11 +396,11 @@ namespace Spark
               public:
                 /// @param descriptorPool Pool for the non-push descriptor path (VK_NULL_HANDLE when push
                 ///        descriptors are used). @param bindingLayout Set layout matching every pipeline layout.
-                VulkanCommandList(VkDevice device, VkCommandPool commandPool, bool isImmediate,
-                                  RHIStatistics* statistics = nullptr,
-                                  PFN_vkCmdPushDescriptorSetKHR pushDescriptorFn = nullptr,
+                VulkanCommandList(VkDevice device, const VulkanLoader::DeviceFunctions& functions,
+                                  VkCommandPool commandPool, bool isImmediate, RHIStatistics* statistics = nullptr,
                                   VkDescriptorPool descriptorPool = VK_NULL_HANDLE,
-                                  VkDescriptorSetLayout bindingLayout = VK_NULL_HANDLE);
+                                  VkDescriptorSetLayout bindingLayout = VK_NULL_HANDLE,
+                                  float maxViewportWidth = 4096.0f, float maxViewportHeight = 4096.0f);
                 ~VulkanCommandList() override;
 
                 void Begin() override;
@@ -373,8 +452,8 @@ namespace Spark
                 /// Records a barrier moving @p texture from its tracked layout to @p newLayout into @p cmd and
                 /// updates the tracking. Layouts are tracked at record time, so recordings touching the same
                 /// texture must be submitted in the order they were recorded.
-                static void RecordTextureTransition(VkCommandBuffer cmd, VulkanTexture* texture,
-                                                    VkImageLayout newLayout);
+                static void RecordTextureTransition(const VulkanLoader::DeviceFunctions& functions, VkCommandBuffer cmd,
+                                                    VulkanTexture* texture, VkImageLayout newLayout);
 
                 VkCommandBuffer GetVkCommandBuffer() const { return m_commandBuffer; }
 
@@ -389,9 +468,10 @@ namespace Spark
                 void ReleaseDescriptorSets(); ///< Frees pool sets of a completed/discarded recording
                 void ResumeRendering();
                 void SuspendRendering();
-                void FlushBindings();
+                bool FlushBindings();
 
                 VkDevice m_device;
+                const VulkanLoader::DeviceFunctions& m_deviceFns;
                 VkCommandPool m_commandPool;
                 VkCommandBuffer m_commandBuffer = VK_NULL_HANDLE;
                 bool m_isImmediate;
@@ -403,10 +483,11 @@ namespace Spark
                 // Signaled when the last submission of this command buffer completes.
                 VkFence m_submitFence = VK_NULL_HANDLE;
 
-                // Push descriptor function (Vulkan 1.4 core / VK_KHR_push_descriptor)
-                PFN_vkCmdPushDescriptorSetKHR m_vkCmdPushDescriptorSet = nullptr;
                 VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
                 VkDescriptorSetLayout m_bindingLayout = VK_NULL_HANDLE;
+                // Owned limits copied from the physical device, used on the recording thread.
+                float m_maxViewportWidth = 4096.0f;
+                float m_maxViewportHeight = 4096.0f;
                 // Pool-path sets referenced by the recording; freed only after the submission completes.
                 std::vector<VkDescriptorSet> m_liveDescriptorSets;
 
@@ -416,6 +497,7 @@ namespace Spark
                 bool m_renderingActive = false;
 
                 // Tracked pipeline state for redundant bind elimination (reset at Begin)
+                uint32_t m_requiredBindings = 0;
                 VkPipeline m_currentPipeline = VK_NULL_HANDLE;
                 VkPipelineLayout m_currentPipelineLayout = VK_NULL_HANDLE;
 
@@ -473,6 +555,8 @@ namespace Spark
                 std::string GetDeviceInfo() const override;
 
                 // Vulkan-specific accessors
+                const VulkanLoader::InstanceFunctions& GetInstanceFunctions() const { return m_instanceFns; }
+                const VulkanLoader::DeviceFunctions& GetDeviceFunctions() const { return m_deviceFns; }
                 VkDevice GetVkDevice() const { return m_device; }
                 VkPhysicalDevice GetVkPhysicalDevice() const { return m_physicalDevice; }
                 VkInstance GetVkInstance() const { return m_instance; }
@@ -489,6 +573,10 @@ namespace Spark
                 VkQueue GetPresentQueue() const { return m_presentQueue; }
                 VkCommandPool GetCommandPool() const { return m_commandPool; }
                 const QueueFamilyIndices& GetQueueFamilies() const { return m_queueFamilies; }
+
+                /// Resource destructors enqueue owned native handles. The device must outlive its resources.
+                /// Processed on the render thread after waiting for the reused frame fence.
+                std::shared_ptr<DeferredDeletionQueue> GetDeletionQueue() const { return m_deletionQueue; }
 
                 // Memory helpers
                 uint32_t FindMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) const;
@@ -528,9 +616,18 @@ namespace Spark
                 VkFormat ConvertVertexFormat(RHIVertexFormat format) const;
                 VkBorderColor ConvertBorderColor(const float borderColor[4]) const;
 
+                bool m_initialized = false;
+                VulkanLoader m_loader;
+                VulkanLoader::InstanceFunctions m_instanceFns;
+                VulkanLoader::DeviceFunctions m_deviceFns;
                 VkInstance m_instance = VK_NULL_HANDLE;
                 VkDebugUtilsMessengerEXT m_debugMessenger = VK_NULL_HANDLE;
                 VkPhysicalDevice m_physicalDevice = VK_NULL_HANDLE;
+                float m_maxViewportWidth = 4096.0f;
+                float m_maxViewportHeight = 4096.0f;
+                uint32_t m_maxVertexBindings = 0;
+                uint32_t m_maxVertexStride = 0;
+                uint32_t m_maxAttributeOffset = 0;
                 VkDevice m_device = VK_NULL_HANDLE;
                 VkQueue m_graphicsQueue = VK_NULL_HANDLE;
                 VkQueue m_presentQueue = VK_NULL_HANDLE;
@@ -550,20 +647,16 @@ namespace Spark
 
                 // Frame synchronization
                 static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
+                // A list may also be submitted between EndFrame and BeginFrame. Its work is covered
+                // by the next EndFrame fence, so include that partial frame before counting slot waits.
+                std::shared_ptr<DeferredDeletionQueue> m_deletionQueue =
+                    std::make_shared<DeferredDeletionQueue>(MAX_FRAMES_IN_FLIGHT + 1);
                 uint32_t m_currentFrame = 0;
                 std::vector<VkFence> m_frameFences;
                 std::vector<VkSemaphore> m_renderFinishedSemaphores;
 
                 // Upload fence — used for async staging copies instead of vkQueueWaitIdle
                 VkFence m_uploadFence = VK_NULL_HANDLE;
-
-                // Debug utilities function pointers
-                PFN_vkCmdBeginDebugUtilsLabelEXT m_vkCmdBeginDebugUtilsLabel = nullptr;
-                PFN_vkCmdEndDebugUtilsLabelEXT m_vkCmdEndDebugUtilsLabel = nullptr;
-                PFN_vkCmdInsertDebugUtilsLabelEXT m_vkCmdInsertDebugUtilsLabel = nullptr;
-
-                // Push descriptor function pointer (Vulkan 1.4 core / VK_KHR_push_descriptor)
-                PFN_vkCmdPushDescriptorSetKHR m_vkCmdPushDescriptorSet = nullptr;
 
                 bool m_validationEnabled = false;
                 bool m_headlessSurfaceEnabled = false;
@@ -578,5 +671,34 @@ namespace Spark
         } // namespace Vulkan
     } // namespace RHI
 } // namespace Spark
+
+#ifdef SPARK_TEST_SOURCE_DIR
+// The RHI-230 harness imports these three names in SparkVkTest. Keep its native-handle
+// probes dynamically dispatched without declaring any global Vulkan prototypes.
+namespace SparkVkTest
+{
+    inline constexpr auto vkEnumerateInstanceLayerProperties = [](uint32_t* count, VkLayerProperties* layers)
+    {
+        Spark::RHI::Vulkan::VulkanLoader loader;
+        return loader.EnsureLoaded() ? loader.GetGlobalFunctions().EnumerateInstanceLayerProperties(count, layers)
+                                     : VK_ERROR_INITIALIZATION_FAILED;
+    };
+
+    inline constexpr auto vkGetInstanceProcAddr = [](VkInstance instance, const char* name)
+    {
+        Spark::RHI::Vulkan::VulkanLoader loader;
+        return loader.EnsureLoaded() ? loader.GetInstanceProcAddr()(instance, name) : nullptr;
+    };
+
+    inline constexpr auto vkGetPhysicalDeviceProperties =
+        [](VkPhysicalDevice device, VkPhysicalDeviceProperties* properties)
+    {
+        if (auto query = Spark::RHI::Vulkan::VulkanLoader::GetPhysicalDevicePropertiesProc())
+        {
+            query(device, properties);
+        }
+    };
+} // namespace SparkVkTest
+#endif
 
 #endif // SPARK_VULKAN_SUPPORT

@@ -1,7 +1,7 @@
 /** @file TFJsonStrict.h @brief Lexical strictness missing from the DOM JSON parser. */
 #pragma once
 
-#include "Utils/JsonUtils.h"
+#include <Spark/JsonUtils.h>
 
 #include <algorithm>
 #include <initializer_list>

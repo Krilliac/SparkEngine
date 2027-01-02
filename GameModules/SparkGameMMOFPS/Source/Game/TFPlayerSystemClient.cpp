@@ -14,7 +14,7 @@
 #include "Net/TFClientNet.h"
 #include "Net/TFReplication.h"
 
-#include "Engine/ECS/Components.h"
+#include "Game/TFWorldAccess.h"
 #include "Spark/IEngineContext.h"
 
 #ifdef SPARK_HAS_IMGUI
@@ -54,26 +54,30 @@ namespace Terrafront
             // (feet position, rotation.y = yaw degrees); health/shield live in
             // HealthComponent/TFShieldComp; velocity/pitch in TFPawnMoveComp.
             World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
-            const auto e = static_cast<EntityID>(rec.local);
-            if (world && rec.local != 0 && world->GetRegistry().valid(e))
+            const auto e = static_cast<uint32_t>(rec.local);
+            if (world && rec.local != 0 && Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
             {
-                if (const Transform* t = world->GetComponent<Transform>(e))
+                if (TFTransformState t; t.Load(*world, e))
                 {
-                    out.pos[0] = t->position.x;
-                    out.pos[1] = t->position.y;
-                    out.pos[2] = t->position.z;
-                    out.yaw = t->rotation.y / kRadToDeg;
+                    out.pos[0] = t.position.x;
+                    out.pos[1] = t.position.y;
+                    out.pos[2] = t.position.z;
+                    out.yaw = t.rotation.y / kRadToDeg;
                 }
-                if (const TFPawnMoveComp* mv = world->GetComponent<TFPawnMoveComp>(e))
+                if (const TFPawnMoveComp* mv = Spark::NativeDiagnostics::WorldTryGetCustomComponent<TFPawnMoveComp>(
+                        *world, e, "TF::TFPawnMoveComp"))
                 {
                     out.vel[0] = mv->vel[0];
                     out.vel[1] = mv->vel[1];
                     out.vel[2] = mv->vel[2];
                     out.pitch = mv->pitch;
                 }
-                if (const HealthComponent* hc = world->GetComponent<HealthComponent>(e))
-                    out.health = hc->health;
-                if (const TFShieldComp* sc = world->GetComponent<TFShieldComp>(e))
+                float current, maximum;
+                bool dead;
+                if (Spark::NativeDiagnostics::WorldGetHealth(*world, e, current, maximum, dead))
+                    out.health = current;
+                if (const TFShieldComp* sc = Spark::NativeDiagnostics::WorldTryGetCustomComponent<TFShieldComp>(
+                        *world, e, "TF::TFShieldComp"))
                     out.shield = sc->cur;
             }
             return true;
@@ -194,23 +198,28 @@ namespace Terrafront
 
                     if (world)
                     {
-                        EntityID e = world->CreateEntity("TF_Remote_P" + std::to_string(rp.owner));
-                        if (static_cast<uint32_t>(e) == 0)
-                            e = world->CreateEntity("TF_Remote_P" + std::to_string(rp.owner));
-                        Transform& t = world->AddComponent<Transform>(e);
+                        uint32_t e = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_Remote_P" +
+                                                                                             std::to_string(rp.owner));
+                        if (e == 0)
+                            e = Spark::NativeDiagnostics::WorldCreateEntity(*world,
+                                                                            "TF_Remote_P" + std::to_string(rp.owner));
+                        TFTransformState t;
                         t.position = {rp.pos[0], rp.pos[1], rp.pos[2]};
                         t.rotation.y = rp.yaw * kRadToDeg;
+                        t.Save(*world, e);
 
-                        NetworkIdentity& ni = world->AddComponent<NetworkIdentity>(e);
-                        ni.networkID = rp.entity;
-                        ni.ownerClientID = rp.owner;
-                        ni.isLocalAuthority = false; // server owns all pawn state
+                        Spark::NativeDiagnostics::WorldSetNetworkIdentity(*world, e, rp.entity, rp.owner,
+                                                                          false); // server owns all pawn state
 
-                        world->AddComponent<TFFactionComp>(e).faction = rp.faction;
-                        world->AddComponent<TFClassComp>(e).cls = rp.cls;
-                        world->AddComponent<TFPawnComp>(e).owner = rp.owner;
+                        Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFFactionComp>(*world, e,
+                                                                                            "TF::TFFactionComp")
+                            .faction = rp.faction;
+                        Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFClassComp>(*world, e, "TF::TFClassComp")
+                            .cls = rp.cls;
+                        Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFPawnComp>(*world, e, "TF::TFPawnComp")
+                            .owner = rp.owner;
 
-                        rec.local = static_cast<uint32_t>(e);
+                        rec.local = e;
                         if (rp.owner != m_ctx->localPlayer) // own pawn is first-person
                             AttachPawnVisual(rec.local, rp.faction, rp.cls);
                     }
@@ -237,8 +246,9 @@ namespace Terrafront
     void TFPlayerSystem::AttachPawnVisual(uint32_t localEntity, FactionId faction, ClassId cls)
     {
         World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
-        const auto e = static_cast<EntityID>(localEntity);
-        if (!world || !world->GetRegistry().valid(e) || world->HasComponent<MeshRenderer>(e))
+        const auto e = static_cast<uint32_t>(localEntity);
+        if (!world || !Spark::NativeDiagnostics::WorldIsEntityValid(*world, e) ||
+            Spark::NativeDiagnostics::WorldHasMesh(*world, e))
             return;
 
         // Humanoid soldier proxy (Kenney mini character, CC0) — pre-scaled at
@@ -258,13 +268,17 @@ namespace Terrafront
             if (const ClassDef* cd = m_ctx->data->GetClass(cls); cd && !cd->mesh.empty())
                 pawnMesh = cd->mesh;
         }
-        MeshRenderer& mr = world->AddComponent<MeshRenderer>(e);
+        TFMeshState mr;
         mr.meshPath = "Assets/" + pawnMesh;
         mr.materialPath = FactionStructureMaterial(*m_ctx, faction);
         mr.castShadows = true;
+        mr.Save(*world, e);
 
-        if (Transform* t = world->GetComponent<Transform>(e))
-            t->scale = {1.0f, 1.0f, 1.0f};
+        if (TFTransformState t; t.Load(*world, e))
+        {
+            t.scale = {1.0f, 1.0f, 1.0f};
+            t.Save(*world, e);
+        }
     }
 
     // ---------------------------------------------------------------- debug UI

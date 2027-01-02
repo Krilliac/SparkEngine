@@ -70,7 +70,7 @@
 #include "Core/TFTypes.h"
 #include "Core/TFEvents.h"
 
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
+#include <Spark/NativeTypes.h> // DirectXMath on Windows / vector-math stubs on Linux
 
 // Wire ids, tuning constants, quantization helpers, packed wire structs — split out; no includer changes.
 #include "Game/TFGrenadeSystemTypes.h"
@@ -140,7 +140,7 @@ namespace Terrafront
         /// frame from TFWorldSetup::RenderWorld (wiring snippet) while
         /// BeginFrame is active, after the world/ECS passes. Restores the
         /// basic-path blend/depth/texture state it touches (TFGroundFx
-        /// recipe; DirectX types come from Core/Platform.h stubs off-Windows).
+        /// recipe; DirectX types come from Spark/NativeTypes.h stubs off-Windows).
         void RenderClientFx(GraphicsEngine* gfx, const DirectX::XMMATRIX& view, const DirectX::XMMATRIX& proj);
 
         // --- loadout-depth wave: flash presentation ------------------------------

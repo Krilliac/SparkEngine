@@ -25,41 +25,393 @@
       "path": "Models/adventurer.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "1363c8d8a83c05fb089d00aea07dc3f7c802c246edc08607aac49e1aae2d94e4"
+      "sha256": "6f80ead7041fcd83af931be7c877d8200b7ddd47a02a281c967c96b6594b1855"
     },
     {
       "path": "Models/adventurer.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "de254b26fcb6489444b0c8a4b3aacac9ca38b6d8b8f4e563c2b27585d9c4706c"
+      "sha256": "f657f05e1d2b72214c99228ccabe1c3eab2b6392db2b3ceffe8397950e73337d"
     },
     {
       "path": "Models/goal_portal.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "b7e377cd1d4b308e1d767a78c0141c83adfdf10560f42c1e9840740309e2b201"
+      "sha256": "67493fe17cba65b54d581694c508cc0253f50dfaec32b1e28c3e9d62761b5581"
     },
     {
       "path": "Models/goal_portal.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "1bf8bfeef19ecb96391a52206ad448c3d0c8f16e28f313b65a4343c1240695e4"
+      "sha256": "7dba4bf31c4d96f0ed74367fda28d1384d1ecc05480d8b6ee18599fec65972f5"
     },
     {
       "path": "Models/wayfinder_crystal.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "da582e93a9286026c6a75326ae132e23f8f5fd0f5404b4644b6459691c6868d8"
+      "sha256": "2a6aa56dc09df6b42eefa6370eedcaa4d3d65a2e515ef1079c91148cdd258c00"
     },
     {
       "path": "Models/wayfinder_crystal.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "eba3618e75ad1a216e831edf9fa74444ecac56dc4ae76102122d41d4067b0001"
+      "sha256": "d9ec2c966160f9e889939bddd8397b28e0d32aed0966e24208f15c2daa7727ea"
+    },
+    {
+      "path": "Materials/mistral.json",
+      "kind": "PBR material descriptor",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/export_mistral.py",
+      "sha256": "4a5a01c86372200804330a016c51f5d624af84deafd5cb8fbd51ac1570f54c6e"
+    },
+    {
+      "path": "Models/Mistral/amber.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "10deb17350afbcc843e7ee098d637327cf8c1977004d47e4802704b36e3382b2"
+    },
+    {
+      "path": "Models/Mistral/amber.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "3e5bbc24943b5d453279edfc2df67b3bc57b580e465e90ee65b78a183f7fa92f"
+    },
+    {
+      "path": "Models/Mistral/east.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "00df7b93123f75e6cc42fbf8b2bfe0a80b562add9fc33740211d16c5751f0cb9"
+    },
+    {
+      "path": "Models/Mistral/east.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "8d7610c0783ea9e723079b805afa8d6f741437d9f7c1a403bd55ddbe5d0858c3"
+    },
+    {
+      "path": "Models/Mistral/instrument.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "d4205d1c285310373dbc9755678e2c413728b311ff5e04d43961dde8438fd8b6"
+    },
+    {
+      "path": "Models/Mistral/instrument.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "14ad7f4bf8bde1ac7aee7f3b593e40d90d9226e22aa986cb5949353e3571a105"
+    },
+    {
+      "path": "Models/Mistral/iona.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "cf288726e67b2f6036e4635b7bff4205b3f7692dd3d4672283af967ccb6a836a"
+    },
+    {
+      "path": "Models/Mistral/iona.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "29bfbf27be95b17d747a622f758115e0a8db89c7a615f927bedcd0587ef09988"
+    },
+    {
+      "path": "Models/Mistral/iris.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "4f442e60be52b978a7a5128a89d5f82fdc0940ff36c43dc3ba7da6197f42ab42"
+    },
+    {
+      "path": "Models/Mistral/iris.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "8ccfe9abb83cc73de3850fc6335cff9f66647d1e1290bb650d647c47c5d38928"
+    },
+    {
+      "path": "Models/Mistral/keeper.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "b38eba254f69977b9fbdc5ebb58ab230d646484d4874d6ed063de2ee26e9b8b9"
+    },
+    {
+      "path": "Models/Mistral/keeper.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "21a21cd76142ac8cb0f8b197c376b30ee246d01aa42dfb641367668fc12c9c37"
+    },
+    {
+      "path": "Models/Mistral/lamp.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "571ea6cdb6a51f6771dd7009fcbc2002d4a21b71080c8e8f90d0f410b3b367d0"
+    },
+    {
+      "path": "Models/Mistral/lamp.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "2189375d6575122e61f8570df776d460860f26483f03ca80f4b2a983eec1c97a"
+    },
+    {
+      "path": "Models/Mistral/plinth.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "f51dd599e3a11b02de5cc1e7b73d3960555d1f91f261f81976c361e838dca342"
+    },
+    {
+      "path": "Models/Mistral/plinth.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "10369b198a01b13cefba7070dc2013a13e6cec424d435d3c6471e2e22fa03e03"
+    },
+    {
+      "path": "Models/Mistral/shelter.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "347f31824c31b8c96c64e39f83d2f69fe406a4b035c303be860d3e451d7d6262"
+    },
+    {
+      "path": "Models/Mistral/shelter.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "bbd5e0ec1729896d8856b184781cffd2955b8945d7c2c4652bdd164f1a38f5e2"
+    },
+    {
+      "path": "Models/Mistral/spotter.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "b44ba000f48edc9c4628c32d4ced67a05ef71c85c82391e269fd002ebbded792"
+    },
+    {
+      "path": "Models/Mistral/spotter.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "cff8828b7c7b5405b49257e42f543ae3cb79b871e9d281d0d102452c234afee2"
+    },
+    {
+      "path": "Models/Mistral/summit.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "5a7c6c8a38c2b80e577f5466b7cfbf04d56870a86b9e5b961ba1b13f291081fc"
+    },
+    {
+      "path": "Models/Mistral/summit.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "caef168472ab8f433823d7a863ceae189fb97bb1abcf6c621c120c022866e70c"
+    },
+    {
+      "path": "Models/Mistral/west.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "66516105b1581c88c507b00386ffaf1a8d7c107c9832f873efdac6ced477dde1"
+    },
+    {
+      "path": "Models/Mistral/west.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/author.py",
+      "sha256": "83d3f6ea466b648198e1e89e297591249e9659ccb40e468f7e07c39a3087d6a0"
+    },
+    {
+      "path": "Textures/Mistral/meridian.png",
+      "kind": "terrain and sky atlas",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/surface.py",
+      "sha256": "8534a58eef6134e9954ab3af236f919f3f9288742d3397868e3bbbd7fe2b6171"
+    },
+    {
+      "path": "Textures/Mistral/meridian_n.png",
+      "kind": "terrain normal map",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/surface.py",
+      "sha256": "a6b76104609dfd7d08f43acc749a98a873d73cac2cc369fad76d5629b8efb4d0"
+    },
+    {
+      "path": "Models/Mistral/Flight/boot.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "843077c1e1df55427cc76c85c7c0479297d228b1bf2e2de97daadf560203df6b"
+    },
+    {
+      "path": "Models/Mistral/Flight/boot.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "86f3cf2f881dbe28af716d4d79dfae379dee646d0d6e3c00c422c95ea193053d"
+    },
+    {
+      "path": "Models/Mistral/Flight/coat.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "b59fd252f3f17e4a3ec49351664af1fe79554e169cc7fa4d926ccf1389b379ba"
+    },
+    {
+      "path": "Models/Mistral/Flight/coat.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "05e97d8837fc1f03cd68b5149d2d817a2815ef2cab3ddf4dfc41bd4980b587f4"
+    },
+    {
+      "path": "Models/Mistral/Flight/contact.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "89fd7b438289fc6ca0c8fe3776b26b604d6e5feca9bc0e4cda285a23da416cf2"
+    },
+    {
+      "path": "Models/Mistral/Flight/contact.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "9753d2f58726c640c0b0e2a5ff7ccc589763dc09167a6b2a1313fb834a6d94e8"
+    },
+    {
+      "path": "Models/Mistral/Flight/escapement.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "cb280281f3ff10cb995b4bfd826eb9cc0694d9152f27d8e61ccaf4c6ae8d22e5"
+    },
+    {
+      "path": "Models/Mistral/Flight/escapement.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "688e1e8aa8316c2d5140e49b4d2ff9297cc97f840212fa1525dde7dcae0b6836"
+    },
+    {
+      "path": "Models/Mistral/Flight/fireweed.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "f504ec3470f8ce16362ce833c5d70b8e5d16ea2b32b7596e4961d3cc7342f5bd"
+    },
+    {
+      "path": "Models/Mistral/Flight/fireweed.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "91a0e3d1ecee0d208ee3bf5a09845f2bfb6664268188d0dff91078ec05e4da6b"
+    },
+    {
+      "path": "Models/Mistral/Flight/glove.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "76a0de2a741e36aa7cd108cbfea9024a8c693081d70575cd415a19ca96e32f2b"
+    },
+    {
+      "path": "Models/Mistral/Flight/glove.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "3b3b8b1208eb26d1f3cc988ad5ec5153625a29324a932bdd16ad8124424ce445"
+    },
+    {
+      "path": "Models/Mistral/Flight/helm.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "a17f6447fe246b8b00015fa36f2a96c0d0098dc33e28690706eb9fdf3cdb71cd"
+    },
+    {
+      "path": "Models/Mistral/Flight/helm.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "558d8c43d2c83f8db9aef597d34d8629dded81d842ad58f002f3fa5304445d13"
+    },
+    {
+      "path": "Models/Mistral/Flight/inlay.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "7759658a72fb0a2f68b2ab00bc87fc5654b1e73ed78718e67d022612355fa908"
+    },
+    {
+      "path": "Models/Mistral/Flight/inlay.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "fcf90034b97c666e0c4b5fbd862feca8890b5bf08bd64e389a81345af598ed0f"
+    },
+    {
+      "path": "Models/Mistral/Flight/islets.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "7e8aaa1bebdead4f6abc01acc0225d9345eb14ba520e32efd3cc6dd1a739ad7b"
+    },
+    {
+      "path": "Models/Mistral/Flight/islets.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "e2b4febea610cfc67955087d72628df208c76f5722c3cec61f16ad035cfa9b6d"
+    },
+    {
+      "path": "Models/Mistral/Flight/needle.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "68c55dbd993e85e866ce2ac21441a43823fde3bbd66d15c2bfd4419e271c0879"
+    },
+    {
+      "path": "Models/Mistral/Flight/needle.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "e2c11ea8b1de0440ceb3789ccd5e372a0ec0c12831acc87ba70713c463e84374"
+    },
+    {
+      "path": "Models/Mistral/Flight/shin.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "e83bb1fa858b797a8ff2082d57c2702dd59a8728b195f870781b60e425068251"
+    },
+    {
+      "path": "Models/Mistral/Flight/shin.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "0ad027ac5d60d6d86737988f3a2c89c8026bb30110497eeb6bdcd799d457de59"
+    },
+    {
+      "path": "Models/Mistral/Flight/silk.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "792ca5b41f0ffbea7273c69621f26657b0363ebd596689ff23741f65473b8251"
+    },
+    {
+      "path": "Models/Mistral/Flight/silk.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "65a7fab8b8cf4416ae1a37769975e7e3ffc4adfe4ce401f19cb583473ac9553a"
+    },
+    {
+      "path": "Models/Mistral/Flight/sleeve.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "19c1956d6db79837ab7f014619e48858888fab1fb2bd5f54e9d55563bb858c3f"
+    },
+    {
+      "path": "Models/Mistral/Flight/sleeve.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "adee1cf2e81a593975fd5b0d7d0535030b3d06169035587d84cd71912b4be384"
+    },
+    {
+      "path": "Models/Mistral/Flight/sloop.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "7b253dd3ab3e88b2f966b718bf609af18c12e58aa182cbe989a5c7f389fed796"
+    },
+    {
+      "path": "Models/Mistral/Flight/sloop.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "d373443622c5630bf60d626f824cb25fc84042739f44469e25185aca462422d6"
+    },
+    {
+      "path": "Models/Mistral/Flight/thigh.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "19d1d82fb30e08fdccf1dc562384cb89bea90fba6eac445d780b8885bf6b1196"
+    },
+    {
+      "path": "Models/Mistral/Flight/thigh.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
+      "sha256": "65b21eafe17e00e3292abf8f96546726a3f75c525ad502b514740b497592a0de"
+    },
+    {
+      "path": "Audio/Showcase/leap.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "a14acbf5ba501e0beb6cdf59f51c60c255415bc51b9783cfeaa1776a453f0335"
+    },
+    {
+      "path": "Audio/Showcase/beacon.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "6fef4cfb4c2e31e59a6785b1052e0b796c26636f6c3e78d954edbcda6f14e0f8"
     }
   ],
-  "enginePrimitives": [
-    "__spark_primitive_ground__.obj"
-  ],
-  "notes": "The reflected scene uses repository-original authored OBJ/MTL models; the built-in ground primitive remains for the world floor, and the atlas provides complementary UI and sprite art."
+  "enginePrimitives": [],
+  "notes": "Mistral Crossing uses a local terrain and sky atlas, three surveyors, summit instruments and the iris observatory. The original Wavefront models, HUD sheet and reference atlas remain available."
 }

@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "blender_version": "4.0.2",
+  "blender_version": "5.2.1 LTS",
   "source_commit": "ff951c19a5e12be6ec3724696af6fe030070e8c4",
   "author_script": {
     "path": "tools/blender/author_mmo_props.py",
-    "sha256": "b3540dace34a332df885c5f9376ed2c8ca060fa173dd8707fcda05493a7a5310"
+    "sha256": "a37e6a81b3e8d886d1a4bf47998d259c4b60273b0a25767d9687f7683fac018a"
   },
   "blend": {
     "path": "Art/Blender/MMO/props.blend",
-    "sha256": "caff1cdaf5ad9e85477edcb26eeeb5c0cd7493ae67cdc75fc5ab9ef2cc968317"
+    "sha256": "e85d52dd8a96aa731c3b46cfacf30ca9f1444e8764ba6d040af5551c0dc6783f"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -33,9 +33,9 @@
           0.5
         ]
       },
-      "triangle_count": 2352,
-      "obj_sha256": "9ecb1afdd50b325ac4a39f025c851c07c161d375a5683bfc8e9b014a8406afc2",
-      "mtl_sha256": "1752470ac31076779ef347ff7884412ec19b072a879b9203fc490cc50f500a3c"
+      "triangle_count": 2952,
+      "obj_sha256": "25b5c632008b72fc0f2931e93d0041d3fb28f2171633fba318013c9f8dceaba6",
+      "mtl_sha256": "d29018193407036b468765bd57456657d4f53ddc441745355ff329a1fea0748f"
     },
     {
       "name": "anvil",
@@ -54,9 +54,9 @@
           0.5
         ]
       },
-      "triangle_count": 584,
-      "obj_sha256": "49ed1e58d3a066e208d1b0e9bcba857f50209f8a8bb147cf76df726950a9c4be",
-      "mtl_sha256": "2770ee48b33d40151817dcfee82d0cf71f426b01d5c97284f98927d03c695aaf"
+      "triangle_count": 784,
+      "obj_sha256": "4cc77e427dfd72f9b6a06e233be97a480fa45e76336939cc82a98d8bc8609d37",
+      "mtl_sha256": "4ba6daf51d9856329f14ba55571b593d116c66355e8746c2c3032f3d803538a4"
     },
     {
       "name": "forge",
@@ -75,9 +75,9 @@
           0.5
         ]
       },
-      "triangle_count": 992,
-      "obj_sha256": "870c8818d18cb738a32340461231ce23f668ba950c2b1f6781db7e24b9cbca12",
-      "mtl_sha256": "01c349b0de48a1c1e2263c74037393623e2b3e33ccdf50c3cfd46c4b86c9c2af"
+      "triangle_count": 1136,
+      "obj_sha256": "6554b1d3e955c1c909c6ba88b9187b93e99e6cb2a0b7a04dae14d7f5b4fddfa0",
+      "mtl_sha256": "c582b0a2fc47e3eeead2dfda04c602671f3a7df66e5a4e6f401a37183b02f0da"
     },
     {
       "name": "guild_hall",
@@ -96,9 +96,9 @@
           0.5
         ]
       },
-      "triangle_count": 2132,
-      "obj_sha256": "e750ffa3e2091bc9d57a09546c63bb114fe547fe2ce352f6c6bffbd5e6304dec",
-      "mtl_sha256": "8805cdb1b7c6abe131f75fea48d4ab1b099c21cfa352d9cd004761d4208f54a2"
+      "triangle_count": 2500,
+      "obj_sha256": "d4f785606e08a64afa8d8c34fbbb220985df22df00b6b0e63940e50b4ccfe58c",
+      "mtl_sha256": "b324c9bdd7ab94e4d89fd5d052f717fb7140d099c71e672bb203a1bfd30ecba1"
     },
     {
       "name": "alchemy_shop",
@@ -117,9 +117,9 @@
           0.5
         ]
       },
-      "triangle_count": 2464,
-      "obj_sha256": "1190fb49c063de74cec3f1c7b3328557bbf9e1ba7ec91c87b42c2a7440581d94",
-      "mtl_sha256": "c4e03164b144380bbefeb1af1550aa1528ac85339df9d3bd058eb7bd226a14aa"
+      "triangle_count": 2688,
+      "obj_sha256": "895470cc6dbba6d6d9b48ed5b7a77564fb6f9dbc347c4e9cfc6cd7fc70fef1c2",
+      "mtl_sha256": "eac7850ae1f32d23b8206ed3c6ab6d37d686000f3ab2d04e51ed6062ca6d3939"
     },
     {
       "name": "market_stall",
@@ -138,9 +138,9 @@
           0.5
         ]
       },
-      "triangle_count": 1620,
-      "obj_sha256": "e8bccf17a1a0c56719fcac96b2e652ee45d65d3ca5842160db1f76f22ad86555",
-      "mtl_sha256": "c0fb3e5b773f3ec4d5550a1981ecb541b4be8d15b5d49ae49227dd16f3b4fb1c"
+      "triangle_count": 2216,
+      "obj_sha256": "ac2597e3c941f3d31296f7159c4e59f528dadefa6e735d829fe2abc415368956",
+      "mtl_sha256": "d81754abdcab0f4d6211420c73e9a4b41f742df1e9f6bc9ce6c5b10022a014c9"
     },
     {
       "name": "gate",
@@ -159,9 +159,9 @@
           0.5
         ]
       },
-      "triangle_count": 1252,
-      "obj_sha256": "755687b17165412a4b114fda4cdae865cf3f1fb091b84085a7f476cb79da3d1e",
-      "mtl_sha256": "ac3050f3aa679352ce307031a6ebc895c8ce39c2d43c1a8250b9eaeb908e3070"
+      "triangle_count": 1864,
+      "obj_sha256": "a3f2ba812e0a7dc80f74325193d00da59764fc831fedf84e97573f6d2966b211",
+      "mtl_sha256": "8c5a54d1e8a17865bd41a9420a8a4a6d012a5442fedcd7a62e8b338f0faec2c4"
     },
     {
       "name": "gravestone",
@@ -180,9 +180,9 @@
           0.5
         ]
       },
-      "triangle_count": 448,
-      "obj_sha256": "0e643c2ddedd0f8f5d1ee53db185c7d8aae17a56befecdb0e1bf7c5677a20a34",
-      "mtl_sha256": "d6a731d11b108d079d47de91f6d76a59f50f48a6b174dce662665032f41d70d2"
+      "triangle_count": 788,
+      "obj_sha256": "042497a65aa405abeed0959d3bd5c19755b4b56f802d11e3dc29975fdf721ade",
+      "mtl_sha256": "fc12014593c9c51ea4e109744ce74c1c871c053639aee8e1291787bb8ea55df2"
     },
     {
       "name": "rock_large",
@@ -201,9 +201,9 @@
           0.5
         ]
       },
-      "triangle_count": 140,
-      "obj_sha256": "4ff1da952814d7491cbd0375d92acb5e2aa4398305d05a8c3d9d942920e6fffc",
-      "mtl_sha256": "b1378066a653bad0eabb6ada11b73308935c6d2074089e4cfbd7f84d93589696"
+      "triangle_count": 260,
+      "obj_sha256": "d78a545613f76ccfe2293d939904541b19e21ad72e060cea705c39036a11cda1",
+      "mtl_sha256": "ddcd66e65d9b586517264c6684deb82f4adedc58e4e7bc1780b3842ccab6f22d"
     },
     {
       "name": "tree_pine",
@@ -222,9 +222,9 @@
           1.0
         ]
       },
-      "triangle_count": 496,
-      "obj_sha256": "5fa004dd0dd327fd75af50760766e455042d56c3e3327baaaf61c7fc045a9432",
-      "mtl_sha256": "068527c37590d9e2e6b534b1c9e46449b55c7dcf51b6ec979c11421bc012350b"
+      "triangle_count": 676,
+      "obj_sha256": "3a2a4dd32e36b41baeac3fba824b23b6e0015b5d8a8a533ba3ade8a96b0ea12d",
+      "mtl_sha256": "084d6f467ef3c74f8a934f6596fd658e56d2187559ea024cf9bb4bcfe596eae3"
     },
     {
       "name": "tent",
@@ -243,9 +243,9 @@
           1.5
         ]
       },
-      "triangle_count": 356,
-      "obj_sha256": "21f14636b5b7b57402836284bf25ef098cffb15074094f3c63e90d85f9553751",
-      "mtl_sha256": "d2ee5c83ddb6a5de936396ec4f0f687dad66b756ef7250ed986dc77f71ba7232"
+      "triangle_count": 496,
+      "obj_sha256": "0d52ce13b93cd5f99a144ad8a8c9b76b7f8c1ec109022952628f5e00169c6517",
+      "mtl_sha256": "50291ee5e6a254e929f191d37bcd0d1e7c82daab4d1505dd9fe149a709d20145"
     },
     {
       "name": "banner",
@@ -264,9 +264,9 @@
           0.5
         ]
       },
-      "triangle_count": 916,
-      "obj_sha256": "18086d7d3294e9800dfbc786306bdcc5eccdd44495668abb042466a62ddab377",
-      "mtl_sha256": "be27be50d65d6b4e42cad85161d35169b6904a72dccc9ffe4dc4c7671c06537d"
+      "triangle_count": 1080,
+      "obj_sha256": "547574727d2085908352b53a69548f8eb583c8bfb4ba2a7b796b80309aafa894",
+      "mtl_sha256": "bdc5a886a37440610d2533cea0ab8cdb4b7bcab7dfee42f7f2ce5226a1a6be80"
     },
     {
       "name": "pillar",
@@ -285,9 +285,9 @@
           0.3
         ]
       },
-      "triangle_count": 500,
-      "obj_sha256": "15e06fc1bf9023afa333f5dcd957e4ce3fd48b47d1383ffa96c2693303d1c2b9",
-      "mtl_sha256": "2fc15add42132ca49af8287f2c831598b6e681144f617f289b79daa0c989e7f2"
+      "triangle_count": 1060,
+      "obj_sha256": "e9d0ed2c3a0c2162920dab1b30f47d1257e2705148e034dc2dd2afbbbe2c25fc",
+      "mtl_sha256": "4977f4913155c015b930290110a5fd1d8fd71a9f9a3da7477ee8b0032afdcebc"
     },
     {
       "name": "torch",
@@ -306,9 +306,9 @@
           0.1
         ]
       },
-      "triangle_count": 720,
-      "obj_sha256": "4bb878349cb1900b3046b2551eb8666012188a8310cb6e5c19c39582f5365f07",
-      "mtl_sha256": "90df59227a6d7c7baa20aca36b0f86e17bda42673265c835588486bc269f704f"
+      "triangle_count": 1680,
+      "obj_sha256": "5e0f088b9f884671c486c5d94c09c5e6a83aa0607e219499862829d111c4cab9",
+      "mtl_sha256": "6c7dfddbc75c62cf273894d30ade306a4ae3bd0ca6464ee4aa725d31bf6acd43"
     },
     {
       "name": "cauldron",
@@ -327,9 +327,9 @@
           0.5
         ]
       },
-      "triangle_count": 1564,
-      "obj_sha256": "f45061b94a52603abc6b2883a8cb2f565c00721d59767bb90ed8570abfa44eff",
-      "mtl_sha256": "ec0553776df31fca5313365fbe73971bf845e30c9fd86745edb39c1a780811e1"
+      "triangle_count": 1964,
+      "obj_sha256": "797acddd2de3802ae424acdae2bead1088850f266fd10532d1d2616c60e59aed",
+      "mtl_sha256": "98477751a36190b2135ac469f2edca860f380f35dbeb86189740a6d819faf88a"
     },
     {
       "name": "fountain",
@@ -348,9 +348,9 @@
           1.5
         ]
       },
-      "triangle_count": 1524,
-      "obj_sha256": "f33505a0616092ccf6fd77659331c6c2cf09acfc4ece6fe72d3ffb91e6fef2b4",
-      "mtl_sha256": "a2d30feb67167c618d0bcf2a67689aa1fd496835f08fabc87438db2c7054fc24"
+      "triangle_count": 2164,
+      "obj_sha256": "060549ef7255f7ddc6322cf7534516cb20ea7e57665a4bb2d6ce5ac1792e4bb9",
+      "mtl_sha256": "40eb0c690226306fc569dfff0e87626f1819277d1e6528b538dd54126c11846e"
     }
   ]
 }

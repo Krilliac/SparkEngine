@@ -198,8 +198,8 @@ def main() -> int:
     args = parser.parse_args()
     descriptors = sorted(args.template_root.glob("*/Assets/runtime_sheet.json"))
     errors: list[str] = []
-    if len(descriptors) != 9:
-        errors.append(f"expected 9 runtime-sheet descriptors, found {len(descriptors)}")
+    if len(descriptors) != 10:
+        errors.append(f"expected 10 runtime-sheet descriptors, found {len(descriptors)}")
     for descriptor in descriptors:
         errors.extend(validate_descriptor(descriptor))
     if errors:

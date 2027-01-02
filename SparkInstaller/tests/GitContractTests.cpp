@@ -170,6 +170,8 @@ namespace
             return argc >= 3 ? 0 : 42;
         if (command == "show-ref" && argc >= 5)
         {
+            if (std::string_view(argv[4]).find("broken-repository") != std::string_view::npos)
+                return 128;
             return std::string_view(argv[4]).find("branch") != std::string_view::npos ? 0 : 1;
         }
         if (command == "pull")
@@ -259,6 +261,8 @@ int main(int argc, char* argv[])
                       "branch update reported success after fake git pull failed");
     failures += Check(git.CheckoutRef("v1.2.3", (testRoot / "checkout").string(), {}),
                       "detached tag checkout incorrectly required git pull");
+    failures += Check(!git.CheckoutRef("broken-repository", (testRoot / "checkout").string(), {}),
+                      "remote reference inspection error was treated as an absent branch");
 
     std::filesystem::remove_all(testRoot, filesystemError);
 

@@ -9,6 +9,7 @@
  */
 
 #include "InspectorPanel.h"
+#include "HierarchyControls.h"
 #include "InspectorWorldAssetDrop.h"
 #include "SelectionManager.h"
 #include "../AssetPipeline/EditorAssetDrag.h"
@@ -28,6 +29,7 @@
 #include <iostream>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
 #include <optional>
 #include <utility>
 
@@ -36,10 +38,40 @@ namespace SparkEditor
 
     InspectorPanel::InspectorPanel() : EditorPanel("Inspector", "inspector_panel") {}
 
+    InspectorPanel::~InspectorPanel()
+    {
+        m_pendingWorldEdit.Discard();
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
+    }
+
+    void InspectorPanel::ResetForWorldChange()
+    {
+        m_pendingWorldEdit.Discard();
+        m_resetEntity = entt::null;
+        m_worldRenderedEntity = entt::null;
+        m_missingAssets.clear();
+        m_assetScanProject.clear();
+        m_relinkMessage.clear();
+        m_showWorldAddComponentMenu = false;
+        m_showAddComponentMenu = false;
+        m_inspectedObjectID = INVALID_OBJECT_ID;
+        m_inspectedObject.clear();
+    }
+
     bool InspectorPanel::Initialize()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Initializing Inspector panel");
+
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
 
         // Drive the inspected object from the editor-wide SelectionManager
         // singleton. The Inspector follows the *primary* selection (the
@@ -60,6 +92,7 @@ namespace SparkEditor
                 SetInspectedObjectByID(static_cast<ObjectID>(event.current.back()));
             });
 
+        m_isInitialized = true;
         return true;
     }
 
@@ -73,6 +106,7 @@ namespace SparkEditor
         // EDT-210: which entity the World-backed path renders this frame. A
         // pending field edit is settled against it after the panel is drawn,
         // including frames where the panel is hidden or collapsed.
+        const auto previousEntity = m_worldRenderedEntity;
         m_worldRenderedEntity = entt::null;
         if (!IsVisible())
         {
@@ -87,12 +121,21 @@ namespace SparkEditor
             // live World and a valid selected entity (published by
             // HierarchyPanel, Unit C2).
             ::World* ecsWorld = m_editorUI ? m_editorUI->GetWorld() : nullptr;
+            if (ecsWorld)
+            {
+                RenderMissingWorldAssets(*ecsWorld);
+            }
             ::EntityID ecsSelected = m_editorUI ? m_editorUI->GetSelectedEntity() : entt::null;
             if (ecsWorld && ecsSelected != entt::null && ecsWorld->GetRegistry().valid(ecsSelected))
             {
+                // Never let a focused field, a popup or its text buffer edit a different entity.
+                if (previousEntity != ecsSelected)
+                {
+                    m_showWorldAddComponentMenu = false;
+                }
                 RenderWorldBackedInspector(ecsWorld, ecsSelected);
             }
-            else if (m_inspectedObjectID == INVALID_OBJECT_ID && m_inspectedObject.empty())
+            else if (ecsWorld || (m_inspectedObjectID == INVALID_OBJECT_ID && m_inspectedObject.empty()))
             {
                 Spark::Ui::EmptyState(ICON_FA_MOUSE_POINTER, "Select an object to inspect",
                                       "Pick an entity in the Hierarchy or the Scene view to edit its components.");
@@ -156,12 +199,13 @@ namespace SparkEditor
         // EditorUI already captured the final recovery snapshot (which holds
         // the applied field value) and is about to clear the history, so an
         // unfinished gesture is dropped rather than recorded mid-teardown.
-        m_pendingWorldEdit.Discard();
+        ResetForWorldChange();
         if (m_selectionMgrCallbackId != 0)
         {
             SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
             m_selectionMgrCallbackId = 0;
         }
+        EditorPanel::Shutdown();
         std::cout << "Shutting down Inspector panel\n";
     }
 
@@ -227,11 +271,15 @@ namespace SparkEditor
     bool InspectorPanel::HasComponent(ComponentType type) const
     {
         if (!m_scene || m_inspectedObjectID == INVALID_OBJECT_ID)
+        {
             return false;
+        }
 
         SceneObject* obj = m_scene->FindObject(m_inspectedObjectID);
         if (!obj)
+        {
             return false;
+        }
 
         return Spark::ContainerUtils::Contains(obj->componentTypes, type);
     }
@@ -239,11 +287,15 @@ namespace SparkEditor
     void InspectorPanel::AddComponent(ComponentType type)
     {
         if (!m_scene || m_inspectedObjectID == INVALID_OBJECT_ID)
+        {
             return;
+        }
 
         SceneObject* obj = m_scene->FindObject(m_inspectedObjectID);
         if (!obj)
+        {
             return;
+        }
 
         // Check if already has this component
         if (HasComponent(type))
@@ -510,10 +562,14 @@ namespace SparkEditor
     void InspectorPanel::RemoveComponent(ComponentType type)
     {
         if (!m_scene || m_inspectedObjectID == INVALID_OBJECT_ID)
+        {
             return;
+        }
 
         if (!HasComponent(type))
+        {
             return;
+        }
 
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Removing component type %d from object ID=%llu",
                        static_cast<int>(type), (unsigned long long)m_inspectedObjectID);
@@ -568,11 +624,15 @@ namespace SparkEditor
     Component* InspectorPanel::FindComponent(SceneFile* scene, ObjectID objectID, ComponentType type)
     {
         if (!scene)
+        {
             return nullptr;
+        }
         for (auto& c : scene->components)
         {
             if (c.objectID == objectID && c.type == type)
+            {
                 return &c;
+            }
         }
         return nullptr;
     }
@@ -626,13 +686,17 @@ namespace SparkEditor
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->name = newName;
+                            }
                         },
                         [capturedScene, capturedID, oldName]()
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->name = oldName;
+                            }
                         },
                         "Rename '" + oldName + "' to '" + newName + "'"));
 
@@ -660,13 +724,17 @@ namespace SparkEditor
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->active = active;
+                            }
                         },
                         [capturedScene, capturedID, oldActive]()
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->active = oldActive;
+                            }
                         },
                         active ? "Activate Object" : "Deactivate Object"));
                 }
@@ -683,13 +751,17 @@ namespace SparkEditor
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->staticObject = isStatic;
+                            }
                         },
                         [capturedScene, capturedID, oldStatic]()
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->staticObject = oldStatic;
+                            }
                         },
                         isStatic ? "Set Static" : "Set Dynamic"));
                 }
@@ -735,13 +807,17 @@ namespace SparkEditor
                             {
                                 SceneObject* o = capturedScene->FindObject(capturedID);
                                 if (o)
+                                {
                                     o->tag = newTag;
+                                }
                             },
                             [capturedScene, capturedID, oldTag]()
                             {
                                 SceneObject* o = capturedScene->FindObject(capturedID);
                                 if (o)
+                                {
                                     o->tag = oldTag;
+                                }
                             },
                             "Change Tag to " + newTag));
                     }
@@ -770,13 +846,17 @@ namespace SparkEditor
                             {
                                 SceneObject* o = capturedScene->FindObject(capturedID);
                                 if (o)
+                                {
                                     o->layer = newLayer;
+                                }
                             },
                             [capturedScene, capturedID, oldLayer]()
                             {
                                 SceneObject* o = capturedScene->FindObject(capturedID);
                                 if (o)
+                                {
                                     o->layer = oldLayer;
+                                }
                             },
                             "Change Layer"));
                     }
@@ -796,101 +876,187 @@ namespace SparkEditor
         RenderTransformComponent();
 
         if (HasComponent(ComponentType::MESH_RENDERER))
+        {
             RenderMeshRendererComponent();
+        }
         if (HasComponent(ComponentType::LIGHT))
+        {
             RenderLightComponent();
+        }
         if (HasComponent(ComponentType::CAMERA))
+        {
             RenderCameraComponent();
+        }
         if (HasComponent(ComponentType::RIGID_BODY))
+        {
             RenderRigidBodyComponent();
+        }
         if (HasComponent(ComponentType::COLLIDER))
+        {
             RenderColliderComponent();
+        }
         if (HasComponent(ComponentType::AUDIO_SOURCE))
+        {
             RenderAudioSourceComponent();
+        }
         if (HasComponent(ComponentType::TERRAIN))
+        {
             RenderTerrainComponent();
+        }
 
         // 2D / Sprite components
         if (HasComponent(ComponentType::SPRITE_RENDERER))
+        {
             RenderSpriteRendererComponent();
+        }
         if (HasComponent(ComponentType::SPRITE_ANIMATOR))
+        {
             RenderSpriteAnimatorComponent();
+        }
         if (HasComponent(ComponentType::CAMERA_2D))
+        {
             RenderCamera2DComponent();
+        }
         if (HasComponent(ComponentType::TILEMAP))
+        {
             RenderTilemapComponent();
+        }
         if (HasComponent(ComponentType::NINE_SLICE))
+        {
             RenderNineSliceComponent();
+        }
         if (HasComponent(ComponentType::PARALLAX_BG))
+        {
             RenderParallaxBGComponent();
+        }
         if (HasComponent(ComponentType::PIXEL_PERFECT))
+        {
             RenderPixelPerfectComponent();
+        }
         if (HasComponent(ComponentType::RIGID_BODY_2D))
+        {
             RenderRigidBody2DComponent();
+        }
         if (HasComponent(ComponentType::COLLIDER_2D))
+        {
             RenderCollider2DComponent();
+        }
 
         // Animation & Effects
         if (HasComponent(ComponentType::PARTICLE_SYSTEM))
+        {
             RenderParticleEmitterComponent();
+        }
         if (HasComponent(ComponentType::ANIMATION))
+        {
             RenderAnimationControllerComponent();
+        }
         if (HasComponent(ComponentType::SCRIPT))
+        {
             RenderScriptComponent();
+        }
 
         // Gameplay components
         if (HasComponent(ComponentType::HEALTH))
+        {
             RenderHealthComponent();
+        }
         if (HasComponent(ComponentType::AI_AGENT))
+        {
             RenderAIAgentComponent();
+        }
         if (HasComponent(ComponentType::SPLINE))
+        {
             RenderSplineComponent();
+        }
         if (HasComponent(ComponentType::SPLINE_FOLLOWER))
+        {
             RenderSplineFollowerComponent();
+        }
         if (HasComponent(ComponentType::DECAL))
+        {
             RenderDecalComponent();
+        }
         if (HasComponent(ComponentType::PROJECTILE))
+        {
             RenderProjectileComponent();
+        }
         if (HasComponent(ComponentType::INTERACTION))
+        {
             RenderInteractionComponent();
+        }
         if (HasComponent(ComponentType::WEATHER))
+        {
             RenderWeatherComponent();
+        }
         if (HasComponent(ComponentType::NETWORK_IDENTITY))
+        {
             RenderNetworkIdentityComponent();
+        }
 
         // Volumes & Probes (reflection-driven)
         if (HasComponent(ComponentType::TRIGGER_VOLUME))
+        {
             RenderTriggerVolumeComponent();
+        }
         if (HasComponent(ComponentType::POST_PROCESS_VOLUME))
+        {
             RenderPostProcessVolumeComponent();
+        }
         if (HasComponent(ComponentType::REFLECTION_PROBE))
+        {
             RenderReflectionProbeComponent();
+        }
         if (HasComponent(ComponentType::LIGHT_PROBE))
+        {
             RenderLightProbeComponent();
+        }
         if (HasComponent(ComponentType::NAV_OBSTACLE))
+        {
             RenderNavObstacleComponent();
+        }
         if (HasComponent(ComponentType::WATER_PLANE))
+        {
             RenderWaterPlaneComponent();
+        }
         if (HasComponent(ComponentType::FOG_VOLUME))
+        {
             RenderFogVolumeComponent();
+        }
         if (HasComponent(ComponentType::LOD_GROUP))
+        {
             RenderLODGroupComponent();
+        }
         if (HasComponent(ComponentType::SPAWN_POINT))
+        {
             RenderSpawnPointComponent();
+        }
         if (HasComponent(ComponentType::AUDIO_REVERB_ZONE))
+        {
             RenderAudioReverbZoneComponent();
+        }
 
         // Placement (reflection-driven)
         if (HasComponent(ComponentType::WIND_ZONE))
+        {
             RenderWindZoneComponent();
+        }
         if (HasComponent(ComponentType::BILLBOARD))
+        {
             RenderBillboardComponent();
+        }
         if (HasComponent(ComponentType::AUDIO_LISTENER))
+        {
             RenderAudioListenerComponent();
+        }
         if (HasComponent(ComponentType::CHARACTER_CONTROLLER))
+        {
             RenderCharacterControllerComponent();
+        }
         if (HasComponent(ComponentType::SKYBOX))
+        {
             RenderSkyboxComponent();
+        }
     }
 
     void InspectorPanel::RenderAddComponentMenu()
@@ -1305,38 +1471,170 @@ namespace SparkEditor
     // World-backed ECS Inspector (Unit C3)
     // ============================================================================
 
+    namespace
+    {
+        const char* ComponentIconForType(std::string_view type)
+        {
+            if (type.find("Name") != std::string_view::npos)
+            {
+                return ICON_FA_BOOKMARK;
+            }
+            if (type == "Transform")
+            {
+                return ICON_FA_ARROWS_ALT;
+            }
+            if (type.find("Mesh") != std::string_view::npos)
+            {
+                return ICON_FA_CUBE;
+            }
+            if (type.find("Sprite") != std::string_view::npos)
+            {
+                return ICON_FA_IMAGE;
+            }
+            if (type.find("Camera") != std::string_view::npos)
+            {
+                return ICON_FA_CAMERA;
+            }
+            if (type.find("Light") != std::string_view::npos)
+            {
+                return ICON_FA_SUN;
+            }
+            if (type.find("Audio") != std::string_view::npos)
+            {
+                return ICON_FA_VOLUME_UP;
+            }
+            if (type.find("Rigid") != std::string_view::npos || type.find("Collider") != std::string_view::npos ||
+                type.find("Physics") != std::string_view::npos)
+            {
+                return ICON_FA_ATOM;
+            }
+            if (type.find("Spawn") != std::string_view::npos)
+            {
+                return ICON_FA_FLAG;
+            }
+            if (type.find("AI") != std::string_view::npos || type.find("Nav") != std::string_view::npos)
+            {
+                return ICON_FA_BRAIN;
+            }
+            if (type.find("Script") != std::string_view::npos)
+            {
+                return ICON_FA_CODE;
+            }
+            if (type.find("Health") != std::string_view::npos)
+            {
+                return ICON_FA_HEART;
+            }
+            if (type.find("Network") != std::string_view::npos)
+            {
+                return ICON_FA_NETWORK_WIRED;
+            }
+            return ICON_FA_PUZZLE_PIECE;
+        }
+    } // namespace
+
+    void InspectorPanel::ResetLocalTransform(::World& world, ::EntityID entity)
+    {
+        FlushPendingWorldEdit();
+        m_resetRecorded = false;
+        const std::string before = m_editorUI ? m_editorUI->CaptureDocumentSnapshot() : std::string{};
+        if (before.empty() || !world.GetRegistry().valid(entity))
+        {
+            return;
+        }
+        auto* transform = world.GetComponent<::Transform>(entity);
+        if (!transform)
+        {
+            return;
+        }
+        // Reset local fields only. Replacing the component would sever parent and child links.
+        const auto position = transform->position;
+        const auto rotation = transform->rotation;
+        const auto scale = transform->scale;
+        const ::Transform defaults{};
+        transform->position = defaults.position;
+        transform->rotation = defaults.rotation;
+        transform->scale = defaults.scale;
+        m_resetRecorded = m_editorUI->RecordAppliedDocumentMutation(before, "Reset local transform");
+        // Recording can replace the registry. Never retain a component pointer across it.
+        if (!m_resetRecorded && world.GetRegistry().valid(entity))
+        {
+            if (auto* current = world.GetComponent<::Transform>(entity))
+            {
+                current->position = position;
+                current->rotation = rotation;
+                current->scale = scale;
+            }
+        }
+    }
+
     void InspectorPanel::RenderWorldBackedInspector(::World* world, ::EntityID entity)
     {
+        namespace Ui = Spark::Ui;
         const uint32_t rawEntity = static_cast<uint32_t>(entity);
         // A gesture still open on a previously inspected entity (selection
         // just moved) is recorded before this entity's fields can change.
         if (m_pendingWorldEdit.HasPending() && m_pendingWorldEdit.PendingEntity() != entity)
-            SettlePendingWorldEdit();
-        m_worldRenderedEntity = entity;
-
-        // Entity header — name (from NameComponent, if present) + raw id,
-        // for context. Renaming ECS entities is out of scope for this unit.
-        const ::NameComponent* nc = world->GetComponent<::NameComponent>(entity);
-        const char* label = (nc && !nc->name.empty()) ? nc->name.c_str() : "Entity";
         {
-            const Spark::Ui::ScopedFont heading(Spark::Ui::FontRole::H2);
-            ImGui::Text(ICON_FA_CUBE " %s", label);
+            SettlePendingWorldEdit();
         }
-        Spark::Ui::KeyValue("Entity", "#%u", rawEntity);
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
+        m_worldRenderedEntity = entity;
 
         auto& factory = Spark::ComponentFactory::Get();
         auto& typeRegistry = Spark::TypeRegistry::Get();
 
-        for (const std::string& type : factory.GetRegisteredNames())
+        const auto names = factory.GetRegisteredNames();
+        std::size_t attachedCount = 0;
+        for (const std::string& type : names)
         {
-            if (!factory.HasComponent(type, world, rawEntity))
-                continue;
+            if (factory.HasComponent(type, world, rawEntity))
+            {
+                ++attachedCount;
+            }
+        }
 
+        ImGui::PushID(world);
+        ImGui::PushID(static_cast<int>(rawEntity));
+        const auto identityAction = Outliner::Identity(*world, entity, attachedCount);
+        ImGui::PopID();
+        ImGui::PopID();
+        Ui::ClearableSearchField("##AttachedComponents", m_attachedFilter, sizeof(m_attachedFilter),
+                                 "Filter attached components");
+        bool anyVisible = false;
+        for (const std::string& type : names)
+        {
+            if (!Ui::ContainsIgnoreCase(type, m_attachedFilter) || !factory.HasComponent(type, world, rawEntity))
+            {
+                continue;
+            }
+            anyVisible = true;
             ImGui::PushID(type.c_str());
-            if (Spark::Ui::SectionHeader(type.c_str(), nullptr, true))
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, Ui::Px(Ui::ActiveTokens().metrics.rCard));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, Ui::Px2(6.0f, 5.0f));
+            const bool visible = ImGui::BeginChild("##ComponentCard", ImVec2(0, 0),
+                                                   ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders);
+            ImGui::PopStyleVar(2);
+            if (!visible)
+            {
+                ImGui::EndChild();
+                ImGui::PopID();
+                continue;
+            }
+            // Keep one child window per component type. Only its controls belong to the current entity.
+            ImGui::PushID(world);
+            ImGui::PushID(static_cast<int>(rawEntity));
+            const bool canRemove = (type != "NameComponent" && type != "Transform");
+            const bool sectionOpen = Spark::Ui::SectionHeader(type.c_str(), ComponentIconForType(type), true);
+            bool requestRemove = false;
+            if (canRemove && ImGui::BeginPopupContextItem("##WorldCompHeaderCtx"))
+            {
+                if (ImGui::MenuItem(ICON_FA_TRASH "  Remove Component"))
+                {
+                    requestRemove = true;
+                }
+                ImGui::EndPopup();
+            }
+
+            if (sectionOpen)
             {
                 void* comp = factory.GetComponentRaw(type, world, rawEntity);
                 const Spark::TypeInfo* ti = typeRegistry.FindTypeByName(type);
@@ -1394,19 +1692,46 @@ namespace SparkEditor
                         }
                     }
 
-                    if (type != "NameComponent" && type != "Transform")
+                    if (type == "Transform")
                     {
-                        if (ImGui::SmallButton((ICON_FA_TRASH " Remove##" + type).c_str()))
+                        if (Ui::SecondaryButton("Reset local transform"))
                         {
-                            FlushPendingWorldEdit();
-                            const std::string removeBefore =
-                                m_editorUI ? m_editorUI->CaptureDocumentSnapshot() : std::string{};
-                            if (factory.RemoveComponent(type, world, rawEntity) && m_editorUI)
-                                m_editorUI->RecordAppliedDocumentMutation(removeBefore, "Remove " + type);
-                            ImGui::Unindent(Spark::Ui::Px(4.0f));
-                            ImGui::PopID();
-                            continue;
+                            ResetLocalTransform(*world, entity);
+                            // Commit restores the registry synchronously and clears per-entity feedback.
+                            m_resetEntity = entity;
+                            m_resetUntil = ImGui::GetTime() + 3.0;
                         }
+                        if (m_resetEntity == entity && ImGui::GetTime() < m_resetUntil)
+                        {
+                            if (m_resetRecorded)
+                            {
+                                Ui::StatusText(Ui::Status::Success, "Transform reset");
+                                ImGui::SameLine();
+                                Ui::KeyHint("Ctrl+Z");
+                            }
+                            else
+                            {
+                                Ui::StatusText(Ui::Status::Info, "No changes recorded");
+                            }
+                        }
+                    }
+
+                    if (canRemove)
+                    {
+                        ImGui::Dummy(Spark::Ui::Px2(0.0f, 3.0f));
+                        const std::string removeLabel = std::string(ICON_FA_TRASH "  Remove##") + type;
+                        const float removeW =
+                            ImGui::CalcTextSize(ICON_FA_TRASH "  Remove").x + ImGui::GetStyle().FramePadding.x * 2.4f;
+                        const float availW = ImGui::GetContentRegionAvail().x;
+                        if (availW > removeW)
+                        {
+                            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + availW - removeW);
+                        }
+                        if (Spark::Ui::DangerButton(removeLabel.c_str(), ImVec2(removeW, 0.0f)))
+                        {
+                            requestRemove = true;
+                        }
+                        ImGui::Dummy(Spark::Ui::Px2(0.0f, 2.0f));
                     }
                     ImGui::Unindent(Spark::Ui::Px(4.0f));
                 }
@@ -1416,22 +1741,51 @@ namespace SparkEditor
                                           type.c_str());
                 }
             }
+
+            ImGui::PopID();
+            ImGui::PopID();
+            ImGui::EndChild();
+            if (requestRemove)
+            {
+                FlushPendingWorldEdit();
+                const std::string removeBefore = m_editorUI ? m_editorUI->CaptureDocumentSnapshot() : std::string{};
+                if (factory.RemoveComponent(type, world, rawEntity) && m_editorUI)
+                {
+                    m_editorUI->RecordAppliedDocumentMutation(removeBefore, "Remove " + type);
+                }
+                ImGui::PopID();
+                continue;
+            }
             ImGui::PopID();
         }
 
+        if (!anyVisible && m_attachedFilter[0] != '\0')
+        {
+            Ui::SecondaryText("No matching components");
+            if (Ui::SecondaryButton("Clear filter###ResetAttached"))
+            {
+                m_attachedFilter[0] = '\0';
+            }
+        }
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
 
         float btnWidth = ImGui::GetContentRegionAvail().x;
-        if (ImGui::Button(ICON_FA_PLUS " Add Component##World", ImVec2(btnWidth, Spark::Ui::Px(30.0f))))
+        if (Spark::Ui::PrimaryButton(ICON_FA_PLUS "  Add Component##World", ImVec2(btnWidth, Spark::Ui::Px(32.0f))))
         {
+            m_worldComponentFilter[0] = '\0';
             m_showWorldAddComponentMenu = true;
         }
 
         if (m_showWorldAddComponentMenu)
         {
             RenderWorldAddComponentMenu(world, entity);
+        }
+        if (identityAction != Outliner::Action::NoAction)
+        {
+            FlushPendingWorldEdit();
+            Outliner::ApplyIdentity(m_editorUI, world, entity, identityAction);
         }
     }
 
@@ -1442,9 +1796,11 @@ namespace SparkEditor
             ImGui::OpenPopup("WorldAddComponentMenu");
         }
 
+        ImGui::SetNextWindowSize(Spark::Ui::Px2(280.0f, 320.0f), ImGuiCond_Appearing);
         if (ImGui::BeginPopup("WorldAddComponentMenu"))
         {
-            ImGui::Text(ICON_FA_SEARCH " Add Component");
+            Spark::Ui::ClearableSearchField("##WorldCompFilter", m_worldComponentFilter, sizeof(m_worldComponentFilter),
+                                            "Filter components...");
             ImGui::Separator();
 
             auto& factory = Spark::ComponentFactory::Get();
@@ -1453,19 +1809,30 @@ namespace SparkEditor
             std::vector<std::string> names = factory.GetRegisteredNames();
             std::sort(names.begin(), names.end());
 
-            for (const std::string& type : names)
+            if (ImGui::BeginChild("##WorldCompScroll"))
             {
-                bool has = factory.HasComponent(type, world, rawEntity);
-                if (ImGui::MenuItem(type.c_str(), nullptr, false, !has))
+                for (const std::string& type : names)
                 {
-                    FlushPendingWorldEdit();
-                    const std::string before = m_editorUI ? m_editorUI->CaptureDocumentSnapshot() : std::string{};
-                    if (factory.AddComponent(type, world, rawEntity) && m_editorUI)
-                        m_editorUI->RecordAppliedDocumentMutation(before, "Add " + type);
-                    m_showWorldAddComponentMenu = false;
-                    ImGui::CloseCurrentPopup();
+                    if (!Spark::Ui::ContainsIgnoreCase(type, m_worldComponentFilter))
+                    {
+                        continue;
+                    }
+                    bool has = factory.HasComponent(type, world, rawEntity);
+                    const std::string itemLabel = std::string(ComponentIconForType(type)) + "  " + type;
+                    if (ImGui::MenuItem(itemLabel.c_str(), nullptr, false, !has))
+                    {
+                        FlushPendingWorldEdit();
+                        const std::string before = m_editorUI ? m_editorUI->CaptureDocumentSnapshot() : std::string{};
+                        if (factory.AddComponent(type, world, rawEntity) && m_editorUI)
+                        {
+                            m_editorUI->RecordAppliedDocumentMutation(before, "Add " + type);
+                        }
+                        m_showWorldAddComponentMenu = false;
+                        ImGui::CloseCurrentPopup();
+                    }
                 }
             }
+            ImGui::EndChild();
 
             ImGui::EndPopup();
         }

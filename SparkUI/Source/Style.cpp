@@ -29,7 +29,7 @@ namespace Spark::Ui
             c[ImGuiCol_WindowBg] = col(Role::SurfaceBase);
             c[ImGuiCol_ChildBg] = colA(Role::SurfaceBase, 0.0f);
             c[ImGuiCol_PopupBg] = col(Role::SurfaceOverlay);
-            c[ImGuiCol_Border] = col(Role::BorderStrong);
+            c[ImGuiCol_Border] = col(Role::BorderSubtle);
             c[ImGuiCol_BorderShadow] = colA(Role::SurfaceSunken, 0.0f);
             c[ImGuiCol_FrameBg] = col(Role::SurfaceSunken);
             c[ImGuiCol_FrameBgHovered] = col(Role::SurfaceHover);
@@ -39,8 +39,8 @@ namespace Spark::Ui
             c[ImGuiCol_TitleBgCollapsed] = col(Role::SurfaceSunken);
             c[ImGuiCol_MenuBarBg] = col(Role::SurfaceSunken);
             c[ImGuiCol_ScrollbarBg] = col(Role::SurfaceSunken);
-            c[ImGuiCol_ScrollbarGrab] = col(Role::BorderSubtle);
-            c[ImGuiCol_ScrollbarGrabHovered] = col(Role::BorderStrong);
+            c[ImGuiCol_ScrollbarGrab] = col(Role::BorderStrong);
+            c[ImGuiCol_ScrollbarGrabHovered] = col(Role::TextSecondary);
             c[ImGuiCol_ScrollbarGrabActive] = col(Role::AccentFill);
             c[ImGuiCol_CheckMark] = col(Role::AccentFill);
             c[ImGuiCol_CheckboxSelectedBg] = col(Role::SurfaceSelected);

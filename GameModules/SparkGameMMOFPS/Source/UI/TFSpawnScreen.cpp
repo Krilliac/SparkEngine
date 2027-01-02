@@ -24,9 +24,9 @@
 #include "Net/TFNetProtocol.h"
 #include "UI/TFHUD.h"
 
-#include "Input/InputManager.h" // W10 sanctuary-v2: terminal mode owns the mouse
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeInput.h>
 
 #include <algorithm>
 
@@ -67,7 +67,7 @@ namespace Terrafront
             });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFSpawnScreen initialized");
+        Spark::ModuleLog::Info("[TF] TFSpawnScreen initialized");
         return true;
     }
 
@@ -140,9 +140,13 @@ namespace Terrafront
         // Unlike death opens (pawn already dead, mouse free), the terminal
         // opens while ALIVE with mouse-look captured — release it so the
         // panel is clickable (travel/vehicle-shop menu pattern).
-        InputManager* input = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetInput() : nullptr;
-        if (m_terminalMode && input && input->IsMouseCaptured())
-            input->CaptureMouse(false);
+        InputManager* rawInput = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetInput() : nullptr;
+        if (m_terminalMode && rawInput)
+        {
+            const Spark::NativeInput input(*rawInput);
+            if (input.IsMouseCaptured())
+                input.CaptureMouse(false);
+        }
     }
 
     void TFSpawnScreen::Close()
@@ -156,9 +160,8 @@ namespace Terrafront
         // mouse-look (mirror of the release in OpenClassTerminal).
         if (wasTerminal && LocalPawnAlive())
         {
-            InputManager* input = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetInput() : nullptr;
-            if (input)
-                input->CaptureMouse(true);
+            if (InputManager* rawInput = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetInput() : nullptr)
+                Spark::NativeInput(*rawInput).CaptureMouse(true);
         }
         // Closed while still dead (e.g. via console): hand the remaining countdown
         // back to the HUD overlay so the player is never without death feedback.
@@ -246,7 +249,7 @@ namespace Terrafront
         // Optimistic local mirror (the loopback route sets it too; the server
         // remains authoritative for remote sessions).
         m_ctx->localFaction = f;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] faction selected: %s", FactionTag(f));
+        Spark::ModuleLog::Info("[TF] faction selected: {}", FactionTag(f));
     }
 
     void TFSpawnScreen::SendSpawnRequest()

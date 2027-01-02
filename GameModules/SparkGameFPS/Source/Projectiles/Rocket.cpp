@@ -1,9 +1,9 @@
 #include "Rocket.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
-// Rocket.cpp
+#include <Spark/NativeTypes.h>
+#include <algorithm>
 #include "Core/FPSAssert.h"
-#include "Physics/PhysicsSystem.h"
+#include <Spark/NativePhysics.h>
 
 using DirectX::XMFLOAT3;
 using DirectX::XMMATRIX;
@@ -17,8 +17,9 @@ Rocket::Rocket() : m_explosionRadius(5.0f), m_hasExploded(false), m_trailTimer(0
     m_speed = 30.0f;
     m_maxLifeTime = 10.0f;
 
-    // Enable gravity with reduced scale
-    SetGravity(true, 0.3f);
+    // Rocket motor: zero aerodynamic drag loss and minimal gravity drop
+    SetGravity(true, 0.08f);
+    SetDragFactor(1.0f);
 
     XMFLOAT3 scale{0.2f, 0.2f, 0.8f};
     FPS_REQUIRE_MSG(scale.x > 0 && scale.y > 0 && scale.z > 0, "Rocket scale must be positive");
@@ -38,6 +39,14 @@ HRESULT Rocket::Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 void Rocket::Update(float deltaTime)
 {
     FPS_REQUIRE_MSG(deltaTime >= 0.0f && std::isfinite(deltaTime), "Invalid deltaTime in Rocket::Update");
+    if (m_active && m_lifeTime < 0.45f)
+    {
+        // Sustained thruster boost during initial flight phase
+        const float boost = 1.0f + 0.35f * deltaTime;
+        m_velocity.x *= boost;
+        m_velocity.y *= boost;
+        m_velocity.z *= boost;
+    }
     Projectile::Update(deltaTime);
 
     // Trail effect: record positions at intervals for visual trail rendering
@@ -96,12 +105,13 @@ void Rocket::Explode(const XMFLOAT3& position)
     FPS_REQUIRE_MSG(!m_hasExploded, "Rocket exploded multiple times");
     FPS_LOG_INFO("Rocket exploded at ({:.1f}, {:.1f}, {:.1f})", position.x, position.y, position.z);
     m_hasExploded = true;
+    RecordDetonation(position, m_explosionRadius, /*quadraticFalloff*/ false);
 
     // Apply area damage to all physics bodies within explosion radius
     if (m_physicsSystem)
     {
         std::vector<PhysicsBody*> hitBodies;
-        if (m_physicsSystem->SphereOverlap(position, m_explosionRadius, hitBodies))
+        if (Spark::NativePhysics(*m_physicsSystem).SphereOverlap(position, m_explosionRadius, hitBodies))
         {
             for (PhysicsBody* body : hitBodies)
             {
@@ -109,7 +119,7 @@ void Rocket::Explode(const XMFLOAT3& position)
                     continue;
 
                 // Calculate distance-based damage falloff
-                XMFLOAT3 bodyPos = body->GetPosition();
+                XMFLOAT3 bodyPos = Spark::NativePhysics::GetPosition(*body);
                 float dx = bodyPos.x - position.x;
                 float dy = bodyPos.y - position.y;
                 float dz = bodyPos.z - position.z;
@@ -124,7 +134,7 @@ void Rocket::Explode(const XMFLOAT3& position)
                     XMFLOAT3 impulseDir = {(dx / distance) * impulseStrength,
                                            (dy / distance + 0.5f) * impulseStrength, // Upward bias
                                            (dz / distance) * impulseStrength};
-                    body->ApplyImpulse(impulseDir);
+                    Spark::NativePhysics::ApplyImpulse(*body, impulseDir);
                 }
             }
         }

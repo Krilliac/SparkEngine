@@ -15,6 +15,7 @@
 #include <vector>
 #include <span>
 #include <memory>
+#include <filesystem>
 #include <functional>
 #include <cstdint>
 #include <mutex>
@@ -45,14 +46,16 @@ namespace SparkEditor
  */
     enum class ProjectTemplate : uint8_t
     {
-        Empty = 0,       ///< Bare project with no assets or scenes
-        FirstPerson = 1, ///< FPS template with player controller and basic level
-        ThirdPerson = 2, ///< Third person template
-        TopDown = 3,     ///< Top-down camera template
-        Blank3D = 4,     ///< Single empty scene with default lighting
-        MMO = 5,         ///< Bounded local MMO sample
-        Platformer = 6,  ///< Side-scrolling platformer with jump mechanics, collectibles, checkpoints
-        RPG = 7          ///< RPG template with inventory, dialogue NPCs, quest system
+        Empty = 0,           ///< Bare project with no assets or scenes
+        FirstPerson = 1,     ///< FPS template with player controller and basic level
+        ThirdPerson = 2,     ///< Third person template
+        TopDown = 3,         ///< Top-down camera template
+        Blank3D = 4,         ///< Single empty scene with default lighting
+        MMO = 5,             ///< Bounded local MMO sample
+        Platformer = 6,      ///< Side-scrolling platformer with jump mechanics, collectibles, checkpoints
+        RPG = 7,             ///< RPG template with inventory, dialogue NPCs, quest system
+        Cinematic = 8,       ///< Skyrail Express with an animated aircraft and tracking camera
+        MultiplayerArena = 9 ///< Local split-keyboard team arena
     };
 
     /** @brief Immutable metadata for one built-in project template. */
@@ -102,6 +105,20 @@ namespace SparkEditor
         bool valid = true; ///< False if project directory no longer exists
     };
 
+    /// Read-only result for the editor and launcher's UTF-8 project forms.
+    struct ProjectDestination
+    {
+        std::filesystem::path projectRoot; ///< Absolute normalized destination when valid.
+        std::string nameError;
+        std::string locationError;
+
+        [[nodiscard]] bool IsValid() const
+        {
+            return nameError.empty() && locationError.empty() && !projectRoot.empty();
+        }
+        [[nodiscard]] const std::string& FirstError() const { return nameError.empty() ? locationError : nameError; }
+    };
+
     /**
  * @brief Project management system
  *
@@ -128,6 +145,10 @@ namespace SparkEditor
         void Shutdown();
 
         // --- Project lifecycle ---
+        /// Checks existing ancestors without creating them or probing write access.
+        /// The result is a snapshot. Creation still checks the destination and owns all writes.
+        [[nodiscard]] static ProjectDestination InspectProjectDestination(const std::string& name,
+                                                                          std::string_view parentDirectory);
         bool CreateProject(const std::string& projectName, const std::string& parentDirectory,
                            ProjectTemplate templateType = ProjectTemplate::Blank3D,
                            const std::string& description = "");
@@ -145,7 +166,11 @@ namespace SparkEditor
         ///          startup notification for --project) read the reason here. Each failure is also
         ///          logged as an error. [editor thread]
         const std::string& GetLastOpenError() const noexcept { return m_lastOpenError; }
+        /// Last creation failure for the caller's form. Read only after creation completes.
+        const std::string& GetLastCreateError() const noexcept { return m_lastCreateError; }
         bool SaveProject();
+        /// Called only after the document transition has been accepted. Template metadata is read-only.
+        [[nodiscard]] bool ShouldSaveProjectOnExit() const;
         /// @brief Resolve an existing scene only when it remains inside the open project root.
         bool ResolveProjectScenePath(const std::string& scenePath, std::string& resolvedPath) const;
         /// @brief Read and deserialize a contained scene from one verified file handle.
@@ -220,6 +245,7 @@ namespace SparkEditor
         /// is one LoadProjectFile rejected and recovered from its `.bak`, so the refresh never
         /// replaces the only good copy with the damaged document.
         bool SaveProjectFile(bool retainBackup = true);
+        bool IsTemplatePackageFile(const std::string& filePath) const;
 
         /// @brief Template package root for this session, resolved once and cached.
         /// Empty when no template root could be located.
@@ -258,6 +284,7 @@ namespace SparkEditor
         std::string m_recoveredProjectFilePath;
         /// Reason the last OpenProject() failed; cleared by a successful open.
         std::string m_lastOpenError;
+        std::string m_lastCreateError;
         std::vector<RecentProject> m_recentProjects;
         mutable std::mutex m_recentProjectsMutex; ///< Protects m_recentProjects from concurrent access
         std::string m_engineRoot;

@@ -18,6 +18,7 @@
 #include "../Utils/ConsoleProcessManager.h"
 #include "Utils/LocalFileCache.h"
 #include "Utils/FileUtils.h"
+#include "Utils/SaveFileDurability.h"
 #include "SceneManager/SceneTextFormat.h"
 
 #include <fstream>
@@ -77,90 +78,29 @@ static std::optional<std::string> NarrowPathIfRoundTrips(const std::wstring& wid
 
 namespace
 {
-    bool FlushFileDurably(const std::filesystem::path& path, std::error_code& error)
+    bool IsConfinedSceneFilePath(const std::wstring& filepath) noexcept
     {
-#if defined(_WIN32)
-        const HANDLE file = ::CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                                          FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE)
+        if (filepath.empty() || Spark::SaveFileDurability::HasControlOrNullChars(filepath))
         {
-            error = std::error_code(static_cast<int>(::GetLastError()), std::system_category());
             return false;
         }
-        const bool flushed = ::FlushFileBuffers(file) != FALSE;
-        const DWORD flushError = flushed ? ERROR_SUCCESS : ::GetLastError();
-        ::CloseHandle(file);
-        if (!flushed)
+        try
         {
-            error = std::error_code(static_cast<int>(flushError), std::system_category());
-            return false;
-        }
-        return true;
-#else
-        const int file = ::open(path.c_str(), O_RDONLY);
-        if (file < 0)
-        {
-            error = std::error_code(errno, std::generic_category());
-            return false;
-        }
-        const bool flushed = ::fsync(file) == 0;
-        const int flushError = flushed ? 0 : errno;
-        ::close(file);
-        if (!flushed)
-        {
-            error = std::error_code(flushError, std::generic_category());
-            return false;
-        }
-        return true;
-#endif
-    }
-
-    bool ReplaceFileAtomically(const std::filesystem::path& temporary, const std::filesystem::path& destination,
-                               std::error_code& error)
-    {
-#if defined(_WIN32)
-        if (::MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        {
+            const std::filesystem::path nativePath(filepath);
+            if (Spark::SaveFileDurability::HasUnsafePathComponents(nativePath, /*rejectTraversalSegments=*/true))
+            {
+                return false;
+            }
+            if (Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(nativePath))
+            {
+                return false;
+            }
             return true;
         }
-        error = std::error_code(static_cast<int>(::GetLastError()), std::system_category());
-        return false;
-#else
-        std::filesystem::rename(temporary, destination, error);
-        if (error)
+        catch (...)
         {
             return false;
         }
-        const auto directory = destination.has_parent_path() ? destination.parent_path() : std::filesystem::path(".");
-#if defined(O_DIRECTORY)
-        const int directoryFile = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY);
-#else
-        const int directoryFile = ::open(directory.c_str(), O_RDONLY);
-#endif
-        if (directoryFile < 0)
-        {
-            error = std::error_code(errno, std::generic_category());
-            SPARK_LOG_WARN(Spark::LogCategory::Scene,
-                           "SceneManager: destination replaced but directory fsync is unavailable: %s",
-                           error.message().c_str());
-            return true;
-        }
-        const bool flushed = ::fsync(directoryFile) == 0;
-        const int flushError = flushed ? 0 : errno;
-        ::close(directoryFile);
-        if (!flushed)
-        {
-            error = std::error_code(flushError, std::generic_category());
-            // rename() already made the new image visible. Do not report a
-            // failed save or attempt rollback after that point: callers rely
-            // on false meaning that the old destination remains intact, and
-            // directory fsync is unsupported on some macOS filesystems.
-            SPARK_LOG_WARN(Spark::LogCategory::Scene,
-                           "SceneManager: destination replaced but directory fsync failed: %s",
-                           error.message().c_str());
-        }
-        return true;
-#endif
     }
 
     std::filesystem::path MakeUniqueTemporaryPath(const std::filesystem::path& destination)
@@ -173,29 +113,12 @@ namespace
             std::filesystem::path candidate = destination;
             candidate += ".tmp." + std::to_string(threadHash) + "." + std::to_string(serial);
             std::error_code existsError;
-            if (!std::filesystem::exists(candidate, existsError) && !existsError)
+            if (std::filesystem::symlink_status(candidate, existsError).type() == std::filesystem::file_type::not_found)
             {
                 return candidate;
             }
         }
         return {};
-    }
-
-    bool WriteDurableText(const std::filesystem::path& path, const std::string& text, std::error_code& error)
-    {
-        std::ofstream output(path, std::ios::binary | std::ios::trunc);
-        if (!output.is_open())
-        {
-            return false;
-        }
-        output.write(text.data(), static_cast<std::streamsize>(text.size()));
-        output.flush();
-        output.close();
-        if (output.fail())
-        {
-            return false;
-        }
-        return FlushFileDurably(path, error);
     }
 
     void RemoveFileNoThrow(const std::filesystem::path& path)
@@ -219,6 +142,11 @@ namespace
     bool IsConfinedRelativeScenePath(const std::filesystem::path& relative)
     {
         if (relative.empty() || relative.has_root_name() || relative.has_root_directory())
+        {
+            return false;
+        }
+        if (Spark::SaveFileDurability::HasControlOrNullChars(relative.native()) ||
+            Spark::SaveFileDurability::HasUnsafePathComponents(relative, /*rejectTraversalSegments=*/true))
         {
             return false;
         }
@@ -567,20 +495,20 @@ const std::vector<std::unique_ptr<GameObject>>& SceneManager::GetObjects() const
 bool SceneManager::LoadScene(const std::wstring& filepath)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Scene);
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Scene, !filepath.empty(),
-                      "SceneManager::LoadScene — filepath must not be empty");
-    std::string narrowName(filepath.begin(), filepath.end());
-    SPARK_DEBUG_HOOK_SCENE(ScenePreLoad, narrowName);
-
-    // Inspect native path components before any file access. Narrowing a wide
-    // profile path can change its spelling and is not a traversal check.
-    const std::filesystem::path nativeScenePath(filepath);
-    if (std::find(nativeScenePath.begin(), nativeScenePath.end(), std::filesystem::path(L"..")) !=
-        nativeScenePath.end())
+    if (!IsConfinedSceneFilePath(filepath))
     {
-        LOG_TO_CONSOLE_IMMEDIATE(L"SceneManager: Path traversal rejected: " + filepath, L"ERROR");
+        LOG_TO_CONSOLE_IMMEDIATE(L"SceneManager: Unsafe or link-escaping scene path rejected: " + filepath, L"ERROR");
         return false;
     }
+    std::error_code fileStatusError;
+    if (std::filesystem::symlink_status(std::filesystem::path(filepath), fileStatusError).type() !=
+            std::filesystem::file_type::regular ||
+        fileStatusError)
+    {
+        return false;
+    }
+    std::string narrowName(filepath.begin(), filepath.end());
+    SPARK_DEBUG_HOOK_SCENE(ScenePreLoad, narrowName);
 
     LOG_TO_CONSOLE_IMMEDIATE(L"SceneManager::LoadScene called. filepath=" + filepath, L"OPERATION");
 
@@ -692,8 +620,12 @@ bool SceneManager::LoadScene(const std::wstring& filepath)
 bool SceneManager::SaveScene(const std::wstring& filepath) const
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Scene);
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Scene, !filepath.empty(),
-                      "SceneManager::SaveScene — filepath must not be empty");
+    if (!IsConfinedSceneFilePath(filepath))
+    {
+        LOG_TO_CONSOLE_IMMEDIATE(L"SceneManager: Unsafe or link-escaping scene save path rejected: " + filepath,
+                                 L"ERROR");
+        return false;
+    }
     LOG_TO_CONSOLE_IMMEDIATE(L"SceneManager::SaveScene called. filepath=" + filepath, L"OPERATION");
     bool saved = SaveJSON(filepath);
     if (saved)
@@ -709,7 +641,8 @@ bool SceneManager::SaveSceneWithinRoot(const std::filesystem::path& root,
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Scene);
     const std::filesystem::path destination = root / relativePath;
-    if (root.empty() || !IsConfinedRelativeScenePath(relativePath))
+    if (root.empty() || Spark::SaveFileDurability::HasControlOrNullChars(root.native()) ||
+        Spark::SaveFileDurability::IsLinkOrReparsePoint(root) || !IsConfinedRelativeScenePath(relativePath))
     {
         LOG_TO_CONSOLE_IMMEDIATE(L"SceneManager: Scene save path rejected: " + relativePath.wstring(), L"ERROR");
         return false;
@@ -815,12 +748,16 @@ void SceneManager::RemoveNode(int index)
         return;
     }
 
-    // Recursively remove children first
-    auto& node = m_sceneNodes[index];
-    for (int childIdx : node.childIndices)
+    // Snapshot and clear children first so recursive child removal cannot
+    // mutate childIndices while this loop iterates over it.
+    std::vector<int> children = std::move(m_sceneNodes[index].childIndices);
+    m_sceneNodes[index].childIndices.clear();
+    for (int childIdx : children)
     {
         RemoveNode(childIdx);
     }
+
+    auto& node = m_sceneNodes[index];
 
     // Remove from parent's child list
     if (node.parentIndex >= 0 && node.parentIndex < static_cast<int>(m_sceneNodes.size()))
@@ -832,26 +769,55 @@ void SceneManager::RemoveNode(int index)
     // Remove from name cache before tombstoning
     if (!node.name.empty())
     {
-        m_nodeNameIndex.erase(node.name);
+        auto nameIt = m_nodeNameIndex.find(node.name);
+        if (nameIt != m_nodeNameIndex.end() && nameIt->second == index)
+        {
+            m_nodeNameIndex.erase(nameIt);
+        }
+    }
+
+    if (static_cast<size_t>(index) < m_objects.size())
+    {
+        m_objects[static_cast<size_t>(index)].reset();
     }
 
     // Mark as removed (tombstone approach to avoid index invalidation)
-    node.name = "";
-    node.type = "";
+    node.name.clear();
+    node.type.clear();
+    node.parentIndex = -1;
     m_dirty = true;
 }
 
 void SceneManager::SetParent(int childIndex, int parentIndex)
 {
-    if (childIndex < 0 || childIndex >= static_cast<int>(m_sceneNodes.size()))
+    const int nodeCount = static_cast<int>(m_sceneNodes.size());
+    if (childIndex < 0 || childIndex >= nodeCount || childIndex == parentIndex)
+    {
+        return;
+    }
+    if (parentIndex >= nodeCount || parentIndex < -1)
     {
         return;
     }
 
+    // Reject ancestor cycles (parentIndex cannot be a descendant of childIndex)
+    for (int ancestor = parentIndex, depth = 0; ancestor >= 0 && ancestor < nodeCount && depth <= nodeCount;
+         ancestor = m_sceneNodes[ancestor].parentIndex, ++depth)
+    {
+        if (ancestor == childIndex)
+        {
+            return;
+        }
+    }
+
     auto& child = m_sceneNodes[childIndex];
+    if (child.parentIndex == parentIndex)
+    {
+        return;
+    }
 
     // Remove from old parent
-    if (child.parentIndex >= 0 && child.parentIndex < static_cast<int>(m_sceneNodes.size()))
+    if (child.parentIndex >= 0 && child.parentIndex < nodeCount)
     {
         auto& oldParentChildren = m_sceneNodes[child.parentIndex].childIndices;
         oldParentChildren.erase(std::remove(oldParentChildren.begin(), oldParentChildren.end(), childIndex),
@@ -860,9 +826,13 @@ void SceneManager::SetParent(int childIndex, int parentIndex)
 
     // Set new parent
     child.parentIndex = parentIndex;
-    if (parentIndex >= 0 && parentIndex < static_cast<int>(m_sceneNodes.size()))
+    if (parentIndex >= 0 && parentIndex < nodeCount)
     {
-        m_sceneNodes[parentIndex].childIndices.push_back(childIndex);
+        auto& newChildren = m_sceneNodes[parentIndex].childIndices;
+        if (std::find(newChildren.begin(), newChildren.end(), childIndex) == newChildren.end())
+        {
+            newChildren.push_back(childIndex);
+        }
     }
 
     m_dirty = true;
@@ -1036,6 +1006,10 @@ bool SceneManager::SerializeSceneText(std::string& text, const std::wstring& pat
 
 bool SceneManager::SaveJSON(const std::wstring& path) const
 {
+    if (!IsConfinedSceneFilePath(path))
+    {
+        return false;
+    }
     std::string text;
     if (!SerializeSceneText(text, path))
     {
@@ -1043,6 +1017,11 @@ bool SceneManager::SaveJSON(const std::wstring& path) const
     }
 
     const std::filesystem::path destination(path);
+    std::error_code destStatusError;
+    if (std::filesystem::symlink_status(destination, destStatusError).type() == std::filesystem::file_type::directory)
+    {
+        return false;
+    }
     const std::filesystem::path temporary = MakeUniqueTemporaryPath(destination);
     if (temporary.empty())
     {
@@ -1050,11 +1029,23 @@ bool SceneManager::SaveJSON(const std::wstring& path) const
         return false;
     }
     std::error_code error;
-    if (!WriteDurableText(temporary, text, error) || !ReplaceFileAtomically(temporary, destination, error))
+    if (!Spark::SaveFileDurability::WriteStagingFile(temporary, text, error))
+    {
+        LOG_TO_CONSOLE_IMMEDIATE(L"SceneManager: Cannot stage scene atomically: " + path, L"ERROR");
+        RemoveFileNoThrow(temporary);
+        return false;
+    }
+    const auto replaced = Spark::SaveFileDurability::ReplaceFileAtomically(temporary, destination, error);
+    if (replaced == Spark::SaveFileDurability::ReplaceOutcome::NotCommitted)
     {
         LOG_TO_CONSOLE_IMMEDIATE(L"SceneManager: Cannot save scene atomically: " + path, L"ERROR");
         RemoveFileNoThrow(temporary);
         return false;
+    }
+    if (replaced == Spark::SaveFileDurability::ReplaceOutcome::CommittedNotDurable)
+    {
+        SPARK_LOG_WARN(Spark::LogCategory::Scene, "SceneManager: destination replaced but directory fsync failed: %s",
+                       error.message().c_str());
     }
 
     if (m_fileCache)
@@ -1364,6 +1355,10 @@ bool SceneManager::Console_MoveNode(int index, float x, float y, float z)
         return false;
     }
     node->position = {x, y, z};
+    if (index >= 0 && static_cast<size_t>(index) < m_objects.size() && m_objects[static_cast<size_t>(index)])
+    {
+        m_objects[static_cast<size_t>(index)]->SetPosition(node->position);
+    }
     m_dirty = true;
     return true;
 }
@@ -1385,7 +1380,21 @@ bool SceneManager::Console_RenameNode(int index, const std::string& newName)
         return false;
     }
 
+    if (!node->name.empty())
+    {
+        auto oldIt = m_nodeNameIndex.find(node->name);
+        if (oldIt != m_nodeNameIndex.end() && oldIt->second == index)
+        {
+            m_nodeNameIndex.erase(oldIt);
+        }
+    }
+
     node->name = newName;
+    m_nodeNameIndex[newName] = index;
+    if (index >= 0 && static_cast<size_t>(index) < m_objects.size() && m_objects[static_cast<size_t>(index)])
+    {
+        m_objects[static_cast<size_t>(index)]->SetName(newName);
+    }
     m_dirty = true;
     return true;
 }

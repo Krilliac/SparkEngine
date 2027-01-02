@@ -13,11 +13,6 @@
 #include "Data/TFDataTables.h"
 #include "Game/TFWeaponSystem.h"
 
-#include "Spark/IEngineContext.h"
-#include "SceneManager/SceneManager.h"
-#include "Engine/ECS/Components.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
 #include "Game/TFComponents.h"
 #include "Game/TFGroundFx.h"
 #include "Game/TFBlobShadows.h"   // W13 shadow-polish lane: ground-projected blob shadows
@@ -30,9 +25,17 @@
 #include "Game/TFPingSystem.h"    // ping-system lane (W11): world-space ping diamonds
 #include "Game/TFViewModel.h"
 #include "Game/TFTransparentPass.h"
-#include "Utils/LogMacros.h"
 
+#include <Spark/IEngineContext.h>
+#include <Spark/Mesh.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeGraphics.h>
+#include <Spark/SceneManager.h>
+
+#include <chrono>
 #include <cmath>
+#include <cstring>
 #include <exception>
 
 namespace Terrafront
@@ -40,25 +43,51 @@ namespace Terrafront
 
     namespace
     {
-        ID3D11ShaderResourceView* LoadProjectTexture(GraphicsEngine& gfx, std::string_view root,
+        ID3D11ShaderResourceView* LoadProjectTexture(const Spark::NativeGraphics& ngfx, std::string_view root,
                                                      std::string_view declaredPath)
         {
             const auto resolved = ResolveContentAssetPath(root, declaredPath);
-            return resolved ? gfx.GetOrLoadTextureSRV(resolved->cacheKey) : nullptr;
+            if (!resolved)
+            {
+                return nullptr;
+            }
+            const auto u8 = resolved->nativePath.u8string();
+            return ngfx.GetOrLoadTextureSRV(std::string(reinterpret_cast<const char*>(u8.data()), u8.size()));
+        }
+
+        bool ShouldLogRenderExceptionNow()
+        {
+            using clock = std::chrono::steady_clock;
+            static clock::time_point s_lastLog{};
+            static bool s_loggedOnce = false;
+            const auto now = clock::now();
+            if (!s_loggedOnce || now - s_lastLog >= std::chrono::seconds(5))
+            {
+                s_lastLog = now;
+                s_loggedOnce = true;
+                return true;
+            }
+            return false;
         }
     } // namespace
 
     void TFWorldSetup::RenderWorld()
     {
         if (!m_initialized || !m_ctx || !m_ctx->engine)
+        {
             return;
+        }
         GraphicsEngine* gfx = m_ctx->engine->GetGraphics();
         if (!gfx)
+        {
             return;
+        }
+
+        const Spark::NativeGraphics ngfx(*gfx);
 
         // Mirrors GameModules/SparkGameFPS Game::Render: the ONLY
         // BeginFrame/EndFrame pair per frame while this module is loaded.
-        gfx->BeginFrame();
+        ngfx.BeginFrame();
         try
         {
             DirectX::XMMATRIX view, proj;
@@ -71,7 +100,7 @@ namespace Terrafront
                 const DirectX::XMMATRIX invView = DirectX::XMMatrixInverse(nullptr, view);
                 DirectX::XMFLOAT3 camPos;
                 DirectX::XMStoreFloat3(&camPos, invView.r[3]);
-                gfx->UpdateFrameConstants(view, proj, camPos);
+                ngfx.UpdateFrameConstants(view, proj, camPos);
             }
 
             // 0) Skybox first, so the world's opaque geometry overdraws it.
@@ -96,53 +125,85 @@ namespace Terrafront
             //    basic-shader path the scene geometry above uses.
             if (World* world = m_ctx->engine->GetWorld())
             {
-                ID3D11DeviceContext* dc = gfx->GetContext();
-                gfx->SetBasicShaders();
-                const auto& registry = world->GetRegistry();
-                auto ecsView = world->GetEntitiesWith<Transform, MeshRenderer>();
-                for (auto entity : ecsView)
+                ID3D11DeviceContext* dc = ngfx.GetContext();
+                ngfx.SetBasicShaders();
+                const auto entities = Spark::NativeDiagnostics::WorldGetMeshEntities(*world);
+                for (const uint32_t entity : entities)
                 {
-                    const MeshRenderer& mr = ecsView.get<MeshRenderer>(entity);
-                    if (!mr.visible)
+                    // Network update follows the world tick. Suppress the login set immediately
+                    // on welcome, before the next game-thread Sync removes it from the registry.
+                    if (m_ctx->InWorld() && m_outpostShowcase.IsArrivalEntity(*world, entity))
+                    {
                         continue;
-                    if (const auto* active = registry.try_get<ActiveComponent>(entity); active && !active->active)
+                    }
+                    if (!Spark::NativeDiagnostics::WorldHasTransform(*world, entity) ||
+                        !Spark::NativeDiagnostics::WorldIsActive(*world, entity))
+                    {
                         continue;
+                    }
 
-                    Mesh* mesh = GetOrLoadEcsMesh(mr.meshPath);
+                    std::string meshPath;
+                    std::string materialPath;
+                    float rawTint[4]{1.0f, 1.0f, 1.0f, 1.0f};
+                    float emissive = 0.0f;
+                    bool visible = true;
+                    bool castShadows = true;
+                    if (!Spark::NativeDiagnostics::WorldGetMeshProperties(*world, entity, meshPath, materialPath,
+                                                                          rawTint, emissive, visible, castShadows) ||
+                        !visible)
+                    {
+                        continue;
+                    }
+
+                    Mesh* mesh = GetOrLoadEcsMesh(meshPath);
                     if (!mesh || mesh->GetVertexCount() == 0 || mesh->GetIndexCount() == 0)
+                    {
                         continue;
+                    }
 
-                    const GraphicsEngine::BasicMaterial* mat =
-                        mr.materialPath.empty() ? nullptr : gfx->GetOrLoadBasicMaterial(mr.materialPath, ContentRoot());
-                    ID3D11ShaderResourceView* matSrv = mat ? mat->srv.Get() : nullptr;
-                    const DirectX::XMFLOAT2 matTiling = mat ? mat->tiling : DirectX::XMFLOAT2{1.0f, 1.0f};
+                    const Spark::NativeBasicMaterialView mat =
+                        materialPath.empty() ? Spark::NativeBasicMaterialView{}
+                                             : ngfx.GetOrLoadBasicMaterial(materialPath, ContentRoot());
+                    ID3D11ShaderResourceView* matSrv = mat.valid ? mat.srv : nullptr;
+                    const DirectX::XMFLOAT2 matTiling = mat.valid ? mat.tiling : DirectX::XMFLOAT2{1.0f, 1.0f};
                     // W8 render-pbr-lite: per-material normal/roughness (defaults on nullptr).
-                    gfx->SetBasicMaterialTextures(mat ? mat->normalSrv.Get() : nullptr,
-                                                  mat ? mat->roughnessSrv.Get() : nullptr);
+                    ngfx.SetBasicMaterialTextures(mat.valid ? mat.normalSrv : nullptr,
+                                                  mat.valid ? mat.roughnessSrv : nullptr);
 
-                    const DirectX::XMMATRIX worldM = ecsView.get<Transform>(entity).GetWorldMatrix(registry);
+                    float rowMajor[16]{};
+                    if (!Spark::NativeDiagnostics::WorldGetWorldMatrix(*world, entity, rowMajor))
+                    {
+                        continue;
+                    }
+                    DirectX::XMFLOAT4X4 worldF{};
+                    std::memcpy(&worldF, rowMajor, sizeof(rowMajor));
+                    const DirectX::XMMATRIX worldM = DirectX::XMLoadFloat4x4(&worldF);
                     const auto& submeshes = mesh->GetSubmeshes();
 
-                    // Faction tint: multiply the model's own texture/color by a
-                    // moderated faction hue so friend/foe read at a glance across
-                    // the battlefield. lerp(white, factionColor, 0.55) keeps the
-                    // colormap legible while clearly coloring the body.
-                    DirectX::XMFLOAT4 tint{1.0f, 1.0f, 1.0f, 1.0f};
-                    if (const auto* fc = registry.try_get<TFFactionComp>(entity); fc && fc->faction != FactionId::None)
+                    // Base color tint + optional faction hue: multiply the model's own
+                    // texture/MTL Kd by MeshRenderer::baseColorTint and, when present,
+                    // a moderated faction hue so friend/foe read at a glance.
+                    const bool baseTintFinite = std::isfinite(rawTint[0]) && std::isfinite(rawTint[1]) &&
+                                                std::isfinite(rawTint[2]) && std::isfinite(rawTint[3]);
+                    DirectX::XMFLOAT4 tint = baseTintFinite
+                                                 ? DirectX::XMFLOAT4{rawTint[0], rawTint[1], rawTint[2], rawTint[3]}
+                                                 : DirectX::XMFLOAT4{1.0f, 1.0f, 1.0f, 1.0f};
+                    if (const auto* fc = Spark::NativeDiagnostics::WorldTryGetCustomComponent<TFFactionComp>(
+                            *world, entity, "TF::TFFactionComp");
+                        fc && fc->faction != FactionId::None)
                     {
                         float fcol[4];
                         FactionColor(fc->faction, fcol);
                         constexpr float k = 0.40f; // moderate tint; keep the body bright/legible
-                        tint.x = 1.0f + k * (fcol[0] - 1.0f);
-                        tint.y = 1.0f + k * (fcol[1] - 1.0f);
-                        tint.z = 1.0f + k * (fcol[2] - 1.0f);
+                        tint.x *= (1.0f + k * (fcol[0] - 1.0f));
+                        tint.y *= (1.0f + k * (fcol[1] - 1.0f));
+                        tint.z *= (1.0f + k * (fcol[2] - 1.0f));
                     }
 
-                    const float emissive = mr.emissive; // 0 == unchanged (plain path)
                     if (submeshes.empty())
                     {
-                        gfx->UpdateBasicConstants(worldM, view, proj, tint, matTiling, emissive);
-                        gfx->SetBasicTexture(matSrv);
+                        ngfx.UpdateBasicConstants(worldM, view, proj, tint, matTiling, emissive);
+                        ngfx.SetBasicTexture(matSrv);
                         mesh->Render(dc);
                     }
                     else
@@ -152,7 +213,7 @@ namespace Terrafront
                             ID3D11ShaderResourceView* srv =
                                 smesh.diffuseTexture.empty()
                                     ? nullptr
-                                    : LoadProjectTexture(*gfx, ContentRoot(), smesh.diffuseTexture);
+                                    : LoadProjectTexture(ngfx, ContentRoot(), smesh.diffuseTexture);
                             DirectX::XMFLOAT2 tiling{1.0f, 1.0f};
                             if (!srv)
                             {
@@ -161,14 +222,14 @@ namespace Terrafront
                             }
                             const DirectX::XMFLOAT4 c{smesh.diffuseColor.x * tint.x, smesh.diffuseColor.y * tint.y,
                                                       smesh.diffuseColor.z * tint.z, smesh.diffuseColor.w};
-                            gfx->UpdateBasicConstants(worldM, view, proj, c, tiling, emissive);
-                            gfx->SetBasicTexture(srv);
+                            ngfx.UpdateBasicConstants(worldM, view, proj, c, tiling, emissive);
+                            ngfx.SetBasicTexture(srv);
                             mesh->RenderRange(dc, smesh.indexStart, smesh.indexCount);
                         }
                     }
                 }
-                gfx->SetBasicTexture(nullptr);
-                gfx->SetBasicMaterialTextures(nullptr, nullptr); // W8 pbr-lite: flat defaults
+                ngfx.SetBasicTexture(nullptr);
+                ngfx.SetBasicMaterialTextures(nullptr, nullptr); // W8 pbr-lite: flat defaults
             }
 
             // 2b) W12 decor-instancing: grouped region decor — one
@@ -180,14 +241,18 @@ namespace Terrafront
             if (m_ctx->regions)
             {
                 if (TFRegionDecor* decor = m_ctx->regions->Decor())
+                {
                     decor->RenderInstanced(gfx, view, proj);
+                }
             }
 
             // 3) First-person viewmodel — arms + equipped weapon with sway/walk
             //    bob/recoil (Game/TFViewModel.h; supersedes the old static draw —
             //    keeping both double-draws the gun).
             if (m_ctx->HasLocalPlayer() && m_ctx->weapons)
+            {
                 TFViewModel::Get().Render(*m_ctx, gfx, view, proj);
+            }
 
             // 4) Shot effects: bright unlit muzzle flash + tracer per recent shot.
             //    Drawn as stretched unit cubes; the over-1.0 color clamps bright
@@ -197,14 +262,14 @@ namespace Terrafront
                 if (!m_fxCube)
                 {
                     m_fxCube = std::make_unique<Mesh>();
-                    m_fxCube->Initialize(gfx->GetDevice(), gfx->GetContext());
+                    m_fxCube->Initialize(ngfx.GetDevice(), ngfx.GetContext());
                     m_fxCube->CreateCube(1.0f);
                 }
                 if (m_fxCube && m_fxCube->GetIndexCount() > 0)
                 {
-                    ID3D11DeviceContext* dc = gfx->GetContext();
-                    gfx->SetBasicShaders();
-                    gfx->SetBasicTexture(nullptr);
+                    ID3D11DeviceContext* dc = ngfx.GetContext();
+                    ngfx.SetBasicShaders();
+                    ngfx.SetBasicTexture(nullptr);
                     using namespace DirectX;
                     const MuzzleFxDef& fxDef = Pres().muzzleFx;
                     for (const ShotFx& fx : m_shotFx)
@@ -234,7 +299,7 @@ namespace Terrafront
                             XMVECTOR mid = XMVectorAdd(muzzle, XMVectorScale(f, kLen * 0.5f));
                             XMMATRIX w =
                                 XMMatrixScaling(kThick, kThick, kLen) * orient * XMMatrixTranslationFromVector(mid);
-                            gfx->UpdateBasicConstants(w, view, proj,
+                            ngfx.UpdateBasicConstants(w, view, proj,
                                                       XMFLOAT4(fxDef.tracerColor[0], fxDef.tracerColor[1],
                                                                fxDef.tracerColor[2], fxDef.tracerColor[3]),
                                                       XMFLOAT2(1, 1));
@@ -246,14 +311,14 @@ namespace Terrafront
                             XMMATRIX w =
                                 XMMatrixScaling(fxDef.flashScale[0], fxDef.flashScale[1], fxDef.flashScale[2]) *
                                 orient * XMMatrixTranslationFromVector(muzzle);
-                            gfx->UpdateBasicConstants(w, view, proj,
+                            ngfx.UpdateBasicConstants(w, view, proj,
                                                       XMFLOAT4(fxDef.flashColor[0], fxDef.flashColor[1],
                                                                fxDef.flashColor[2], fxDef.flashColor[3]),
                                                       XMFLOAT2(1, 1));
                             m_fxCube->Render(dc);
                         }
                     }
-                    gfx->SetBasicTexture(nullptr);
+                    ngfx.SetBasicTexture(nullptr);
                 }
             }
 
@@ -263,34 +328,46 @@ namespace Terrafront
             //     camera-distance culled, height-above-ground faded). Drawn before
             //     the additive ground/impact puffs so the shadow reads under them.
             if (m_ctx->HasLocalPlayer())
+            {
                 TFBlobShadows::Get().UpdateAndRender(*m_ctx, gfx, view, proj);
+            }
 
             // 5) Hover dust: client-side flipbook ground puffs under fast-moving
             //    vehicles (Game/TFGroundFx.h; camera-facing additive quads, cap 64).
             if (m_ctx->HasLocalPlayer())
+            {
                 TFGroundFx::Get().UpdateAndRender(*m_ctx, gfx, view, proj);
+            }
 
             // 5b) Bullet-impact bursts: pooled flipbook quads at local/remote
             //     shot impact points (Game/TFImpactFx.h; cap 48, ~0.15 s).
             if (m_ctx->HasLocalPlayer())
+            {
                 TFImpactFx::Get().UpdateAndRender(*m_ctx, gfx, view, proj);
+            }
 
             // 5b2) Vehicle damage FX (W13 vehicle-damage-states lane): hull-hp
             //      smoke/spark/fire billboards + a critical-tier pitched-down
             //      engine cue on damaged hulls (Game/TFVehicleFx.h; reads
             //      TFVehicleInfo.hp via the existing ForEachVehicle enumerator).
             if (m_ctx->HasLocalPlayer())
+            {
                 TFVehicleFx::Get().UpdateAndRender(*m_ctx, gfx, view, proj);
+            }
 
             // 5c) Grenades (W10): replicated grenade bodies + boom flipbook
             //     (Game/TFGrenadeSystem.h; restores blend/depth/texture state).
             if (m_ctx->HasLocalPlayer() && m_ctx->grenades)
+            {
                 m_ctx->grenades->RenderClientFx(gfx, view, proj);
+            }
 
             // 5d) Pings (W11): squad-scoped tactical ping diamonds
             //     (Game/TFPingSystem.h; restores blend/depth/texture state).
             if (m_ctx->HasLocalPlayer() && m_ctx->pings)
+            {
                 m_ctx->pings->RenderClientFx(gfx, view, proj);
+            }
 
             // 6) Transparent surfaces (shield-wall energy planes + any queued
             //    alpha FX) — sorted back-to-front and drawn AFTER all opaque
@@ -302,17 +379,25 @@ namespace Terrafront
             //    tint, drawn last so the wash covers transparents too
             //    (World/TFWeatherFx.h; cap 120, restores blend/depth/texture).
             if (m_ctx->HasLocalPlayer())
+            {
                 TFWeatherFx::Get().Render(*m_ctx, gfx, view, proj);
+            }
         }
         catch (const std::exception& e)
         {
-            SPARK_LOG_EVERY_SECONDS(Spark::LogLevel::Error, "TFRender", 5, "[TF] RenderWorld exception: %s", e.what());
+            if (ShouldLogRenderExceptionNow())
+            {
+                Spark::ModuleLog::Error("[TF] RenderWorld exception: {}", e.what());
+            }
         }
         catch (...)
         {
-            SPARK_LOG_EVERY_SECONDS(Spark::LogLevel::Error, "TFRender", 5, "[TF] RenderWorld: unknown exception");
+            if (ShouldLogRenderExceptionNow())
+            {
+                Spark::ModuleLog::Error("[TF] RenderWorld: unknown exception");
+            }
         }
-        gfx->EndFrame();
+        ngfx.EndFrame();
     }
 
 } // namespace Terrafront

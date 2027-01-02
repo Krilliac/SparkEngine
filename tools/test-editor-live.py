@@ -443,7 +443,8 @@ def main():
         test("Editor shuts down cleanly", False, "Had to SIGKILL")
 
     # ── Print summary ──
-    print_summary()
+    ok = print_summary()
+    sys.exit(0 if ok else 1)
 
 
 def print_summary():
@@ -479,6 +480,7 @@ def print_summary():
         json.dump(report, f, indent=2)
     print(f"\n  Report: {report_path}")
     print(f"  Screenshots: /tmp/spark-editor-test/")
+    return failed == 0
 
 
 if __name__ == "__main__":

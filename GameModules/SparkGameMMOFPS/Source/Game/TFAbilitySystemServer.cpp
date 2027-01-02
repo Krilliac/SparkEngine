@@ -13,10 +13,10 @@
 #include "Game/TFDeployableSystem.h"
 #include "Game/TFPlayerSystem.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -133,8 +133,8 @@ namespace Terrafront
             if (r != TFDeployResult::Ok)
             {
                 ++m_rejected;
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] ability forge (player %u) refused: %s", player,
-                               TFDeployableSystem::ResultText(r));
+                Spark::ModuleLog::Info("[TF] ability forge (player {}) refused: {}", player,
+                                       TFDeployableSystem::ResultText(r));
                 return false;
             }
             rec.phase = def.cooldownSec > 0.0f ? TFAbilityPhase::Cooldown : TFAbilityPhase::Ready;
@@ -167,8 +167,8 @@ namespace Terrafront
             return true;
         }
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] ability %s ACTIVE (player %u, class %u)", def.key.c_str(),
-                       player, static_cast<unsigned>(rec.cls));
+        Spark::ModuleLog::Info("[TF] ability {} ACTIVE (player {}, class {})", def.key.c_str(), player,
+                               static_cast<unsigned>(rec.cls));
         ServerBroadcastState(player, rec);
         return true;
     }
@@ -375,11 +375,12 @@ namespace Terrafront
             ClientHandleState(st);
 
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server)
         {
-            for (const auto& [id, info] : nm.GetClients())
+            for (const auto& info : Spark::Net::NativeNetwork::InstanceGetClients(nm))
             {
+                const auto id = info.id;
                 if (info.state == Spark::Net::ConnectionState::Connected)
                     SendStateWire(id, st);
             }
@@ -391,15 +392,15 @@ namespace Terrafront
 
     void TFAbilitySystem::SendStateWire(PlayerId target, const TF_AbilityState& st)
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(kTFMsgAbilityState);
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(sizeof(st));
         std::memcpy(msg.payload.data(), &st, sizeof(st));
-        nm.SendToClient(target, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, target, msg);
     }
 
 #endif // ENABLE_NETWORKING

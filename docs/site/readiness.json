@@ -1734,7 +1734,7 @@
         {
           "id": "toolchain",
           "label": "Supported compiler line",
-          "value": "MSVC v143 remains the supported line. Windows Shipping now selects and checks Visual Studio 17 2022 x64, tools 14.44.35207, compiler 19.44.35229.0 and SDK 10.0.26100.0 through cmake/WindowsShippingToolchain.json. Release validation remains independent. The exact Shipping pin has local fixture coverage; hosted execution and certification are pending.",
+          "value": "MSVC v143 remains the supported line. Windows Shipping now selects and checks Visual Studio 17 2022 x64, tools 14.44.35207, compiler 19.44.35230.0 and SDK 10.0.26100.0 through cmake/WindowsShippingToolchain.json. Release validation remains independent. The exact Shipping pin has local fixture coverage; hosted execution and certification are pending.",
           "capabilityIds": [
             "platform.windows",
             "runtime.cpp"

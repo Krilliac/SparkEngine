@@ -32,7 +32,11 @@ namespace SparkEditor
      *
      * Supports executing commands, undoing them, redoing them, and
      * navigating the command history. Notifies listeners when the
-     * stack changes for UI updates.
+     * stack changes for UI updates. Confined to the UI thread. Commands must
+     * leave their document unchanged if they throw. Failed group compensation
+     * invalidates saved state and advances the edit sequence while retaining
+     * the history position for retry. Mutating the same manager
+     * from inside a command is unsupported and rejected.
      */
     class UndoRedoManager
     {
@@ -133,6 +137,17 @@ namespace SparkEditor
 
         bool IsTransientSessionActive() const { return m_transientSessionActive; }
 
+        /** Begin grouping executed commands into one atomic transaction. */
+        bool BeginTransaction(const std::string& description = "Transaction");
+
+        /** Commit an active transaction; empty/no-op transactions record nothing and return false. */
+        bool CommitTransaction();
+
+        /** Undo in reverse order. On failure the remaining commands stay active for a retry. */
+        bool CancelTransaction();
+
+        bool IsTransactionActive() const { return m_transactionActive; }
+
         /**
          * @brief Mark the current state as the saved state
          */
@@ -143,6 +158,11 @@ namespace SparkEditor
          * @return true if there are unsaved changes
          */
         bool HasUnsavedChanges() const;
+
+        /**
+         * @brief Alias for HasUnsavedChanges() matching EditorDocument/CommandHistory terminology.
+         */
+        bool IsDirty() const { return HasUnsavedChanges(); }
 
         /// @brief Monotonic revision of every execute, merge, undo, and redo.
         /// Cleared histories deliberately retain this value so document-level
@@ -165,7 +185,7 @@ namespace SparkEditor
          * @brief Set the maximum number of commands in the undo stack
          * @param depth Max stack depth
          */
-        void SetMaxStackDepth(size_t depth) { m_maxStackDepth = depth; }
+        void SetMaxStackDepth(size_t depth);
 
         /**
          * @brief Returns true while a command is being executed via UndoRedoManager.
@@ -179,27 +199,41 @@ namespace SparkEditor
         static void WarnIfMutationBypassesDispatch(const char* operation);
 
       private:
+        bool m_dispatching = false;
         std::vector<std::unique_ptr<EditorCommand>> m_undoStack;
         std::vector<std::unique_ptr<EditorCommand>> m_redoStack;
 
         size_t m_maxStackDepth = 100;
 
-        // Monotonic dirty-tracking counter: m_editSequence increments on every
-        // mutating op (execute/merge/undo/redo); MarkSaved snapshots it into
-        // m_savedSequence; HasUnsavedChanges compares the two so any edit after
-        // a save — even undo-back-to-saved-then-branch — reports unsaved.
+        // Monotonic revision counter: m_editSequence increments on every
+        // mutating op (execute/merge/undo/redo) for recovery scheduling.
+        // Exact saved-snapshot tracking uses (m_savedStateReachable, m_savedUndoIndex):
+        //  - Undo -> Redo returns cleanly to !HasUnsavedChanges() when m_undoStack.size() == m_savedUndoIndex.
+        //  - Branching after Undo (when m_savedUndoIndex > m_undoStack.size()) permanently invalidates
+        //    m_savedStateReachable until the next MarkSaved(), even at equal stack depth.
+        //  - Eviction from the front of m_undoStack shifts m_savedUndoIndex down and invalidates
+        //    m_savedStateReachable once the saved state falls off the front.
         uint64_t m_editSequence = 0;
-        uint64_t m_savedSequence = 0;
+        bool m_savedStateReachable = true;
+        size_t m_savedUndoIndex = 0;
 
         bool m_transientSessionActive = false;
         size_t m_transientUndoCheckpoint = 0;
         uint64_t m_transientEditSequence = 0;
-        uint64_t m_transientSavedSequence = 0;
+        bool m_transientSavedStateReachable = true;
+        size_t m_transientSavedUndoIndex = 0;
         std::vector<std::unique_ptr<EditorCommand>> m_transientSavedRedoStack;
 
-        std::function<void()> m_onStackChanged;
+        bool m_transactionActive = false;
+        std::string m_transactionDescription;
+        std::vector<std::unique_ptr<EditorCommand>> m_activeTransactionCommands;
+
+        // A listener can remove itself during dispatch. Retain the same callable, including mutable captures.
+        std::shared_ptr<std::function<void()>> m_onStackChanged;
 
         void NotifyStackChanged();
+        /// UI-thread failure notification after dispatch unwinds. Owns no state beyond this manager.
+        void InvalidateAfterFailedReplay() noexcept;
         void TrimUndoStack();
     };
 

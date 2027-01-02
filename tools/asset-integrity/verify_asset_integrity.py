@@ -903,8 +903,22 @@ def derive_profile_closure(
     if profile not in CLOSURE_PROFILES:
         return None, []
     closure_module = _package_closure_module()
+    root, resolved, errors = _prepare_root(repo_root / manifest["root"])
+    if errors or root is None or resolved is None:
+        raise ManifestFormatError(f"package profile {profile!r} asset closure: {errors}")
+
+    def read_wavefront(relative: str, entry: dict[str, Any]) -> bytes:
+        # Same per-file bound as kMaxOBJFileBytes. Only already declared
+        # files reach this reader, and each path component must be link-free.
+        data, error = _read_contained_bytes(root, resolved, relative, min(entry["size"], 256 * 1024 * 1024))
+        if error is not None or data is None:
+            raise closure_module.ClosureError(f"{relative}: cannot read Wavefront file: {error}")
+        if len(data) != entry["size"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            raise closure_module.ClosureError(f"{relative}: Wavefront bytes differ from source manifest")
+        return data
+
     try:
-        return closure_module.derive_closure(repo_root, manifest, profile)
+        return closure_module.derive_closure(repo_root, manifest, profile, read_wavefront=read_wavefront)
     except closure_module.ClosureError as exc:
         raise ManifestFormatError(f"package profile {profile!r} asset closure:\n{exc}") from exc
 

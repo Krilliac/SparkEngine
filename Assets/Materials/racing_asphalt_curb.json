@@ -1,0 +1,12 @@
+{
+    "name": "racing_asphalt_curb",
+    "shader": "PBR",
+    "albedoColor": "#FFFFFF",
+    "emissiveColor": "#000000",
+    "ao": 0.9502,
+    "roughness": 0.8108,
+    "metallic": 0.0,
+    "albedo": "Textures/PBR/racing_asphalt_curb_albedo.png",
+    "normal": "Textures/PBR/racing_asphalt_curb_normal.png",
+    "orm": "Textures/PBR/racing_asphalt_curb_orm.png"
+}

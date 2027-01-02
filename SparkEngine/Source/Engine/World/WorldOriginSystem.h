@@ -38,6 +38,7 @@
 #include "../../Core/Platform.h"
 #endif
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -46,6 +47,16 @@
 
 namespace Spark::World
 {
+
+    /**
+     * @brief Value-owned double-precision vector retaining small origin shifts beyond 50 km.
+     */
+    struct Double3
+    {
+        double x = 0.0;
+        double y = 0.0;
+        double z = 0.0;
+    };
 
     /**
      * @brief Callback invoked when the world origin is rebased
@@ -74,6 +85,9 @@ namespace Spark::World
      * Tracks the accumulated world origin offset and triggers rebasing when
      * the reference position (typically the player camera) exceeds a distance
      * threshold from the current local origin.
+     * Access is serialized on the owning game thread. The system owns callbacks and offset
+     * state and borrows the registry during updates. Rebases allocate a callback snapshot,
+     * while transform traversal and coordinate conversion allocate no memory.
      */
     class WorldOriginSystem
     {
@@ -87,7 +101,13 @@ namespace Spark::World
          * @brief Set the distance threshold that triggers origin rebasing
          * @param threshold Distance in world units (default: 5000.0)
          */
-        void SetRebasingThreshold(float threshold) { m_threshold = threshold > 0.0f ? threshold : m_threshold; }
+        void SetRebasingThreshold(float threshold)
+        {
+            if (std::isfinite(threshold))
+            {
+                m_threshold = threshold >= 1.0f ? threshold : 1.0f;
+            }
+        }
 
         /**
          * @brief Get the current rebasing threshold
@@ -139,7 +159,7 @@ namespace Spark::World
          */
         void ForceRebase(entt::registry& registry, const DirectX::XMFLOAT3& offset);
 
-        // -- Coordinate conversion --
+        // -- Coordinate conversion (invalid inputs or unrepresentable results return zero) --
 
         /**
          * @brief Convert a local-space position to absolute world coordinates
@@ -156,7 +176,31 @@ namespace Spark::World
         DirectX::XMFLOAT3 AbsoluteToLocal(const DirectX::XMFLOAT3& absolutePos) const;
 
         /**
-         * @brief Get the accumulated origin offset
+         * @brief Convert a local-space position to double-precision absolute world coordinates.
+         */
+        Double3 LocalToAbsoluteDouble(const DirectX::XMFLOAT3& localPos) const
+        {
+            if (!std::isfinite(localPos.x) || !std::isfinite(localPos.y) || !std::isfinite(localPos.z))
+            {
+                return {};
+            }
+            return {static_cast<double>(localPos.x) + m_accumulatedOffsetDouble.x,
+                    static_cast<double>(localPos.y) + m_accumulatedOffsetDouble.y,
+                    static_cast<double>(localPos.z) + m_accumulatedOffsetDouble.z};
+        }
+
+        /**
+         * @brief Convert a double-precision absolute world position to local (rebased) space.
+         */
+        DirectX::XMFLOAT3 AbsoluteDoubleToLocal(const Double3& absolutePos) const
+        {
+            return ToFloatOrZero({absolutePos.x - m_accumulatedOffsetDouble.x,
+                                  absolutePos.y - m_accumulatedOffsetDouble.y,
+                                  absolutePos.z - m_accumulatedOffsetDouble.z});
+        }
+
+        /**
+         * @brief Get the accumulated origin offset (float accessor for API compatibility).
          *
          * This is the total displacement from the original world origin
          * to the current local origin. Adding this to any local position
@@ -165,16 +209,24 @@ namespace Spark::World
         const DirectX::XMFLOAT3& GetAccumulatedOffset() const { return m_accumulatedOffset; }
 
         /**
+         * @brief Get the full double-precision accumulated origin offset.
+         */
+        const Double3& GetAccumulatedOffsetDouble() const { return m_accumulatedOffsetDouble; }
+
+        /**
          * @brief Get rebasing statistics
          */
         const OriginRebasingStats& GetStats() const { return m_stats; }
 
         /**
-         * @brief Reset the origin system to initial state
+         * @brief Clear world offsets, statistics and callbacks, retaining configuration.
          */
         void Reset();
 
       private:
+        static DirectX::XMFLOAT3 ToFloatOrZero(const Double3& position);
+        bool TryRebase(entt::registry& registry, DirectX::XMFLOAT3 offset);
+
         /**
          * @brief Apply an offset to all entity transforms in the registry
          */
@@ -187,6 +239,7 @@ namespace Spark::World
 
         float m_threshold = 5000.0f;
         bool m_enabled = true;
+        Double3 m_accumulatedOffsetDouble = {0.0, 0.0, 0.0};
         DirectX::XMFLOAT3 m_accumulatedOffset = {0.0f, 0.0f, 0.0f};
 
         std::vector<OriginRebasedCallback> m_callbacks;

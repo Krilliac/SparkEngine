@@ -1,0 +1,85 @@
+# Windpost Reach | solid faceted diffuse palette
+
+newmtl Wp_back
+Kd 0.4392157 0.5843137 0.6862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_bark
+Kd 0.2862745 0.1803922 0.2117647
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_blue
+Kd 0.0784314 0.2705882 0.4078431
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_copper
+Kd 0.7215686 0.3568627 0.2196078
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_cream
+Kd 1 0.9529412 0.8039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_dusk
+Kd 0.4117647 0.3372549 0.4627451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_honey
+Kd 1 0.6705882 0.2235294
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_oat
+Kd 1 0.8627451 0.5333333
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_pale
+Kd 1 0.9098039 0.7019608
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_rose
+Kd 0.9372549 0.3960784 0.4705882
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_rust
+Kd 0.5921569 0.3294118 0.4039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_stone
+Kd 0.4313725 0.3568627 0.454902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

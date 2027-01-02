@@ -14,6 +14,7 @@
 
 #include "Spark/IEngineContext.h"
 #include "Enums/RacingEnums.h"
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -208,6 +209,11 @@ namespace Racing
         /// Checkpoint sensor gates built for the current track (one per checkpoint when a Jolt world exists).
         size_t GetCheckpointGateCount() const { return m_checkpointGates.size(); }
 
+        /// Visual trackside & road kit entities staged in IEngineContext::GetWorld().
+        size_t GetKitEntityCount() const { return m_kitEntities.size(); }
+        /// Game-thread diagnostic. Counts live owned meshes in the current world without allocating.
+        std::size_t GetLiveKitPropCount() const;
+
         /// Hand over the gate entries reported since the last call, in physics-step order, and clear the queue.
         std::vector<CheckpointCrossing> TakeCheckpointCrossings();
 
@@ -219,6 +225,8 @@ namespace Racing
         std::string GetTrackListString() const;
 
       private:
+        friend class RacingEngineSystems; // Detach transient presentation for world snapshots.
+
         uint32_t GetSegmentCount() const;
         void BuildDemoTracks();
         TrackData CreateCircuitTrack() const;
@@ -237,11 +245,14 @@ namespace Racing
         void RemoveTrackColliders();
 
         /// PhysicsSystem trigger callback: queue a crossing when a chassis enters one of this track's gates.
+        static void OnTriggerThunk(const PhysicsBody* first, const PhysicsBody* second, bool entered, void* userData);
         void OnTriggerContact(const PhysicsBody* first, const PhysicsBody* second, bool entered);
 
         Spark::IEngineContext* m_context{nullptr};
         std::vector<TrackData> m_tracks;
         TrackData m_currentTrack;
+        ::World* m_kitWorld{nullptr};        ///< World that owns m_kitEntities; non-owning
+        std::shared_ptr<bool> m_kitAlive;    ///< Invalidated when the last tracked prop leaves the world.
         std::vector<uint32_t> m_kitEntities; ///< Trackside kit props (MeshRenderer entities) owned by this system
         std::vector<std::shared_ptr<PhysicsBody>> m_colliders; ///< Solid static track bodies owned by this system
         /// A checkpoint's sensor body and the checkpoint it reports.

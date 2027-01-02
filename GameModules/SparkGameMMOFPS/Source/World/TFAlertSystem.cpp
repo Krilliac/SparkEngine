@@ -14,8 +14,8 @@
 #include "World/TFAlertSystemInternal.h" // AlertDetail: FactionOfIdx, PlayableFaction
 #include "World/TFRegionSystem.h"
 
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <random>
@@ -62,43 +62,40 @@ namespace Terrafront
 
         // Console self-registration (TFRegionSystem tf_capture_debug pattern —
         // no TFCommands.cpp edit needed).
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (!console.HasCommand("tf_alert"))
-        {
-            console.RegisterCommand(
-                "tf_alert",
-                [this](const std::vector<std::string>& args) -> std::string
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            ctx.engine, "tf_alert",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFAlertSystem*>(userData);
+                if (!self || !self->m_initialized)
+                    return "[TF] alert system not ready";
+                const std::string sub = args.empty() ? "status" : args[0];
+                if (sub == "status")
+                    return self->StatusString();
+                if (!self->AuthorityActive())
+                    return "[TF] tf_alert " + sub + ": authority roles only";
+                if (sub == "start")
                 {
-                    if (!m_initialized)
-                        return "[TF] alert system not ready";
-                    const std::string sub = args.empty() ? "status" : args[0];
-                    if (sub == "status")
-                        return StatusString();
-                    if (!AuthorityActive())
-                        return "[TF] tf_alert " + sub + ": authority roles only";
-                    if (sub == "start")
-                    {
-                        TFAlertType type = TFAlertType::TerritoryRush;
-                        if (args.size() >= 2 && args[1] == "facility")
-                            type = TFAlertType::FacilityControl;
-                        else if (args.size() >= 2 && args[1] != "rush")
-                            return "[TF] tf_alert start: unknown type '" + args[1] + "' (rush|facility)";
-                        return ServerStartAlert(type) ? "[TF] alert started: " + std::string(TFAlertName(type))
-                                                      : "[TF] failed to start alert (data tables loaded?)";
-                    }
-                    if (sub == "stop")
-                        return ServerStopAlert() ? "[TF] alert ended early (winner/XP flow ran)"
-                                                 : "[TF] no alert running";
-                    return "[TF] usage: tf_alert [start [rush|facility] | stop | status]";
-                },
-                "Continent alerts: start/stop a timed event or show scheduler status", "TERRAFRONT",
-                "tf_alert [start [rush|facility] | stop | status]");
-            m_consoleCmd = true;
-        }
+                    TFAlertType type = TFAlertType::TerritoryRush;
+                    if (args.size() >= 2 && args[1] == "facility")
+                        type = TFAlertType::FacilityControl;
+                    else if (args.size() >= 2 && args[1] != "rush")
+                        return "[TF] tf_alert start: unknown type '" + args[1] + "' (rush|facility)";
+                    return self->ServerStartAlert(type) ? "[TF] alert started: " + std::string(TFAlertName(type))
+                                                        : "[TF] failed to start alert (data tables loaded?)";
+                }
+                if (sub == "stop")
+                    return self->ServerStopAlert() ? "[TF] alert ended early (winner/XP flow ran)"
+                                                   : "[TF] no alert running";
+                return "[TF] usage: tf_alert [start [rush|facility] | stop | status]";
+            },
+            this, "Continent alerts: start/stop a timed event or show scheduler status", "TERRAFRONT",
+            "tf_alert [start [rush|facility] | stop | status]", false, this);
+        m_consoleCmd = true;
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFAlertSystem initialized (next auto alert in %.0fs)",
-                       static_cast<double>(m_idleLeft));
+        Spark::ModuleLog::Info("[TF] TFAlertSystem initialized (next auto alert in {:.0f}s)",
+                               static_cast<double>(m_idleLeft));
         return true;
     }
 
@@ -111,7 +108,7 @@ namespace Terrafront
 #endif
         if (m_consoleCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_alert");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_alert", this);
             m_consoleCmd = false;
         }
         m_phase = TFAlertPhase::Idle;
@@ -299,8 +296,8 @@ namespace Terrafront
         BroadcastState();
         if (m_events)
             m_events->Fire(EvAlertStarted{type, target});
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] ALERT started: %s (%.0f s, target region %u)", TFAlertName(type),
-                       static_cast<double>(kTFAlertDurationSec), static_cast<unsigned>(target));
+        Spark::ModuleLog::Info("[TF] ALERT started: {} ({:.0f} s, target region {})", TFAlertName(type),
+                               static_cast<double>(kTFAlertDurationSec), static_cast<unsigned>(target));
         return true;
     }
 
@@ -346,10 +343,10 @@ namespace Terrafront
         BroadcastState();
         if (m_events)
             m_events->Fire(EvAlertEnded{m_type, m_winner, top});
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] ALERT ended (%s): %s winner=%s topScore=%u paidParticipants=%u",
-                       how, TFAlertName(m_type), FactionTag(m_winner), top,
-                       m_winner != FactionId::None ? static_cast<unsigned>(m_participants[FactionIdx(m_winner)].size())
-                                                   : 0u);
+        Spark::ModuleLog::Info(
+            "[TF] ALERT ended ({}): {} winner={} topScore={} paidParticipants={}", how, TFAlertName(m_type),
+            FactionTag(m_winner), top,
+            m_winner != FactionId::None ? static_cast<unsigned>(m_participants[FactionIdx(m_winner)].size()) : 0u);
     }
 
     // ---------------------------------------------------------------------------

@@ -73,6 +73,34 @@ class SecretPolicyTests(unittest.TestCase):
         self.assertTrue(findings)
         self.assertEqual(json.loads(output)["password"], "<redacted>")
 
+    def test_long_structured_values_hide_the_entire_suffix(self) -> None:
+        secret = "A" * (policy.MAX_REDACT_VALUE_BYTES + 100) + "UNIQUE_SECRET_TAIL"
+        for text in (f'password="{secret}"; safe=ok', f'password={secret}; safe=ok'):
+            with self.subTest(quoted=text.startswith('password="')):
+                output, findings = policy.redact_text(text)
+                self.assertTrue(findings)
+                self.assertNotIn("UNIQUE_SECRET_TAIL", output)
+                self.assertIn("<redacted>", output)
+        escaped_boundary = ('password="' + 'A' * (policy.MAX_REDACT_VALUE_BYTES - 1) +
+                            '\\"' + 'ESCAPED_QUOTE_TAIL"')
+        output, _ = policy.redact_text(escaped_boundary)
+        self.assertNotIn("ESCAPED_QUOTE_TAIL", output)
+
+    def test_redaction_ceilings_never_echo_uninspected_lines(self) -> None:
+        with mock.patch.object(policy, "MAX_REDACT_LINES", 1):
+            output, findings = policy.redact_text("safe\npassword=LINE_COUNT_SECRET")
+            self.assertNotIn("LINE_COUNT_SECRET", output)
+            self.assertIn("<redacted:ceiling-exceeded>", output)
+            self.assertTrue(any(item.rule == "redaction-line-count-ceiling" for item in findings))
+        with mock.patch.object(policy, "MAX_REDACT_LINE_LENGTH", 10):
+            output, findings = policy.redact_text("password=LINE_LENGTH_SECRET")
+            self.assertNotIn("LINE_LENGTH_SECRET", output)
+            self.assertTrue(any(item.rule == "redaction-line-length-ceiling" for item in findings))
+        with mock.patch.object(policy, "MAX_REDACT_SECRETS", 1):
+            output, findings = policy.redact_text("password=first\npassword=SECRET_COUNT_TAIL")
+            self.assertNotIn("SECRET_COUNT_TAIL", output)
+            self.assertTrue(any(item.rule == "redaction-secret-count-ceiling" for item in findings))
+
     def test_connection_string_probe_is_linear(self) -> None:
         value = "Server=x;" * 20000
         start = time.perf_counter()
@@ -162,7 +190,7 @@ class ScannerCliTests(unittest.TestCase):
 
     def test_redact_is_stdout_only_and_preserves_source(self) -> None:
         source = self.root / "artifact.json"
-        original = '{"password": "real-value"}'
+        original = json.dumps({"password": self._testMethodName})
         source.write_text(original, encoding="utf-8")
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

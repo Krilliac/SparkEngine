@@ -2,7 +2,7 @@
  * @file ReflectedSceneValidation.h
  * @brief Internal version and schema checks for the reflected-World scene dialect.
  *
- * Shared by ReflectedSceneSerializer.cpp only. Every check that rejects a document
+ * Shared by the reflected serializer and gameplay adapter. Every check that rejects a document
  * writes an actionable reason (file version plus supported window, or the offending
  * entity, id, parent, component or field) to the optional @c error output.
  */
@@ -15,6 +15,8 @@
 
 #include <cstddef>
 #include <string>
+
+struct MeshRenderer;
 
 namespace Spark::ReflectedSceneDetail
 {
@@ -44,6 +46,15 @@ namespace Spark::ReflectedSceneDetail
 
     /// @brief Components serialized at entity level rather than in "components".
     bool IsEntityLevel(const std::string& type);
+
+    /// Earlier version-1 writers omitted this field. No other field becomes optional.
+    inline bool IsMeshTint(const std::string& type, const FieldInfo& field)
+    {
+        return type == "MeshRenderer" && field.fieldName == "baseColorTint";
+    }
+
+    /// The legacy gameplay adapter can only represent the identity multiplier.
+    bool HasIdentityTint(const MeshRenderer& mesh);
 
     /// @brief True for serialized fields whose type the reflected dialect round-trips.
     bool IsRoundTrippableField(const FieldInfo& field);

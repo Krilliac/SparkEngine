@@ -36,6 +36,7 @@
 
 #include "Components.h"
 #include "Systems/ECSystems.h"
+#include <cmath>
 #include <entt/entt.hpp>
 #include <vector>
 
@@ -71,6 +72,7 @@ namespace Spark::ECS
          */
         void Connect(entt::registry& registry)
         {
+            Disconnect();
             m_registry = &registry;
 
             // Connect to EnTT signals
@@ -101,31 +103,74 @@ namespace Spark::ECS
          */
         void Update(World& world, float deltaTime) override
         {
-            for (const auto& change : m_changes)
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
             {
-                if (!m_registry)
-                    break;
+                deltaTime = 0.0f;
+            }
+            (void)deltaTime;
 
-                if (change.type == ChangeType::Destroyed)
-                {
-                    // Entity may already be invalid (registry.destroy()) and the
-                    // component already removed — notify without reference
-                    OnComponentDestroyed(world, change.entity);
-                    continue;
-                }
-
-                // Skip destroyed entities
-                if (!m_registry->valid(change.entity))
-                    continue;
-
-                if (m_registry->template all_of<Component>(change.entity))
-                {
-                    auto& comp = m_registry->template get<Component>(change.entity);
-                    OnComponentChanged(world, change.entity, comp, change.type);
-                }
+            if (m_changes.empty())
+            {
+                return;
             }
 
-            m_changes.clear();
+            auto drainBuffer = [&](const std::vector<ChangeEntry>& pending)
+            {
+                for (const auto& change : pending)
+                {
+                    if (!m_registry)
+                    {
+                        break;
+                    }
+
+                    if (change.type == ChangeType::Destroyed)
+                    {
+                        // Entity may already be invalid (registry.destroy()) and the
+                        // component already removed — notify without reference
+                        OnComponentDestroyed(world, change.entity);
+                        continue;
+                    }
+
+                    // Skip destroyed entities
+                    if (!m_registry->valid(change.entity))
+                    {
+                        continue;
+                    }
+
+                    if (m_registry->template all_of<Component>(change.entity))
+                    {
+                        auto& comp = m_registry->template get<Component>(change.entity);
+                        OnComponentChanged(world, change.entity, comp, change.type);
+                    }
+                }
+            };
+
+            // Swap-and-drain into persistent m_pendingChanges so re-entrant component
+            // creation/modification/destruction cannot invalidate iterators or drop new changes (S4-HIGH-01),
+            // while retaining buffer capacity across frames for zero steady-state heap allocations.
+            if (!m_draining)
+            {
+                m_draining = true;
+                m_pendingChanges.clear();
+                m_pendingChanges.swap(m_changes);
+                struct DrainGuard
+                {
+                    std::vector<ChangeEntry>& buffer;
+                    bool& flag;
+                    ~DrainGuard()
+                    {
+                        buffer.clear();
+                        flag = false;
+                    }
+                } guard{m_pendingChanges, m_draining};
+                drainBuffer(m_pendingChanges);
+            }
+            else
+            {
+                std::vector<ChangeEntry> nestedPending;
+                nestedPending.swap(m_changes);
+                drainBuffer(nestedPending);
+            }
         }
 
         /**
@@ -173,6 +218,8 @@ namespace Spark::ECS
 
         entt::registry* m_registry = nullptr;
         std::vector<ChangeEntry> m_changes;
+        std::vector<ChangeEntry> m_pendingChanges;
+        bool m_draining = false;
     };
 
     /**

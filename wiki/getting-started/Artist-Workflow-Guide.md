@@ -177,7 +177,7 @@ The viewport provides translate, rotate, and scale gizmos for selected entities:
 3. **Position objects** using the translate gizmo (W) and snap settings
 4. **Inspect materials** in the Properties/Material panels; asset-to-material assignment is not release-qualified
 5. **Add lights** from the Lighting panel or right-click > Add Light
-6. **Test** with **Play Control → Launch Game**, which starts a separate SparkEngine process. The main toolbar button and F5/F6 open Play Control; the State Preview Toolbar is explicitly non-gameplay
+6. **Test** with **F5** to start the game in a separate process. **Shift+F5** stops it. **F6** opens Play Control for advanced launches. State Preview runs counters only.
 7. **Save** with Ctrl+S
 
 ---
@@ -368,7 +368,7 @@ Name LOD meshes with a `_LOD0`, `_LOD1`, `_LOD2` suffix. The asset pipeline dete
 | Edit terrain | Window > Terrain Editor |
 | Place a light | Right-click viewport > Add Light, or Lighting panel |
 | Create particles | Window > Particle Editor > New Emitter |
-| Test the scene | Ctrl+Enter (Play mode) |
+| Test the scene | F5 to play, Shift+F5 to stop |
 | Save the scene | Ctrl+S |
 | Undo / Redo | Ctrl+Z / Ctrl+Y |
 | Switch gizmo | W (translate), E (rotate), R (scale) |

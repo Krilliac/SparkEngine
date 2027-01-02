@@ -10,14 +10,16 @@
 
 #include "SparkGame.h"
 #include "GameplayShowcase.h"
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
+#include "ShowcaseFrame.h"
 
 #include <Spark/IConsole.h>
+#include <Spark/NativeDiagnostics.h>
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
 #include <Spark/ModuleLog.h>
 
+#include <algorithm>
+#include <cmath>
 #include <string_view>
 #include <utility>
 
@@ -36,7 +38,9 @@ SparkGameDefaultModule::SparkGameDefaultModule() = default;
 SparkGameDefaultModule::~SparkGameDefaultModule()
 {
     if (m_initialized)
+    {
         OnUnload();
+    }
 }
 
 Spark::ModuleInfo SparkGameDefaultModule::GetModuleInfo() const
@@ -52,7 +56,14 @@ Spark::ModuleInfo SparkGameDefaultModule::GetModuleInfo() const
 bool SparkGameDefaultModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
+
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
 
     m_context = context;
 
@@ -73,23 +84,25 @@ bool SparkGameDefaultModule::OnLoad(Spark::IEngineContext* context)
     // Register base game state validation rules
     Spark::IStateValidation* stateRules = m_context->GetStateValidation();
     const bool stateRulesRegistered =
-        stateRules != nullptr &&
-        stateRules->AddRule("Base.HealthInvariant", "Base", Spark::StateViolationSeverity::Error,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<HealthComponent>())
-                                {
-                                    auto* h = w.GetComponent<HealthComponent>(entity);
-                                    if (h && h->maxHealth > 0.0f && h->health > h->maxHealth * 1.5f)
-                                    {
-                                        out.push_back(
-                                            {"Base.HealthInvariant", static_cast<uint32_t>(entity),
-                                             "health=" + std::to_string(h->health) +
-                                                 " significantly exceeds maxHealth=" + std::to_string(h->maxHealth),
-                                             Spark::StateViolationSeverity::Error});
-                                    }
-                                }
-                            });
+        stateRules &&
+        stateRules->AddRule(
+            "Base.HealthInvariant", "Base", Spark::StateViolationSeverity::Error,
+            [](World& world, std::vector<Spark::StateViolation>& out)
+            {
+                for (const auto entity : Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(world, ""))
+                {
+                    float health = 0, maxHealth = 0;
+                    bool dead = false;
+                    if (Spark::NativeDiagnostics::WorldGetHealth(world, entity, health, maxHealth, dead) &&
+                        maxHealth > 0 && health > maxHealth * 1.5f)
+                    {
+                        out.push_back({"Base.HealthInvariant", entity,
+                                       "health=" + std::to_string(health) +
+                                           " significantly exceeds maxHealth=" + std::to_string(maxHealth),
+                                       Spark::StateViolationSeverity::Error});
+                    }
+                }
+            });
     if (!stateRulesRegistered)
     {
         Spark::ModuleLog::Warn(m_context, "[Default] Host refused the Base state-validation rules");
@@ -103,7 +116,9 @@ bool SparkGameDefaultModule::OnLoad(Spark::IEngineContext* context)
 void SparkGameDefaultModule::OnUnload()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
     Spark::ModuleLog::Info(m_context, "[Default] Unloading Spark Engine Showcase module...");
 
@@ -128,23 +143,30 @@ void SparkGameDefaultModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "[Default] Spark Engine Showcase module unloaded");
     m_context = nullptr;
     m_initialized = false;
+    m_paused = false;
 }
 
 void SparkGameDefaultModule::OnUpdate(float deltaTime)
 {
     if (!m_initialized || m_paused)
+    {
         return;
+    }
+
+    const float clampedDelta = ShowcaseFrame::Seconds(deltaTime);
 
     if (m_showcase)
     {
-        m_showcase->Update(deltaTime);
+        m_showcase->Update(clampedDelta);
     }
 }
 
 void SparkGameDefaultModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
         return;
+    }
 
     (void)fixedDeltaTime;
 }
@@ -152,13 +174,17 @@ void SparkGameDefaultModule::OnFixedUpdate(float fixedDeltaTime)
 void SparkGameDefaultModule::OnRender()
 {
     if (!m_initialized)
+    {
         return;
+    }
 }
 
 void SparkGameDefaultModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (!m_initialized || !ShowcaseFrame::Drawable(width, height))
+    {
+        return;
+    }
 }
 
 void SparkGameDefaultModule::OnPause()
@@ -174,7 +200,9 @@ void SparkGameDefaultModule::OnResume()
 void SparkGameDefaultModule::OnImGui()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
     if (m_showcase)
     {
@@ -209,10 +237,24 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>&) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             return m_showcase->GetStatus();
         },
         "Show gameplay showcase status");
+
+    registerCommand(
+        "showcase_exhibit",
+        [this](const std::vector<std::string>& args) -> std::string
+        {
+            if (!args.empty())
+            {
+                return "Usage: showcase_exhibit";
+            }
+            return m_showcase && m_showcase->SpawnExhibit() ? "Exhibit props placed" : "Exhibit unavailable";
+        },
+        "Place the four original exhibit props once, including on a headless host");
 
     registerCommand(
         "showcase_outcome",
@@ -231,7 +273,9 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>&) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             return m_showcase->CycleWeather();
         },
         "Cycle to the next weather type");
@@ -241,7 +285,9 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>&) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             return m_showcase->DoQuickSave();
         },
         "QuickSave the current world state");
@@ -251,7 +297,9 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>&) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             return m_showcase->DoQuickLoad();
         },
         "QuickLoad the last saved world state");
@@ -261,7 +309,9 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>& args) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             std::string name = args.empty() ? "" : args[0];
             return m_showcase->SpawnEntity(name);
         },
@@ -282,6 +332,56 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
             return m_showcase->SetLanguage(args[0]);
         },
         "Switch the showcase status language", "showcase_language <en|fr>");
+
+    registerCommand(
+        "showcase_damage",
+        [this](const std::vector<std::string>& args) -> std::string
+        {
+            if (!m_showcase)
+            {
+                return "Showcase not initialized";
+            }
+            if (args.empty())
+            {
+                return "Usage: showcase_damage <entity-id> [amount]";
+            }
+            try
+            {
+                const auto id = static_cast<uint32_t>(std::stoul(args[0]));
+                const float dmg = args.size() > 1 ? std::stof(args[1]) : GameplayShowcase::CoroutineHealthDelta;
+                return m_showcase->DamageEntity(id, dmg);
+            }
+            catch (const std::exception&)
+            {
+                return "Usage: showcase_damage <entity-id> [amount]";
+            }
+        },
+        "Damage a tracked showcase entity and emit EventBus events", "showcase_damage <entity-id> [amount]");
+
+    registerCommand(
+        "showcase_heal",
+        [this](const std::vector<std::string>& args) -> std::string
+        {
+            if (!m_showcase)
+            {
+                return "Showcase not initialized";
+            }
+            if (args.empty())
+            {
+                return "Usage: showcase_heal <entity-id> [amount]";
+            }
+            try
+            {
+                const auto id = static_cast<uint32_t>(std::stoul(args[0]));
+                const float heal = args.size() > 1 ? std::stof(args[1]) : GameplayShowcase::CoroutineHealthDelta;
+                return m_showcase->HealEntity(id, heal);
+            }
+            catch (const std::exception&)
+            {
+                return "Usage: showcase_heal <entity-id> [amount]";
+            }
+        },
+        "Heal or revive a tracked showcase entity", "showcase_heal <entity-id> [amount]");
 }
 
 void SparkGameDefaultModule::UnregisterConsoleCommands()

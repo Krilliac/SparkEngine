@@ -18,7 +18,7 @@ import time
 
 TITLE = 'Spark Engine - Spark Arena - Engine Showcase'
 CLASS = 'SparkEngineWindowClass'
-KEYS = {1: 0x71, 2: 0x72, 4: 0x74, 8: 0x78}
+KEYS = {1: 0x71, 2: 0x72, 4: 0x74, 8: 0x78, 16: 0x7A, 32: ord('W')}
 SCOUT, VANGUARD = '0', '4' # SparkSDK/Include/Spark/GameTypes.h:224-231.
 TRACE_FIELDS = 'v phase input update mask pressed released paused action result reason operation faults profile transfer saves'.split()
 WRAPPER = """import subprocess,sys
@@ -284,6 +284,8 @@ def load_module(name, path):
 
 
 class Child:
+    max_stdout_bytes = 128 * 1024
+
     def __init__(self, command, cwd, environment, source, deadline):
         require(time.monotonic() < deadline, 'owner deadline before child launch')
         self.deadline, self.lines, self.queue = deadline, [], queue.Queue()
@@ -314,7 +316,7 @@ class Child:
         try:
             while raw := self.process.stdout.readline(16385):
                 size += len(raw)
-                if len(raw) > 16384 or size > 131072 or b'\0' in raw:
+                if len(raw) > 16384 or size > self.max_stdout_bytes or b'\0' in raw:
                     raise ValueError('stdout overflow/binary')
                 line = raw.decode('utf-8').replace('\r\n', '\n')
                 self.lines.append(line)
@@ -425,6 +427,10 @@ def run_missing_case(command, host, source, parent_env, root, deadline):
 def check_lifecycle(lines):
     devices = [s.strip() for s in lines if 'SPARK_D3D11_DEVICE' in s]
     require(devices == ['SPARK_D3D11_DEVICE driver=warp certification=software-only'], 'WARP identity')
+    check_module_lifecycle(lines)
+
+
+def check_module_lifecycle(lines):
     lifecycle = [s.strip() for s in lines if 'SPARK_MODULE_LIFECYCLE' in s]
     require(len(lifecycle) == 1, 'lifecycle count')
     match = re.fullmatch(r'SPARK_MODULE_LIFECYCLE module=SparkGameFPS create=(\d+) load=(\d+) update=(\d+) fixed=(\d+) render=(\d+) unload=(\d+) destroy=(\d+) faults=0', lifecycle[0])

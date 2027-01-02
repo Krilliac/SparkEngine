@@ -16,6 +16,7 @@
 #include "SparkEngineWindowsInternal.h"
 #include "WindowsCommandLine.h"
 #include "RuntimePackage.h"
+#include "StandaloneLaunch.h"
 #include "StartupSplash.h"
 #include "Engine/Dialogue/DialogueSystem.h"
 #include "Engine/Modding/ModSystem.h"
@@ -187,7 +188,9 @@ static Spark::StartupSplashContext BuildStartupSplashContext()
         LocalFree(argv);
     }
     context.executableDirectory = Spark::RuntimePackage::GetExecutableDirectory();
-    context.headless = g_headlessMode;
+#ifdef SPARK_HEADLESS_SUPPORT
+    context.headless = IsEngineHeadlessMode();
+#endif
     context.automatedTest = g_testFrameLimit > 0 || g_execScript.GetTestSecondsLimit() > 0.0;
     return context;
 }
@@ -359,6 +362,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
                                        "  -require-game              Fail if no game module initializes\n"
                                        "  -manifest <path>           Load a packaged runtime manifest\n"
                                        "  -scene <path>              Load a reflected-scene document\n"
+                                       "  -playScene <path>          Sync an editor snapshot with a game module\n"
                                        "  -headless, -dedicated      Run without a graphics window\n"
                                        "  -threads <count>           Set the worker-thread limit\n"
                                        "  -test-frames <count>       Exit after a fixed frame count\n"
@@ -404,6 +408,26 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
 
     SetupCrashHandler();
 
+    std::wstring packageArgs;
+    if (!Spark::Standalone::Configure(
+            [lpCmdLine](std::string_view key)
+            { return Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, std::wstring(key.begin(), key.end())); },
+            [lpCmdLine]()
+            {
+                const auto file = Spark::Platform::FindWindowsCommandLineUtf8Argument(lpCmdLine, L"-verifyStandalone");
+                return file ? std::filesystem::u8path(*file) : std::filesystem::path{};
+            }))
+    {
+        SPARK_LOG_ERROR(Spark::LogCategory::Core, "Invalid standalone export or conflicting launch arguments.");
+        return EXIT_FAILURE;
+    }
+    if (Spark::Standalone::launch.packaged)
+    {
+        packageArgs = L"-manifest ./spark.modules.json -playScene Startup.sparkscene -require-game ";
+        if (lpCmdLine)
+            packageArgs += lpCmdLine;
+        lpCmdLine = packageArgs.data();
+    }
     g_testFrameLimit = ParseTestFrameLimit(lpCmdLine);
     // -test-seconds N: wall-clock exit for smokes whose gameplay runs on
     // real dt (frame counts are meaningless when fps varies with vsync).
@@ -417,6 +441,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
     g_noJobSystem = Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, L"-no-jobsystem");
     ParseWindowSizeOverride(lpCmdLine);
     g_scenePath = ParseScenePathOverride(lpCmdLine);
+    const bool playScene = Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, L"-playScene");
+    if (playScene && (g_minimalInit || Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, L"-scene") ||
+                      (!Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, L"-game") &&
+                       !Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, L"-manifest"))))
+    {
+        SPARK_LOG_ERROR(Spark::LogCategory::Core, "-playScene requires -game or -manifest, without -scene or "
+                                                  "-minimal-init");
+        return EXIT_FAILURE;
+    }
 
     // spark-cli packages are self-contained applications. Windows supplies the
     // caller's working directory when an .exe is double-clicked or started by
@@ -433,9 +466,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
         const auto value = Spark::Platform::FindWindowsCommandLineUtf8Argument(lpCmdLine, option);
         return value && !value->empty() && std::filesystem::path(*value).is_relative();
     };
-    const bool hasRelativeLaunchRoot = isRelativeOptionPath(L"-game") || isRelativeOptionPath(L"-manifest") ||
-                                       (!g_scenePath.empty() && std::filesystem::path(g_scenePath).is_relative());
-    if (!hasRelativeLaunchRoot)
+    // Editor play always roots project assets at the supplied working directory,
+    // including when both the DLL and snapshot have absolute Unicode paths.
+    if (!playScene && !isRelativeOptionPath(L"-game") && !isRelativeOptionPath(L"-manifest") &&
+        (g_scenePath.empty() || !std::filesystem::path(g_scenePath).is_relative()))
     {
         std::error_code packageError;
         const auto packageResult = Spark::RuntimePackage::AnchorWorkingDirectory(
@@ -448,8 +482,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
     }
 
 #ifdef SPARK_HEADLESS_SUPPORT
-    g_headlessMode = ParseHeadlessFlag(lpCmdLine);
-    if (g_headlessMode)
+    SetEngineHeadlessMode(ParseHeadlessFlag(lpCmdLine));
+    if (IsEngineHeadlessMode())
         return RunHeadlessWindows(lpCmdLine);
 #endif
 
@@ -516,7 +550,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
     // explicitly required module failed to initialize. Posting WM_QUIT with a
     // nonzero status lets RunWindowedMainLoop perform its persistence preflight
     // and reverse-order cleanup before returning the failure to the caller.
-    const bool requireGame = Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, L"-require-game");
+    const bool requireGame = playScene || Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, L"-require-game");
     const bool requiredGameMissing = requireGame && initializedModules == 0;
     if (requiredGameMissing)
     {

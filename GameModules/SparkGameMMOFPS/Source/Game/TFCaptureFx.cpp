@@ -15,16 +15,13 @@
 #include "World/TFRegionSystem.h" // ctx.regions public accessors (CaptureProgress/IsCapturable)
 #include "World/TFWorldSetup.h"   // TerrainHeightAt for ring placement
 
-#include "Audio/AudioEngine.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeGraphics.h>
+#include <Spark/Mesh.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
+#include <Spark/NativeTypes.h> // DirectXMath on Windows / vector-math stubs on Linux
 
 #include <algorithm>
 #include <cmath>
@@ -35,15 +32,13 @@ namespace Terrafront
     namespace
     {
 
-        constexpr const char* kBeamTexture =
-            "Assets/Textures/MMOFPS/fx/capture_beam.png"; // tower progress beam
+        constexpr const char* kBeamTexture = "Assets/Textures/MMOFPS/fx/capture_beam.png"; // tower progress beam
         constexpr const char* kBurstTexture =
             "Assets/Textures/MMOFPS/fx/capture_disc.png"; // owner-flip burst particles + flare
-        constexpr const char* kRingTexture =
-            "Assets/Textures/MMOFPS/fx/capture_ring.png"; // standing capture ring
+        constexpr const char* kRingTexture = "Assets/Textures/MMOFPS/fx/capture_ring.png"; // standing capture ring
 
         // ---- tower progress beam ----
-        constexpr float kBeamMaxHeightM = 9.0f; // just under the 11.5 m banner height
+        constexpr float kBeamMaxHeightM = 9.0f;        // just under the 11.5 m banner height
         constexpr float kBeamMinContestedFrac = 0.18f; // contested always shows a visible sliver
         constexpr float kBeamWidthM = 0.85f;
         constexpr float kBeamAlphaBase = 0.30f;
@@ -108,12 +103,12 @@ namespace Terrafront
                        ID3D11ShaderResourceView*& outSrv)
         {
             outGfx = ctx.engine ? ctx.engine->GetGraphics() : nullptr;
-            if (!outGfx || !outGfx->GetDevice() || !outGfx->GetContext())
+            if (!outGfx || !Spark::NativeGraphics(*outGfx).GetDevice() || !Spark::NativeGraphics(*outGfx).GetContext())
                 return false;
             outPlane = TFTransparentPass::Get().GetUnitPlane(*outGfx);
             if (!outPlane)
                 return false;
-            outSrv = outGfx->GetOrLoadTextureSRV(texturePath);
+            outSrv = Spark::NativeGraphics(*outGfx).GetOrLoadTextureSRV(texturePath);
             return true;
         }
 
@@ -163,8 +158,8 @@ namespace Terrafront
 
             const XMMATRIX world =
                 XMMatrixScaling(size, size, 1.0f) * XMMatrixTranslation(p.pos[0], p.pos[1], p.pos[2]);
-            TFTransparentPass::Get().Submit(plane, world, srv,
-                                            XMFLOAT4(p.color[0], p.color[1], p.color[2], alpha), kBurstEmissive);
+            TFTransparentPass::Get().Submit(plane, world, srv, XMFLOAT4(p.color[0], p.color[1], p.color[2], alpha),
+                                            kBurstEmissive);
         }
         std::erase_if(m_particles, [](const BurstParticle& p) { return p.age >= p.life; });
 
@@ -226,8 +221,7 @@ namespace Terrafront
         const float alpha = (kBeamAlphaBase + kBeamAlphaProgress * std::clamp(progress, 0.0f, 1.0f)) * alphaMul;
         const XMFLOAT4 tint{color[0], color[1], color[2], alpha};
 
-        const XMMATRIX trans =
-            XMMatrixTranslation(towerBasePos[0], towerBasePos[1] + h * 0.5f, towerBasePos[2]);
+        const XMMATRIX trans = XMMatrixTranslation(towerBasePos[0], towerBasePos[1] + h * 0.5f, towerBasePos[2]);
         const XMMATRIX worldA = XMMatrixScaling(kBeamWidthM, h, 1.0f) * trans;
         const XMMATRIX worldB = XMMatrixScaling(kBeamWidthM, h, 1.0f) * XMMatrixRotationY(XM_PIDIV2) * trans;
         TFTransparentPass::Get().Submit(plane, worldA, srv, tint, kBeamEmissive);
@@ -291,12 +285,12 @@ namespace Terrafront
         {
             s_stingLoaded = true;
             const std::string full = std::string("Assets/") + kFlipStingPath;
-            if (FAILED(audio->LoadSound(kFlipStingPath, std::wstring(full.begin(), full.end()))))
-                SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] capture-fx: flip sting load FAIL %s", kFlipStingPath);
+            if (!Spark::NativeDiagnostics::AudioLoadSound(audio, kFlipStingPath, full))
+                Spark::ModuleLog::Warn("[TF] capture-fx: flip sting load FAIL {}", kFlipStingPath);
         }
-        audio->PlaySound3D(kFlipStingPath,
-                           DirectX::XMFLOAT3(towerBasePos[0], towerBasePos[1] + 1.5f, towerBasePos[2]),
-                           kFlipStingVol, 1.0f, /*loop*/ false);
+        const float position[] = {towerBasePos[0], towerBasePos[1] + 1.5f, towerBasePos[2]};
+        Spark::NativeDiagnostics::AudioPlaySound3D(audio, kFlipStingPath, position, kFlipStingVol, 1.0f,
+                                                   /*loop*/ false);
     }
 
     // ---------------------------------------------------------------------------

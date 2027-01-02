@@ -42,9 +42,11 @@ TEST(ScopedTimer_MeasuresTime)
     float measuredMs = 0.0f;
     {
         Spark::ScopedTimer timer("SleepTest", [&](const char*, float ms) { measuredMs = ms; });
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const auto target = std::chrono::steady_clock::now() + std::chrono::milliseconds(15);
+        while (std::chrono::steady_clock::now() < target)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    // Should have measured at least ~10ms (allow some OS scheduling variance)
+    // Should have measured at least ~15ms (allow some OS scheduling variance)
     EXPECT_GT(measuredMs, 5.0f);
 }
 

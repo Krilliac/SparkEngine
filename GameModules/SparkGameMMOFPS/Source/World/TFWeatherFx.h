@@ -57,10 +57,7 @@
 
 #include "Core/TFTypes.h"
 
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
+#include <Spark/NativeTypes.h> // DirectXMath on Windows / vector-math stubs on Linux
 
 #include <cstddef>
 #include <cstdint>
@@ -118,6 +115,9 @@ namespace Terrafront
 
         /// Process-wide instance (see the singleton note in the file header).
         static TFWeatherFx& Get();
+
+        /// Bind context and register module-scoped console callbacks during OnLoad.
+        void Initialize(TFGameContext& ctx);
 
         /// Release callbacks and presentation resources owned by the singleton.
         /// Must run before TFWorldSetup tears down networking or the module DLL.

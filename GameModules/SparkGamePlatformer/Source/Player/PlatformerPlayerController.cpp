@@ -5,10 +5,12 @@
 
 #include "PlatformerPlayerController.h"
 #include "Checkpoint/PlatformerCheckpointSystem.h"
-#include "Input/InputManager.h"
 #include "Spark/ModuleLog.h"
 
-#ifdef SPARK_HAS_IMGUI
+#include <Spark/NativeInput.h>
+
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+#include "Spark/UiTheme.h"
 #include <imgui.h>
 #endif
 
@@ -84,6 +86,21 @@ namespace Platformer
 
         ApplyGravity(fixedDeltaTime);
         ApplyMovement(fixedDeltaTime);
+        // The sweep can land on the last tick of a buffered press. Consume it here before the next
+        // tick decrements the buffer. Bounce caps never count as a grounded landing.
+        if (!m_wasGrounded && m_grounded && m_jumpBufferTimer > 0.0f && m_state != PlayerState::Dashing &&
+            m_state != PlayerState::GroundPounding)
+        {
+            HandleJump();
+        }
+        // MoveAndCollide clears m_grounded at the end of the step when walking off a ledge (dy < 0);
+        // arm coyote time here before the next tick overwrites m_wasGrounded with false.
+        if (m_wasGrounded && !m_grounded && m_velocity.y <= 0.0f && m_coyoteTimer <= 0.0f &&
+            m_state != PlayerState::Jumping && m_state != PlayerState::DoubleJumping &&
+            m_state != PlayerState::WallJumping)
+        {
+            m_coyoteTimer = m_coyoteTime;
+        }
         if (HandleKillPlane())
         {
             return;
@@ -95,21 +112,22 @@ namespace Platformer
     {
         (void)deltaTime;
 
-        InputManager* input = m_context ? m_context->GetInput() : nullptr;
-        if (!input || m_externalInputDriven)
+        InputManager* rawInput = m_context ? m_context->GetInput() : nullptr;
+        if (!rawInput || m_externalInputDriven)
         {
             return;
         }
 
+        const Spark::NativeInput input(*rawInput);
         constexpr int kShift = 0x10;
         constexpr int kControl = 0x11;
-        const float horizontal = (input->IsKeyDown('D') ? 1.0f : 0.0f) - (input->IsKeyDown('A') ? 1.0f : 0.0f);
-        SetMovementInput(horizontal, input->IsKeyDown(kShift));
-        SetJumpInput(input->IsKeyDown(' '));
+        const float horizontal = (input.IsKeyDown('D') ? 1.0f : 0.0f) - (input.IsKeyDown('A') ? 1.0f : 0.0f);
+        SetMovementInput(horizontal, input.IsKeyDown(kShift));
+        SetJumpInput(input.IsKeyDown(' '));
 
-        const bool dashHeld = input->IsKeyDown('E');
-        const bool groundPoundHeld = input->IsKeyDown(kControl);
-        const bool respawnHeld = input->IsKeyDown('R');
+        const bool dashHeld = input.IsKeyDown('E');
+        const bool groundPoundHeld = input.IsKeyDown(kControl);
+        const bool respawnHeld = input.IsKeyDown('R');
         if (dashHeld && !m_dashInputHeld)
         {
             RequestDash();
@@ -220,7 +238,7 @@ namespace Platformer
         }
         else if (m_jumpBufferTimer > 0.0f)
         {
-            m_jumpBufferTimer -= fixedDeltaTime;
+            m_jumpBufferTimer = std::max(0.0f, m_jumpBufferTimer - fixedDeltaTime);
         }
     }
 
@@ -252,12 +270,14 @@ namespace Platformer
             return;
         }
 
-        // Variable jump height: cut velocity when button released early. Only an ascent the player started
-        // with the jump button is cut; a bouncy-platform launch or hazard knockback keeps its full height.
+        // Variable jump height: cut velocity once when button released early. Only an ascent the player started
+        // with the jump button is cut; a bouncy-platform launch or hazard knockback keeps its full height, and
+        // clearing m_jumpCutEligible ensures a single crisp release cut rather than repeated 0.4^N frame decay.
         if (m_jumpCutEligible && !m_jumpHeld && m_velocity.y > 0.0f &&
             (m_state == PlayerState::Jumping || m_state == PlayerState::DoubleJumping))
         {
             m_velocity.y *= m_jumpCutMultiplier;
+            m_jumpCutEligible = false;
         }
     }
 
@@ -306,9 +326,11 @@ namespace Platformer
             return;
         }
 
-        if (m_dashRequested && m_state != PlayerState::Dashing && m_dashCooldownTimer <= 0.0f && !m_hasDashed)
+        // Dash is edge-triggered. A blocked press must not fire seconds later on landing.
+        const bool requested = m_dashRequested;
+        m_dashRequested = false;
+        if (requested && m_state != PlayerState::Dashing && m_dashCooldownTimer <= 0.0f && !m_hasDashed)
         {
-            m_dashRequested = false;
             m_dashTimer = m_dashDuration;
             m_dashCooldownTimer = m_dashCooldown;
             m_hasDashed = true;
@@ -332,7 +354,7 @@ namespace Platformer
         // Dash cooldown
         if (m_dashCooldownTimer > 0.0f)
         {
-            m_dashCooldownTimer -= fixedDeltaTime;
+            m_dashCooldownTimer = std::max(0.0f, m_dashCooldownTimer - fixedDeltaTime);
         }
     }
 
@@ -493,6 +515,7 @@ namespace Platformer
         m_invincibilityTimer = m_invincibilityDuration;
 
         // Knockback: small upward bounce
+        m_jumpCutEligible = false;
         m_velocity.y = m_jumpForce * 0.5f;
         m_grounded = false;
         return true;
@@ -513,6 +536,8 @@ namespace Platformer
         m_velocity = {0.0f, 0.0f, 0.0f};
         m_state = PlayerState::Falling;
         m_grounded = false;
+        m_wasGrounded = false;
+        m_coyoteTimer = 0.0f;
         m_groundPlatform = NO_PLATFORM;
         m_touchingWall = false;
         m_deathRestartTimer = 0.0f;
@@ -520,6 +545,11 @@ namespace Platformer
         m_invincibilityTimer = m_invincibilityDuration;
         m_hasDoubleJumped = false;
         m_hasDashed = false;
+        // Keep the held-key latches. Only a fresh press after respawning queues a new action.
+        m_jumpRequested = false;
+        m_jumpBufferTimer = 0.0f;
+        m_dashTimer = 0.0f;
+        m_dashCooldownTimer = 0.0f;
         m_jumpCutEligible = false;
         m_dashRequested = false;
         m_groundPoundRequested = false;
@@ -606,7 +636,7 @@ namespace Platformer
 
     void PlatformerPlayerController::SetMovementInput(float horizontalAxis, bool runHeld)
     {
-        m_moveInput = std::clamp(horizontalAxis, -1.0f, 1.0f);
+        m_moveInput = std::isfinite(horizontalAxis) ? std::clamp(horizontalAxis, -1.0f, 1.0f) : 0.0f;
         m_runHeld = runHeld;
         if (std::abs(m_moveInput) > 0.01f)
         {
@@ -635,7 +665,8 @@ namespace Platformer
 
     void PlatformerPlayerController::ApplyImpulse(float horizontal, float vertical)
     {
-        if (m_state == PlayerState::Dead)
+        if (m_state == PlayerState::Dead || !std::isfinite(m_velocity.x + horizontal) ||
+            !std::isfinite(m_velocity.y + vertical))
         {
             return;
         }
@@ -643,6 +674,7 @@ namespace Platformer
         m_velocity.y += vertical;
         if (vertical > 0.0f)
         {
+            m_jumpCutEligible = false;
             m_grounded = false;
         }
     }
@@ -662,9 +694,7 @@ namespace Platformer
             return;
         }
 
-        // In a full implementation, this would render the player model,
-        // ability VFX (dash trail, shield bubble, ghost transparency),
-        // and invincibility flash effect via the GraphicsEngine.
+        // PlatformerLevelFlow updates the articulated courier in the same scene session as the stage.
     }
 
     void PlatformerPlayerController::Shutdown()
@@ -748,7 +778,7 @@ namespace Platformer
 
     void PlatformerPlayerController::RenderDebugUI()
     {
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
         if (!ImGui::CollapsingHeader("Platformer Player"))
         {
             return;
@@ -771,25 +801,32 @@ namespace Platformer
         ImGui::Text("  Climb: %s", m_abilities.climb ? "Unlocked" : "Locked");
         ImGui::Separator();
 
+        const ImVec4 warnCol = ImGui::ColorConvertU32ToFloat4(
+            Spark::Ui::Sdk::Color(Spark::Ui::Sdk::UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning));
+        const ImVec4 okCol = ImGui::ColorConvertU32ToFloat4(
+            Spark::Ui::Sdk::Color(Spark::Ui::Sdk::UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess));
+        const ImVec4 accentCol = ImGui::ColorConvertU32ToFloat4(
+            Spark::Ui::Sdk::Color(Spark::Ui::Sdk::UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning));
+
         if (m_invincible)
         {
-            ImGui::TextColored(ImVec4(1, 1, 0, 1), "INVINCIBLE (%.1fs)", m_invincibilityTimer);
+            ImGui::TextColored(warnCol, "INVINCIBLE (%.1fs)", m_invincibilityTimer);
         }
         if (m_speedBoostTimer > 0.0f)
         {
-            ImGui::TextColored(ImVec4(0, 1, 1, 1), "Speed Boost (%.1fs)", m_speedBoostTimer);
+            ImGui::TextColored(okCol, "Speed Boost (%.1fs)", m_speedBoostTimer);
         }
         if (m_magnetTimer > 0.0f)
         {
-            ImGui::TextColored(ImVec4(1, 0, 1, 1), "Magnet (%.1fs)", m_magnetTimer);
+            ImGui::TextColored(accentCol, "Magnet (%.1fs)", m_magnetTimer);
         }
         if (m_hasShield)
         {
-            ImGui::TextColored(ImVec4(0, 0.5f, 1, 1), "Shield (%.1fs)", m_shieldTimer);
+            ImGui::TextColored(okCol, "Shield (%.1fs)", m_shieldTimer);
         }
         if (m_ghostTimer > 0.0f)
         {
-            ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1), "Ghost Mode (%.1fs)", m_ghostTimer);
+            ImGui::TextDisabled("Ghost Mode (%.1fs)", m_ghostTimer);
         }
 #endif
     }

@@ -1,0 +1,31 @@
+newmtl Glen_apricot
+Kd 1.000000 0.647059 0.180392
+illum 2
+
+newmtl Glen_brass
+Kd 0.749020 0.454902 0.196078
+illum 2
+
+newmtl Glen_cairn
+Kd 0.329412 0.380392 0.407843
+illum 2
+
+newmtl Glen_ink
+Kd 0.105882 0.094118 0.152941
+illum 2
+
+newmtl Glen_lead
+Kd 0.254902 0.231373 0.286275
+illum 2
+
+newmtl Glen_midnight
+Kd 0.113725 0.152941 0.243137
+illum 2
+
+newmtl Glen_stone
+Kd 0.592157 0.549020 0.529412
+illum 2
+
+newmtl Glen_walnut
+Kd 0.235294 0.133333 0.188235
+illum 2

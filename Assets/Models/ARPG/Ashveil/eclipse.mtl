@@ -1,0 +1,121 @@
+# Ashveil | SparkGameARPG | tools/art/author_ashveil.py
+newmtl abyss
+Kd 0.06275 0.04706 0.12941
+d 1
+illum 1
+newmtl accent
+Kd 0.74902 0.58039 0.3098
+d 1
+illum 1
+newmtl amethyst
+Kd 0.51765 0.31765 0.62745
+d 1
+illum 1
+newmtl basalt
+Kd 0.15294 0.14902 0.22353
+d 1
+illum 1
+newmtl blue
+Kd 0.10196 0.15294 0.23137
+d 1
+illum 1
+newmtl blush
+Kd 0.77647 0.47451 0.54118
+d 1
+illum 1
+newmtl border
+Kd 0.40784 0.32549 0.39608
+d 1
+illum 1
+newmtl bronze
+Kd 0.58431 0.39216 0.24314
+d 1
+illum 1
+newmtl candle
+Kd 1 0.87059 0.50196
+d 1
+illum 1
+newmtl cap
+Kd 0.4 0.33725 0.43137
+d 1
+illum 1
+newmtl column
+Kd 0.25882 0.20784 0.31765
+d 1
+illum 1
+newmtl curve
+Kd 0.29412 0.2549 0.36078
+d 1
+illum 1
+newmtl dusk
+Kd 0.33725 0.19216 0.38431
+d 1
+illum 1
+newmtl ember
+Kd 1 0.45098 0.27059
+d 1
+illum 1
+newmtl glint
+Kd 1 0.96078 0.74902
+d 1
+illum 1
+newmtl gold
+Kd 0.85882 0.6 0.31765
+d 1
+illum 1
+newmtl ink
+Kd 0.09412 0.07451 0.15294
+d 1
+illum 1
+newmtl night
+Kd 0.08627 0.0902 0.16078
+d 1
+illum 1
+newmtl ocean
+Kd 0.13333 0.24314 0.34902
+d 1
+illum 1
+newmtl opal
+Kd 0.40784 0.8549 0.8
+d 1
+illum 1
+newmtl pearl
+Kd 1 0.64706 0.45098
+d 1
+illum 1
+newmtl pillar
+Kd 0.16863 0.16078 0.25882
+d 1
+illum 1
+newmtl plum
+Kd 0.27059 0.14118 0.32941
+d 1
+illum 1
+newmtl quartz
+Kd 0.95686 0.70196 0.71373
+d 1
+illum 1
+newmtl shale
+Kd 0.1451 0.13333 0.22745
+d 1
+illum 1
+newmtl slab
+Kd 0.12941 0.12157 0.20392
+d 1
+illum 1
+newmtl spirit
+Kd 0.31373 0.44706 0.58039
+d 1
+illum 1
+newmtl vein
+Kd 0.34902 0.28627 0.29804
+d 1
+illum 1
+newmtl violet
+Kd 0.25882 0.17255 0.3451
+d 1
+illum 1
+newmtl wax
+Kd 0.76863 0.47451 0.27059
+d 1
+illum 1

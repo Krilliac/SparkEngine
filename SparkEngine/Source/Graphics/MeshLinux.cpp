@@ -16,9 +16,8 @@
 #include <cstring>
 #include <string>
 #include <filesystem>
-#include <unordered_map>
+#include <cctype>
 #include <utility>
-#include <tiny_obj_loader.h>
 #include "../Utils/MathUtils.h"
 
 Mesh::Mesh() {}
@@ -40,6 +39,8 @@ void Mesh::Shutdown()
 {
     m_vertices.clear();
     m_indices.clear();
+    m_submeshes.clear();
+    m_placeholder = false;
     m_vertexCount = 0;
     m_indexCount = 0;
     // On Linux, m_vb/m_ib are ComPtr stubs — Reset() sets to nullptr
@@ -49,8 +50,16 @@ void Mesh::Shutdown()
 
 HRESULT Mesh::CreateBuffers()
 {
-    if (m_vertices.empty())
+    // Every creation route replaces the mesh. File loaders install their
+    // ranges only after the new geometry is accepted.
+    m_submeshes.clear();
+    m_placeholder = false;
+    m_vertexCount = 0;
+    m_indexCount = 0;
+    if (m_vertices.empty() || m_indices.empty())
+    {
         return E_FAIL;
+    }
     m_vertexCount = static_cast<unsigned int>(m_vertices.size());
     m_indexCount = static_cast<unsigned int>(m_indices.size());
     // On Linux, the actual GPU buffers are created through the RHI layer
@@ -278,9 +287,13 @@ HRESULT Mesh::CreateFromVertices(const std::vector<Vertex>& verts, const std::ve
 
 bool Mesh::LoadFromFile(const std::wstring& path)
 {
-    ASSERT_ALWAYS_MSG(!path.empty(), "Mesh::LoadFromFile — empty path");
+    Shutdown();
+    if (path.empty())
+    {
+        return false;
+    }
 
-    // Convert wide string to narrow for tinyobj on Linux
+    // WorldBasicRenderer widens native path bytes on non-Windows hosts.
     std::string narrowPath(path.begin(), path.end());
 
     // Check file extension for OBJ support
@@ -292,9 +305,6 @@ bool Mesh::LoadFromFile(const std::wstring& path)
         for (auto& c : ext)
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
-
-    m_vertices.clear();
-    m_indices.clear();
 
     if (ext == ".gltf" || ext == ".glb")
     {
@@ -315,7 +325,10 @@ bool Mesh::LoadFromFile(const std::wstring& path)
                                     XMFLOAT2{source.texCoord[0], source.texCoord[1]});
         }
         m_indices.assign(imported.indices.begin(), imported.indices.end());
-        m_submeshes.clear();
+        if (CreateBuffers() != S_OK)
+        {
+            return false;
+        }
         m_submeshes.reserve(imported.primitives.size());
         for (const auto& primitive : imported.primitives)
         {
@@ -327,7 +340,7 @@ bool Mesh::LoadFromFile(const std::wstring& path)
 
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "Loaded glTF: %s (%zu vertices, %zu triangles)",
                        narrowPath.c_str(), m_vertices.size(), m_indices.size() / 3);
-        return CreateBuffers() == S_OK;
+        return true;
     }
 
     if (ext != ".obj")
@@ -337,84 +350,37 @@ bool Mesh::LoadFromFile(const std::wstring& path)
         return false;
     }
 
-    tinyobj::attrib_t attrib;
-    std::vector<tinyobj::shape_t> shapes;
-    std::vector<tinyobj::material_t> materials;
-    std::string warn, err;
-
-    bool ret = tinyobj::LoadObj(&attrib, &shapes, &materials, &warn, &err, narrowPath.c_str());
-
-    if (!warn.empty())
-        SPARK_LOG_WARN(Spark::LogCategory::Graphics, "tinyobj warning: %s", warn.c_str());
-    if (!err.empty())
-        SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "tinyobj error: %s", err.c_str());
-    if (!ret)
+    Spark::Graphics::Detail::OBJStaticMeshData imported;
+    std::string error;
+    if (!Spark::Graphics::Detail::LoadOBJStaticMesh(std::filesystem::path(narrowPath), imported, error))
+    {
+        SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "OBJ rejected '%s': %s", narrowPath.c_str(), error.c_str());
         return false;
-
-    // tinyobjloader accepts out-of-range positive face indices with only a
-    // warning; the loop below indexes the attribute arrays directly.
-    {
-        std::string indexError;
-        if (!Spark::Graphics::Detail::ValidateOBJIndices(attrib, shapes, indexError))
-        {
-            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "OBJ rejected '%s': %s", narrowPath.c_str(),
-                            indexError.c_str());
-            return false;
-        }
     }
 
-    // Deduplicate vertices using a hash combining vertex/normal/texcoord indices.
-    std::unordered_map<size_t, unsigned int> uniqueVertices;
-
-    for (const auto& shape : shapes)
+    m_vertices.reserve(imported.vertices.size());
+    for (const auto& source : imported.vertices)
     {
-        for (const auto& index : shape.mesh.indices)
-        {
-            Vertex vertex;
-
-            // Indices were bounds-checked by ValidateOBJIndices above.
-            const size_t position = static_cast<size_t>(index.vertex_index) * 3;
-            vertex.Position = {attrib.vertices[position + 0], attrib.vertices[position + 1],
-                               attrib.vertices[position + 2]};
-
-            if (index.normal_index >= 0)
-            {
-                const size_t normal = static_cast<size_t>(index.normal_index) * 3;
-                vertex.Normal = {attrib.normals[normal + 0], attrib.normals[normal + 1], attrib.normals[normal + 2]};
-            }
-
-            if (index.texcoord_index >= 0)
-            {
-                const size_t texCoord = static_cast<size_t>(index.texcoord_index) * 2;
-                vertex.TexCoord = {attrib.texcoords[texCoord + 0], 1.0f - attrib.texcoords[texCoord + 1]};
-            }
-
-            size_t h = std::hash<int>()(index.vertex_index);
-            h ^= std::hash<int>()(index.normal_index) + 0x9e3779b9 + (h << 6) + (h >> 2);
-            h ^= std::hash<int>()(index.texcoord_index) + 0x9e3779b9 + (h << 6) + (h >> 2);
-
-            auto it = uniqueVertices.find(h);
-            if (it == uniqueVertices.end())
-            {
-                unsigned int newIndex = static_cast<unsigned int>(m_vertices.size());
-                uniqueVertices[h] = newIndex;
-                m_vertices.push_back(vertex);
-                m_indices.push_back(newIndex);
-            }
-            else
-            {
-                m_indices.push_back(it->second);
-            }
-        }
+        m_vertices.emplace_back(XMFLOAT3{source.position[0], source.position[1], source.position[2]},
+                                XMFLOAT3{source.normal[0], source.normal[1], source.normal[2]},
+                                XMFLOAT2{source.texCoord[0], source.texCoord[1]});
     }
-
-    if (attrib.normals.empty())
-        CalculateNormals();
-
-    SPARK_LOG_INFO(Spark::LogCategory::Graphics, "Loaded OBJ: %s (%zu vertices, %zu triangles)", narrowPath.c_str(),
-                   m_vertices.size(), m_indices.size() / 3);
-
-    return CreateBuffers() == S_OK;
+    m_indices.assign(imported.indices.begin(), imported.indices.end());
+    if (CreateBuffers() != S_OK)
+    {
+        return false;
+    }
+    m_submeshes.reserve(imported.submeshes.size());
+    for (const auto& range : imported.submeshes)
+    {
+        MeshSubmesh submesh{};
+        submesh.indexStart = range.indexStart;
+        submesh.indexCount = range.indexCount;
+        const auto& kd = range.diffuseColor;
+        submesh.diffuseColor = {kd[0], kd[1], kd[2], 1.0f};
+        m_submeshes.push_back(std::move(submesh));
+    }
+    return true;
 }
 
 void Mesh::Render(ID3D11DeviceContext* ctx)

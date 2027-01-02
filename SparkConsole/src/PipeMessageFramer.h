@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "ConsoleText.h"
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -14,9 +15,12 @@
 class PipeMessageFramer
 {
   public:
-    static constexpr size_t kMaxLineBytes = 16 * 1024;
+    static constexpr size_t kMaxLineBytes = ConsoleText::MaxLineBytes;
     static constexpr std::string_view kOversizedLineNotice =
         "[WARN] Engine console line exceeded 16384 bytes and was discarded.";
+
+    static constexpr std::string_view kInvalidLineNotice =
+        "[WARN] Engine console line contained invalid control bytes and was discarded.";
 
     /**
      * Append a transport chunk and return only complete newline-delimited
@@ -37,7 +41,8 @@ class PipeMessageFramer
 
             if (!m_discardingOversizedLine)
             {
-                if (piece.size() > kMaxLineBytes - m_pending.size())
+                // Allow one extra byte for a CR split from its LF across reads.
+                if (piece.size() > kMaxLineBytes + 1 - m_pending.size())
                 {
                     m_pending.clear();
                     m_discardingOversizedLine = true;
@@ -49,7 +54,9 @@ class PipeMessageFramer
             }
 
             if (!complete)
+            {
                 break;
+            }
 
             if (m_discardingOversizedLine)
             {
@@ -59,9 +66,21 @@ class PipeMessageFramer
             else
             {
                 if (!m_pending.empty() && m_pending.back() == '\r')
+                {
                     m_pending.pop_back();
-                if (!m_pending.empty())
+                }
+                if (m_pending.size() > kMaxLineBytes)
+                {
+                    lines.emplace_back(kOversizedLineNotice);
+                }
+                else if (!ConsoleText::ValidLine(m_pending))
+                {
+                    lines.emplace_back(kInvalidLineNotice);
+                }
+                else if (!m_pending.empty())
+                {
                     lines.push_back(std::move(m_pending));
+                }
                 m_pending.clear();
             }
 

@@ -55,10 +55,11 @@ float3 EvaluateSH(float4 shR, float4 shG, float4 shB, float3 normal)
 // Grid Lookup
 // ============================================================================
 
-int ProbeIndex(int3 gridPos)
+uint ProbeIndex(uint3 gridPos)
 {
-    gridPos = clamp(gridPos, int3(0, 0, 0), GridDimensions - int3(1, 1, 1));
-    return gridPos.x + gridPos.y * GridDimensions.x + gridPos.z * GridDimensions.x * GridDimensions.y;
+    uint3 dimensions = uint3(GridDimensions);
+    gridPos = min(gridPos, dimensions - 1);
+    return gridPos.x + gridPos.y * dimensions.x + gridPos.z * dimensions.x * dimensions.y;
 }
 
 // ============================================================================
@@ -68,11 +69,45 @@ int ProbeIndex(int3 gridPos)
 [numthreads(8, 8, 1)]
 void CSInterpolateProbes(uint3 dtid : SV_DispatchThreadID)
 {
-    if (dtid.x >= (uint)ScreenWidth || dtid.y >= (uint)ScreenHeight)
+    uint outputWidth, outputHeight;
+    g_OutputGI.GetDimensions(outputWidth, outputHeight);
+    // The last workgroup can extend past the active viewport inside a larger pooled target.
+    if (dtid.x >= outputWidth || dtid.y >= outputHeight ||
+        dtid.x >= ScreenWidth || dtid.y >= ScreenHeight)
+    {
         return;
+    }
+
+    // Reject invalid grids before dividing or forming an index. Division checks
+    // bound the grid product without overflowing even for corrupt dimensions.
+    uint probeCount, probeStride;
+    g_Probes.GetDimensions(probeCount, probeStride);
+    uint normalWidth, normalHeight, depthWidth, depthHeight;
+    g_GBufferNormals.GetDimensions(normalWidth, normalHeight);
+    g_GBufferDepth.GetDimensions(depthWidth, depthHeight);
+    if (!isfinite(ScreenWidth) || !isfinite(ScreenHeight) || ScreenWidth <= 0.0 || ScreenHeight <= 0.0 ||
+        dtid.x >= normalWidth || dtid.y >= normalHeight || dtid.x >= depthWidth || dtid.y >= depthHeight ||
+        !isfinite(GridSpacing) || GridSpacing <= 0.0 || any(GridDimensions <= 0) ||
+        !all(isfinite(GridOrigin)) || !isfinite(GIIntensity))
+    {
+        g_OutputGI[dtid.xy] = float4(0, 0, 0, 0);
+        return;
+    }
+    uint3 dimensions = uint3(GridDimensions);
+    if (dimensions.x > probeCount || dimensions.y > probeCount / dimensions.x)
+    {
+        g_OutputGI[dtid.xy] = float4(0, 0, 0, 0);
+        return;
+    }
+    uint planeSize = dimensions.x * dimensions.y;
+    if (dimensions.z > probeCount / planeSize)
+    {
+        g_OutputGI[dtid.xy] = float4(0, 0, 0, 0);
+        return;
+    }
 
     float depth = g_GBufferDepth[dtid.xy];
-    if (depth >= 1.0)
+    if (!isfinite(depth) || depth >= 1.0)
     {
         g_OutputGI[dtid.xy] = float4(0, 0, 0, 0);
         return;
@@ -82,13 +117,33 @@ void CSInterpolateProbes(uint3 dtid : SV_DispatchThreadID)
     float4 clipPos = float4(uv * 2.0 - 1.0, depth, 1.0);
     clipPos.y = -clipPos.y;
     float4 worldPos4 = mul(clipPos, InvViewProj);
+    if (!all(isfinite(worldPos4)) || worldPos4.w == 0.0)
+    {
+        g_OutputGI[dtid.xy] = float4(0, 0, 0, 0);
+        return;
+    }
     float3 worldPos = worldPos4.xyz / worldPos4.w;
 
-    float3 normal = normalize(g_GBufferNormals[dtid.xy].xyz * 2.0 - 1.0);
+    float3 normal = g_GBufferNormals[dtid.xy].xyz * 2.0 - 1.0;
+    float normalLengthSquared = dot(normal, normal);
+    if (!isfinite(normalLengthSquared) || normalLengthSquared <= 0.0)
+    {
+        g_OutputGI[dtid.xy] = float4(0, 0, 0, 0);
+        return;
+    }
+    normal = normalize(normal);
 
     // Find grid cell containing this world position
     float3 gridCoord = (worldPos - GridOrigin) / GridSpacing;
-    int3 baseCell = int3(floor(gridCoord));
+    if (!all(isfinite(gridCoord)))
+    {
+        g_OutputGI[dtid.xy] = float4(0, 0, 0, 0);
+        return;
+    }
+    // Clamp before integer conversion. Distant geometry can otherwise exceed
+    // the integer range even though the final probe index would be clamped.
+    gridCoord = clamp(gridCoord, 0.0, float3(dimensions - 1));
+    uint3 baseCell = min(uint3(floor(gridCoord)), dimensions - 1);
     float3 frac3 = gridCoord - float3(baseCell);
 
     // Trilinear interpolation of 8 surrounding probes
@@ -99,8 +154,8 @@ void CSInterpolateProbes(uint3 dtid : SV_DispatchThreadID)
         {
             for (int dx = 0; dx < 2; dx++)
             {
-                int3 cell = baseCell + int3(dx, dy, dz);
-                int idx = ProbeIndex(cell);
+                uint3 cell = baseCell + uint3(dx, dy, dz);
+                uint idx = ProbeIndex(cell);
                 ProbeData probe = g_Probes[idx];
 
                 float3 shIrradiance = EvaluateSH(probe.shCoeffs[0], probe.shCoeffs[1],
@@ -116,5 +171,11 @@ void CSInterpolateProbes(uint3 dtid : SV_DispatchThreadID)
         }
     }
 
-    g_OutputGI[dtid.xy] = float4(max(irradiance * GIIntensity, float3(0, 0, 0)), 1.0);
+    float3 outputIrradiance = irradiance * GIIntensity;
+    if (!all(isfinite(outputIrradiance)))
+    {
+        g_OutputGI[dtid.xy] = float4(0, 0, 0, 0);
+        return;
+    }
+    g_OutputGI[dtid.xy] = float4(max(outputIrradiance, float3(0, 0, 0)), 1.0);
 }

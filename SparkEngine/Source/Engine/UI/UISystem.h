@@ -382,6 +382,9 @@ namespace Spark::UI
         /** @brief Remove a panel by name. */
         void RemovePanel(const std::string& name);
 
+        /** @brief Remove just this panel when two module instances share its name. */
+        void RemovePanel(const UIPanel* panel);
+
         /** @brief Update all panels. */
         void Update(float deltaTime);
 

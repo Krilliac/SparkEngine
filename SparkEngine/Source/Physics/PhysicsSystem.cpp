@@ -45,12 +45,20 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
+#include <mutex>
 
 JPH_SUPPRESS_WARNINGS
 #include "JoltWarningRestore.h"
 
 using namespace DirectX;
+
+namespace
+{
+    std::mutex s_factoryMutex;
+    size_t s_factoryUsers = 0;
+} // namespace
 
 // ============================================================================
 // JOLT OBJECT LAYERS AND BROADPHASE LAYERS
@@ -276,6 +284,19 @@ class SparkContactListener final : public JPH::ContactListener
         result.swap(m_pendingContacts);
         return result;
     }
+
+    void PurgeBodyContacts(uint32_t joltBodyID)
+    {
+        std::lock_guard<std::mutex> lock(m_contactMutex);
+        std::erase_if(m_pendingContacts, [joltBodyID](const PendingContact& c)
+                      { return c.bodyID1 == joltBodyID || c.bodyID2 == joltBodyID; });
+    }
+
+    void ClearContacts()
+    {
+        std::lock_guard<std::mutex> lock(m_contactMutex);
+        m_pendingContacts.clear();
+    }
 };
 
 // Body activation listener — tracks sleep/wake state changes
@@ -352,6 +373,8 @@ void PhysicsSystem::EnsureImageRuntime()
 
 HRESULT PhysicsSystem::Initialize()
 {
+    if (m_joltSystem)
+        return static_cast<HRESULT>(0);
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreInit, "Physics", 0.0);
     SPARK_LOG_INFO(Spark::LogCategory::Physics, "PhysicsSystem initializing (Jolt Physics)");
@@ -372,7 +395,12 @@ HRESULT PhysicsSystem::Initialize()
 
     // Register Jolt types and install callbacks (per-image guard — see
     // EnsureImageRuntime below for why this must also run inside module DLLs)
-    EnsureImageRuntime();
+    {
+        std::lock_guard<std::mutex> lock(s_factoryMutex);
+        EnsureImageRuntime();
+        ++s_factoryUsers;
+        m_hasFactoryLease = true;
+    }
     JPH::Trace = JoltTraceImpl;
 #ifdef JPH_ENABLE_ASSERTS
     JPH::AssertFailed = JoltAssertFailed;
@@ -428,11 +456,26 @@ HRESULT PhysicsSystem::Initialize()
 void PhysicsSystem::Shutdown()
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
-    if (!m_joltSystem && m_bodies.empty() && m_constraints.empty())
+    const bool hasCallbacksOrPairs = static_cast<bool>(m_collisionCallback) || static_cast<bool>(m_triggerCallback) ||
+                                     (m_eventBus != nullptr) || !m_activeTriggerPairs.empty() ||
+                                     !m_bodyInstanceIds.empty();
+    if (!m_joltSystem && m_bodies.empty() && m_softBodies.empty() && m_constraints.empty() && !m_hasFactoryLease &&
+        !hasCallbacksOrPairs)
+    {
         return;
+    }
 
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreShutdown, "Physics", 0.0);
     SPARK_LOG_INFO(Spark::LogCategory::Physics, "PhysicsSystem shutting down");
+
+    for (VehiclePhysics* vehicle : m_vehicles)
+    {
+        if (vehicle)
+        {
+            vehicle->DetachFromPhysicsSystem();
+        }
+    }
+    m_vehicles.clear();
 
     // Remove all constraints
     if (m_joltSystem)
@@ -442,10 +485,19 @@ void PhysicsSystem::Shutdown()
             if (constraint && constraint->GetJoltConstraint())
             {
                 m_joltSystem->RemoveConstraint(constraint->GetJoltConstraint());
+                constraint->DetachFromJolt();
             }
         }
     }
+    for (auto& constraint : m_constraints)
+    {
+        if (constraint)
+        {
+            constraint->DetachFromJolt();
+        }
+    }
     m_constraints.clear();
+    DetachSoftBodies();
 
     // Remove all bodies from Jolt
     if (m_joltSystem)
@@ -456,14 +508,33 @@ void PhysicsSystem::Shutdown()
             if (body)
             {
                 JPH::BodyID bodyID(body->GetJoltBodyID());
-                bodyInterface.RemoveBody(bodyID);
-                bodyInterface.DestroyBody(bodyID);
+                if (!bodyID.IsInvalid() && bodyInterface.IsAdded(bodyID))
+                {
+                    bodyInterface.RemoveBody(bodyID);
+                    bodyInterface.DestroyBody(bodyID);
+                }
+                body->DetachFromJolt();
+            }
+        }
+    }
+    else
+    {
+        for (auto& body : m_bodies)
+        {
+            if (body)
+            {
+                body->DetachFromJolt();
             }
         }
     }
     m_bodies.clear();
     m_namedBodies.clear();
-    m_bodyIDMap.clear();
+    PurgeAllBodyTracking();
+    m_collisionCallback = nullptr;
+    m_triggerCallback = nullptr;
+    m_eventBus = nullptr;
+    m_accumulator = 0.0f;
+    m_interpolationAlpha = 1.0f;
 
     // Delete heap-allocated ShapeRefC entries before clearing the cache
     for (auto& [hash, shapePtr] : m_shapeCache)
@@ -484,7 +555,9 @@ void PhysicsSystem::Shutdown()
     if (m_contactListener)
     {
         auto* cl = static_cast<SparkContactListener*>(m_contactListener.get());
+        cl->ClearContacts();
         std::lock_guard<std::mutex> lock(m_surfaceVelocityMutex);
+        cl->m_physicsSystem = nullptr;
         cl->m_surfaceVelocities = nullptr;
         cl->m_surfaceVelocityMutex = nullptr;
     }
@@ -500,9 +573,19 @@ void PhysicsSystem::Shutdown()
     m_tempAllocator.reset();
 
     // Cleanup Jolt factory — take ownership back from the global, then let unique_ptr delete
-    JPH::UnregisterTypes();
-    std::unique_ptr<JPH::Factory> factoryCleanup(JPH::Factory::sInstance);
-    JPH::Factory::sInstance = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(s_factoryMutex);
+        if (m_hasFactoryLease)
+        {
+            m_hasFactoryLease = false;
+            if (--s_factoryUsers == 0)
+            {
+                JPH::UnregisterTypes();
+                std::unique_ptr<JPH::Factory> factoryCleanup(JPH::Factory::sInstance);
+                JPH::Factory::sInstance = nullptr;
+            }
+        }
+    }
 
     Spark::SimpleConsole::GetInstance().LogInfo("PhysicsSystem shutdown complete");
     SPARK_DEBUG_HOOK_SYSTEM(SystemPostShutdown, "Physics", 0.0);
@@ -524,12 +607,11 @@ namespace
     }
 
     /// Refresh every body's current pose after a step. All bodies are read under one
-    /// multi-body read lock (each Jolt body mutex taken once) instead of one EngineContext
-    /// lookup and one lock per body, through the same EngineContext physics system the
-    /// PhysicsBody accessors resolve.
-    void ReadBackBodyStates(const std::vector<std::shared_ptr<PhysicsBody>>& bodies)
+    /// multi-body read lock (each Jolt body mutex taken once) against @p joltSystem
+    /// (falling back to EngineContext only when null).
+    void ReadBackBodyStates(JPH::PhysicsSystem* joltSystem, const std::vector<std::shared_ptr<PhysicsBody>>& bodies)
     {
-        JPH::PhysicsSystem* const jolt = PhysicsBody::ContextJoltSystem();
+        JPH::PhysicsSystem* const jolt = joltSystem ? joltSystem : PhysicsBody::ContextJoltSystem();
         if (!jolt || bodies.empty())
         {
             return;
@@ -546,9 +628,9 @@ namespace
     }
 
     /// Bodies that PhysicsBody::IsActive() reports active, counted under one multi-body lock.
-    uint32_t CountActiveBodies(const std::vector<std::shared_ptr<PhysicsBody>>& bodies)
+    uint32_t CountActiveBodies(JPH::PhysicsSystem* joltSystem, const std::vector<std::shared_ptr<PhysicsBody>>& bodies)
     {
-        JPH::PhysicsSystem* const jolt = PhysicsBody::ContextJoltSystem();
+        JPH::PhysicsSystem* const jolt = joltSystem ? joltSystem : PhysicsBody::ContextJoltSystem();
         if (!jolt || bodies.empty())
         {
             return 0;
@@ -572,23 +654,44 @@ void PhysicsSystem::Update(float deltaTime)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "Physics", 0.0);
-    SPARK_WARN_IF(Spark::LogCategory::Physics, deltaTime < 0.0f,
-                  "PhysicsSystem::Update called with negative deltaTime");
-    if (m_paused || deltaTime <= 0.0f)
+    SPARK_WARN_IF(Spark::LogCategory::Physics, !std::isfinite(deltaTime) || deltaTime < 0.0f,
+                  "PhysicsSystem::Update called with non-finite or negative deltaTime");
+    if (m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
     {
         return;
     }
 
+    if (!std::isfinite(m_timeStep) || m_timeStep <= 0.0f)
+    {
+        SPARK_LOG_WARN(Spark::LogCategory::Physics,
+                       "PhysicsSystem::Update skipped due to non-positive or non-finite timeStep");
+        return;
+    }
+
+    constexpr int kFallbackMaxSubsteps = 8;
+    constexpr int kHardMaxSubsteps = 64;
+    const int effectiveMaxSubsteps =
+        std::clamp((m_maxSubsteps > 0) ? m_maxSubsteps : kFallbackMaxSubsteps, 1, kHardMaxSubsteps);
+
     auto startTime = std::chrono::high_resolution_clock::now();
+    uint32_t executedSubsteps = 0;
 
     if (m_joltSystem)
     {
         if (m_interpolationEnabled)
         {
-            // Fixed-timestep accumulator with interpolation
-            m_accumulator += deltaTime;
+            if (!std::isfinite(m_accumulator) || m_accumulator < 0.0f)
+            {
+                m_accumulator = 0.0f;
+            }
 
-            while (m_accumulator >= m_timeStep)
+            // Fixed-timestep accumulator with bounded substep cap (spiral-of-death guard).
+            const float maxAccumulator = m_timeStep * static_cast<float>(effectiveMaxSubsteps);
+            const float clampedDelta = std::min(deltaTime, maxAccumulator);
+            m_accumulator = std::min(m_accumulator + clampedDelta, maxAccumulator);
+
+            const auto maxSubsteps = static_cast<uint32_t>(effectiveMaxSubsteps);
+            while (m_accumulator >= m_timeStep && executedSubsteps < maxSubsteps)
             {
                 // Snapshot current state as previous before stepping
                 for (auto& body : m_bodies)
@@ -603,23 +706,39 @@ void PhysicsSystem::Update(float deltaTime)
                 m_joltSystem->Update(m_timeStep, 1, m_tempAllocator.get(), m_jobSystem.get());
 
                 // Read back new state from Jolt
-                ReadBackBodyStates(m_bodies);
+                ReadBackBodyStates(m_joltSystem.get(), m_bodies);
 
                 m_accumulator -= m_timeStep;
+                ++executedSubsteps;
             }
 
-            m_interpolationAlpha = (m_timeStep > 0.0f) ? m_accumulator / m_timeStep : 1.0f;
+            if (m_accumulator >= m_timeStep || m_accumulator < 0.0f || !std::isfinite(m_accumulator))
+            {
+                m_accumulator = 0.0f;
+            }
+
+            m_interpolationAlpha = std::clamp(m_accumulator / m_timeStep, 0.0f, 1.0f);
         }
         else
         {
-            // Determine number of steps based on deltaTime (guard against zero timestep)
-            int numSteps = (m_timeStep > 0.0f) ? static_cast<int>(std::ceil(deltaTime / m_timeStep)) : 1;
-            if (numSteps > m_maxSubsteps)
-                numSteps = m_maxSubsteps;
-            if (numSteps < 1)
-                numSteps = 1;
+            // Clamp frame delta to the substep budget so each collision step stays <= m_timeStep
+            // and ceil(clampedDelta / m_timeStep) cannot overflow int.
+            const float maxFrameDelta = m_timeStep * static_cast<float>(effectiveMaxSubsteps);
+            const float clampedDelta = std::min(deltaTime, maxFrameDelta);
+            int numSteps = static_cast<int>(std::ceil(clampedDelta / m_timeStep));
+            numSteps = std::clamp(numSteps, 1, effectiveMaxSubsteps);
 
-            m_joltSystem->Update(deltaTime, numSteps, m_tempAllocator.get(), m_jobSystem.get());
+            for (auto& body : m_bodies)
+            {
+                if (body)
+                {
+                    body->StoreCurrentState();
+                }
+            }
+
+            m_joltSystem->Update(clampedDelta, numSteps, m_tempAllocator.get(), m_jobSystem.get());
+            ReadBackBodyStates(m_joltSystem.get(), m_bodies);
+            executedSubsteps = static_cast<uint32_t>(numSteps);
         }
     }
 
@@ -628,27 +747,28 @@ void PhysicsSystem::Update(float deltaTime)
     auto endTime = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(endTime - startTime);
 
+    UpdateMetrics();
     {
         std::lock_guard<std::mutex> lock(m_metricsMutex);
         m_metrics.simulationTime = static_cast<float>(duration.count()) / 1000.0f;
+        m_metrics.substeps = executedSubsteps;
     }
 
     SPARK_DEBUG_HOOK_SYSTEM(SystemPostUpdate, "Physics", static_cast<double>(duration.count()) / 1000.0);
-    UpdateMetrics();
 }
 
 uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
 
-    if (m_paused || !m_joltSystem)
+    if (m_paused || !m_joltSystem || !std::isfinite(m_timeStep) || m_timeStep <= 0.0f)
     {
         return 0;
     }
 
     // Refresh the render interpolation alpha even on zero-tick frames so
     // interpolated transforms keep advancing between fixed ticks.
-    m_interpolationAlpha = std::clamp(interpolationAlpha, 0.0f, 1.0f);
+    m_interpolationAlpha = std::isfinite(interpolationAlpha) ? std::clamp(interpolationAlpha, 0.0f, 1.0f) : 1.0f;
 
     if (stepCount == 0)
     {
@@ -656,11 +776,11 @@ uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
     }
 
     // Safety clamp mirroring the caller-side accumulator cap (spiral-of-death guard).
-    uint32_t steps = stepCount;
-    if (m_maxSubsteps > 0 && steps > static_cast<uint32_t>(m_maxSubsteps))
-    {
-        steps = static_cast<uint32_t>(m_maxSubsteps);
-    }
+    constexpr uint32_t kFallbackMaxSubsteps = 8;
+    constexpr uint32_t kHardMaxSubsteps = 64;
+    const uint32_t configuredMax = (m_maxSubsteps > 0) ? static_cast<uint32_t>(m_maxSubsteps) : kFallbackMaxSubsteps;
+    const uint32_t maxSubsteps = std::clamp(configuredMax, uint32_t{1}, kHardMaxSubsteps);
+    const uint32_t steps = std::min(stepCount, maxSubsteps);
 
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "Physics", 0.0);
     auto startTime = std::chrono::high_resolution_clock::now();
@@ -678,7 +798,7 @@ uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
 
         m_joltSystem->Update(m_timeStep, 1, m_tempAllocator.get(), m_jobSystem.get());
 
-        ReadBackBodyStates(m_bodies);
+        ReadBackBodyStates(m_joltSystem.get(), m_bodies);
     }
 
     ProcessCollisions();
@@ -686,6 +806,7 @@ uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
     auto endTime = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(endTime - startTime);
 
+    UpdateMetrics();
     {
         std::lock_guard<std::mutex> lock(m_metricsMutex);
         m_metrics.simulationTime = static_cast<float>(duration.count()) / 1000.0f;
@@ -693,7 +814,6 @@ uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
     }
 
     SPARK_DEBUG_HOOK_SYSTEM(SystemPostUpdate, "Physics", static_cast<double>(duration.count()) / 1000.0);
-    UpdateMetrics();
     return steps;
 }
 
@@ -716,13 +836,11 @@ void PhysicsSystem::UpdateMetrics()
     m_metrics.debugDrawEnabled = m_debugDrawEnabled;
 
     // Count active rigid bodies with PhysicsBody::IsActive() semantics (added and active).
-    m_metrics.activeRigidBodies = CountActiveBodies(m_bodies);
+    m_metrics.activeRigidBodies = CountActiveBodies(m_joltSystem.get(), m_bodies);
 
     // Jolt body stats
     m_metrics.collisionPairs = m_joltSystem->GetNumActiveBodies(JPH::EBodyType::RigidBody);
     m_metrics.broadphaseProxies = static_cast<uint32_t>(m_bodies.size());
-
-    m_metrics.substeps = static_cast<uint32_t>(m_maxSubsteps);
 }
 
 namespace
@@ -739,59 +857,188 @@ namespace
     }
 } // namespace
 
+void PhysicsSystem::PurgeBodyTracking(uint32_t joltBodyID)
+{
+    uint64_t removedInstanceId = 0;
+    const auto instIt = m_bodyInstanceIds.find(joltBodyID);
+    if (instIt != m_bodyInstanceIds.end())
+    {
+        removedInstanceId = instIt->second;
+        m_bodyInstanceIds.erase(instIt);
+    }
+
+    m_bodyIDMap.erase(joltBodyID);
+
+    auto matchesRemoved = [joltBodyID, removedInstanceId](const TriggerPair& pair)
+    {
+        if (pair.bodyIdA == joltBodyID || pair.bodyIdB == joltBodyID)
+        {
+            return true;
+        }
+        if (removedInstanceId != 0 && (pair.instanceA == removedInstanceId || pair.instanceB == removedInstanceId))
+        {
+            return true;
+        }
+        return false;
+    };
+
+    std::erase_if(m_activeTriggerPairs, matchesRemoved);
+    if (m_inFlightTriggerPairs != nullptr)
+    {
+        std::erase_if(*m_inFlightTriggerPairs, matchesRemoved);
+    }
+
+    if (m_contactListener)
+    {
+        static_cast<SparkContactListener*>(m_contactListener.get())->PurgeBodyContacts(joltBodyID);
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(m_surfaceVelocityMutex);
+        m_surfaceVelocities.erase(joltBodyID);
+    }
+}
+
+void PhysicsSystem::PurgeAllBodyTracking()
+{
+    m_bodyIDMap.clear();
+    m_bodyInstanceIds.clear();
+    m_activeTriggerPairs.clear();
+    if (m_inFlightTriggerPairs != nullptr)
+    {
+        m_inFlightTriggerPairs->clear();
+    }
+    if (m_contactListener)
+    {
+        static_cast<SparkContactListener*>(m_contactListener.get())->ClearContacts();
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_surfaceVelocityMutex);
+        m_surfaceVelocities.clear();
+    }
+}
+
 void PhysicsSystem::ProcessCollisions()
 {
     if (!m_joltSystem)
+    {
         return;
+    }
 
-    std::vector<std::pair<PhysicsBody*, PhysicsBody*>> currentTriggerPairs;
+    auto hasLivePairInstances = [this](const TriggerPair& pair)
+    {
+        if (!m_bodyIDMap.contains(pair.bodyIdA) || !m_bodyIDMap.contains(pair.bodyIdB))
+        {
+            return false;
+        }
+        const auto instA = m_bodyInstanceIds.find(pair.bodyIdA);
+        const auto instB = m_bodyInstanceIds.find(pair.bodyIdB);
+        return instA != m_bodyInstanceIds.end() && instB != m_bodyInstanceIds.end() &&
+               instA->second == pair.instanceA && instB->second == pair.instanceB;
+    };
+
+    std::vector<TriggerPair> currentTriggerPairs;
     currentTriggerPairs.reserve(m_activeTriggerPairs.size());
+
+    struct ScopedInFlightTriggerPairs
+    {
+        std::vector<TriggerPair>*& slot;
+        std::vector<TriggerPair>* previous = nullptr;
+        ScopedInFlightTriggerPairs(std::vector<TriggerPair>*& targetSlot, std::vector<TriggerPair>* current)
+            : slot(targetSlot), previous(targetSlot)
+        {
+            slot = current;
+        }
+        ~ScopedInFlightTriggerPairs() { slot = previous; }
+    };
+    const ScopedInFlightTriggerPairs inFlightGuard(m_inFlightTriggerPairs, &currentTriggerPairs);
+
     DispatchCollisionCallbacks(currentTriggerPairs);
 
     // Jolt stops reporting contacts for a body that goes to sleep, so an overlap whose bodies are all asleep (or
     // static, like most sensors) has no report this step although nothing moved. Keep such a pair active instead of
     // exiting it: the exit fires once a woken body is no longer reported inside, and waking inside the sensor
     // re-reports the overlap as the already-active pair, so no second enter fires either.
-    for (const auto& prev : m_activeTriggerPairs)
+    const auto previousPairs = m_activeTriggerPairs;
+    for (const auto& prev : previousPairs)
     {
         if (std::find(currentTriggerPairs.begin(), currentTriggerPairs.end(), prev) == currentTriggerPairs.end() &&
-            !prev.first->IsActive() && !prev.second->IsActive())
+            hasLivePairInstances(prev) && !m_bodyIDMap.at(prev.bodyIdA)->IsActive() &&
+            !m_bodyIDMap.at(prev.bodyIdB)->IsActive())
         {
             currentTriggerPairs.push_back(prev);
         }
     }
 
     UpdateTriggerExitEvents(currentTriggerPairs);
+    std::erase_if(currentTriggerPairs,
+                  [&hasLivePairInstances](const TriggerPair& pair) { return !hasLivePairInstances(pair); });
     m_activeTriggerPairs = std::move(currentTriggerPairs);
 }
 
-void PhysicsSystem::DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody*, PhysicsBody*>>& outTriggerPairs)
+void PhysicsSystem::DispatchCollisionCallbacks(std::vector<TriggerPair>& outTriggerPairs)
 {
     // Drain contacts collected by SparkContactListener during the simulation step
     auto* listener = static_cast<SparkContactListener*>(m_contactListener.get());
     if (!listener)
+    {
         return;
+    }
 
     auto contacts = listener->DrainContacts();
 
+    // Snapshot the whole batch before user code can recycle a Jolt ID (including its sequence byte).
+    // The drained vector owns the contact data and stays unchanged throughout dispatch.
+    struct ResolvedContact
+    {
+        const SparkContactListener::PendingContact& contact;
+        TriggerPair pair;
+    };
+    std::vector<ResolvedContact> batch;
+    batch.reserve(contacts.size());
     for (const auto& contact : contacts)
     {
+        const auto [firstId, secondId] = std::minmax(contact.bodyID1, contact.bodyID2);
+        const auto instItA = m_bodyInstanceIds.find(firstId);
+        const auto instItB = m_bodyInstanceIds.find(secondId);
+        if (!m_bodyIDMap.contains(firstId) || !m_bodyIDMap.contains(secondId) || instItA == m_bodyInstanceIds.end() ||
+            instItB == m_bodyInstanceIds.end())
+        {
+            continue;
+        }
+        batch.push_back({contact, {firstId, secondId, instItA->second, instItB->second}});
+    }
+
+    const auto isLive = [this](const TriggerPair& pair)
+    {
+        const auto a = m_bodyInstanceIds.find(pair.bodyIdA);
+        const auto b = m_bodyInstanceIds.find(pair.bodyIdB);
+        return m_bodyIDMap.contains(pair.bodyIdA) && m_bodyIDMap.contains(pair.bodyIdB) &&
+               a != m_bodyInstanceIds.end() && b != m_bodyInstanceIds.end() && a->second == pair.instanceA &&
+               b->second == pair.instanceB;
+    };
+    for (const auto& [contact, pair] : batch)
+    {
+        if (!isLive(pair))
+        {
+            continue;
+        }
         PhysicsBody* bodyA = FindBodyByJoltID(contact.bodyID1);
         PhysicsBody* bodyB = FindBodyByJoltID(contact.bodyID2);
         if (!bodyA || !bodyB)
+        {
             continue;
+        }
 
         // Handle trigger (sensor) contacts
         if (contact.isSensor)
         {
-            PhysicsBody* first = (bodyA < bodyB) ? bodyA : bodyB;
-            PhysicsBody* second = (bodyA < bodyB) ? bodyB : bodyA;
-
             // A multi-tick StepFixed() drains both the add and the persist report of one overlap (and a compound
             // shape reports one manifold per sub-shape): record each pair once so it enters and exits once.
-            const std::pair<PhysicsBody*, PhysicsBody*> pair{first, second};
             if (std::find(outTriggerPairs.begin(), outTriggerPairs.end(), pair) != outTriggerPairs.end())
+            {
                 continue;
+            }
             outTriggerPairs.push_back(pair);
 
             const bool wasActive =
@@ -801,6 +1048,12 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody
                 if (m_triggerCallback)
                 {
                     m_triggerCallback(bodyA, bodyB, true);
+                }
+
+                // Re-verify both original body instances are still live after user callback before publishing EventBus.
+                if (!isLive(pair))
+                {
+                    continue;
                 }
 
                 // Published whether or not a trigger callback is installed: the EventBus is how engine-owned
@@ -816,7 +1069,7 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody
         // Fire collision callback for non-trigger contacts
         if (m_collisionCallback)
         {
-            ContactInfo info;
+            ContactInfo info{};
             info.bodyA = bodyA;
             info.bodyB = bodyB;
             info.contactPoint = contact.contactPoint;
@@ -829,25 +1082,27 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody
             m_collisionCallback(info);
         }
 
-        if (m_eventBus)
+        if (m_eventBus && isLive(pair))
         {
             m_eventBus->Publish(Spark::CollisionEvent{bodyA->GetEntityID(), bodyB->GetEntityID(), 0.0f});
         }
     }
 }
 
-void PhysicsSystem::UpdateTriggerExitEvents(
-    const std::vector<std::pair<PhysicsBody*, PhysicsBody*>>& currentTriggerPairs)
+void PhysicsSystem::UpdateTriggerExitEvents(const std::vector<TriggerPair>& currentTriggerPairs)
 {
     if (!m_triggerCallback && !m_eventBus)
+    {
         return;
+    }
 
-    for (const auto& prev : m_activeTriggerPairs)
+    const auto previousPairs = m_activeTriggerPairs;
+    for (const auto& prev : previousPairs)
     {
         bool stillActive = false;
         for (const auto& curr : currentTriggerPairs)
         {
-            if (curr.first == prev.first && curr.second == prev.second)
+            if (curr == prev)
             {
                 stillActive = true;
                 break;
@@ -855,14 +1110,32 @@ void PhysicsSystem::UpdateTriggerExitEvents(
         }
         if (!stillActive)
         {
-            if (m_triggerCallback)
+            const auto instA = m_bodyInstanceIds.find(prev.bodyIdA);
+            const auto instB = m_bodyInstanceIds.find(prev.bodyIdB);
+            if (instA == m_bodyInstanceIds.end() || instB == m_bodyInstanceIds.end() ||
+                instA->second != prev.instanceA || instB->second != prev.instanceB)
             {
-                m_triggerCallback(prev.first, prev.second, false);
+                continue;
             }
 
-            if (m_eventBus)
+            PhysicsBody* first = FindBodyByJoltID(prev.bodyIdA);
+            PhysicsBody* second = FindBodyByJoltID(prev.bodyIdB);
+            if (!first || !second)
             {
-                const Spark::TriggerEnterEvent roles = MakeTriggerEnterEvent(*prev.first, *prev.second);
+                continue;
+            }
+            if (m_triggerCallback)
+            {
+                m_triggerCallback(first, second, false);
+            }
+
+            const auto postA = m_bodyInstanceIds.find(prev.bodyIdA);
+            const auto postB = m_bodyInstanceIds.find(prev.bodyIdB);
+            if (m_eventBus && m_bodyIDMap.contains(prev.bodyIdA) && m_bodyIDMap.contains(prev.bodyIdB) &&
+                postA != m_bodyInstanceIds.end() && postB != m_bodyInstanceIds.end() &&
+                postA->second == prev.instanceA && postB->second == prev.instanceB)
+            {
+                const Spark::TriggerEnterEvent roles = MakeTriggerEnterEvent(*first, *second);
                 m_eventBus->Publish(Spark::TriggerExitEvent{roles.entityId, roles.triggerId});
             }
         }
@@ -871,8 +1144,10 @@ void PhysicsSystem::UpdateTriggerExitEvents(
 
 void PhysicsSystem::SetGravity(const XMFLOAT3& gravity)
 {
-    if (!m_joltSystem)
+    if (!m_joltSystem || !std::isfinite(gravity.x) || !std::isfinite(gravity.y) || !std::isfinite(gravity.z))
+    {
         return;
+    }
     m_joltSystem->SetGravity(JPH::Vec3(gravity.x, gravity.y, gravity.z));
 }
 

@@ -18,6 +18,7 @@
 #include <atomic>
 #include <unordered_map>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <chrono>
 #include <string>
@@ -88,8 +89,8 @@ class InputManager
     std::atomic<float> m_totalMouseDistance{0.0f};         ///< Total mouse movement distance
     std::vector<std::pair<int, bool>> m_recentInputEvents; ///< Recent input events for debugging
 
-    mutable std::mutex m_inputMutex;       ///< Thread safety for input access
-    std::function<void()> m_stateCallback; ///< Callback for state changes
+    mutable std::mutex m_inputMutex;                        ///< Thread safety for input access
+    std::shared_ptr<std::function<void()>> m_stateCallback; ///< Callback for state changes
 
     /// @brief A console-simulated key press waiting for its release deadline.
     struct TimedKeyRelease

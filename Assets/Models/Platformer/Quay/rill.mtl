@@ -1,0 +1,120 @@
+# Kestrel Quay | solid faceted diffuse palette
+
+newmtl Kq_apricot
+Kd 0.9568627 0.6588235 0.3333333
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_azure
+Kd 0.027451 0.6196078 0.8
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_berryblue
+Kd 0.1176471 0.2078431 0.3803922
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_chalk
+Kd 1 0.9215686 0.7843137
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_coffee
+Kd 0.4117647 0.2039216 0.2156863
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_flame
+Kd 0.9254902 0.3137255 0.1372549
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_gemblue
+Kd 0.2784314 0.8901961 1
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_golden
+Kd 0.9960784 0.6784314 0.0862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_iceblue
+Kd 0.7215686 0.9372549 1
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_kohl
+Kd 0.0823529 0.1137255 0.2
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_plank
+Kd 0.7333333 0.4039216 0.2117647
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_snow
+Kd 1 0.972549 0.9019608
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_sunset
+Kd 0.9372549 0.4588235 0.1490196
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_tomato
+Kd 0.8588235 0.1960784 0.1294118
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_turq
+Kd 0.0980392 0.8431373 0.7882353
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_wing
+Kd 0.1372549 0.3176471 0.4588235
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_yellow
+Kd 1 0.8313725 0.3294118
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

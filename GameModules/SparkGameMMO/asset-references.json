@@ -1,25 +1,253 @@
 {
   "manifestVersion": 1,
   "module": "SparkGameMMO",
-  "description": "Every asset path SparkGameMMO source names (the four area scenes registered by MMOWorldSetup and MMODungeonSystem, and the Blender TownSquare kit under Models/MMO/Kit placed by MMOEngineSystems::PlaceTownSquareKit), with its sha256 and the tools/asset-integrity/provenance.json rule that licenses it. The mmo-blender-kit rule and the kit's Assets/assets.integrity.json entries are added by the asset-integrity integrator. tools/check-module-asset-refs.py requires this record to match the source references, the files on disk and Assets/assets.integrity.json.",
+  "description": "Area scenes, sculpted Shardhaven props, town square kit, plaza and character meshes used by the MMO world setup and engine systems. Each entry records the asset hash and provenance rule.",
   "references": [
     {
+      "path": "Assets/Materials/MMO/Shardhaven/apricot_sky.json",
+      "sha256": "91b6dfc3dcfb2c218f1b71ac16353cd2e6fdcfa12707cc3acd0d16af87eb5323",
+      "kind": "material (JSON)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Materials/MMO/Shardhaven/meadow.json",
+      "sha256": "86d872d80edf9652756cc85e16f45af3a82de5083bffa6bb23ae1001d92f1922",
+      "kind": "material (JSON)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Materials/MMO/Shardhaven/plaza.json",
+      "sha256": "faf8c9a6c746ff8554b652d94e6997a58358d381b8527b8612c37e49b3927344",
+      "kind": "material (JSON)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/guild_waystone.obj",
+      "sha256": "c4a68ad9b585f69e6ff68e051f074a9ad8af7ac975fb976b4f9196b506e125d7",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/mmo_grand_aether_portal.obj",
+      "sha256": "3655e5734ce9b01fa0f17a67484bddcb95d292b553e13174a6eca55f5601777c",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/mmo_guild_herald_pavilion.obj",
+      "sha256": "7a9e8434e6c83a719bfdbdf4e938ed1ddb9e8105d0df310936ae9fa0cf860884",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/mmo_skyship_mooring_pylon.obj",
+      "sha256": "d2428da2de86f93991128dd73cc12566bf1404fb4a98ddc3dda6006ec256f2ae",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse.obj",
+      "sha256": "5e0ab8d84925acb3821916b1285b8683ba15b4e759b627d3e1cd10ef5e067fc7",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/plaza_lamp.obj",
+      "sha256": "36336d9c179ed5cea782785519fd32bba6e525f1343a2948efbf8545de2ea912",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-kit"
+    },
+    {
       "path": "Assets/Models/MMO/Kit/portal_ring.obj",
-      "sha256": "c7bf5593c5f6ec4bbeabcdff8915c9a7bef07bd064e8004e4e05f8c74bbf0fcb",
+      "sha256": "b07ab983f5ee9ade47c3850b5cf8b585009186bb04e554f15f751df39df8898d",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "mmo-blender-kit"
     },
     {
       "path": "Assets/Models/MMO/Kit/quest_board.obj",
-      "sha256": "30efbd9f04a4069cfdf7a324c34edb9ab9a17b4edda13b6748c0b497700aea65",
+      "sha256": "9146716839359fb4c638d71fdc87ca3786407769dfd23301dd28d578453541a2",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "mmo-blender-kit"
     },
     {
       "path": "Assets/Models/MMO/Kit/vendor_stall.obj",
-      "sha256": "d4ce16b10084b59e46c0accd3a3accb5d013d7b0aade9b05865082d14172d2c2",
+      "sha256": "8624ef089ede795c71f62784658e29b9c6a29809d7d546a032a33444605afa7d",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "mmo-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/apricot_sky.obj",
+      "sha256": "e99524d4e8a648918553e79a605b35ef5fd2d85d30483f70f3dd74d695c0b5b9",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/brokers_row.obj",
+      "sha256": "0e5e4c5e9e3ff3661fd8f5e179fc893d58118145c7e323b2c0fa37d8ab77b622",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/cloud_finch.obj",
+      "sha256": "36d12923ce1f55a59f1faca14f759acea46f3fbf4b363095c678564224f9b6db",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/coast.obj",
+      "sha256": "3f9eed9da5a577b9bb954f321317c13b1a0ba91669341167bc099b266e9436cd",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/copse.obj",
+      "sha256": "a2d2696fa737a0c249a8629266636c99ece511612e7e1cf662aa830999e9300c",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/courier.obj",
+      "sha256": "73143f97396bab24cd7680c80fa3e2c1bb18864bc3b5384f73d0639aab78385a",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/exchange.obj",
+      "sha256": "60eefbc8c62a8c475986f6d2d46ae7a8626109c92d81f7e5079a942537a595b3",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/meadow.obj",
+      "sha256": "75a13764f16a6592c0105585b923e9fe6c57cda320d90b1074355b7601d57916",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/plaza.obj",
+      "sha256": "bc74d1e5040b37afc5edcc79a351c2af4dc282368132cfe6d87bcdeab403f118",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/ranger.obj",
+      "sha256": "ec4fedb28b9b4f8fc7cc5ebd68cf5110360ceb2185c3f0f808a0221bd2a36043",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/regatta.obj",
+      "sha256": "1edfd4280e02492c3f8a806ffebbb93d8723a4be2b6ad6e9b6a8accb66c3455e",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/trader.obj",
+      "sha256": "b577ac48ef2575062ad982a2e4882e02635bcc1e4346d455280391512b4139aa",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/watch.obj",
+      "sha256": "b40ad14db3a3d618be908816be74604ff527d91009eb8506d3277698603c12ac",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/alchemy_shop.obj",
+      "sha256": "895470cc6dbba6d6d9b48ed5b7a77564fb6f9dbc347c4e9cfc6cd7fc70fef1c2",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/anvil.obj",
+      "sha256": "4cc77e427dfd72f9b6a06e233be97a480fa45e76336939cc82a98d8bc8609d37",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/banner.obj",
+      "sha256": "547574727d2085908352b53a69548f8eb583c8bfb4ba2a7b796b80309aafa894",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/cauldron.obj",
+      "sha256": "797acddd2de3802ae424acdae2bead1088850f266fd10532d1d2616c60e59aed",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/chest.obj",
+      "sha256": "25b5c632008b72fc0f2931e93d0041d3fb28f2171633fba318013c9f8dceaba6",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/forge.obj",
+      "sha256": "6554b1d3e955c1c909c6ba88b9187b93e99e6cb2a0b7a04dae14d7f5b4fddfa0",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/fountain.obj",
+      "sha256": "060549ef7255f7ddc6322cf7534516cb20ea7e57665a4bb2d6ce5ac1792e4bb9",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/gate.obj",
+      "sha256": "a3f2ba812e0a7dc80f74325193d00da59764fc831fedf84e97573f6d2966b211",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/guild_hall.obj",
+      "sha256": "d4f785606e08a64afa8d8c34fbbb220985df22df00b6b0e63940e50b4ccfe58c",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/market_stall.obj",
+      "sha256": "ac2597e3c941f3d31296f7159c4e59f528dadefa6e735d829fe2abc415368956",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/pillar.obj",
+      "sha256": "e9d0ed2c3a0c2162920dab1b30f47d1257e2705148e034dc2dd2afbbbe2c25fc",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/rock_large.obj",
+      "sha256": "d78a545613f76ccfe2293d939904541b19e21ad72e060cea705c39036a11cda1",
+      "kind": "frontier mesh (OBJ)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/torch.obj",
+      "sha256": "5e0f088b9f884671c486c5d94c09c5e6a83aa0607e219499862829d111c4cab9",
+      "kind": "sculpted MMO prop (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/MMO/tree_pine.obj",
+      "sha256": "3a2a4dd32e36b41baeac3fba824b23b6e0015b5d8a8a533ba3ade8a96b0ea12d",
+      "kind": "frontier mesh (OBJ)",
+      "provenanceRule": "mmo-blender-props"
+    },
+    {
+      "path": "Assets/Models/Plane.obj",
+      "sha256": "d1444248e2d392924eb3e7e4a7fb8b506a405108e1e5ee08ca39e04bc990247a",
+      "kind": "frontier mesh (OBJ)",
+      "provenanceRule": "starter-model-pipeline"
+    },
+    {
+      "path": "Assets/Models/character.obj",
+      "sha256": "74f1446c12fea14821e29b6b5d972cb577dd9757bef24cc7c5c89b1fa364bc18",
+      "kind": "frontier mesh (OBJ)",
+      "provenanceRule": "repository-authored"
     },
     {
       "path": "Assets/Scenes/MMO/battleground.scene",

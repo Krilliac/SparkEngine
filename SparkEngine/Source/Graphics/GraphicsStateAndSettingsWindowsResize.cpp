@@ -28,6 +28,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <limits>
 
 using Microsoft::WRL::ComPtr;
 
@@ -123,6 +124,38 @@ HRESULT GraphicsEngine::SaveScreenshot(const std::string& filename)
     D3D11_TEXTURE2D_DESC desc{};
     backBuffer->GetDesc(&desc);
 
+    if (desc.Width == 0 || desc.Height == 0 || desc.Width > static_cast<UINT>(std::numeric_limits<int>::max() / 4) ||
+        desc.Height > static_cast<UINT>(std::numeric_limits<int>::max()) ||
+        size_t(desc.Height) > std::numeric_limits<size_t>::max() / (size_t(desc.Width) * 4))
+    {
+        return E_INVALIDARG;
+    }
+    if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM && desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB &&
+        desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM && desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM_SRGB)
+    {
+        return E_NOTIMPL;
+    }
+
+    ComPtr<ID3D11Texture2D> resolved;
+    ID3D11Texture2D* readbackSource = backBuffer.Get();
+    if (desc.SampleDesc.Count > 1)
+    {
+        D3D11_TEXTURE2D_DESC resolveDesc = desc;
+        resolveDesc.SampleDesc.Count = 1;
+        resolveDesc.SampleDesc.Quality = 0;
+        resolveDesc.Usage = D3D11_USAGE_DEFAULT;
+        resolveDesc.BindFlags = 0;
+        resolveDesc.CPUAccessFlags = 0;
+        resolveDesc.MiscFlags = 0;
+        hr = m_device->CreateTexture2D(&resolveDesc, nullptr, resolved.ReleaseAndGetAddressOf());
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+        m_context->ResolveSubresource(resolved.Get(), 0, backBuffer.Get(), 0, desc.Format);
+        readbackSource = resolved.Get();
+    }
+
     // Create a staging texture for CPU readback
     D3D11_TEXTURE2D_DESC stagingDesc = desc;
     stagingDesc.Usage = D3D11_USAGE_STAGING;
@@ -131,6 +164,8 @@ HRESULT GraphicsEngine::SaveScreenshot(const std::string& filename)
     stagingDesc.MiscFlags = 0;
     stagingDesc.MipLevels = 1;
     stagingDesc.ArraySize = 1;
+    stagingDesc.SampleDesc.Count = 1;
+    stagingDesc.SampleDesc.Quality = 0;
 
     ComPtr<ID3D11Texture2D> staging;
     hr = m_device->CreateTexture2D(&stagingDesc, nullptr, &staging);
@@ -140,7 +175,7 @@ HRESULT GraphicsEngine::SaveScreenshot(const std::string& filename)
         return hr;
     }
 
-    m_context->CopyResource(staging.Get(), backBuffer.Get());
+    m_context->CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, readbackSource, 0, nullptr);
 
     D3D11_MAPPED_SUBRESOURCE mapped{};
     hr = m_context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped);
@@ -159,9 +194,16 @@ HRESULT GraphicsEngine::SaveScreenshot(const std::string& filename)
     const auto* src = static_cast<const uint8_t*>(mapped.pData);
     for (int y = 0; y < h; ++y)
     {
-        const auto* srcRow = src + y * mapped.RowPitch;
-        auto* dstRow = pixels.data() + y * w * channels;
+        const auto* srcRow = src + size_t(y) * mapped.RowPitch;
+        auto* dstRow = pixels.data() + size_t(y) * size_t(w) * channels;
         std::memcpy(dstRow, srcRow, static_cast<size_t>(w) * channels);
+        if (desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM || desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                std::swap(dstRow[size_t(x) * channels], dstRow[size_t(x) * channels + 2]);
+            }
+        }
     }
 
     m_context->Unmap(staging.Get(), 0);

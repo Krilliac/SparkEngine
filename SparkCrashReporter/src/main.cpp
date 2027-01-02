@@ -35,6 +35,8 @@ static void PrintUsage(const char* argv0)
     std::cerr << "      Watchdog mode: monitor engine, report crashes.\n\n";
     std::cerr << "  " << argv0 << " --report <manifest-file>\n";
     std::cerr << "      Direct mode: review local artifacts, optionally post safe metadata.\n\n";
+    std::cerr << "  " << argv0 << " --symbolicate <log-or-report>\n";
+    std::cerr << "      Display recorded symbols/module offsets and a deterministic stack signature.\n\n";
     std::cerr << "  " << argv0 << " --enable-auto-issues\n";
     std::cerr << "      Opt in to public GitHub Issues; every crash still asks first (default No).\n";
     std::cerr << "  " << argv0 << " --disable-auto-issues\n";
@@ -102,6 +104,10 @@ int main(int argc, char* argv[])
     {
         return SparkCrashReporter::ShowAutoIssueStatus(argv[2]);
     }
+    if (argc == 3 && mode == "--symbolicate")
+    {
+        return SparkCrashReporter::SymbolicateCrashFile(argv[2]);
+    }
 
     if (mode == "--watch" && argc == 4)
     {
@@ -116,13 +122,14 @@ int main(int argc, char* argv[])
         SparkCrashReporter::CrashManifest manifest;
         if (!SparkCrashReporter::LoadManifest(manifestPath, manifest))
         {
-            std::cerr << "Error: Failed to load manifest from " << manifestPath << "\n";
+            std::cerr << "Error: Failed to load manifest from " << SparkCrashReporter::TerminalSafe(manifestPath)
+                      << "\n";
             return 1;
         }
         return SparkCrashReporter::RunCrashReporter(manifest);
     }
 
-    std::cerr << "Error: Unknown mode '" << mode << "'\n\n";
+    std::cerr << "Error: Unknown mode '" << SparkCrashReporter::TerminalSafe(mode) << "'\n\n";
     PrintUsage(argv[0]);
     return 1;
 }

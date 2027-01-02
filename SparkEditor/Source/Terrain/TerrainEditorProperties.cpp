@@ -7,6 +7,8 @@
 #include "../Core/EditorIcons.h"
 
 #include <imgui.h>
+#include <algorithm>
+#include <cmath>
 
 #include <cstddef>
 #include <cstring>
@@ -132,11 +134,19 @@ namespace SparkEditor
         for (int i = 0; i < static_cast<int>(m_currentTerrain->textureLayers.size()); ++i)
         {
             auto& layer = m_currentTerrain->textureLayers[static_cast<size_t>(i)];
+            if (!layer)
+            {
+                continue;
+            }
             ImGui::PushID(i);
 
             bool selected = (m_selectedTextureLayer == i);
             if (ImGui::Selectable(layer->name.c_str(), selected))
             {
+                if (m_selectedTextureLayer != i)
+                {
+                    m_paintMessage.clear();
+                }
                 m_selectedTextureLayer = i;
             }
 
@@ -148,8 +158,10 @@ namespace SparkEditor
 
             if (ImGui::BeginPopupContextItem())
             {
-                if (ImGui::MenuItem("Remove"))
+                if (ImGui::MenuItem("Remove", nullptr, false, !layer->isLocked))
+                {
                     removeIdx = i;
+                }
                 ImGui::EndPopup();
             }
 
@@ -159,14 +171,17 @@ namespace SparkEditor
 
         if (removeIdx >= 0)
         {
-            m_currentTerrain->RemoveTextureLayer(removeIdx);
-            SetModified(true);
+            RemoveTextureLayer(removeIdx);
         }
 
         if (m_selectedTextureLayer >= 0 &&
             m_selectedTextureLayer < static_cast<int>(m_currentTerrain->textureLayers.size()))
         {
             auto& layer = m_currentTerrain->textureLayers[static_cast<size_t>(m_selectedTextureLayer)];
+            if (!layer)
+            {
+                return;
+            }
             ImGui::Separator();
 
             // Texture bindings. Without these the layer only ever had a display name, so nothing the
@@ -193,15 +208,75 @@ namespace SparkEditor
             ImGui::DragFloat("Roughness", &layer->roughness, 0.01f, 0.0f, 1.0f, "%.2f");
 
             ImGui::Separator();
-            ImGui::Checkbox("Auto Placement", &layer->useAutoPlacement);
-            if (layer->useAutoPlacement)
+            ImGui::Checkbox("Lock paint", &layer->isLocked);
+            ImGui::TextWrapped("The lock and mask apply to this session.");
+            if (m_selectedTextureLayer >= 4)
             {
-                ImGui::DragFloatRange2("Height", &layer->minHeight, &layer->maxHeight, 0.5f, 0.0f, 1000.0f);
-                ImGui::DragFloatRange2("Slope", &layer->minSlope, &layer->maxSlope, 0.5f, 0.0f, 90.0f);
-                if (ImGui::Button("Apply Auto-Placement"))
+                ImGui::TextWrapped("Only the first four texture layers have paint channels.");
+                return;
+            }
+            if (layer->isLocked || !layer->isVisible)
+            {
+                ImGui::TextWrapped("Painting is disabled on locked or hidden layers.");
+            }
+
+            ImGui::BeginDisabled(layer->isLocked || !layer->isVisible);
+            ImGui::Checkbox("Height and slope mask", &layer->useAutoPlacement);
+            const bool masked = layer->useAutoPlacement;
+            if (masked)
+            {
+                ImGui::TextWrapped("Both placement and brush strokes respect this mask.");
+                ImGui::DragFloatRange2("World height", &layer->minHeight, &layer->maxHeight, .5f);
+                ImGui::DragFloatRange2("Slope (deg)", &layer->minSlope, &layer->maxSlope, .5f, 0.f, 90.f, "%.1f",
+                                       nullptr, ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SliderFloat("Fill weight", &layer->placementStrength, 0.f, 1.f, "%.2f",
+                                   ImGuiSliderFlags_AlwaysClamp);
+            }
+            const bool inverted = masked && (layer->minHeight > layer->maxHeight || layer->minSlope > layer->maxSlope);
+            if (inverted)
+            {
+                ImGui::TextWrapped("Minimum height and slope must be at or below their maxima.");
+            }
+            ImGui::BeginDisabled(inverted);
+            if (masked)
+            {
+                ImGui::BeginDisabled(layer->placementStrength <= 0.f);
+                if (ImGui::Button("Fill matching terrain"))
                 {
                     AutoGenerateTexturePlacement(m_selectedTextureLayer);
                 }
+                ImGui::EndDisabled();
+            }
+            const float half = std::isfinite(m_currentTerrain->size) && m_currentTerrain->size > 0.f
+                                   ? m_currentTerrain->size * .5f
+                                   : 0.f;
+            ImGui::TextWrapped("Brush center in meters from the terrain origin");
+            ImGui::SliderFloat2("X / Z", m_stampOffset, -half, half, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            const auto origin = m_currentTerrain->position;
+            const XMFLOAT3 target{origin.x + m_stampOffset[0], origin.y, origin.z + m_stampOffset[1]};
+            int x = 0, y = 0;
+            const bool inside = WorldToHeightmapCoords(target, x, y);
+            if (inside)
+            {
+                ImGui::TextWrapped("Center slope %.1f deg", CalculateTerrainSlope(x, y));
+            }
+            ImGui::BeginDisabled(!inside || m_brushSettings.strength <= 0.f ||
+                                 m_currentTool != TerrainTool::PAINT_TEXTURE);
+            if (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive())
+            {
+                ImGui::SetNextItemShortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T);
+            }
+            if (ImGui::Button("Apply texture stamp"))
+            {
+                ApplyToolAtPosition(target);
+            }
+            ImGui::EndDisabled();
+            ImGui::EndDisabled();
+            ImGui::EndDisabled();
+            ImGui::TextWrapped("Press Ctrl+Shift+T in this panel to apply a stamp.");
+            if (!m_paintMessage.empty())
+            {
+                ImGui::TextWrapped("%s", m_paintMessage.c_str());
             }
         }
     }

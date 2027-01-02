@@ -1,0 +1,65 @@
+# Sunreach | SparkGameRacing | tools/art/author_sunreach.py
+newmtl boulder
+Kd 0.13725 0.22353 0.33725
+d 1
+illum 1
+newmtl frost
+Kd 1 0.78039 0.63922
+d 1
+illum 1
+newmtl granite
+Kd 0.20392 0.24706 0.38039
+d 1
+illum 1
+newmtl ice
+Kd 0.77255 0.70196 0.77255
+d 1
+illum 1
+newmtl ivory
+Kd 0.93725 0.9098 0.83529
+d 1
+illum 1
+newmtl lavender
+Kd 0.64314 0.52549 0.61176
+d 1
+illum 1
+newmtl mauve
+Kd 0.57255 0.45098 0.52941
+d 1
+illum 1
+newmtl mist
+Kd 0.60784 0.52941 0.59608
+d 1
+illum 1
+newmtl navy
+Kd 0.26667 0.24314 0.38431
+d 1
+illum 1
+newmtl plum
+Kd 0.45098 0.36078 0.4902
+d 1
+illum 1
+newmtl porcelain
+Kd 0.79216 0.77255 0.68627
+d 1
+illum 1
+newmtl red
+Kd 0.78039 0.18039 0.19216
+d 1
+illum 1
+newmtl ridge
+Kd 0.27843 0.31373 0.4549
+d 1
+illum 1
+newmtl shell
+Kd 0.64314 0.72941 0.72941
+d 1
+illum 1
+newmtl silver
+Kd 0.52941 0.60784 0.64314
+d 1
+illum 1
+newmtl wine
+Kd 0.52157 0.32157 0.40392
+d 1
+illum 1

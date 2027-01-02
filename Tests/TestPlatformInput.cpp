@@ -148,3 +148,30 @@ TEST(PlatformInput_SaveToConfig_ContainsActionNames)
     EXPECT_STR_CONTAINS(config, "primary");
     EXPECT_STR_CONTAINS(config, "secondary");
 }
+
+TEST(PlatformInput_LoadFromConfig_ExactNumericGrammar)
+{
+    InputActionMap map;
+    map.LoadFromConfig(R"({"Jump":{"primary":1,"secondary":2,"deadzone":2.5E-1},)"
+                       R"("Fire":{"primary":3,"secondary":0,"deadzone":0.05e+1 }})");
+    ASSERT_TRUE(map.GetAction("Jump") != nullptr);
+    ASSERT_TRUE(map.GetAction("Fire") != nullptr);
+    EXPECT_EQ(map.GetAction("Jump")->deadzone, 0.25f);
+    EXPECT_EQ(map.GetAction("Fire")->deadzone, 0.5f);
+
+    for (const char* bad : {"1.", "1.e-1", ".5", "+0.5", "00.5", "0e", "0e+", "1e999", "1e-999", "0x1p-1", "0.4tail",
+                            "nan", "inf", "-0.1", "1.1"})
+    {
+        const std::string prefix = R"({"Jump":{"primary":4,"secondary":0,"deadzone":0.75},)"
+                                   R"("Bad":{"primary":3,"secondary":0,"deadzone":)";
+        map.LoadFromConfig(prefix + bad + "}}");
+        EXPECT_TRUE(map.GetAction("Bad") == nullptr);
+        EXPECT_EQ(map.GetAction("Jump")->deadzone, 0.25f);
+    }
+
+    // Key codes are unsigned integers even if a floating token represents a whole number.
+    map.LoadFromConfig(R"({"Jump":{"primary":2.0,"secondary":0,"deadzone":1}})");
+    map.LoadFromConfig(R"({"Jump":{"primary":2,"secondary":1e0,"deadzone":1}})");
+    EXPECT_TRUE(map.GetAction("Jump")->primaryKey == PlatformKeyCode::A);
+    EXPECT_TRUE(map.GetAction("Jump")->secondaryKey == PlatformKeyCode::B);
+}

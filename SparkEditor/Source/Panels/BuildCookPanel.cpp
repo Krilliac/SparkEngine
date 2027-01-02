@@ -36,6 +36,7 @@ namespace SparkEditor
 
     void BuildCookPanel::Update(float /*deltaTime*/)
     {
+        PollStandaloneExport();
         // Poll the async BuildPipeline for log lines and progress
         if (m_pipeline && (m_pipeline->IsRunning() || m_isBuildRunning))
         {
@@ -67,7 +68,7 @@ namespace SparkEditor
                 else if (result == BuildResult::Failed)
                 {
                     m_buildLog.push_back(
-                        {cooked ? "Cook failed — see log above" : "Build failed — see log above", "error"});
+                        {cooked ? "Cook failed - see log above" : "Build failed - see log above", "error"});
                     SPARK_LOG_INFO(Spark::LogCategory::Editor, "%s failed", cooked ? "Cook" : "Build");
                 }
                 else if (result == BuildResult::Cancelled)
@@ -85,6 +86,8 @@ namespace SparkEditor
 
         if (BeginPanel())
         {
+            RenderStandaloneExport();
+            ImGui::Separator();
             RenderProfileSelector();
             ImGui::Separator();
             RenderPlatformSelector();
@@ -343,13 +346,11 @@ namespace SparkEditor
         }
 
         ImGui::Separator();
-        // No archive, installer or signing backend exists, so the settings can never be requested.
+        // These options belong to the source build. Standalone export runs independently.
         m_settings.compressPackage = false;
         m_settings.createInstaller = false;
         m_settings.signExecutable = false;
-        Spark::Ui::UnavailableFeature("Archives, installers and code signing",
-                                      "Packages are written as plain folders; no archive, installer or signing step "
-                                      "is implemented.");
+        Spark::Ui::UnavailableFeature("Code signing", "Sign exported files separately before distribution.");
     }
 
     void BuildCookPanel::RenderBuildActions()
@@ -372,8 +373,8 @@ namespace SparkEditor
 
         const float halfWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.0f;
         const ImVec2 btnSize(halfWidth, Spark::Ui::Px(36.0f));
-        const bool canBuild = !m_isBuildRunning && hasOpenProject;
-        const char* disabledReason = hasOpenProject ? "A build is already running." : "Open a project first.";
+        const bool canBuild = !m_isBuildRunning && !m_exportTask.valid() && hasOpenProject;
+        const char* disabledReason = hasOpenProject ? "A build or export is already running." : "Open a project first.";
 
         {
             const Spark::Ui::ScopedDisabled disabled(!canBuild, disabledReason);
@@ -398,7 +399,7 @@ namespace SparkEditor
                             {std::move(line.text), line.level == BuildLogLine::Level::Error ? "error" : "info"});
                     m_buildStatus = m_pipeline->GetStatusText();
                     if (m_buildLog.empty())
-                        m_buildLog.push_back({"Failed to start build — another build may be running", "error"});
+                        m_buildLog.push_back({"Failed to start build - another build may be running", "error"});
                 }
             }
         }
@@ -428,7 +429,7 @@ namespace SparkEditor
             ImGui::ProgressBar(m_buildProgress, ImVec2(-1.0f, Spark::Ui::Px(20.0f)));
             Spark::Ui::SecondaryText("%s", m_buildStatus.c_str());
 
-            // Cancel button — only visible during an active build
+            // Cancel button - only visible during an active build
             if (m_pipeline->IsRunning())
             {
                 ImGui::SameLine();

@@ -1,0 +1,31 @@
+newmtl Mere_bark
+Kd 0.380392 0.211765 0.188235
+illum 2
+
+newmtl Mere_flax
+Kd 1.000000 0.858824 0.494118
+illum 2
+
+newmtl Mere_gold
+Kd 0.968627 0.701961 0.282353
+illum 2
+
+newmtl Mere_iceblue
+Kd 0.450980 0.827451 0.886275
+illum 2
+
+newmtl Mere_plume
+Kd 0.960784 0.203922 0.160784
+illum 2
+
+newmtl Mere_sienna
+Kd 0.662745 0.345098 0.192157
+illum 2
+
+newmtl Mere_stone
+Kd 0.592157 0.549020 0.529412
+illum 2
+
+newmtl Mere_teal
+Kd 0.074510 0.376471 0.364706
+illum 2

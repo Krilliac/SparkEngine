@@ -1,0 +1,15 @@
+newmtl brass
+Kd 0.772549 0.403922 0.188235
+illum 1
+newmtl ivory
+Kd 1.000000 0.901961 0.690196
+illum 1
+newmtl light
+Kd 1.000000 0.956863 0.552941
+illum 1
+newmtl night
+Kd 0.141176 0.098039 0.207843
+illum 1
+newmtl saffron
+Kd 1.000000 0.705882 0.231373
+illum 1

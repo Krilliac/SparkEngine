@@ -192,7 +192,7 @@ def classify_module_includes(repo_root: Path, module_dir: Path) -> dict[str, Any
         for stat in (path.stat(),)
     )
     cached = _classify_module_includes(repo_root.resolve(), module_dir.resolve(), fingerprint)
-    return {key: (list(value) if key == "unresolved" else set(value)) for key, value in cached.items()}
+    return {key: (list(value) if key in ("unresolved", "outside") else set(value)) for key, value in cached.items()}
 
 
 @functools.lru_cache(maxsize=256)
@@ -209,8 +209,16 @@ def _classify_module_includes(
     repo_root = repo_root.resolve()
     source = module_dir.resolve() / "Source"
     engine_root, sdk_root = repo_root / ENGINE_PRIVATE_ROOT, repo_root / SDK_INCLUDE_ROOT
+    third_party_root = repo_root / "ThirdParty"
     declared = [source, engine_root, sdk_root]
-    result: dict[str, Any] = {"module": set(), "sdk": set(), "engine": set(), "unresolved": []}
+    result: dict[str, Any] = {
+        "module": set(),
+        "sdk": set(),
+        "engine": set(),
+        "third_party": set(),
+        "unresolved": [],
+        "outside": [],
+    }
     if not source.is_dir():
         return result
     for path in sorted(source.rglob("*")):
@@ -226,6 +234,10 @@ def _classify_module_includes(
             if resolved is None:
                 if quoted:
                     result["unresolved"].append((path.relative_to(repo_root).as_posix(), spelling))
+                else:
+                    repo_candidate = Path(os.path.normpath(repo_root / spelling))
+                    if repo_candidate.is_file() and _within(repo_candidate, third_party_root) is not None:
+                        result["third_party"].add(repo_candidate.relative_to(repo_root).as_posix())
                 continue
             engine = _within(resolved, engine_root)
             if engine is not None:
@@ -234,6 +246,11 @@ def _classify_module_includes(
                 result["sdk"].add(_within(resolved, sdk_root))
             elif _within(resolved, module_dir.resolve()) is not None:
                 result["module"].add(_within(resolved, module_dir.resolve()))
+            else:
+                target = _within(resolved, repo_root) or resolved.as_posix()
+                if _within(resolved, third_party_root) is not None:
+                    result["third_party"].add(resolved.relative_to(repo_root).as_posix())
+                result["outside"].append((path.relative_to(repo_root).as_posix(), spelling, target))
     return result
 
 
@@ -303,6 +320,10 @@ def _validate_private_dependencies(
     classified = classify_module_includes(repo_root, module_dir)
     for relative, spelling in classified["unresolved"]:
         findings.append((location, f"unclassifiable include in {relative}: \"{spelling}\" resolves to no module, SDK or engine file"))
+    for relative, spelling, target in classified.get("outside", []):
+        findings.append((location, f"disallowed external/ThirdParty include in {relative}: \"{spelling}\" resolves to {target}"))
+    for tp in sorted(classified.get("third_party", set())):
+        findings.append((location, f"{name} includes disallowed ThirdParty header: {tp}"))
     measured = _private_dependency_payload(module_dir, repo_root)
     committed = entry.get("privateEngineHeaders")
     if not isinstance(committed, list) or not all(isinstance(value, str) for value in committed):
@@ -336,7 +357,7 @@ def _module_payload(module_dir: Path, repo_root: Path, applicability: dict[str, 
     else:
         roots, local_state = [], "unclassified"
         declaration_parse_error = False
-    integrity = _integrity_entries(repo_root)
+    integrity = _integrity_entries(repo_root) if roots else set()
     payload = {
         "name": name,
         "directory": module_dir.relative_to(repo_root).as_posix(),
@@ -734,6 +755,23 @@ def _files_under(directory: Path) -> list[tuple[Path, Path]]:
     return files
 
 
+def _manifest_listing(text: str) -> tuple[str | None, tuple[str, ...]] | None:
+    """Extract immutable path spellings. A package resolves them from its own directory."""
+    payload = json.loads(text)
+    if isinstance(payload, dict) and isinstance(payload.get("root"), str) and isinstance(payload.get("entries"), list):
+        root, listed = payload["root"], payload["entries"]
+    elif isinstance(payload, dict) and isinstance(payload.get("assets"), list):
+        root, listed = None, payload["assets"]
+    else:
+        return None
+    return root, tuple(entry["path"] for entry in listed if isinstance(entry, dict) and isinstance(entry.get("path"), str))
+
+
+# Multiple module roots point at the same large integrity manifest. Reuse only
+# the parse of identical text, bounded in both entry count and input length.
+_cached_manifest_listing = functools.lru_cache(maxsize=16)(_manifest_listing)
+
+
 def _asset_root_coverage(repo_root: Path, directory: Path, manifest: Path, location: str) -> list[tuple[str, str]]:
     """Require the named manifest to list every file under the asset root.
 
@@ -742,18 +780,15 @@ def _asset_root_coverage(repo_root: Path, directory: Path, manifest: Path, locat
     (``assets[].path`` relative to the manifest's directory).
     """
     try:
-        payload = json.loads(manifest.read_text(encoding="utf-8"))
+        text = manifest.read_text(encoding="utf-8")
+        listing = _cached_manifest_listing(text) if len(text) <= 1024 * 1024 else _manifest_listing(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         return [(f"{location}.manifest", f"asset manifest is not readable JSON: {error}")]
-    if isinstance(payload, dict) and isinstance(payload.get("root"), str) and isinstance(payload.get("entries"), list):
-        base, listed = repo_root / payload["root"], payload["entries"]
-    elif isinstance(payload, dict) and isinstance(payload.get("assets"), list):
-        base, listed = manifest.parent, payload["assets"]
-    else:
+    if listing is None:
         return [(f"{location}.manifest", "asset manifest must be an integrity manifest (root, entries) or a package manifest (assets)")]
-    covered = _resolved_entry_paths(
-        str(base), tuple(entry["path"] for entry in listed if isinstance(entry, dict) and isinstance(entry.get("path"), str))
-    )
+    root, paths = listing
+    base = repo_root / root if root is not None else manifest.parent
+    covered = _resolved_entry_paths(str(base), paths)
     uncovered = sorted(
         path.relative_to(repo_root).as_posix() for path, resolved in _files_under(directory)
         if path != manifest and resolved not in covered

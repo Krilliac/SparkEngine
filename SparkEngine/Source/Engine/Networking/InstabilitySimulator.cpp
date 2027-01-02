@@ -13,16 +13,27 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <random>
 #include <utility>
 
 namespace Spark::Net
 {
 
+#if defined(_WIN32)
+    InstabilitySimulator& InstabilitySimulator::GetInstance()
+    {
+        static InstabilitySimulator instance;
+        return instance;
+    }
+#endif
+
     InstabilitySimulator::DelayedPacket& InstabilitySimulator::DelayedPacket::operator=(DelayedPacket&& other) noexcept
     {
         if (this == &other)
+        {
             return *this;
+        }
         Spark::SecureClear(data);
         data = std::move(other.data);
         deliveryTimeMs = other.deliveryTimeMs;
@@ -80,18 +91,26 @@ namespace Spark::Net
     // Settings
     // ========================================================================
 
+    namespace
+    {
+        float FiniteClamped(float value, float lo, float hi)
+        {
+            return std::isfinite(value) ? std::clamp(value, lo, hi) : 0.0f;
+        }
+    } // namespace
+
     void InstabilitySimulator::SetSettings(const InstabilitySettings& settings)
     {
         std::lock_guard lock(m_mutex);
         m_settings = settings;
 
-        // Clamp percentages to valid range
-        m_settings.packetLossPercent = std::clamp(m_settings.packetLossPercent, 0.0f, 100.0f);
-        m_settings.reorderPercent = std::clamp(m_settings.reorderPercent, 0.0f, 100.0f);
-        m_settings.duplicatePercent = std::clamp(m_settings.duplicatePercent, 0.0f, 100.0f);
-        m_settings.latencyMs = std::max(m_settings.latencyMs, 0.0f);
-        m_settings.jitterMs = std::max(m_settings.jitterMs, 0.0f);
-        m_settings.reorderHoldMs = std::max(m_settings.reorderHoldMs, 0.0f);
+        constexpr float maxDelay = (std::numeric_limits<float>::max)();
+        m_settings.packetLossPercent = FiniteClamped(settings.packetLossPercent, 0.0f, 100.0f);
+        m_settings.reorderPercent = FiniteClamped(settings.reorderPercent, 0.0f, 100.0f);
+        m_settings.duplicatePercent = FiniteClamped(settings.duplicatePercent, 0.0f, 100.0f);
+        m_settings.latencyMs = FiniteClamped(settings.latencyMs, 0.0f, maxDelay);
+        m_settings.jitterMs = FiniteClamped(settings.jitterMs, 0.0f, maxDelay);
+        m_settings.reorderHoldMs = FiniteClamped(settings.reorderHoldMs, 0.0f, maxDelay);
         if (m_settings.seed != 0)
         {
             // splitmix64 expansion of the seed into the two xoshiro words; the
@@ -107,7 +126,9 @@ namespace Spark::Net
             }
         }
         if (!m_settings.enabled)
+        {
             m_delayedQueue.clear();
+        }
         SPARK_LOG_INFO(Spark::LogCategory::Network,
                        "InstabilitySimulator settings: enabled=%d loss=%.1f%% latency=%.1fms jitter=%.1fms "
                        "reorder=%.1f%% duplicate=%.1f%% seed=%llu",
@@ -148,7 +169,7 @@ namespace Spark::Net
             return 0.0f;
         }
 
-        float delay = m_settings.latencyMs;
+        double delay = m_settings.latencyMs;
 
         if (m_settings.jitterMs > 0.0f)
         {
@@ -157,7 +178,7 @@ namespace Spark::Net
             delay += jitter;
         }
 
-        return std::max(delay, 0.0f);
+        return static_cast<float>(std::clamp(delay, 0.0, static_cast<double>((std::numeric_limits<float>::max)())));
     }
 
     bool InstabilitySimulator::ShouldReorder()
@@ -198,8 +219,10 @@ namespace Spark::Net
         // make sure that plaintext copy is still overwritten.
         const auto clearInput = Spark::MakeScopeExit([&data] { Spark::SecureClear(data); });
         std::lock_guard lock(m_mutex);
-        if (!m_settings.enabled)
+        if (!m_settings.enabled || !std::isfinite(sendTimeMs))
+        {
             return;
+        }
 
         DelayedPacket packet;
         packet.data = std::move(data);
@@ -274,6 +297,16 @@ namespace Spark::Net
                              { return packet.lifecycleEpoch != 0 && packet.lifecycleEpoch <= lifecycleEpoch; });
     }
 
+    void InstabilitySimulator::DiscardPeerPackets(uint64_t lifecycleEpoch, uint64_t destinationKey)
+    {
+        std::lock_guard lock(m_mutex);
+        std::erase_if(m_delayedQueue,
+                      [=](const DelayedPacket& packet) {
+                          return lifecycleEpoch != 0 && packet.lifecycleEpoch == lifecycleEpoch &&
+                                 packet.destinationKey == destinationKey;
+                      });
+    }
+
     // ========================================================================
     // Shutdown
     // ========================================================================
@@ -288,14 +321,6 @@ namespace Spark::Net
     // ========================================================================
     // EngineSettings bridge
     // ========================================================================
-
-    namespace
-    {
-        float FiniteClamped(float value, float lo, float hi)
-        {
-            return std::isfinite(value) ? std::clamp(value, lo, hi) : 0.0f;
-        }
-    } // namespace
 
     InstabilitySettings ImpairmentFromEngineSettings(const ::EngineSettings& settings)
     {

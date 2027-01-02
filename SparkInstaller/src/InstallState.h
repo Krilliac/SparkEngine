@@ -16,8 +16,9 @@ namespace SparkInstaller
     // the ref and commit values WritePendingMarker writes (at most 4 KiB),
     // rejecting duplicate or unknown nonempty lines. A rejected read leaves
     // its outputs unchanged. Destination and tree arguments, and the recorded
-    // destination, are UTF-8 (PathUtf8.h). The functions keep no shared state; the installer
-    // calls them from the one thread that runs Installer::Run.
+    // destination, are UTF-8 (PathUtf8.h). Writers use an atomic staging-name
+    // sequence and publish through a same-directory rename. The installer calls
+    // them from the one thread that runs Installer::Run.
     struct InstallState
     {
         int schema = 1;
@@ -43,7 +44,7 @@ namespace SparkInstaller
         static bool Load(const std::string& destination, InstallState& out);
         // recordedDestination lets a staged build record its final activation
         // path without writing anything into the live install.
-        bool Save(const std::string& destination, const std::string& recordedDestination = {}) const;
+        bool Save(const std::string& writeDestination, const std::string& recordedDestination = {}) const;
         static bool Exists(const std::string& destination);
 
         // The pending marker holds the ref and the exact commit that was cloned,

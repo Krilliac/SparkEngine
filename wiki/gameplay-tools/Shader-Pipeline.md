@@ -813,7 +813,7 @@ Recognized shader file extensions for batch mode: `.hlsl`, `.glsl`, `.vert`, `.f
 
 With `-o`, each artifact keeps its source's path relative to the batch root (`Shaders/HLSL/a/Blur.hlsl` writes `Shaders/Compiled/a/Blur.cso`); without `-o` it is written beside its source. Before compiling anything, the tool checks that no two sources map to one artifact (for example `Blur.vs` and `Blur.ps` in one directory both become `Blur.cso`), comparing paths case-insensitively on Windows. A collision names both sources and exits 1 without compiling. `-validate` writes nothing, so it skips that check.
 
-The relative path is computed lexically from the path the directory walk returned, never by resolving links, so a symlinked or junctioned source (`Shaders/HLSL/x.hlsl -> ../Lib/Foo.hlsl`) still writes `Shaders/Compiled/x.cso`. Any source whose relative path would be rooted or climb out with `..` fails the whole batch (exit 1) before any directory is created or shader compiled.
+The batch scan skips directory symlinks and junctions. A redirected shader file such as `Shaders/HLSL/x.hlsl -> ../Lib/Foo.hlsl` fails the entire batch (exit 1) before any directory is created or shader compiled. For regular files the compiler computes each relative path lexically and rejects rooted paths, `..` components and redirected output destinations.
 
 The batch summary reports total, success, failure counts, and total compilation time.
 

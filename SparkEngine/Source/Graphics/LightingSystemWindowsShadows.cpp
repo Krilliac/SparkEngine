@@ -41,43 +41,39 @@ void LightingSystem::BindLightingData(ID3D11DeviceContext* context)
     context->VSSetConstantBuffers(1, 3, buffers);
     context->PSSetConstantBuffers(1, 3, buffers);
 
-    // Bind shadow map SRVs to pixel shader (starting at texture slot 4)
+    // Bind shadow map and CSM SRVs to pixel shader (slots 4..7, before IBL at slot 8)
+    // using a fixed stack array — zero per-frame heap allocations and no IBL slot collision.
     constexpr UINT shadowMapStartSlot = 4;
-    std::vector<ID3D11ShaderResourceView*> shadowSRVs;
-    shadowSRVs.reserve(m_shadowMaps.size());
+    constexpr UINT maxShadowSlots = 4;
+    ID3D11ShaderResourceView* shadowSRVs[maxShadowSlots] = {};
+    UINT shadowSRVCount = 0;
 
     for (const auto& pair : m_shadowMaps)
     {
+        if (shadowSRVCount >= maxShadowSlots)
+            break;
         if (pair.second && pair.second->srv)
         {
-            shadowSRVs.push_back(pair.second->srv.Get());
+            shadowSRVs[shadowSRVCount++] = pair.second->srv.Get();
         }
     }
 
-    if (!shadowSRVs.empty())
-    {
-        context->PSSetShaderResources(shadowMapStartSlot, static_cast<UINT>(shadowSRVs.size()), shadowSRVs.data());
-    }
-
-    // Bind CSM shadow map SRVs if available
     if (m_csmShadowMap)
     {
-        UINT csmStartSlot = shadowMapStartSlot + static_cast<UINT>(shadowSRVs.size());
-        std::vector<ID3D11ShaderResourceView*> csmSRVs;
-        csmSRVs.reserve(m_csmShadowMap->cascades.size());
-
         for (const auto& cascade : m_csmShadowMap->cascades)
         {
+            if (shadowSRVCount >= maxShadowSlots)
+                break;
             if (cascade.srv)
             {
-                csmSRVs.push_back(cascade.srv.Get());
+                shadowSRVs[shadowSRVCount++] = cascade.srv.Get();
             }
         }
+    }
 
-        if (!csmSRVs.empty())
-        {
-            context->PSSetShaderResources(csmStartSlot, static_cast<UINT>(csmSRVs.size()), csmSRVs.data());
-        }
+    if (shadowSRVCount > 0)
+    {
+        context->PSSetShaderResources(shadowMapStartSlot, shadowSRVCount, shadowSRVs);
     }
 
     // Bind IBL textures to pixel shader (slots 8-11)
@@ -99,13 +95,17 @@ void LightingSystem::RenderShadowMaps(std::function<void(const XMMATRIX&, const 
 
     // Save the current viewport to restore after shadow rendering
     UINT numViewports = 1;
-    D3D11_VIEWPORT originalViewport;
+    D3D11_VIEWPORT originalViewport = {};
     m_context->RSGetViewports(&numViewports, &originalViewport);
 
     // Save the current render targets
     ComPtr<ID3D11RenderTargetView> originalRTV;
     ComPtr<ID3D11DepthStencilView> originalDSV;
     m_context->OMGetRenderTargets(1, &originalRTV, &originalDSV);
+
+    // Unbind shadow map SRV slots (4..7) before binding shadow DSVs to avoid D3D11 SRV/DSV hazards.
+    ID3D11ShaderResourceView* nullShadowSRVs[4] = {};
+    m_context->PSSetShaderResources(4, 4, nullShadowSRVs);
 
     // Render standard shadow maps for each shadow-casting light. `lightIndex`
     // is the same identity LightingSystem::Update hands to the cached shadow
@@ -129,25 +129,9 @@ void LightingSystem::RenderShadowMaps(std::function<void(const XMMATRIX&, const 
         try
         {
             const ShadowMap& shadowMap = *it->second;
-
-            // Set shadow map viewport
-            D3D11_VIEWPORT shadowViewport = {};
-            shadowViewport.TopLeftX = 0.0f;
-            shadowViewport.TopLeftY = 0.0f;
-            shadowViewport.Width = static_cast<float>(shadowMap.size);
-            shadowViewport.Height = static_cast<float>(shadowMap.size);
-            shadowViewport.MinDepth = 0.0f;
-            shadowViewport.MaxDepth = 1.0f;
-            m_context->RSSetViewports(1, &shadowViewport);
-
-            // Unbind any render targets; only depth writing
             ID3D11RenderTargetView* nullRTV = nullptr;
-            m_context->OMSetRenderTargets(1, &nullRTV, shadowMap.dsv.Get());
 
-            // Clear shadow map depth buffer
-            m_context->ClearDepthStencilView(shadowMap.dsv.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
-
-            // For directional lights with CSM, render each cascade
+            // For directional lights with CSM, render each cascade without wasting a bind+clear on shadowMap.dsv
             if (light->GetType() == LightType::Directional && light->GetShadowTechnique() == ShadowTechnique::CSM &&
                 m_csmShadowMap)
             {
@@ -189,6 +173,22 @@ void LightingSystem::RenderShadowMaps(std::function<void(const XMMATRIX&, const 
             }
             else
             {
+                // Set shadow map viewport
+                D3D11_VIEWPORT shadowViewport = {};
+                shadowViewport.TopLeftX = 0.0f;
+                shadowViewport.TopLeftY = 0.0f;
+                shadowViewport.Width = static_cast<float>(shadowMap.size);
+                shadowViewport.Height = static_cast<float>(shadowMap.size);
+                shadowViewport.MinDepth = 0.0f;
+                shadowViewport.MaxDepth = 1.0f;
+                m_context->RSSetViewports(1, &shadowViewport);
+
+                // Unbind any render targets; only depth writing
+                m_context->OMSetRenderTargets(1, &nullRTV, shadowMap.dsv.Get());
+
+                // Clear shadow map depth buffer
+                m_context->ClearDepthStencilView(shadowMap.dsv.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+
                 // Standard shadow map: use the stored light/shadow matrices. UpdateShadowMaps
                 // guarantees lightMatrix * shadowMatrix is the light view-projection, so a
                 // directional light (whose lightMatrix is already combined) has an identity
@@ -205,10 +205,13 @@ void LightingSystem::RenderShadowMaps(std::function<void(const XMMATRIX&, const 
         }
     }
 
-    // Restore original render targets and viewport
+    // Restore original render targets and viewport (only if a viewport was previously bound)
     ID3D11RenderTargetView* rtvRestore = originalRTV.Get();
     m_context->OMSetRenderTargets(1, &rtvRestore, originalDSV.Get());
-    m_context->RSSetViewports(1, &originalViewport);
+    if (numViewports > 0)
+    {
+        m_context->RSSetViewports(1, &originalViewport);
+    }
 }
 
 #endif // SPARK_PLATFORM_WINDOWS

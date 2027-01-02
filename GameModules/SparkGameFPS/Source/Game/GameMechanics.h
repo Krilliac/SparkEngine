@@ -10,12 +10,8 @@
  */
 
 #pragma once
-#include "Core/Platform.h"
-
+#include <Spark/NativeTypes.h>
 #include <Spark/GameTypes.h>
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <vector>
 #include <string>
 #include <functional>

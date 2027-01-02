@@ -1,5 +1,7 @@
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <winsock2.h>
 #include <windows.h>
 #include <aclapi.h>
@@ -43,7 +45,9 @@ namespace Spark::Gateway
         {
             Spark::SecureClear(bytes);
             if (text.size() % 2 != 0)
+            {
                 return false;
+            }
             bytes.reserve(text.size() / 2);
             for (size_t index = 0; index < text.size(); index += 2)
             {
@@ -68,23 +72,31 @@ namespace Spark::Gateway
         bool ConstantTimeEqual(std::span<const uint8_t> left, std::span<const uint8_t> right)
         {
             if (left.size() != right.size())
+            {
                 return false;
+            }
             uint8_t difference = 0;
             for (size_t index = 0; index < left.size(); ++index)
+            {
                 difference |= left[index] ^ right[index];
+            }
             return difference == 0;
         }
 
         void AppendUint32(std::string& output, uint32_t value)
         {
             for (int shift = 24; shift >= 0; shift -= 8)
+            {
                 output.push_back(static_cast<char>((value >> shift) & 0xffu));
+            }
         }
 
         void AppendUint64(std::string& output, uint64_t value)
         {
             for (int shift = 56; shift >= 0; shift -= 8)
+            {
                 output.push_back(static_cast<char>((value >> shift) & 0xffu));
+            }
         }
 
         void AppendString(std::string& output, std::string_view value)
@@ -319,7 +331,9 @@ namespace Spark::Gateway
                 !HasPrivatePermissions(info, error))
             {
                 if (error.empty())
+                {
                     error = "Gateway key file is too large";
+                }
                 return false;
             }
 
@@ -327,11 +341,15 @@ namespace Spark::Gateway
             {
                 const ssize_t bytesRead = ::read(file, contents.data() + contentsSize, contents.size() - contentsSize);
                 if (bytesRead == 0)
+                {
                     return true;
+                }
                 if (bytesRead < 0)
                 {
                     if (errno == EINTR)
+                    {
                         continue;
+                    }
                     error = "Cannot read gateway key file";
                     return false;
                 }
@@ -361,21 +379,29 @@ namespace Spark::Gateway
             [&]
             {
                 if (!loaded)
+                {
                     Spark::SecureClear(key);
+                }
             });
         std::array<char, GatewayReadBufferSize> contents{};
         const auto clearContents = Spark::MakeScopeExit([&] { Spark::SecureErase(contents.data(), contents.size()); });
         size_t contentsSize = 0;
         if (!ReadValidatedPrivateFile(path, contents, contentsSize, error))
+        {
             return false;
+        }
         while (contentsSize > 0 && (contents[contentsSize - 1] == '\r' || contents[contentsSize - 1] == '\n'))
+        {
             --contentsSize;
+        }
         const std::string_view keyText(contents.data(), contentsSize);
         if (keyText.size() == 64 && DecodeHex(keyText, key))
         {
         }
         else
+        {
             key.assign(keyText.begin(), keyText.end());
+        }
         if (key.size() < 32 || key.size() > GatewayMaximumBodySize)
         {
             error = "Gateway key must contain between 32 and 4096 bytes";
@@ -404,14 +430,19 @@ namespace Spark::Gateway
         : m_replayWindow(replayWindow)
     {
         (void)LoadPrivateGatewayKey(keyFile, m_key, m_error);
+        if (m_replayWindow.count() <= 0)
+        {
+            m_error = "Gateway replay window must be positive";
+            Spark::SecureClear(m_key);
+        }
     }
 
     KeyFileAuthenticator::KeyFileAuthenticator(std::vector<uint8_t> key, std::chrono::milliseconds replayWindow)
         : m_key(std::move(key)), m_replayWindow(replayWindow)
     {
-        if (m_key.size() < 32)
+        if (m_key.size() < 32 || m_key.size() > GatewayMaximumBodySize || m_replayWindow.count() <= 0)
         {
-            m_error = "Gateway key must contain at least 32 bytes";
+            m_error = "Gateway key must contain 32..4096 bytes and the replay window must be positive";
             Spark::SecureClear(m_key);
         }
     }
@@ -424,16 +455,22 @@ namespace Spark::Gateway
     AuthenticationResult KeyFileAuthenticator::Authenticate(const AdmissionRequest& request)
     {
         if (!IsReady())
+        {
             return {false, {}, m_error.empty() ? "Gateway key is unavailable" : m_error};
+        }
         const std::string_view credential(request.credential);
         if (credential.size() > GatewayMaximumCredentialSize)
+        {
             return {false, {}, "Malformed gateway credential"};
+        }
         const size_t first = credential.find('.');
         const size_t second = credential.find('.', first == std::string::npos ? first : first + 1);
         const size_t third = credential.find('.', second == std::string::npos ? second : second + 1);
         if (first == std::string::npos || second == std::string::npos || third == std::string::npos ||
             credential.substr(0, first) != "v1")
+        {
             return {false, {}, "Malformed gateway credential"};
+        }
         int64_t timestamp = 0;
         uint64_t nonce = 0;
         const auto timestampText = credential.substr(first + 1, second - first - 1);
@@ -444,28 +481,40 @@ namespace Spark::Gateway
             std::from_chars(nonceText.data(), nonceText.data() + nonceText.size(), nonce);
         if (timestampError != std::errc{} || timestampEnd != timestampText.data() + timestampText.size() ||
             nonceError != std::errc{} || nonceEnd != nonceText.data() + nonceText.size())
+        {
             return {false, {}, "Malformed gateway credential"};
+        }
         std::vector<uint8_t> supplied;
         const auto clearSupplied = Spark::MakeScopeExit([&] { Spark::SecureClear(supplied); });
         if (!DecodeHex(credential.substr(third + 1), supplied) || supplied.size() != 32)
+        {
             return {false, {}, "Malformed gateway credential"};
+        }
         const int64_t now =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
                 .count();
-        if (timestamp < now - m_replayWindow.count() || timestamp > now + m_replayWindow.count())
+        if (!IsGatewayTimestampFresh(timestamp, now, m_replayWindow))
+        {
             return {false, {}, "Expired gateway credential"};
+        }
         std::string payload = CanonicalPayload(request, timestamp, nonce);
         const auto clearPayload = Spark::MakeScopeExit([&] { Spark::SecureClear(payload); });
         auto expected = HmacSha256(m_key, payload);
         const auto clearExpected = Spark::MakeScopeExit([&] { Spark::SecureErase(expected.data(), expected.size()); });
         if (expected.empty() || !ConstantTimeEqual(expected, supplied))
+        {
             return {false, {}, "Invalid gateway credential"};
+        }
         std::lock_guard lock(m_mutex);
         PruneReplays(now);
         if (m_seenNonces.contains(nonce))
+        {
             return {false, {}, "Replayed gateway credential"};
+        }
         if (m_seenNonces.size() >= GatewayMaximumReplayEntries)
+        {
             return {false, {}, "Gateway replay ledger is full"};
+        }
         m_seenNonces.emplace(nonce, timestamp);
         return {true, request.sessionId, {}};
     }
@@ -473,12 +522,18 @@ namespace Spark::Gateway
     std::string KeyFileAuthenticator::CreateCredential(const AdmissionRequest& request, int64_t unixMilliseconds,
                                                        uint64_t nonce) const
     {
+        if (!IsReady())
+        {
+            return {};
+        }
         std::string payload = CanonicalPayload(request, unixMilliseconds, nonce);
         const auto clearPayload = Spark::MakeScopeExit([&] { Spark::SecureClear(payload); });
         auto digest = HmacSha256(m_key, payload);
         const auto clearDigest = Spark::MakeScopeExit([&] { Spark::SecureErase(digest.data(), digest.size()); });
         if (digest.empty())
+        {
             return {};
+        }
 
         std::string credential;
         const auto clearCredentialOnException = Spark::MakeScopeFail([&] { Spark::SecureClear(credential); });
@@ -513,6 +568,9 @@ namespace Spark::Gateway
     void KeyFileAuthenticator::PruneReplays(int64_t nowMilliseconds)
     {
         std::erase_if(m_seenNonces,
-                      [&](const auto& entry) { return entry.second < nowMilliseconds - m_replayWindow.count(); });
+                      [&](const auto& entry) {
+                          return entry.second < nowMilliseconds &&
+                                 !IsGatewayTimestampFresh(entry.second, nowMilliseconds, m_replayWindow);
+                      });
     }
 } // namespace Spark::Gateway

@@ -11,6 +11,7 @@
 #include "../../../Utils/Cooldown.h"
 #include "../../../Utils/Assert.h"
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -225,6 +226,10 @@ struct AbilityComponent
 
     void Update(float deltaTime)
     {
+        if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
+            return;
+        }
         primaryCooldown.Update(deltaTime);
         secondaryCooldown.Update(deltaTime);
         sprintCooldown.Update(deltaTime);

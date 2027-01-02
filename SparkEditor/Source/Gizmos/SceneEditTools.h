@@ -87,7 +87,7 @@ namespace SparkEditor::SceneEditTools
      * @return true when a command was executed (values differ and the entity has a Transform).
      */
     bool CommitEntityPosition(::World& world, ::EntityID entity, const DirectX::XMFLOAT3& oldPosition,
-                              const DirectX::XMFLOAT3& newPosition);
+                              const DirectX::XMFLOAT3& newPosition, uint64_t coalesceSessionId = 0);
 
     /**
      * @brief Execute an undoable local-rotation change (Euler degrees).
@@ -99,13 +99,13 @@ namespace SparkEditor::SceneEditTools
      * @return true when a command was executed (values differ and the entity has a Transform).
      */
     bool CommitEntityRotation(::World& world, ::EntityID entity, const DirectX::XMFLOAT3& oldRotation,
-                              const DirectX::XMFLOAT3& newRotation);
+                              const DirectX::XMFLOAT3& newRotation, uint64_t coalesceSessionId = 0);
 
     /**
      * @brief Execute an undoable local-scale change. Mirrors CommitEntityRotation.
      */
     bool CommitEntityScale(::World& world, ::EntityID entity, const DirectX::XMFLOAT3& oldScale,
-                           const DirectX::XMFLOAT3& newScale);
+                           const DirectX::XMFLOAT3& newScale, uint64_t coalesceSessionId = 0);
 
     /**
      * @brief Execute an undoable rename of an entity's NameComponent.

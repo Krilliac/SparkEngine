@@ -3271,8 +3271,18 @@ class WorkflowFailurePropagationTests(unittest.TestCase):
         self.assertIn('"SPARK_TEMPLATE_LIVE_SMOKE_EVIDENCE=1"', self.template_verifier)
         self.assertIn('file(READ "${live_smoke_evidence}" live_smoke_evidence_output)', self.template_verifier)
         self.assertIn('string(APPEND live_smoke_output "${live_smoke_evidence_output}")', self.template_verifier)
-        self.assertIn('"Game/TemplateRuntime.h"', self.fps_template)
-        self.assertIn('Spark::Templates::EmitLiveSmokeEvidence("FPSStarter"', self.fps_template)
+        # The public starter opens the session. The host owns the scene and
+        # writes the marker only after it has accepted the candidate.
+        self.assertIn("m_scene = context->GetTemplateSceneService()", self.fps_template)
+        self.assertIn('m_session = m_scene->OpenSession("FPSStarter")', self.fps_template)
+        self.assertIn("m_scene->LoadSceneFromCandidates(m_session, &candidate, 1)", self.fps_template)
+        services = (REPO_ROOT / "SparkEngine/Source/Core/EngineSdkServices.cpp").read_text(encoding="utf-8")
+        self.assertIn("return active.Load(m_context, paths, count)", services)
+        self.assertIn("scene.Load(&context, name, {relative}, accept)", services)
+        self.assertIn(
+            "Spark::Templates::EmitLiveSmokeEvidence(m_moduleName, m_projectRoot, candidate, m_ownedEntities.size())",
+            self.template_runtime,
+        )
 
     def test_posix_sdl_install_uses_regular_files_for_portable_archives(self) -> None:
         """Portable POSIX packages must dereference SDL2 links without renaming its ABI."""
@@ -4752,6 +4762,25 @@ class WorkflowFailurePropagationTests(unittest.TestCase):
                 self.assertEqual(len(errors), 1, errors)
                 self.assertIn(message, errors[0])
 
+    def test_msan_uses_large_stack_origin_runtime_and_full_history(self) -> None:
+        # LLVM 18 aborted run 52220814663 at 2^20 allocation sites. Level 1
+        # still uses the same table and loses intermediate store diagnostics.
+        job = yaml.load(self.build, Loader=UniqueKeyLoader)["jobs"]["build-linux-msan"]
+        major = int(job["env"]["LLVM_VERSION"].split(".")[0])
+        self.assertGreaterEqual(major, 19)
+        commands = {step["id"]: step["run"] for step in job["steps"] if "id" in step and "run" in step}
+        self.assertIn(f"libclang-rt-{major}-dev", commands["install-deps"])
+        for name in ("runtime-build", "configure"):
+            self.assertIn(f"-DCMAKE_C_COMPILER=clang-{major}", commands[name])
+            self.assertIn(f"-DCMAKE_CXX_COMPILER=clang++-{major}", commands[name])
+        for lang in ("C", "CXX"):
+            flags = re.findall(rf'-DCMAKE_{lang}_FLAGS="([^"]*)"', commands["configure"])
+            self.assertEqual(len(flags), 1)
+            self.assertEqual(re.findall(r"-fsanitize-memory-track-origins=\S+", flags[0]),
+                             ["-fsanitize-memory-track-origins=2"])
+        self.assertIn("__msan::StackOriginDescr", commands["verify-link"])
+        self.assertIn("slots < 4194304", commands["verify-link"])
+
     def test_msan_is_verified_but_remains_optional(self) -> None:
         msan_block = named_step(self.build, "Run Tests under MSan")
         self.assertIn("--runtime-env MSAN_OPTIONS", msan_block)
@@ -4998,6 +5027,12 @@ class WorkflowFailurePropagationTests(unittest.TestCase):
 
     def test_trusted_ci_badge_workflow_is_exact_and_fail_closed(self) -> None:
         aggregate = TRUSTED_CI_AGGREGATE_WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(aggregate.count("statusContract.loadBoundedCheckRuns"), 2)
+        self.assertEqual(
+            aggregate.count("listPage: ({ page, per_page }) => github.rest.checks.listForRef"),
+            2,
+            "Both badge inventories must use complete bounded check pagination.",
+        )
         self.assertEqual(
             aggregate.count("statusContract.loadBoundedCommitStatusHistory"),
             7,

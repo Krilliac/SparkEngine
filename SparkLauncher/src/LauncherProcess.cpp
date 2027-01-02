@@ -18,13 +18,20 @@
 #include <utility>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #else
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <sys/resource.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -32,6 +39,12 @@ namespace SparkLauncher
 {
     namespace
     {
+        // Any thread, allocation-free; borrows the path's native string and keeps no state.
+        bool HasNativeNul(const std::filesystem::path& path) noexcept
+        {
+            return path.native().find(std::filesystem::path::value_type{}) != std::filesystem::path::string_type::npos;
+        }
+
 #ifdef _WIN32
         // Strict UTF-8 -> UTF-16 without exceptions: std::filesystem::u8path throws
         // std::system_error on invalid input, and nothing on the launcher's UI path
@@ -229,30 +242,35 @@ namespace SparkLauncher
                                        "): " + declaredPath);
             }
             const std::filesystem::path& declared = *declaredOrError;
+            // POSIX filesystem paths do not recognize a drive prefix in a Windows manifest.
+            const bool drivePrefix = declaredPath.size() >= 2 && declaredPath[1] == ':' &&
+                                     std::isalpha(static_cast<unsigned char>(declaredPath[0]));
+            if (!declared.is_relative() || declared.has_root_name() || declared.has_root_directory() || drivePrefix)
+            {
+                return std::unexpected("Project module path must be relative to its manifest directory: " +
+                                       declaredPath);
+            }
             const std::string extension = Lowercase(PathToUtf8(declared.extension()));
             if (!IsSharedLibraryExtension(extension))
                 return std::unexpected("Manifest uses an unsupported shared-library extension: " + declaredPath);
 
-            if (declared.is_relative())
+            for (const auto& part : declared)
             {
-                for (const auto& part : declared)
-                    if (part == "..")
-                        return std::unexpected("Project module path must not escape its manifest directory: " +
-                                               declaredPath);
+                if (part == "..")
+                    return std::unexpected("Project module path must not escape its manifest directory: " +
+                                           declaredPath);
             }
 
             std::error_code error;
-            const auto direct = declared.is_absolute() ? declared : manifestDirectory / declared;
+            const auto direct = manifestDirectory / declared;
             if (extension == NativeModuleExtension() && std::filesystem::is_regular_file(direct, error) && !error &&
                 HasAbiSidecar(direct))
             {
                 const auto canonical = CanonicalPath(direct);
-                if (declared.is_relative() && !IsPathWithin(canonical, manifestDirectory))
+                if (!IsPathWithin(canonical, manifestDirectory))
                     return std::unexpected("Project module symlink escapes its manifest directory: " + declaredPath);
                 return canonical;
             }
-            if (declared.is_absolute())
-                return std::unexpected("Absolute project module or ABI sidecar not found: " + declaredPath);
 
             auto matches = FindModuleMatches(searchDirectories, ModuleStem(declared));
             if (!matches)
@@ -262,6 +280,11 @@ namespace SparkLauncher
             if (matches->size() != 1)
                 return std::unexpected("Multiple built modules match '" + declaredPath +
                                        "' across the active launch context; remove stale outputs");
+            if (!IsPathWithin(matches->front(), manifestDirectory))
+            {
+                return std::unexpected("Discovered project module symlink escapes its manifest directory: " +
+                                       declaredPath);
+            }
             return matches->front();
         }
 
@@ -323,24 +346,46 @@ namespace SparkLauncher
             const auto packageContext =
                 [&](const std::filesystem::path& packageRoot) -> std::expected<GameLaunchContext, std::string>
             {
+                // Each package path segment must remain inside the opened project.
+                auto segment = projectRoot;
+                for (const auto& part : packageRoot.lexically_relative(projectRoot))
+                {
+                    segment /= part;
+                    if (IsSymlink(segment) || !IsPathWithin(segment, projectRoot))
+                    {
+                        return std::unexpected("Package directory symlink escapes the project: " + PathToUtf8(segment));
+                    }
+                }
                 const auto canonicalPackageRoot = CanonicalPath(packageRoot);
                 const auto packageManifest = canonicalPackageRoot / "spark.modules.json";
                 const auto packageExecutable = ExecutablePath(canonicalPackageRoot, "SparkEngine");
                 if (!std::filesystem::is_regular_file(packageManifest, error) || error ||
                     !std::filesystem::is_regular_file(packageExecutable, error) || error)
                     return std::unexpected("Packaged runtime is incomplete under " + PathToUtf8(canonicalPackageRoot));
-                auto resolved = ReadAndResolveManifest(packageManifest, {canonicalPackageRoot});
+                if (IsSymlink(packageExecutable) || !IsPathWithin(packageExecutable, canonicalPackageRoot) ||
+                    IsSymlink(packageManifest) || !IsPathWithin(packageManifest, canonicalPackageRoot))
+                {
+                    return std::unexpected("Packaged runtime files escape the package directory");
+                }
+                // A self-contained package consumes its original, portable manifest. Require
+                // every declaration to resolve directly, without development stem remapping.
+                auto resolved = ReadAndResolveManifest(packageManifest, {});
                 if (!resolved)
                     return std::unexpected(resolved.error());
                 auto packagedProject = canonicalPackageRoot / projectFile.filename();
                 if (!std::filesystem::is_regular_file(packagedProject, error) || error)
                     packagedProject = projectFile;
+                else if (IsSymlink(packagedProject) || !IsPathWithin(packagedProject, canonicalPackageRoot))
+                    return std::unexpected("Packaged project escapes the package directory");
                 return GameLaunchContext{CanonicalPath(packageExecutable), canonicalPackageRoot,
                                          CanonicalPath(packagedProject), CanonicalPath(packageManifest)};
             };
 
-            if (std::filesystem::is_regular_file(projectRoot / "manifest.json", error) && !error)
+            if (PathKey(projectRoot) == PathKey(binaryDirectory) &&
+                std::filesystem::is_regular_file(projectRoot / "manifest.json", error) && !error)
+            {
                 return packageContext(projectRoot);
+            }
 
             const auto buildRoot = projectRoot / "build";
             if (IsSymlink(buildRoot) ||
@@ -448,10 +493,15 @@ namespace SparkLauncher
         {
             *missing = false;
         }
+        if (HasNativeNul(path))
+        {
+            return std::unexpected("path contains an embedded NUL character");
+        }
         const std::string tooLarge = "exceeds the " + std::to_string(maxBytes) + "-byte limit";
 #ifdef _WIN32
-        const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                        OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        const HANDLE file =
+            CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                        OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
         if (file == INVALID_HANDLE_VALUE)
         {
             if (missing != nullptr)
@@ -568,6 +618,10 @@ namespace SparkLauncher
                                                                  const std::filesystem::path& projectFile,
                                                                  LaunchTarget target)
     {
+        if (HasNativeNul(binaryDirectory) || HasNativeNul(projectFile))
+        {
+            return std::unexpected("Launch path contains an embedded NUL character");
+        }
         std::error_code error;
         if (!std::filesystem::is_regular_file(projectFile, error))
             return std::unexpected("Project file not found: " + PathToUtf8(projectFile));
@@ -619,6 +673,10 @@ namespace SparkLauncher
 
     std::expected<void, std::string> LaunchDetached(const LaunchRequest& request)
     {
+        if (HasNativeNul(request.executable) || HasNativeNul(request.workingDirectory))
+        {
+            return std::unexpected("Launch path contains an embedded NUL character");
+        }
         // Arguments are validated before anything is started: an embedded NUL would
         // silently truncate the child's command line, and invalid UTF-8 is refused
         // as an error instead of escaping as an exception.
@@ -653,24 +711,132 @@ namespace SparkLauncher
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
 #else
+        // Construct argv before fork. The child only performs async-signal-safe operations.
+        std::string executable = request.executable.string();
+        std::vector<char*> arguments;
+        arguments.reserve(request.arguments.size() + 2);
+        arguments.push_back(executable.data());
+        for (const auto& argument : request.arguments)
+        {
+            arguments.push_back(const_cast<char*>(argument.c_str()));
+        }
+        arguments.push_back(nullptr);
+        struct rlimit descriptorLimit
+        {
+        };
+        if (getrlimit(RLIMIT_NOFILE, &descriptorLimit) != 0)
+        {
+            return std::unexpected(std::string("getrlimit failed: ") + std::strerror(errno));
+        }
+        constexpr rlim_t kFallbackMaxDescriptor = 65536;
+        const long configuredOpenMax = sysconf(_SC_OPEN_MAX);
+        const rlim_t sysconfCap =
+            configuredOpenMax > 0 ? static_cast<rlim_t>(configuredOpenMax) : kFallbackMaxDescriptor;
+        const rlim_t softLimit = (descriptorLimit.rlim_cur == RLIM_INFINITY || descriptorLimit.rlim_cur == 0)
+                                     ? sysconfCap
+                                     : descriptorLimit.rlim_cur;
+        const rlim_t maxDescriptor = std::min<rlim_t>(softLimit, kFallbackMaxDescriptor);
+        int statusPipe[2];
+#if defined(__linux__) && defined(O_CLOEXEC) && defined(_GNU_SOURCE)
+        // Publish neither end to a concurrent exec between pipe creation and fcntl.
+        if (pipe2(statusPipe, O_CLOEXEC) != 0)
+            return std::unexpected(std::string("status pipe failed: ") + std::strerror(errno));
+#else
+        if (pipe(statusPipe) != 0)
+        {
+            return std::unexpected(std::string("status pipe failed: ") + std::strerror(errno));
+        }
+        for (const int descriptor : statusPipe)
+        {
+            const int flags = fcntl(descriptor, F_GETFD);
+            if (flags < 0 || fcntl(descriptor, F_SETFD, flags | FD_CLOEXEC) != 0)
+            {
+                const int error = errno;
+                close(statusPipe[0]);
+                close(statusPipe[1]);
+                return std::unexpected(std::string("status pipe configuration failed: ") + std::strerror(error));
+            }
+        }
+#endif
         const pid_t child = fork();
         if (child < 0)
-            return std::unexpected(std::string("fork failed: ") + std::strerror(errno));
+        {
+            const int error = errno;
+            close(statusPipe[0]);
+            close(statusPipe[1]);
+            return std::unexpected(std::string("fork failed: ") + std::strerror(error));
+        }
         if (child == 0)
         {
-            (void)setsid();
+            close(statusPipe[0]);
+            const auto fail = [&](int error)
+            {
+                ssize_t written;
+                do
+                {
+                    written = write(statusPipe[1], &error, sizeof(error));
+                } while (written < 0 && errno == EINTR);
+                _exit(127);
+            };
+            if (setsid() < 0)
+            {
+                fail(errno);
+            }
+            const pid_t detached = fork();
+            if (detached < 0)
+            {
+                fail(errno);
+            }
+            if (detached > 0)
+            {
+                _exit(0);
+            }
+#if defined(__linux__) && defined(SYS_close_range)
+            const bool closedLow = statusPipe[1] <= 3 ||
+                                   syscall(SYS_close_range, 3U, static_cast<unsigned int>(statusPipe[1] - 1), 0U) == 0;
+            const bool closedHigh =
+                syscall(SYS_close_range, static_cast<unsigned int>(statusPipe[1] + 1), ~0U, 0U) == 0;
+            if (!closedLow || !closedHigh)
+#endif
+            {
+                for (rlim_t descriptor = 3; descriptor < maxDescriptor; ++descriptor)
+                {
+                    if (static_cast<int>(descriptor) != statusPipe[1])
+                    {
+                        close(static_cast<int>(descriptor));
+                    }
+                }
+            }
             if (!request.workingDirectory.empty() && chdir(request.workingDirectory.c_str()) != 0)
-                _exit(126);
-
-            std::vector<char*> arguments;
-            std::string executable = request.executable.string();
-            arguments.reserve(request.arguments.size() + 2);
-            arguments.push_back(executable.data());
-            for (const auto& argument : request.arguments)
-                arguments.push_back(const_cast<char*>(argument.c_str()));
-            arguments.push_back(nullptr);
+            {
+                fail(errno);
+            }
             execv(executable.c_str(), arguments.data());
-            _exit(127);
+            fail(errno);
+        }
+        close(statusPipe[1]);
+        int launchError = 0;
+        ssize_t errorBytes;
+        do
+        {
+            errorBytes = read(statusPipe[0], &launchError, sizeof(launchError));
+        } while (errorBytes < 0 && errno == EINTR);
+        const int pipeError = errno;
+        close(statusPipe[0]);
+        int status = 0;
+        pid_t waited;
+        do
+        {
+            waited = waitpid(child, &status, 0);
+        } while (waited < 0 && errno == EINTR);
+        if (errorBytes != 0)
+        {
+            return std::unexpected(std::string("Detached launch failed (chdir/exec): ") +
+                                   std::strerror(errorBytes > 0 ? launchError : pipeError));
+        }
+        if (waited < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        {
+            return std::unexpected("Detached launch supervisor failed");
         }
 #endif
         return {};

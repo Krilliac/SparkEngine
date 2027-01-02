@@ -15,8 +15,8 @@
 #include "Net/TFReplication.h"
 #include "World/TFWorldSetup.h"
 
-#include "Camera/SparkEngineCamera.h"
-#include "Engine/ECS/Components.h"
+#include <Spark/SparkEngineCamera.h>
+#include <Spark/NativeDiagnostics.h>
 #include "Spark/IEngineContext.h"
 
 #ifdef SPARK_HAS_IMGUI
@@ -89,14 +89,13 @@ namespace Terrafront
                 uint32_t localEnt = 0;
                 if (!m_ctx->players->ResolveEntity(rp.entity, localEnt))
                     return; // visual entity not created yet (TFPlayerSystem::SyncClientRecords)
-                const auto ecsEnt = static_cast<EntityID>(localEnt);
-                if (!world->GetRegistry().valid(ecsEnt))
-                    return;
-                if (Transform* t = world->GetComponent<Transform>(ecsEnt))
+                float position[3], rotation[3], scale[3];
+                if (Spark::NativeDiagnostics::WorldGetTransform(*world, localEnt, position, rotation, scale))
                 {
                     const DirectX::XMFLOAT3 p = e.pos.Evaluate(renderTime);
-                    t->position = p;
-                    t->rotation.y = e.yaw.Evaluate(renderTime) * kRadToDeg;
+                    const float interpolated[] = {p.x, p.y, p.z};
+                    rotation[1] = e.yaw.Evaluate(renderTime) * kRadToDeg;
+                    Spark::NativeDiagnostics::WorldSetTransform(*world, localEnt, interpolated, rotation, scale);
                 }
             });
 

@@ -1,0 +1,21 @@
+newmtl aqua
+Kd 0.133333 0.933333 0.858824
+illum 1
+newmtl copper
+Kd 0.643137 0.294118 0.149020
+illum 1
+newmtl gold
+Kd 1.000000 0.639216 0.160784
+illum 1
+newmtl honey
+Kd 1.000000 0.886275 0.462745
+illum 1
+newmtl ink
+Kd 0.145098 0.098039 0.211765
+illum 1
+newmtl pearl
+Kd 1.000000 0.988235 0.917647
+illum 1
+newmtl tide
+Kd 0.070588 0.333333 0.458824
+illum 1

@@ -32,6 +32,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #ifdef ENABLE_NETWORKING
@@ -125,6 +126,7 @@ namespace Spark::Net
         std::function<void(const std::string&, const std::string&)>
             onRconCommand; ///< Fired on trusted local admin command dispatch (command, response).
         std::function<void(const std::string&)> onLogMessage; ///< Fired on server log output (message).
+        std::function<bool(ClientID)> onAuthorizeChat;        ///< Optional authenticated-session admission policy.
     };
 
     // ============================================================================
@@ -255,8 +257,12 @@ namespace Spark::Net
         /// @brief Advance to the next map in the rotation list.
         void RotateToNextMap();
 
-        /// @brief Get the name of the currently loaded map.
-        const std::string& GetCurrentMap() const { return m_currentMap; }
+        /// @brief Get the name of the currently loaded map (thread-safe copy).
+        std::string GetCurrentMap() const
+        {
+            std::lock_guard<std::mutex> lock(m_stateMutex);
+            return m_currentMap;
+        }
 
         // -- Match State --
 
@@ -266,19 +272,37 @@ namespace Spark::Net
         /// @brief End the current match (triggers score tally, map rotation).
         void EndMatch();
 
-        /// @brief Check if a match is currently in progress.
-        bool IsMatchInProgress() const { return m_matchInProgress; }
+        /// @brief Check if a match is currently in progress (thread-safe).
+        bool IsMatchInProgress() const
+        {
+            std::lock_guard<std::mutex> lock(m_stateMutex);
+            return m_matchInProgress;
+        }
 
-        /// @brief Get remaining match time in seconds.
-        float GetMatchTimeRemaining() const { return m_matchTimeRemaining; }
+        /// @brief Get remaining match time in seconds (thread-safe).
+        float GetMatchTimeRemaining() const
+        {
+            std::lock_guard<std::mutex> lock(m_stateMutex);
+            return m_matchTimeRemaining;
+        }
 
         // -- Player Management --
 
         /// @brief Kick a player with an optional reason.
         void KickPlayer(ClientID id, const std::string& reason = "");
 
-        /// @brief Ban a player by client ID (persists until server restart).
+        /// @brief Ban a player by client ID, peer IP address, and identity (persists until server restart).
         void BanPlayer(ClientID id, const std::string& reason = "");
+
+        /// @brief Ban a peer IP address directly (persists until server restart).
+        void BanAddress(const std::string& address, const std::string& reason = "");
+
+        /// @brief Ban a player identity/name directly (persists until server restart).
+        void BanIdentity(const std::string& identity, const std::string& reason = "");
+
+        /// @brief Check whether a client ID, peer address, or identity is currently banned.
+        [[nodiscard]] bool IsBanned(ClientID id, const std::string& address = "",
+                                    const std::string& identity = "") const;
 
         /// @brief Get information about all connected clients.
         std::vector<ClientInfo> GetConnectedClients() const;
@@ -387,10 +411,13 @@ namespace Spark::Net
         int m_currentRound = 1;
         std::string m_currentMap;
         int m_currentMapIndex = 0;
+        float m_stateSyncTimer = 0.0f;
 
         // Tick loop
         std::thread m_tickThread;
         std::chrono::steady_clock::time_point m_startTime;
+        std::chrono::steady_clock::time_point m_lastTickStart;
+        bool m_hasLastTickStart = false;
 
         // Trusted local administration (legacy RCON API names)
         std::vector<RconCommand> m_rconCommands;
@@ -403,8 +430,10 @@ namespace Spark::Net
         LanBroadcastSocketFactory m_lanSocketFactory;
         float m_lanBroadcastInterval = 3.0f; ///< Seconds between broadcasts
 
-        // Bans (in-memory for the session)
+        // Bans (in-memory for the session: client IDs, peer IP addresses, and identities)
         std::vector<ClientID> m_bannedClients;
+        std::unordered_set<std::string> m_bannedAddresses;
+        std::unordered_set<std::string> m_bannedIdentities;
         mutable std::mutex m_banMutex;
 
         // Logging

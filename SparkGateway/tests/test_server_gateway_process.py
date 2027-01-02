@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import socket
 import struct
 import subprocess
@@ -276,16 +277,80 @@ def write_gateway_config(
     )
 
 
-def request_graceful_stop(process: ManagedProcess, sentinel: Path, health_path: Path) -> None:
-    sentinel.write_text("stop\n", encoding="utf-8")
+def request_graceful_stop(process: ManagedProcess, sentinel: Path, health_path: Path, use_signal: bool = False) -> None:
+    if use_signal and os.name != "nt":
+        process.process.send_signal(signal.SIGTERM)
+    else:
+        sentinel.write_text("stop\n", encoding="utf-8")
     try:
         exit_code = process.wait(timeout=8)
     except subprocess.TimeoutExpired as error:
-        raise RuntimeError(f"{process.name} did not honor its stop sentinel") from error
+        raise RuntimeError(f"{process.name} did not honor its stop request") from error
     require(exit_code == 0, f"{process.name} exited {exit_code}\n{process.diagnostics()}")
     health = read_json(health_path)
     require(not health.get("live", True), f"{process.name} final health remained live: {health}")
     require(not health.get("ready", True), f"{process.name} final health remained ready: {health}")
+
+
+def require_strict_numeric_options(server: Path, gateway: Path, root: Path) -> None:
+    """Exercise parser failures before either executable can start networking or load modules."""
+    malformed = ("garbage", "123junk", "65536", "0", "-1", "99999999999999999999999")
+    for executable in (server, gateway):
+        for value in malformed:
+            completed = subprocess.run(
+                [str(executable), "--help", "--port", value],
+                capture_output=True, text=True, check=False, timeout=5, shell=False,
+            )
+            require(completed.returncode == 2, f"{executable.name} accepted CLI port {value!r}")
+        completed = subprocess.run(
+            [str(executable), "--help", "--port"],
+            capture_output=True, text=True, check=False, timeout=5, shell=False,
+        )
+        require(completed.returncode == 2, f"{executable.name} accepted missing CLI port")
+
+    config = root / "invalid-numeric.ini"
+    for value in malformed:
+        config.write_text(f"[Network]\nport={value}\n", encoding="utf-8")
+        completed = subprocess.run(
+            [str(server), "--config", str(config), "--help"],
+            capture_output=True, text=True, check=False, timeout=5, shell=False,
+        )
+        require(completed.returncode == 2, f"SparkServer accepted INI port {value!r}")
+        write_gateway_config(config, root / "unused.key", "unused", 28000, [28001, 28002], [28003, 28004])
+        baseline = config.read_text(encoding="utf-8")
+        config.write_text(baseline.replace("port = 28000", f"port = {value}", 1), encoding="utf-8")
+        completed = subprocess.run(
+            [str(gateway), "--config", str(config), "--help"],
+            capture_output=True, text=True, check=False, timeout=5, shell=False,
+        )
+        require(completed.returncode == 2, f"SparkGateway accepted INI port {value!r}")
+
+
+def require_rejected_epoch_state(
+    server: Path, module: Path, key: Path, root: Path, working_dir: Path, port: int, endpoint: str
+) -> None:
+    state = root / "oversize-epochs.txt"
+    state.write_bytes(b" " * (8 * 1024 * 1024 + 1))
+    candidates = [state]
+    link = root / "linked-epochs.txt"
+    target = root / "valid-epochs.txt"
+    target.write_text("v2\n", encoding="utf-8")
+    try:
+        link.symlink_to(target)
+        candidates.append(link)
+    except OSError:
+        # Windows may withhold symlink creation from this test account.
+        pass
+    for candidate in candidates:
+        completed = subprocess.run(
+            [str(server), "--module", str(module), "--port", str(port), "--control-endpoint", endpoint,
+             "--gateway-key-file", str(key), "--control-state-file", str(candidate), "--run-for-ms", "100"],
+            cwd=working_dir, capture_output=True, text=True, check=False, timeout=10, shell=False,
+        )
+        require(completed.returncode == 1, f"server accepted unsafe epoch state {candidate.name}: "
+                f"{completed.stdout}{completed.stderr}")
+        require("corrupt or unreadable" in completed.stdout + completed.stderr,
+                f"server failed before exercising epoch-state rejection: {completed.stdout}{completed.stderr}")
 
 
 def main() -> int:
@@ -294,6 +359,11 @@ def main() -> int:
     parser.add_argument("--gateway", required=True, type=existing_file)
     parser.add_argument("--module", required=True, type=existing_file)
     parser.add_argument("--probe", required=True, type=existing_file)
+    parser.add_argument(
+        "--expect-handoff-participant",
+        action="store_true",
+        help="require successful gateway admission with a module that publishes a handoff participant",
+    )
     parser.add_argument("--working-dir", type=Path, default=Path.cwd())
     args = parser.parse_args()
     working_dir = args.working_dir.resolve()
@@ -308,6 +378,7 @@ def main() -> int:
         os.environ["LOCALAPPDATA"] = str(root / "userdata")
         os.environ["XDG_DATA_HOME"] = str(root / "userdata")
         try:
+            require_strict_numeric_options(args.server, args.gateway, root)
             key_file = root / "gateway.key"
             make_private_key(key_file, args.gateway)
             ports = reserve_udp_ports(5)
@@ -319,6 +390,10 @@ def main() -> int:
             control_endpoints = [f"spark-area-control-{port}" for port in control_ports]
             if os.name != "nt":
                 endpoint_paths = [Path("/tmp") / f"{name}.sock" for name in [ingress_endpoint, *control_endpoints]]
+
+            require_rejected_epoch_state(
+                args.server, args.module, key_file, root, working_dir, server_ports[0], control_endpoints[0]
+            )
 
             server_health = [root / "server-alpha-health.json", root / "server-beta-health.json"]
             server_stops = [root / "server-alpha.stop", root / "server-beta.stop"]
@@ -404,6 +479,21 @@ def main() -> int:
                 root / "gateway.log",
             )
             processes.append(gateway)
+            if not args.expect_handoff_participant:
+                # The registered SparkGame fixture has no handoff participant.
+                # Startup must fail closed rather than silently authorize handoffs.
+                require(gateway.wait(timeout=10) == 1, "gateway started without gameplay handoff participants")
+                require(
+                    "One or more authenticated local area-control endpoints are unavailable" in gateway.diagnostics(),
+                    "gateway failed for an unexpected reason instead of refusing unready participants",
+                )
+                request_graceful_stop(processes[0], server_stops[0], server_health[0])
+                request_graceful_stop(processes[1], server_stops[1], server_health[1], use_signal=True)
+                print(json.dumps({"passed": True, "servers": 2, "udpAdmissions": 2,
+                                  "gatewayReady": False, "missingParticipantRejected": True,
+                                  "gracefulShutdowns": 2}, sort_keys=True))
+                return 0
+
             gateway_status = wait_health(
                 gateway,
                 gateway_health,
@@ -438,8 +528,8 @@ def main() -> int:
             require(rejected.get("accepted") is False, f"degraded gateway admitted a session: {rejected}")
             require(rejected.get("failure") == "NotReady", f"unexpected degraded route failure: {rejected}")
 
-            request_graceful_stop(gateway, gateway_stop, gateway_health)
-            request_graceful_stop(processes[1], server_stops[1], server_health[1])
+            request_graceful_stop(gateway, gateway_stop, gateway_health, use_signal=True)
+            request_graceful_stop(processes[1], server_stops[1], server_health[1], use_signal=True)
 
             print(
                 json.dumps(

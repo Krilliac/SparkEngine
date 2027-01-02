@@ -13,6 +13,7 @@
 #include "Spark/IEngineContext.h"
 #include "Enums/RacingEnums.h"
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,9 @@ namespace Racing
         // Race state
         RaceState raceState = RaceState::Countdown;
         float countdown = 3.0f;
+        float lastLapTime = -1.0f; ///< Recorded at the finish line, including the final lap.
+
+        [[nodiscard]] std::string LapSummary() const;
     };
 
     /**
@@ -77,6 +81,8 @@ namespace Racing
         void Shutdown();
 
         void RenderDebugUI();
+        /// Render-thread callback, invoked synchronously only while diagnostics are expanded.
+        void RenderWithDiagnostics(const std::function<void()>& drawDiagnostics);
 
         /// Update HUD data from race systems
         void SetHUDData(const HUDData& data);

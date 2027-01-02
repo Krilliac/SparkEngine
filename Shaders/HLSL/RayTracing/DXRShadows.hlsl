@@ -10,12 +10,18 @@ RWTexture2D<float> OutputShadows : register(u0);
 Texture2D<float> GBufferDepth : register(t1);
 Texture2D<float4> GBufferNormals : register(t2);
 
-cbuffer ShadowConstants : register(b0)
+cbuffer RTConstants : register(b0)
 {
     float4x4 InvViewProj;
+    float3 CameraPosition;
+    float MaxDistance;
+    int MaxBounces;
+    int SamplesPerPixel;
+    float RoughnessThreshold;
+    float AOPower;
     float3 LightDirection;
     float SoftShadowRadius;
-    int SamplesPerPixel;
+    float LightIntensity;
     float3 _Padding;
 };
 
@@ -41,25 +47,45 @@ void ShadowRayGen()
     float2 uv = (float2(launchIndex) + 0.5) / float2(launchDim);
 
     float depth = GBufferDepth[launchIndex];
-    if (depth >= 1.0)
+    if (!(depth >= 0.0 && depth < 1.0))
     {
         OutputShadows[launchIndex] = 1.0;
         return;
     }
 
-    float3 normal = normalize(GBufferNormals[launchIndex].xyz * 2.0 - 1.0);
+    float3 normal = GBufferNormals[launchIndex].xyz * 2.0 - 1.0;
     float4 clipPos = float4(uv * 2.0 - 1.0, depth, 1.0);
     clipPos.y = -clipPos.y;
     float4 worldPos = mul(InvViewProj, clipPos);
+    // Invalid reprojection cannot define a ray origin. Leave visibility unoccluded.
+    if (!all(isfinite(worldPos)) || abs(worldPos.w) < 1e-6 ||
+        !all(isfinite(normal)) || dot(normal, normal) < 1e-8)
+    {
+        OutputShadows[launchIndex] = 1.0;
+        return;
+    }
     worldPos /= worldPos.w;
+    if (!all(isfinite(worldPos.xyz)))
+    {
+        OutputShadows[launchIndex] = 1.0;
+        return;
+    }
+    normal = normalize(normal);
+    int samples = clamp(SamplesPerPixel, 1, 64);
 
     float totalVisibility = 0.0;
-    for (int s = 0; s < SamplesPerPixel; s++)
+    for (int s = 0; s < samples; s++)
     {
         float r1 = Random(launchIndex, s * 2);
         float r2 = Random(launchIndex, s * 2 + 1);
         float3 jitter = float3(r1 - 0.5, r2 - 0.5, r1 * r2 - 0.25) * SoftShadowRadius;
-        float3 dir = normalize(-LightDirection + jitter);
+        float3 direction = -LightDirection + jitter;
+        if (!all(isfinite(direction)) || dot(direction, direction) < 1e-8)
+        {
+            totalVisibility += 1.0;
+            continue;
+        }
+        float3 dir = normalize(direction);
 
         RayDesc ray;
         ray.Origin = worldPos.xyz + normal * 0.01;
@@ -68,7 +94,7 @@ void ShadowRayGen()
         ray.TMax = 1000.0;
 
         ShadowPayload payload;
-        payload.visibility = 1.0;
+        payload.visibility = 0.0;
 
         TraceRay(Scene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
                  0xFF, 0, 0, 0, ray, payload);
@@ -76,7 +102,7 @@ void ShadowRayGen()
         totalVisibility += payload.visibility;
     }
 
-    OutputShadows[launchIndex] = totalVisibility / float(SamplesPerPixel);
+    OutputShadows[launchIndex] = totalVisibility / float(samples);
 }
 
 [shader("miss")]

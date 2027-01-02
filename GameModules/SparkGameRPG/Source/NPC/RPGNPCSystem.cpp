@@ -5,7 +5,7 @@
 
 #include "RPGNPCSystem.h"
 #include "World/RPGWorldSetup.h"
-#include "Engine/AI/NavMesh.h"
+#include <Spark/NativeDiagnostics.h>
 #include <Spark/ModuleLog.h>
 
 #ifdef SPARK_HAS_IMGUI
@@ -54,11 +54,20 @@ namespace RPG
         }
     } // namespace
 
-    /// One area's baked NavMesh and the query every NPC of that area plans with.
+    /// Game-thread owner of an opaque SDK bake; unique_ptr keeps this non-copyable owner stable.
     struct RPGNPCSystem::AreaNavigation
     {
-        std::unique_ptr<Spark::AI::NavMeshData> navMesh;
-        std::unique_ptr<Spark::AI::NavMeshQuery> query;
+        Spark::NativeNavMesh* navMesh = nullptr;
+        ~AreaNavigation()
+        {
+            if (navMesh)
+            {
+                Spark::NativeDiagnostics::DestroyNavMesh(navMesh);
+            }
+        }
+        AreaNavigation() = default;
+        AreaNavigation(const AreaNavigation&) = delete;
+        AreaNavigation& operator=(const AreaNavigation&) = delete;
     };
 
     RPGNPCSystem::RPGNPCSystem() = default;
@@ -163,23 +172,26 @@ namespace RPG
             maxZ = std::max(maxZ, vertex.z);
         }
         constexpr float kMaxBakeCells = 400.0f;
-        Spark::AI::NavMeshBuildSettings settings;
-        settings.cellSize = std::max(1.0f, std::max(maxX - minX, maxZ - minZ) / kMaxBakeCells);
-        settings.cellHeight = 0.2f;
-        settings.edgeMaxLen = 0.0f;
-        settings.detailSampleDist = 4096.0f;
-
+        const float cellSize = std::max(1.0f, std::max(maxX - minX, maxZ - minZ) / kMaxBakeCells);
+        // Copy into actual float arrays: XMFLOAT3 is not an array and must not be type-punned.
+        auto positions = std::make_unique<float[][3]>(vertices.size());
+        for (std::size_t index = 0; index < vertices.size(); ++index)
+        {
+            positions[index][0] = vertices[index].x;
+            positions[index][1] = vertices[index].y;
+            positions[index][2] = vertices[index].z;
+        }
+        std::size_t triangleCount = 0;
         auto navigation = std::make_unique<AreaNavigation>();
-        navigation->navMesh = Spark::AI::NavMeshBuilder::Build(vertices, indices, settings);
-        if (!navigation->navMesh || navigation->navMesh->triangles.empty())
+        navigation->navMesh =
+            Spark::NativeDiagnostics::BuildNavMesh(positions.get(), vertices.size(), indices.data(), indices.size(),
+                                                   cellSize, 0.2f, 0.0f, 4096.0f, triangleCount);
+        if (!navigation->navMesh || triangleCount == 0)
         {
             Spark::ModuleLog::Error(m_context, "RPG NavMesh bake for area {} produced no walkable surface", areaId);
             return false;
         }
-        navigation->query = std::make_unique<Spark::AI::NavMeshQuery>(navigation->navMesh.get());
-
-        Spark::ModuleLog::Info(m_context, "RPG NavMesh for area {}: {} triangles", areaId,
-                               navigation->navMesh->triangles.size());
+        Spark::ModuleLog::Info(m_context, "RPG NavMesh for area {}: {} triangles", areaId, triangleCount);
         m_areaNavigation[areaId] = std::move(navigation);
 
         // Routes planned on the replaced NavMesh are stale: replan from where each NPC stands.
@@ -210,31 +222,31 @@ namespace RPG
             return false;
         }
 
-        const Spark::AI::NavMeshQuery& query = *navigation->second->query;
-        const Spark::AI::NavMeshHit from = query.FindNearestPoint({npc.posX, npc.posY, npc.posZ}, kNavMeshSnapRadius);
-        const Spark::AI::NavMeshHit to = query.FindNearestPoint(destination, kNavMeshSnapRadius);
-        if (!from.hit || !to.hit)
+        const Spark::NativeNavMesh* navMesh = navigation->second->navMesh;
+        const float start[3] = {npc.posX, npc.posY, npc.posZ};
+        const float end[3] = {destination.x, destination.y, destination.z};
+        float from[3];
+        float to[3];
+        if (!Spark::NativeDiagnostics::NavMeshFindNearestPoint(navMesh, start, kNavMeshSnapRadius, from) ||
+            !Spark::NativeDiagnostics::NavMeshFindNearestPoint(navMesh, end, kNavMeshSnapRadius, to))
         {
             Spark::ModuleLog::Warn(m_context, "RPG NPC {} or its post is off the area {} NavMesh; staying put",
                                    npc.name.c_str(), npc.areaId);
             return false;
         }
 
-        Spark::AI::PathRequest request;
-        request.start = from.position;
-        request.end = to.position;
-        const Spark::AI::PathResult path = query.FindPath(request);
-        if (!path.found || path.path.empty())
+        std::vector<float> path;
+        if (!Spark::NativeDiagnostics::NavMeshFindPath(navMesh, from, to, path) || path.empty() || path.size() % 3 != 0)
         {
             Spark::ModuleLog::Warn(m_context, "RPG NPC {} has no NavMesh path to its post; staying put",
                                    npc.name.c_str());
             return false;
         }
 
-        npc.route.reserve(path.path.size());
-        for (const Spark::AI::PathPoint& point : path.path)
+        npc.route.reserve(path.size() / 3);
+        for (std::size_t index = 0; index < path.size(); index += 3)
         {
-            npc.route.push_back(point.position);
+            npc.route.emplace_back(path[index], path[index + 1], path[index + 2]);
         }
         return true;
     }

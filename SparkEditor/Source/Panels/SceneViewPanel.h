@@ -8,6 +8,8 @@
 #pragma once
 
 #include "../Core/EditorPanel.h"
+#include "ViewportHud.h"
+#include "SceneSelection.h"
 #include "../Communication/CollaborativeEditSession.h"
 #include "Engine/ECS/Components.h"
 #ifdef _WIN32
@@ -38,12 +40,7 @@ namespace SparkEditor
       public:
         /// @brief Viewport transform tool. The toolbar buttons, the W/E/R hotkeys and
         /// the command palette all drive this one value through SetGizmoMode().
-        enum class GizmoMode
-        {
-            Move,
-            Rotate,
-            Scale
-        };
+        using GizmoMode = ViewportTool;
 
         /**
      * @brief Constructor
@@ -53,7 +50,7 @@ namespace SparkEditor
         /**
      * @brief Destructor
      */
-        ~SceneViewPanel() override = default;
+        ~SceneViewPanel() override;
 
         /**
      * @brief Initialize the scene view panel
@@ -99,6 +96,9 @@ namespace SparkEditor
         void SetGraphics(GraphicsEngine* graphics) { m_graphics = graphics; }
 #endif
 
+        /// An explicit request for Game View takes precedence over the initial dock fallback.
+        void CancelStartupFocus() { m_requestFocusOnNextRender = false; }
+
         /// @brief Inject the shared ECS World to render (owned by EditorUI; the
         /// panel holds a non-owning pointer). Unit C1: the panel no longer owns
         /// its own demo World — EditorUI owns the single live document World.
@@ -107,6 +107,8 @@ namespace SparkEditor
         void SetWorld(World* world)
         {
             m_world = world;
+            m_selectionBounds = {};
+            m_previousView.reset();
             // Opening/replacing a document happens while the Project Browser
             // modal still owns focus.  ImGui can consequently leave this dock
             // node with no selected tab: its background looks like a black
@@ -119,7 +121,9 @@ namespace SparkEditor
                 m_requestFocusOnNextRender = true;
             m_gizmoDragging = false;
             m_gizmoDragAxis = -1;
+            m_gizmoHoverAxis = -1;
             m_gizmoDragEntity = entt::null;
+            m_selectedEntityId = 0;
         }
 
         /// @brief Wire the EditorUI document-selection sink (same Unit C2
@@ -145,22 +149,44 @@ namespace SparkEditor
         }
 
         GizmoMode GetGizmoMode() const { return m_gizmoMode; }
+        bool IsSnapEnabled() const { return m_snapEnabled; }
+        void SetSnapEnabled(bool enabled) { m_snapEnabled = enabled; }
+        void ToggleSnap() { m_snapEnabled = !m_snapEnabled; }
+        /// The main and panel toolbars both edit the gizmos' live increments.
+        void RenderSnapControls();
 
 #ifdef _WIN32
-        /// @brief Counts measured by the last RenderWorldBasic() call in this viewport.
+        /// @brief Counts measured by the last RenderWorldBasic() / studio viewport call.
         /// SceneStatisticsPanel publishes these as the editor's render statistics; without
         /// them it can only say "Preview — not connected", because nothing else in the
         /// editor measures what the viewport actually submitted.
         const Spark::WorldBasicRenderStats& GetLastRenderStats() const { return m_lastRenderStats; }
+        int GetMSAASampleCount() const { return m_msaaSamples; }
 #endif
 
       private:
-        void RenderToolbar();
+        [[nodiscard]] bool RenderToolbar();
+        void RenderViewTools(bool stacked);
+        bool RestoreCamera(const CameraBookmark& camera);
+        std::optional<SceneSelection::Corners> SelectedCorners() const;
+        void RenderCameraMenu();
+        CameraBookmark CurrentCamera() const;
         void RenderSceneContent();
+        void SetCameraPreset(float yawRadians, float pitchRadians);
         void RenderPeerOverlays();
         void HandleInput();
         void UpdateCamera(float deltaTime);
         void CreateRenderTexture(int width, int height);
+#ifdef _WIN32
+        void RenderWorldGridOverlay(float imgX, float imgY, float imgW, float imgH);
+        void RenderSelectionBoundsOverlay(float imgX, float imgY, float imgW, float imgH);
+        void RenderSceneEntityBadges(float imgX, float imgY, float imgW, float imgH, bool viewportHovered);
+        void RenderViewportTopOverlayBar(float imgX, float imgY, float imgW, float imgH, const ViewportHud& hud);
+        void RenderOrientationGizmo(float imgX, float imgY, float imgW, float imgH, bool viewportHovered);
+        void RenderViewportTelemetryOverlay(float imgX, float imgY, float imgW, float imgH, const ViewportHud& hud);
+        bool EnsureStudioPipelineResources();
+        void RenderStudioViewportPass();
+#endif
 
         // W9 scene-edit tools (translate gizmo / duplicate / align / focus)
         void HandleEditShortcuts();
@@ -181,11 +207,45 @@ namespace SparkEditor
         // Rendering resources
         ComPtr<ID3D11Device> m_device;
         ComPtr<ID3D11DeviceContext> m_context;
+        ComPtr<ID3D11Texture2D> m_msaaRenderTarget;
+        ComPtr<ID3D11RenderTargetView> m_msaaRtv;
         ComPtr<ID3D11Texture2D> m_renderTarget;
         ComPtr<ID3D11RenderTargetView> m_rtv;
         ComPtr<ID3D11ShaderResourceView> m_srv;
         ComPtr<ID3D11Texture2D> m_depthTexture;
         ComPtr<ID3D11DepthStencilView> m_dsv;
+        int m_msaaSamples = 1;
+
+#ifdef _WIN32
+        // Dedicated D3D11 studio viewport pipeline (atmospheric sky, studio PBR + UE5-style
+        // triplanar WorldGrid blockout shader, and depth-tested derivative-AA ground grid).
+        bool m_studioPipelineAttempted = false;
+        bool m_studioPipelineReady = false;
+        ComPtr<ID3D11VertexShader> m_skyVS;
+        ComPtr<ID3D11PixelShader> m_skyPS;
+        ComPtr<ID3D11VertexShader> m_studioMeshVS;
+        ComPtr<ID3D11PixelShader> m_studioMeshPS;
+        ComPtr<ID3D11InputLayout> m_studioMeshLayout;
+        ComPtr<ID3D11VertexShader> m_gridVS;
+        ComPtr<ID3D11PixelShader> m_gridPS;
+        ComPtr<ID3D11Buffer> m_studioFrameCB;
+        ComPtr<ID3D11Buffer> m_studioObjectCB;
+        ComPtr<ID3D11Buffer> m_sceneBasicFrameCB;
+        ComPtr<ID3D11Buffer> m_sceneBasicObjectCB;
+        ComPtr<ID3D11SamplerState> m_studioSampler;
+        ComPtr<ID3D11Texture2D> m_fallbackWhiteTex;
+        ComPtr<ID3D11ShaderResourceView> m_fallbackWhiteSRV;
+        ComPtr<ID3D11RasterizerState> m_solidRasterState;
+        ComPtr<ID3D11RasterizerState> m_wireframeRasterState;
+        ComPtr<ID3D11RasterizerState> m_noCullRasterState;
+        ComPtr<ID3D11DepthStencilState> m_skyDepthState;
+        ComPtr<ID3D11DepthStencilState> m_opaqueDepthState;
+        ComPtr<ID3D11DepthStencilState> m_readOnlyDepthState;
+        ComPtr<ID3D11BlendState> m_alphaBlendState;
+        ComPtr<ID3D11Buffer> m_studioSphereVB;
+        ComPtr<ID3D11Buffer> m_studioSphereIB;
+        UINT m_studioSphereIndexCount = 0;
+#endif
 
 #ifdef _WIN32
         // Non-owning: GraphicsEngine attached to the editor's device, owned by
@@ -198,21 +258,27 @@ namespace SparkEditor
         // and called SetWorld(). The mesh cache stays panel-side (a rendering
         // concern) even though the World itself moved to EditorUI.
         World* m_world = nullptr;
+        SceneSelection::MeshBounds m_selectionBounds;
+        std::optional<CameraBookmark> m_previousView;
 
 #ifdef _WIN32
         Spark::WorldMeshCache m_meshCache;
         Spark::WorldBasicRenderStats m_lastRenderStats;
 #endif
 
-        // Camera controls
-        float m_cameraDistance = 10.0f;
-        float m_cameraYaw = 0.0f;
-        float m_cameraPitch = 0.0f;
+        // Camera controls — architectural 3/4 studio perspective so 3D depth, lighting normals,
+        // and ground-plane spatial scale read immediately on first open.
+        static constexpr float kDefaultCameraDistance = 7.4f;
+        static constexpr float kDefaultCameraYaw = -0.62f;
+        static constexpr float kDefaultCameraPitch = 0.42f;
+        float m_cameraDistance = kDefaultCameraDistance;
+        float m_cameraYaw = kDefaultCameraYaw;
+        float m_cameraPitch = kDefaultCameraPitch;
         float m_cameraSpeed = 5.0f;
         // Orbit focus point: eye = m_cameraTarget - forward(yaw,pitch) * m_cameraDistance.
         // WASD/QE (UpdateCamera) pans this point; right-drag/wheel (HandleInput)
         // orbit/zoom around it (see RenderSceneContent()).
-        DirectX::XMFLOAT3 m_cameraTarget = {0.0f, 1.0f, 0.0f};
+        DirectX::XMFLOAT3 m_cameraTarget = {0.0f, 0.55f, 0.20f};
 
         // Scene state
         bool m_showGrid = true;
@@ -251,7 +317,10 @@ namespace SparkEditor
         EditorUI* m_selectionSink = nullptr;
 
         bool m_snapEnabled = false; ///< Grid snap applied to gizmo translation drags.
-        float m_snapSize = 1.0f;    ///< Snap size in meters (0.25 / 0.5 / 1 / 2).
+        float m_snapSize = 1.0f;
+        GridSeries m_gridSeries = GridSeries::Binary;
+        float m_angleSnap = kRotationSnapDegrees;
+        CameraBookmarks m_bookmarks;
 
         // Translate-gizmo drag state (Move mode). Captures entity id + start
         // snapshots — never component pointers, which EnTT invalidates on

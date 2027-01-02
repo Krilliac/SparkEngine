@@ -10,6 +10,9 @@
  */
 
 #include "MaterialEditorPanel.h"
+#include "MaterialEditorParameters.h"
+#include "AssetBrowserPathUtils.h"
+#include <filesystem>
 #include "../Core/EditorIcons.h"
 #include "Utils/ContainerUtils.h"
 #include "Utils/LogMacros.h"
@@ -106,6 +109,39 @@ namespace SparkEditor
             ImGui::Spacing();
         }
 
+        const auto summary = SummarizeMaterialChannels(*selected);
+        Spark::Ui::StatusText(summary.validParameters ? Spark::Ui::Status::Success : Spark::Ui::Status::Error, "%s",
+                              summary.validParameters ? "PBR parameters valid" : "Invalid PBR parameters");
+        Spark::Ui::SecondaryText("%s | %s | %zu texture channels", summary.metallic ? "Metal" : "Dielectric",
+                                 summary.emissive ? "Emissive" : "Emission off", summary.assignedTextures);
+        ImGui::BeginDisabled(selected->isBuiltIn);
+        static constexpr const char* presetNames[] = {"Dielectric", "Polished Metal", "Emissive"};
+        for (int preset = 0; preset < 3; ++preset)
+        {
+            const auto& style = ImGui::GetStyle();
+            const float width = ImGui::CalcTextSize(presetNames[preset]).x + 2 * style.FramePadding.x;
+            if (preset > 0 && ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <=
+                                  ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
+            {
+                ImGui::SameLine();
+            }
+            if (ImGui::Button(presetNames[preset]) &&
+                ApplyPbrParameters(*selected, PbrPreset(static_cast<MaterialPreset>(preset))))
+            {
+                if (preset == static_cast<int>(MaterialPreset::Emissive))
+                {
+                    if (auto* emission = selected->FindParameter("emissionColor");
+                        emission != nullptr && emission->type == ShaderParamType::Color)
+                    {
+                        std::fill_n(emission->floatValues, 4, 1.0f);
+                    }
+                }
+                SetModified(true);
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::Spacing();
+
         // Group parameters by their group name
         std::unordered_map<std::string, std::vector<ShaderParameter*>> groups;
         std::vector<std::string> groupOrder;
@@ -131,80 +167,84 @@ namespace SparkEditor
     {
         if (Spark::Ui::SectionHeader(groupName.c_str()))
         {
-            ImGui::Indent(Spark::Ui::Px(8.0f));
             MaterialDefinition* selected = GetSelectedMaterial();
-            bool isReadOnly = (selected != nullptr && selected->isBuiltIn);
+            const bool isReadOnly = (selected != nullptr && selected->isBuiltIn);
 
             if (isReadOnly)
             {
                 ImGui::BeginDisabled();
             }
 
-            for (auto* param : params)
+            if (Spark::Ui::BeginPropertyGrid(("##MatGrid_" + groupName).c_str(), 0.34f, 8.5f))
             {
-                ImGui::PushID(param->name.c_str());
-                switch (param->type)
+                for (auto* param : params)
                 {
-                case ShaderParamType::Float:
-                    RenderFloatParam(*param);
-                    break;
-                case ShaderParamType::Float2:
-                case ShaderParamType::Float3:
-                case ShaderParamType::Float4:
-                    RenderVectorParam(*param);
-                    break;
-                case ShaderParamType::Color:
-                    RenderColorParam(*param);
-                    break;
-                case ShaderParamType::Bool:
-                    RenderBoolParam(*param);
-                    break;
-                case ShaderParamType::Texture2D:
-                case ShaderParamType::TextureCube:
-                    RenderTextureParam(*param);
-                    break;
-                case ShaderParamType::Int:
-                {
-                    int minVal = static_cast<int>(param->minValue);
-                    int maxVal = static_cast<int>(param->maxValue);
-                    if (ImGui::SliderInt(param->displayName.c_str(), &param->intValue, minVal, maxVal))
+                    ImGui::PushID(param->name.c_str());
+                    const char* tip = param->tooltip.empty() ? nullptr : param->tooltip.c_str();
+                    Spark::Ui::PropertyLabel(param->displayName.c_str(), tip);
+
+                    switch (param->type)
                     {
-                        if (selected != nullptr)
+                    case ShaderParamType::Float:
+                        RenderFloatParam(*param);
+                        break;
+                    case ShaderParamType::Float2:
+                    case ShaderParamType::Float3:
+                    case ShaderParamType::Float4:
+                        RenderVectorParam(*param);
+                        break;
+                    case ShaderParamType::Color:
+                        RenderColorParam(*param);
+                        break;
+                    case ShaderParamType::Bool:
+                        RenderBoolParam(*param);
+                        break;
+                    case ShaderParamType::Texture2D:
+                    case ShaderParamType::TextureCube:
+                        RenderTextureParam(*param);
+                        break;
+                    case ShaderParamType::Int:
+                    {
+                        int minVal = static_cast<int>(param->minValue);
+                        int maxVal = static_cast<int>(param->maxValue);
+                        if (ImGui::SliderInt("##val", &param->intValue, minVal, maxVal))
                         {
-                            selected->isModified = true;
-                            SetModified(true);
+                            if (selected != nullptr)
+                            {
+                                selected->isModified = true;
+                                SetModified(true);
+                            }
                         }
+                        break;
                     }
-                    break;
-                }
-                case ShaderParamType::Matrix4x4:
-                    ImGui::Text("%s: [4x4 Matrix]", param->displayName.c_str());
-                    break;
-                }
+                    case ShaderParamType::Matrix4x4:
+                        Spark::Ui::SecondaryText("[4x4 Matrix]");
+                        break;
+                    }
 
-                if (!param->tooltip.empty() && ImGui::IsItemHovered())
-                {
-                    ImGui::SetTooltip("%s", param->tooltip.c_str());
-                }
+                    if (tip != nullptr && ImGui::IsItemHovered())
+                    {
+                        ImGui::SetTooltip("%s", tip);
+                    }
 
-                ImGui::PopID();
+                    ImGui::PopID();
+                }
+                Spark::Ui::EndPropertyGrid();
             }
 
             if (isReadOnly)
             {
                 ImGui::EndDisabled();
             }
-
-            ImGui::Unindent(Spark::Ui::Px(8.0f));
         }
     }
 
     void MaterialEditorPanel::RenderFloatParam(ShaderParameter& param)
     {
         MaterialDefinition* selected = GetSelectedMaterial();
-
-        if (ImGui::SliderFloat(param.displayName.c_str(), &param.floatValues[0], param.minValue, param.maxValue,
-                               "%.3f"))
+        const float avail = ImGui::GetContentRegionAvail().x;
+        const float trackW = std::max(Spark::Ui::Em(4.5f), avail - Spark::Ui::Em(4.4f));
+        if (Spark::Ui::SliderWithValue("##fval", &param.floatValues[0], param.minValue, param.maxValue, "%.3f", trackW))
         {
             if (selected != nullptr)
             {
@@ -222,16 +262,13 @@ namespace SparkEditor
         switch (param.type)
         {
         case ShaderParamType::Float2:
-            changed = ImGui::SliderFloat2(param.displayName.c_str(), param.floatValues, param.minValue, param.maxValue,
-                                          "%.3f");
+            changed = ImGui::SliderFloat2("##v2", param.floatValues, param.minValue, param.maxValue, "%.3f");
             break;
         case ShaderParamType::Float3:
-            changed = ImGui::SliderFloat3(param.displayName.c_str(), param.floatValues, param.minValue, param.maxValue,
-                                          "%.3f");
+            changed = ImGui::SliderFloat3("##v3", param.floatValues, param.minValue, param.maxValue, "%.3f");
             break;
         case ShaderParamType::Float4:
-            changed = ImGui::SliderFloat4(param.displayName.c_str(), param.floatValues, param.minValue, param.maxValue,
-                                          "%.3f");
+            changed = ImGui::SliderFloat4("##v4", param.floatValues, param.minValue, param.maxValue, "%.3f");
             break;
         default:
             break;
@@ -248,14 +285,14 @@ namespace SparkEditor
     {
         MaterialDefinition* selected = GetSelectedMaterial();
 
-        ImGuiColorEditFlags flags =
-            ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf | ImGuiColorEditFlags_PickerHueWheel;
+        ImGuiColorEditFlags flags = ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf |
+                                    ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_Float;
         if (param.isHDR)
         {
-            flags |= ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float;
+            flags |= ImGuiColorEditFlags_HDR;
         }
 
-        if (ImGui::ColorEdit4(param.displayName.c_str(), param.floatValues, flags))
+        if (ImGui::ColorEdit4("##c4", param.floatValues, flags))
         {
             if (selected != nullptr)
             {
@@ -269,7 +306,7 @@ namespace SparkEditor
     {
         MaterialDefinition* selected = GetSelectedMaterial();
 
-        if (ImGui::Checkbox(param.displayName.c_str(), &param.boolValue))
+        if (ImGui::Checkbox("##bval", &param.boolValue))
         {
             if (selected != nullptr)
             {
@@ -283,9 +320,6 @@ namespace SparkEditor
     {
         MaterialDefinition* selected = GetSelectedMaterial();
 
-        ImGui::Text("%s", param.displayName.c_str());
-        ImGui::SameLine();
-
         // Texture path input with browse button
         char pathBuf[256] = {};
         std::copy(param.texturePath.begin(),
@@ -293,7 +327,7 @@ namespace SparkEditor
                       std::min(param.texturePath.size(), static_cast<size_t>(sizeof(pathBuf) - 1)),
                   pathBuf);
 
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - Spark::Ui::Px(70.0f));
+        ImGui::SetNextItemWidth(std::max(Spark::Ui::Em(4.0f), ImGui::GetContentRegionAvail().x - Spark::Ui::Px(36.0f)));
         std::string inputId = "##TexPath_" + param.name;
         if (ImGui::InputText(inputId.c_str(), pathBuf, sizeof(pathBuf)))
         {
@@ -408,9 +442,56 @@ namespace SparkEditor
         }
     }
 
+    // File references may include the Assets/ prefix. Never fall back to the process's
+    // current directory when a project closes or has no usable texture root.
+    static MaterialTextureHealth InspectTexture(std::string_view assets, std::string_view reference)
+    {
+        namespace fs = std::filesystem;
+        if (assets.empty() || !IsMaterialTexturePathSafe(reference))
+        {
+            return ClassifyMaterialTexture(reference, false, 0);
+        }
+        std::string local(reference);
+        std::replace(local.begin(), local.end(), '\\', '/');
+        if (local.starts_with("Assets/"))
+        {
+            local.erase(0, 7);
+        }
+        const auto root = AssetBrowserDetail::PathFromUtf8(assets);
+        const auto relative = AssetBrowserDetail::PathFromUtf8(local);
+        const auto path = root / relative;
+        if (relative.empty() || !AssetBrowserDetail::IsConfinedAssetPath(root, path))
+        {
+            return MaterialTextureHealth::UnsafePath;
+        }
+        std::error_code error;
+        if (!fs::is_regular_file(path, error) || error)
+        {
+            return MaterialTextureHealth::Missing;
+        }
+        const auto bytes = fs::file_size(path, error);
+        return ClassifyMaterialTexture(reference, !error, bytes);
+    }
+
     void MaterialEditorPanel::RenderTextureSlotEditor(TextureSlot& slot)
     {
         MaterialDefinition* selected = GetSelectedMaterial();
+
+        if (ImGui::GetTime() >= m_nextTextureRefresh)
+        {
+            m_textureHealth.clear();
+            m_nextTextureRefresh = ImGui::GetTime() + 1.0;
+        }
+        const auto [it, inserted] = m_textureHealth.try_emplace(slot.texturePath);
+        if (inserted)
+        {
+            it->second = InspectTexture(m_textureRoot, slot.texturePath);
+        }
+        const auto health = it->second;
+        const auto status = health == MaterialTextureHealth::Ready        ? Spark::Ui::Status::Success
+                            : health == MaterialTextureHealth::Unassigned ? Spark::Ui::Status::Neutral
+                                                                          : Spark::Ui::Status::Warning;
+        Spark::Ui::StatusText(status, "%s", MaterialTextureHealthLabel(health));
 
         // Collapsing header for each slot
         std::string headerLabel = slot.name + " (Slot " + std::to_string(slot.bindSlot) + ")";

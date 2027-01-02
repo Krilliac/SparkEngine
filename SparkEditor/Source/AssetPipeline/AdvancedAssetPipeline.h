@@ -503,6 +503,11 @@ namespace SparkEditor
         std::unique_ptr<AssetMetadata> LoadMetadata(const std::string& assetPath);
 
       private:
+        // Settings snapshots are shared with the monitoring thread. Processor storage
+        // remains alive until workers and monitoring have joined during Shutdown.
+        mutable std::mutex m_settingsMutex;
+        mutable std::mutex m_processorMutex;
+
         // Asset processors
         std::vector<std::unique_ptr<AssetProcessor>> m_processors;       ///< Registered processors
         std::unordered_map<std::string, AssetProcessor*> m_processorMap; ///< Extension to processor map

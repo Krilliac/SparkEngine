@@ -8,13 +8,12 @@
  */
 #include "World/TFWeatherFx.h"
 
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
-
-#include "Graphics/Mesh.h" // complete type for ~unique_ptr<Mesh> (Get's static instance)
+#include <Spark/Mesh.h> // complete type for ~unique_ptr<Mesh> (Get's static instance)
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -57,11 +56,17 @@ namespace Terrafront
         return s_instance;
     }
 
+    void TFWeatherFx::Initialize(TFGameContext& ctx)
+    {
+        m_ctx = &ctx;
+        EnsureConsoleCommand();
+    }
+
     void TFWeatherFx::Shutdown()
     {
         if (m_debugCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_weather");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_weather", this);
             m_debugCmd = false;
         }
 
@@ -72,8 +77,8 @@ namespace Terrafront
             // code in this module image: it outlived unload, and during hot reload it overwrote the
             // replacement module's handler. Inside the module's teardown scope NetworkManager leaves a slot
             // the replacement already owns untouched.
-            Spark::Net::NetworkManager::GetInstance().UnregisterHandler(
-                static_cast<Spark::Net::MessageType>(kTFMsgWeatherState));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(
+                Spark::Net::NativeNetwork::GlobalManager(), static_cast<Spark::Net::MessageType>(kTFMsgWeatherState));
             m_netHandler = false;
         }
 #endif
@@ -174,8 +179,7 @@ namespace Terrafront
         m_phase = p;
         m_elapsedSec = 0.0f;
         m_durationSec = RollDurationSec(p);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] weather -> %s (%.0f s)", PhaseName(p),
-                       static_cast<double>(m_durationSec));
+        Spark::ModuleLog::Info("[TF] weather -> {} ({:.0f} s)", PhaseName(p), static_cast<double>(m_durationSec));
     }
 
     float TFWeatherFx::RollDurationSec(Phase p)
@@ -218,43 +222,59 @@ namespace Terrafront
     void TFWeatherFx::EnsureConsoleCommand()
     {
         if (m_debugCmd)
-            return;
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (!console.HasCommand("tf_weather"))
         {
-            console.RegisterCommand(
-                "tf_weather",
-                [this](const std::vector<std::string>& args) -> std::string
-                {
-                    if (!args.empty())
-                    {
-                        if (!m_ctx || !m_ctx->IsAuthority())
-                            return "[TF] weather is server-owned — phase can only be forced on the host";
-                        Phase p;
-                        if (args[0] == "clear")
-                            p = Phase::Clear;
-                        else if (args[0] == "building")
-                            p = Phase::Building;
-                        else if (args[0] == "storm")
-                            p = Phase::Storm;
-                        else if (args[0] == "clearing")
-                            p = Phase::Clearing;
-                        else
-                            return "[TF] usage: tf_weather [clear|building|storm|clearing]";
-                        EnterPhase(p);
-                        ServerMaybeBroadcast(true);
-                    }
-                    char buf[192];
-                    std::snprintf(
-                        buf, sizeof(buf), "[TF] weather: %s  %.0f/%.0f s  intensity %.2f (raw %.2f)  flakes %zu",
-                        PhaseName(m_phase), static_cast<double>(m_elapsedSec), static_cast<double>(m_durationSec),
-                        static_cast<double>(m_intensity), static_cast<double>(PhaseEnvelope()), m_flakes.size());
-                    return std::string(buf);
-                },
-                "Dust-storm status; on the host, force a phase: tf_weather [clear|building|storm|clearing]",
-                "TERRAFRONT", "tf_weather [phase]");
-            m_debugCmd = true;
+            return;
         }
+        Spark::IEngineContext* engine = m_ctx ? m_ctx->engine : nullptr;
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            engine, "tf_weather",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFWeatherFx*>(userData);
+                if (!self)
+                {
+                    return "[TF] weather not ready";
+                }
+                if (!args.empty())
+                {
+                    if (!self->m_ctx || !self->m_ctx->IsAuthority())
+                    {
+                        return "[TF] weather is server-owned — phase can only be forced on the host";
+                    }
+                    Phase p;
+                    if (args[0] == "clear")
+                    {
+                        p = Phase::Clear;
+                    }
+                    else if (args[0] == "building")
+                    {
+                        p = Phase::Building;
+                    }
+                    else if (args[0] == "storm")
+                    {
+                        p = Phase::Storm;
+                    }
+                    else if (args[0] == "clearing")
+                    {
+                        p = Phase::Clearing;
+                    }
+                    else
+                    {
+                        return "[TF] usage: tf_weather [clear|building|storm|clearing]";
+                    }
+                    self->EnterPhase(p);
+                    self->ServerMaybeBroadcast(true);
+                }
+                char buf[192];
+                std::snprintf(buf, sizeof(buf), "[TF] weather: %s  %.0f/%.0f s  intensity %.2f (raw %.2f)  flakes %zu",
+                              PhaseName(self->m_phase), static_cast<double>(self->m_elapsedSec),
+                              static_cast<double>(self->m_durationSec), static_cast<double>(self->m_intensity),
+                              static_cast<double>(self->PhaseEnvelope()), self->m_flakes.size());
+                return std::string(buf);
+            },
+            this, "Dust-storm status; on the host, force a phase: tf_weather [clear|building|storm|clearing]",
+            "TERRAFRONT", "tf_weather [phase]", false, this);
+        m_debugCmd = true;
     }
 
     // ---------------------------------------------------------------------------
@@ -265,11 +285,15 @@ namespace Terrafront
 
     void TFWeatherFx::ServerMaybeBroadcast(bool transition)
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
+        {
             return;
+        }
         if (!transition && m_netClock < m_nextBeat)
+        {
             return;
+        }
         m_nextBeat = m_netClock + kWeatherSyncSec;
 
         TF_WeatherState st{};
@@ -285,7 +309,7 @@ namespace Terrafront
         msg.channel = transition ? Spark::Net::ChannelType::Reliable : Spark::Net::ChannelType::Unreliable;
         msg.payload.resize(sizeof(st));
         std::memcpy(msg.payload.data(), &st, sizeof(st));
-        nm.SendToAll(msg);
+        Spark::Net::NativeNetwork::InstanceSendToAll(nm, msg);
     }
 
     void TFWeatherFx::ClientPollHandler(TFGameContext& ctx)
@@ -293,20 +317,22 @@ namespace Terrafront
         // TFSocialSystem poll pattern (see TFAudioAmbience): register while the
         // client connection is live, remove it (UnregisterHandler) when it drops so
         // no callback into this object or module image survives.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        const bool clientUp = ctx.role == NetRole::Client && nm.IsInitialized() &&
-                              nm.GetRole() == Spark::Net::NetworkRole::Client &&
-                              nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        const bool clientUp =
+            ctx.role == NetRole::Client &&
+            Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+            Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
         if (clientUp && !m_netHandler)
         {
-            nm.RegisterHandler(static_cast<Spark::Net::MessageType>(kTFMsgWeatherState),
-                               [this](const Spark::Net::NetworkMessage& m)
-                               { OnNetWeatherState(m.payload.data(), m.payload.size()); });
+            Spark::Net::NativeNetwork::InstanceRegisterHandler(
+                nm, static_cast<Spark::Net::MessageType>(kTFMsgWeatherState),
+                [this](const Spark::Net::NetworkMessage& m) { OnNetWeatherState(m.payload.data(), m.payload.size()); });
             m_netHandler = true;
         }
         else if (!clientUp && m_netHandler)
         {
-            nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsgWeatherState));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(
+                nm, static_cast<Spark::Net::MessageType>(kTFMsgWeatherState));
             m_netHandler = false;
         }
     }
@@ -314,11 +340,15 @@ namespace Terrafront
     void TFWeatherFx::OnNetWeatherState(const void* data, size_t size)
     {
         if (size != sizeof(TF_WeatherState))
+        {
             return; // malformed — drop
+        }
         TF_WeatherState st;
         std::memcpy(&st, data, sizeof(st));
         if (st.phase >= static_cast<uint8_t>(Phase::COUNT))
+        {
             return; // future/bad phase — drop, keep extrapolating
+        }
         m_phase = static_cast<Phase>(st.phase);
         m_elapsedSec = static_cast<float>(st.elapsedDs) * 0.1f;
         m_durationSec = std::max(0.1f, static_cast<float>(st.durationDs) * 0.1f);

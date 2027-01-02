@@ -28,7 +28,9 @@ MAX_CONSOLE_BYTES = 16 * 1024 * 1024
 MAX_REPORT_BYTES = 16 * 1024 * 1024
 MAX_JUNIT_BYTES = 16 * 1024 * 1024
 MAX_JSON_BYTES = 1024 * 1024
-MAX_JUNIT_TESTS = 10_000
+# The Linux TSan inventory reached 11,240 cases. Keep the test-count bound in
+# sync with run-sanitizer-tests.sh, independently of the byte and XML limits.
+MAX_JUNIT_TESTS = 16_384
 # testsuites/testsuite/testcase plus, for waived and zero-assertion cases, a
 # <properties> block of up to four <property> children. The ceiling covers one
 # element per testcase plus the bounded flaky/empty metadata the ratchet caps.
@@ -894,7 +896,11 @@ def completion_count(
     seed_matches = re.findall(r"^Shuffle seed:[ \t]+([0-9]+)$", text, re.MULTILINE)
     if len(running_matches) != 1:
         errors.append(f"{label}: expected exactly one Running test-count marker")
-    if len(result_matches) != 1 or text.count("=== Results ===") != 1:
+    if (
+        len(result_matches) != 1
+        or text.count("=== Results ===") != 1
+        or not re.search(r"^=== Results ===$", text, re.MULTILINE)
+    ):
         errors.append(f"{label}: missing unique terminal Results marker")
     assertion_matches = re.findall(
         r"^Assertions:[ \t]+[0-9]+ passed,[ \t]+[0-9]+ failed"

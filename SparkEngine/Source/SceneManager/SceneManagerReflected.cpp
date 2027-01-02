@@ -2,12 +2,14 @@
 // transaction retains the previous graph/objects until this entire load succeeds.
 #include "SceneManager.h"
 #include "SceneManager/ReflectedSceneSerializer.h"
+#include "SceneManager/ReflectedSceneValidation.h"
 #include "Engine/ECS/Components.h"
 #include "Game/CubeObject.h"
 #include "Graphics/GraphicsEngine.h"
 #include "Graphics/Mesh.h"
 #include "Graphics/ProjectAssetPath.h"
 #include "Utils/LogMacros.h"
+#include "Utils/SaveFileDurability.h"
 
 #include <nlohmann_json.h>
 #include <cstdio>
@@ -32,7 +34,21 @@ bool SceneManager::LoadReflected(const std::wstring& filepath)
         }
         return false;
     };
+    if (filepath.empty() || Spark::SaveFileDurability::HasControlOrNullChars(filepath))
+    {
+        return reject("primary scene path is empty or contains control characters");
+    }
     const std::filesystem::path path(filepath);
+    if (Spark::SaveFileDurability::HasUnsafePathComponents(path, /*rejectTraversalSegments=*/true) ||
+        Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(path))
+    {
+        return reject("primary scene path is unsafe or traverses a link");
+    }
+    std::error_code statusError;
+    if (std::filesystem::symlink_status(path, statusError).type() != std::filesystem::file_type::regular || statusError)
+    {
+        return reject("primary scene is not a regular file");
+    }
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     if (!input)
     {
@@ -113,6 +129,10 @@ bool SceneManager::LoadReflected(const std::wstring& filepath)
         node.scale = transform->scale;
         if (mesh)
         {
+            if (!Spark::ReflectedSceneDetail::HasIdentityTint(*mesh))
+            {
+                return reject("the gameplay adapter cannot preserve a non-default mesh tint");
+            }
             if (!mesh->materialPath.empty() || !mesh->visible || !mesh->castShadows || !mesh->receiveShadows ||
                 mesh->emissive != 0.0f)
             {

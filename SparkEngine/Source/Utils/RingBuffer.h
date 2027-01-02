@@ -28,6 +28,7 @@
 #include "Core/Contracts.h"
 
 #include <cstddef>
+#include <algorithm>
 #include <vector>
 #include <stdexcept>
 
@@ -62,14 +63,16 @@ namespace Spark
         /// Access by reverse index: 0 = most recent, 1 = second most recent, etc.
         const T& operator[](size_t index) const
         {
-            SPARK_EXPECTS(index < N);
+            if (index >= m_count)
+                throw std::out_of_range("RingBuffer index");
             size_t i = (m_head + N - 1 - index) % N;
             return m_data[i];
         }
 
         T& operator[](size_t index)
         {
-            SPARK_EXPECTS(index < N);
+            if (index >= m_count)
+                throw std::out_of_range("RingBuffer index");
             size_t i = (m_head + N - 1 - index) % N;
             return m_data[i];
         }
@@ -78,7 +81,12 @@ namespace Spark
         const T& Front() const { return (*this)[0]; }
 
         /// Oldest element in the buffer
-        const T& Back() const { return (*this)[m_count - 1]; }
+        const T& Back() const
+        {
+            if (m_count == 0)
+                throw std::out_of_range("RingBuffer is empty");
+            return (*this)[m_count - 1];
+        }
 
         size_t Size() const { return m_count; }
         size_t Capacity() const { return N; }
@@ -130,7 +138,10 @@ namespace Spark
     template <typename T> class DynamicRingBuffer
     {
       public:
-        explicit DynamicRingBuffer(size_t capacity = 64) : m_data(capacity), m_capacity(capacity) {}
+        explicit DynamicRingBuffer(size_t capacity = 64)
+            : m_data((std::max)(size_t(1), capacity)), m_capacity((std::max)(size_t(1), capacity))
+        {
+        }
 
         void Push(const T& value)
         {
@@ -144,20 +155,27 @@ namespace Spark
 
         const T& operator[](size_t index) const
         {
-            SPARK_EXPECTS(index < m_capacity);
+            if (index >= m_count)
+                throw std::out_of_range("DynamicRingBuffer index");
             size_t i = (m_head + m_capacity - 1 - index) % m_capacity;
             return m_data[i];
         }
 
         T& operator[](size_t index)
         {
-            SPARK_EXPECTS(index < m_capacity);
+            if (index >= m_count)
+                throw std::out_of_range("DynamicRingBuffer index");
             size_t i = (m_head + m_capacity - 1 - index) % m_capacity;
             return m_data[i];
         }
 
         const T& Front() const { return (*this)[0]; }
-        const T& Back() const { return (*this)[m_count - 1]; }
+        const T& Back() const
+        {
+            if (m_count == 0)
+                throw std::out_of_range("DynamicRingBuffer is empty");
+            return (*this)[m_count - 1];
+        }
 
         size_t Size() const { return m_count; }
         size_t Capacity() const { return m_capacity; }
@@ -172,8 +190,8 @@ namespace Spark
 
         void Resize(size_t newCapacity)
         {
-            m_data.resize(newCapacity);
-            m_capacity = newCapacity;
+            m_data.resize((std::max)(size_t(1), newCapacity));
+            m_capacity = (std::max)(size_t(1), newCapacity);
             m_head = 0;
             m_count = 0;
         }

@@ -8,10 +8,10 @@
  */
 #include "World/TFDayNight.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -27,16 +27,17 @@ namespace Terrafront
     void TFDayNight::BroadcastTime()
     {
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server)
+        using Spark::Net::NativeNetwork;
+        auto& nm = NativeNetwork::GlobalManager();
+        if (NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server)
         {
             TF_TimeOfDay msg{};
             msg.dayFrac = m_dayFrac;
             msg.rate = kTFDayRatePerSec;
-            for (const auto& [id, info] : nm.GetClients())
+            for (const auto& client : NativeNetwork::InstanceGetClients(nm))
             {
-                if (info.state == Spark::Net::ConnectionState::Connected)
-                    SendWire(id, msg);
+                if (client.state == Spark::Net::ConnectionState::Connected)
+                    SendWire(client.id, msg);
             }
         }
 #endif
@@ -48,35 +49,37 @@ namespace Terrafront
 
     bool TFDayNight::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        using Spark::Net::NativeNetwork;
+        auto& nm = NativeNetwork::GlobalManager();
+        return m_ctx->role == NetRole::Client &&
+               NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFDayNight::EnsureClientHandlers()
     {
         using Spark::Net::MessageType;
+        using Spark::Net::NativeNetwork;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgTimeOfDay),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_TimeOfDay))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_TimeOfDay msg{};
-                               std::memcpy(&msg, m.payload.data(), sizeof(msg));
-                               msg.dayFrac = WrapFrac(msg.dayFrac);
-                               msg.rate = std::clamp(msg.rate, 0.0f, 1.0f); // sanity: <= 1 day per second
-                               m_mirror = msg;
-                               m_mirrorValid = true;
-                               ++m_syncsRx;
-                           });
+        auto& nm = NativeNetwork::GlobalManager();
+        NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgTimeOfDay),
+                                               [this](const NetworkMessage& m)
+                                               {
+                                                   if (m.payload.size() != sizeof(TF_TimeOfDay))
+                                                   {
+                                                       ++m_badPackets;
+                                                       return;
+                                                   }
+                                                   TF_TimeOfDay msg{};
+                                                   std::memcpy(&msg, m.payload.data(), sizeof(msg));
+                                                   msg.dayFrac = WrapFrac(msg.dayFrac);
+                                                   msg.rate = std::clamp(msg.rate, 0.0f, 1.0f); // sanity: <= 1 day/sec
+                                                   m_mirror = msg;
+                                                   m_mirrorValid = true;
+                                                   ++m_syncsRx;
+                                               });
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] time-of-day mirror handler registered");
+        Spark::ModuleLog::Info("[TF] time-of-day mirror handler registered");
     }
 
     void TFDayNight::ReleaseClientHandlers()
@@ -85,46 +88,56 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsgTimeOfDay));
+        using Spark::Net::NativeNetwork;
+        auto& nm = NativeNetwork::GlobalManager();
+        NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(kTFMsgTimeOfDay));
         m_clientHandlers = false;
     }
 
     void TFDayNight::SendWire(PlayerId target, const TF_TimeOfDay& msg)
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        using Spark::Net::NativeNetwork;
+        auto& nm = NativeNetwork::GlobalManager();
+        if (NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return;
         Spark::Net::NetworkMessage out;
         out.type = static_cast<Spark::Net::MessageType>(kTFMsgTimeOfDay);
         out.channel = Spark::Net::ChannelType::Reliable;
         out.payload.resize(sizeof(msg));
         std::memcpy(out.payload.data(), &msg, sizeof(msg));
-        nm.SendToClient(target, out);
+        NativeNetwork::InstanceSendToClient(nm, target, out);
         ++m_syncsSent;
     }
 
     void TFDayNight::PollJoins()
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        using Spark::Net::NativeNetwork;
+        auto& nm = NativeNetwork::GlobalManager();
+        if (NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return;
+
+        const auto clients = NativeNetwork::InstanceGetClients(nm);
 
         // Late-joiner burst: unlike alerts, EVERY fresh client needs the clock
         // immediately (the mirror default is only the boot time).
-        for (const auto& [id, info] : nm.GetClients())
+        for (const auto& client : clients)
         {
-            if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
+            if (client.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(client.id))
                 continue;
-            m_knownClients.insert(id);
+            m_knownClients.insert(client.id);
             TF_TimeOfDay msg{};
             msg.dayFrac = m_dayFrac;
             msg.rate = kTFDayRatePerSec;
-            SendWire(id, msg);
+            SendWire(client.id, msg);
         }
 
         // Leaver sweep: recycled-PlayerId hygiene.
-        std::erase_if(m_knownClients, [&nm](PlayerId id) { return !nm.GetClients().contains(id); });
+        std::erase_if(m_knownClients,
+                      [&clients](PlayerId id)
+                      {
+                          return !std::any_of(clients.begin(), clients.end(),
+                                              [id](const Spark::Net::NativeClientInfo& c) { return c.id == id; });
+                      });
     }
 
 #endif // ENABLE_NETWORKING

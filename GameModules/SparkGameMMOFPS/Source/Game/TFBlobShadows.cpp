@@ -11,10 +11,10 @@
 #include "Game/TFDeployableTypes.h"
 #include "World/TFWorldSetup.h"
 
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
+#include <Spark/NativeGraphics.h>
+#include <Spark/Mesh.h>
 
-#include "Engine/World/TimeOfDaySystem.h"
+#include <Spark/NativeDiagnostics.h>
 
 #include <cmath>
 
@@ -112,7 +112,7 @@ namespace Terrafront
     {
         using namespace DirectX;
 
-        if (!gfx || !gfx->GetDevice() || !gfx->GetContext() || !ctx.world)
+        if (!gfx || !Spark::NativeGraphics(*gfx).GetDevice() || !Spark::NativeGraphics(*gfx).GetContext() || !ctx.world)
             return;
 
         m_scratch.clear();
@@ -122,18 +122,13 @@ namespace Terrafront
         XMStoreFloat3(&camPosF, invView.r[3]);
         const float camPos[3] = {camPosF.x, camPosF.y, camPosF.z};
 
-        // Sun-direction ground offset: a cheap directional feel, NOT a true
-        // shadow projection. Spark::TimeOfDaySystem::GetInstance() is a
-        // per-module-image static (see TFDayNight.h's per-image-DLL-statics
-        // note) -- TFDayNight lives in this SAME module DLL and drives this
-        // exact instance every Update(), so reading it here needs no
-        // GraphicsEngine/cross-DLL plumbing. If TFDayNight was never wired
-        // (or this is a build without it) the instance defaults to straight
-        // overhead noon (sun = (0,1,0)), which makes sunOffX/sunOffZ == 0 --
-        // blobs simply sit centered, exactly like before this offset existed.
+        // Query the host day/night state used by the graphics lighting bridge.
         float sunOffX = 0.0f, sunOffZ = 0.0f;
         {
-            const XMFLOAT3 sun = Spark::TimeOfDaySystem::GetInstance().GetSunDirection(); // unit vector TOWARD the sun
+            float hour = 12.0f, intensity = 1.0f;
+            float sunDirection[3]{0.0f, 1.0f, 0.0f}, sunColor[3]{1.0f, 1.0f, 1.0f};
+            Spark::NativeDiagnostics::TimeOfDayGetSunState(ctx.engine, hour, sunDirection, sunColor, intensity);
+            const XMFLOAT3 sun{sunDirection[0], sunDirection[1], sunDirection[2]};
             const float horiz = sqrtf(sun.x * sun.x + sun.z * sun.z);
             if (horiz > 1.0e-4f && sun.y > 0.02f) // only while the sun is meaningfully above the horizon
             {
@@ -151,8 +146,8 @@ namespace Terrafront
 
         if (ctx.players)
         {
-            ctx.players->ForEachAlivePawn(
-                [&](const PawnInfo& p) { Consider(ctx, p.pos, kPawnBlobRadiusM, camPos, sunOffX, sunOffZ); });
+            ctx.players->ForEachAlivePawn([&](const PawnInfo& p)
+                                          { Consider(ctx, p.pos, kPawnBlobRadiusM, camPos, sunOffX, sunOffZ); });
         }
 
         if (ctx.vehicles)
@@ -179,20 +174,20 @@ namespace Terrafront
         if (!m_quad)
         {
             m_quad = std::make_unique<Mesh>();
-            m_quad->Initialize(gfx->GetDevice(), gfx->GetContext());
+            m_quad->Initialize(Spark::NativeGraphics(*gfx).GetDevice(), Spark::NativeGraphics(*gfx).GetContext());
             m_quad->CreatePlane(1.0f, 1.0f); // XZ plane, +Y normal -- already ground-flat, no billboard math needed
         }
         if (!m_quad || m_quad->GetIndexCount() == 0)
             return;
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
-        gfx->SetBasicTexture(gfx->GetOrCreateSoftCircleShadowSRV());
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Alpha);
+        ID3D11DeviceContext* dc = Spark::NativeGraphics(*gfx).GetContext();
+        Spark::NativeGraphics(*gfx).SetBasicShaders();
+        Spark::NativeGraphics(*gfx).SetBasicTexture(Spark::NativeGraphics(*gfx).GetOrCreateSoftCircleShadowSRV());
+        Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Alpha);
         // Depth READ-ONLY: blobs test against the scene (so they don't draw
         // through geometry behind them) but never write depth, so overlapping
         // blobs and anything drawn after this pass are unaffected.
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::ReadOnly);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::ReadOnly);
 
         for (const BlobDraw& b : m_scratch)
         {
@@ -204,14 +199,15 @@ namespace Terrafront
             // shapes it. No roughness map is bound, so the default fully-rough
             // t2 binding keeps specular exactly zero too (see the engine-side
             // comment in GetOrCreateSoftCircleShadowSRV).
-            gfx->UpdateBasicConstants(world, view, proj, XMFLOAT4(0.0f, 0.0f, 0.0f, 1.0f), {1.0f, 1.0f},
-                                      /*emissive*/ 0.0f, /*alpha*/ b.alpha, XMFLOAT2(0.0f, 0.0f));
+            Spark::NativeGraphics(*gfx).UpdateBasicConstants(
+                world, view, proj, XMFLOAT4(0.0f, 0.0f, 0.0f, 1.0f), {1.0f, 1.0f},
+                /*emissive*/ 0.0f, /*alpha*/ b.alpha, XMFLOAT2(0.0f, 0.0f));
             m_quad->Render(dc);
         }
 
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::Default);
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Opaque);
-        gfx->SetBasicTexture(nullptr);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+        Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+        Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr);
     }
 
 } // namespace Terrafront

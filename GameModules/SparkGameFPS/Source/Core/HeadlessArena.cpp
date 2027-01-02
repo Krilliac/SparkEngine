@@ -16,7 +16,7 @@
 #include "Game/GameMechanics.h"
 #include "Game/GameMode.h"
 #include "Game/ProgressionSystem.h"
-#include "SceneManager/SceneManager.h"
+#include <Spark/SceneManager.h>
 
 #include <cstdio>
 
@@ -89,14 +89,15 @@ bool SparkGameModule::LoadHeadlessArena()
 
 void SparkGameModule::ShutdownHeadlessArena()
 {
-    if (!m_headlessMode || !m_headlessRespawn)
-        return;
-
-    std::fprintf(stdout, "SPARK_FPS_HEADLESS_ARENA objects=%d spawns=%d bound=%d mode_spawns=%zu ticks=%llu match=%d\n",
-                 m_headlessArenaObjects, m_headlessArenaSpawns, m_headlessArenaBoundSpawns,
-                 m_headlessMode->GetSpawnPoints().size(), static_cast<unsigned long long>(m_headlessArenaTicks),
-                 m_headlessMode->IsMatchActive() ? 1 : 0);
-    std::fflush(stdout);
+    if (m_headlessMode && m_headlessRespawn)
+    {
+        std::fprintf(stdout,
+                     "SPARK_FPS_HEADLESS_ARENA objects=%d spawns=%d bound=%d mode_spawns=%zu ticks=%llu match=%d\n",
+                     m_headlessArenaObjects, m_headlessArenaSpawns, m_headlessArenaBoundSpawns,
+                     m_headlessMode->GetSpawnPoints().size(), static_cast<unsigned long long>(m_headlessArenaTicks),
+                     m_headlessMode->IsMatchActive() ? 1 : 0);
+        std::fflush(stdout);
+    }
 
     m_headlessProgression.reset();
     m_headlessPlayTime = 0.0f;

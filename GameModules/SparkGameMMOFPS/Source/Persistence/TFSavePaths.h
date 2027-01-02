@@ -9,7 +9,7 @@
  */
 #pragma once
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -506,10 +506,10 @@ namespace Terrafront::SavePaths
         if (syncError != 0)
         {
             ec = std::error_code(syncError, std::generic_category());
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] %s committed, but syncing its directory failed (%s); the commit may not survive "
-                           "power loss until the next successful write",
-                           Utf8ForLog(destination).c_str(), ec.message().c_str());
+            Spark::ModuleLog::Warn(
+                "[TF] {} committed, but syncing its directory failed ({}); the commit may not survive "
+                "power loss until the next successful write",
+                Utf8ForLog(destination).c_str(), ec.message().c_str());
         }
         return true;
 #endif

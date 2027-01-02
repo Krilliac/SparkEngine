@@ -1,0 +1,293 @@
+{
+  "schema_version": 1,
+  "template": "PlatformerKit",
+  "title": "Windpost Reach | Cloudrail",
+  "blender_version": "5.2.1 LTS",
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0",
+    "line_endings": "LF"
+  },
+  "author_script": {
+    "path": "Templates/PlatformerKit/ArtSource/author_windpost.py",
+    "sha256": "c6c1445bcbef8d06075d89cae9f341f5dd6f92f56a7f27e07e3f1a822da688fc",
+    "line_endings": "LF"
+  },
+  "source_files": [],
+  "inputs": [],
+  "runtime_assets": [
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/balloon.mtl",
+      "sha256": "443374cecb4c9c36a37e876891e5f4083742af21921ea4652c56927dc42e5e96"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/balloon.obj",
+      "sha256": "8fd23146af03f2dc2c1cccaebffa47171a153b6a062e96d6f6967cd6ee173b93"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/beacon.mtl",
+      "sha256": "4b4a54d282d0d75f83401632fea93547a3554fdf6ee005e3947059dceac4ee25"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/beacon.obj",
+      "sha256": "21a5f053846205ca2ad6f4f0e05dd22b1c2cb436fac570c8b110307d4831ca0a"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/boot.mtl",
+      "sha256": "b5f89a9d3b843caf430b0b9ede46378df72436aa044b900519f0aee58a319dc1"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/boot.obj",
+      "sha256": "6198b18d89752d10c63316afc06706203d159052aaa41599a89e02bb84f60972"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/border.mtl",
+      "sha256": "93b94955a52c6c09fb0d17f477fd3b425bc7f28ab59add1e0cd7e69659cc0f65"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/border.obj",
+      "sha256": "a48d2178d5fbab7a6aa15427a3a6aeae661006e1977b995f8d78be61cc0cabad"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/burst.mtl",
+      "sha256": "4fa7b40c0bedef000399fe85401957aa41aca7e1c734cfcdb214f1066124d2fe"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/burst.obj",
+      "sha256": "9c9268d0e3bf8b2bdf9d8fb1b56320695446aaef1c7f4b83d21b5fbdb93ab896"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/dawn.mtl",
+      "sha256": "4924662ff452c1aff35ccb2afbc6952ecf651ef15a0408e57219ce2558d3c170"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/dawn.obj",
+      "sha256": "bae4b96bdbd566d23ce9c0563b9e111d0af84a4dfc851919ca8ce51c455fdedb"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/depot.mtl",
+      "sha256": "3739cd7444a86d26bda90401545c94427f9df94dc4288f87f06547d5107ee7f6"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/depot.obj",
+      "sha256": "93bfedeba06b437d102e7c590a37eea4e8687df63d4be5e174fd2be508780585"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/express.mtl",
+      "sha256": "8a90a33ea9048712d791a2cc3f30e90bf6acfe776221051293a6c522263ef85e"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/express.obj",
+      "sha256": "3b83d76340cb8173d8b4a02ff9c02632b85e398685eb222b4df1700cac08a589"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/islet.mtl",
+      "sha256": "86fc15b9bef7788040dc7366f6be07e3d8d90b8a4a80275602cb39c9b4572e30"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/islet.obj",
+      "sha256": "52c97bb4a30ef12fafba4d29b17a5e410e8970e76d87aeae091734234054a69c"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/millhouse.mtl",
+      "sha256": "390ca40db6353a138ac582bac0611ed29cb786cf4fb2e0d1b0f7f5734903e9d9"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/millhouse.obj",
+      "sha256": "682c1a4451383892d99f99bd28629933faef644ad972c3e9a90ff6d5d1924afe"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/millwheel.mtl",
+      "sha256": "17aa4c74f776013b5140b5cfe2949962e7cc0715d40f0ed43903e489abb51aef"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/millwheel.obj",
+      "sha256": "69751d645455646d67769a3ac77f20b96be839ae666420a56fd343ee94f25ccc"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip.mtl",
+      "sha256": "dffd0cec7c321fba75fbb8f6a43b5b834d1f515502a1405fbeb6c135d2d3867e"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip.obj",
+      "sha256": "ae3af6a4b70468fd610649784cb992568e7a74bf03d49cbb8c0b79e4470c4813"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_brush.mtl",
+      "sha256": "942f60988bbaca6780736cafb8630e8d90f5a2a212043890c033abe79e640fa3"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_brush.obj",
+      "sha256": "8901c6e9a19769cb96ca69c1794e0f8915dd1d72d134190bb8ddb9146ffe71e6"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_brush_west.mtl",
+      "sha256": "942f60988bbaca6780736cafb8630e8d90f5a2a212043890c033abe79e640fa3"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_brush_west.obj",
+      "sha256": "e3e69ab8b11b7cbdfd71815e0c6286b8ff205effd22523a1a81d2352befd4364"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_coat.mtl",
+      "sha256": "bf3767d8801a43938e25a0f9c7b10e7cbe473fd3a8738c484924dbf5e20b55c2"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_coat.obj",
+      "sha256": "7313fef30bdbaf1beb1271d33776fa3fbcf82682e978750e1945007edc275901"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_coat_west.mtl",
+      "sha256": "bf3767d8801a43938e25a0f9c7b10e7cbe473fd3a8738c484924dbf5e20b55c2"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_coat_west.obj",
+      "sha256": "58e97b5042ac8c1ec92f26844d31274d3e4156855ca977dd6654f4aacc69c199"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_mask.mtl",
+      "sha256": "81f295dcb59f6a39d69f2b9501af4ff8a677ec873fcf040c06a1b65594e201e9"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_mask.obj",
+      "sha256": "1a1106ca3f7f0a01c5f432e32628c89ce4f2d58746cf9fd44732d5380f223468"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_mask_west.mtl",
+      "sha256": "81f295dcb59f6a39d69f2b9501af4ff8a677ec873fcf040c06a1b65594e201e9"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_mask_west.obj",
+      "sha256": "4465fd5ca142f5114b6d70a9593faf90d47f40401393dbec908164fb23b81028"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_paw.mtl",
+      "sha256": "18c77b4c004ca54bf03098ee69b9a174e5de2e6c91b60bae948f6687bf0c649e"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_paw.obj",
+      "sha256": "dcf3637ea52f4d956facdfd2ba305463407f8126b5c8aae7013113d7b4502992"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_paw_west.mtl",
+      "sha256": "18c77b4c004ca54bf03098ee69b9a174e5de2e6c91b60bae948f6687bf0c649e"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_paw_west.obj",
+      "sha256": "c224ef69fb0910e53720ce3463e2a00c52cab7a883ecbb23fcc07ee8fc88f43e"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_ribbon.mtl",
+      "sha256": "1d82be43a95a06248b9471d0fba822cae25e3a117110921c2d7c61d05a7ac585"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_ribbon.obj",
+      "sha256": "dd514b87aba29aadaa2b540d5703edb0a60a7aad044c0815aaf8ea5886f0f54e"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_ribbon_west.mtl",
+      "sha256": "1d82be43a95a06248b9471d0fba822cae25e3a117110921c2d7c61d05a7ac585"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/pip_ribbon_west.obj",
+      "sha256": "301e2bd9c4d5e08fc6dee1dc97dfae95b50f56d814c70ec59d088b6fc24b6abb"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/promenade.mtl",
+      "sha256": "3cf9808ce5cafc474e8430ca2309392334a3c8e40ffff1bd1d0c3ca1f7ad2cb7"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/promenade.obj",
+      "sha256": "e7bbd8c094dc6877ae80cc7151648066aa56bcafa33690277abb17d252d77a2e"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/rosette.mtl",
+      "sha256": "a6bc88973758ededf1557edd13a55654ed5b1a7f9ab233ec9bc62b6ed75f9526"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/rosette.obj",
+      "sha256": "7c865cb8e59a2571b1fddaca44eeccefbca36fca3ea4bb744e750fd5b69f1751"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/stamp.mtl",
+      "sha256": "178c12dac4c0a0f5237f999d7d96214dd38c699a5f6cfcc03425e45a36566f51"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/stamp.obj",
+      "sha256": "4f83ea3dfef7678d8c198a8771bded6a30b64517ac9bf875ec4c1250a4f170ee"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/steam.mtl",
+      "sha256": "90fb74acc157a86fa3ea87e36a17bc72e4e52946fd524de91899d216b87b082a"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/steam.obj",
+      "sha256": "02567679466794a4503b4306f3dcdcbe9f876aa24a9adfcb59e99872f9eb23e7"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/sun_arch.mtl",
+      "sha256": "a14b22e81dbdbd770f991a55c4c317669d7c16e964d131acc6d1ecd6c1986f7a"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/sun_arch.obj",
+      "sha256": "5672e8d930e0f9ebb406dd2ea85f0e36aa25d53ecf0a583ea6b8a2b8c4a0a6de"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/sunseal.mtl",
+      "sha256": "12120ff7bcf9173214930ff3e5de09483ca30d2852eb97f7691164b271cf61a1"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/sunseal.obj",
+      "sha256": "80a214773af83393dfdfb950aee7a65a2678ff63fc462098359896ec3c50a74c"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/thorns.mtl",
+      "sha256": "ad1d8871bff6afe9f91b66726feafc7eeb0cff6a123aed78fc29bca1da168b74"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/thorns.obj",
+      "sha256": "8ea20834079f687443ebd1df8fc3cf254c7192c43cdf142c28b2a5638d7de153"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/ticket.mtl",
+      "sha256": "57c3695fcd8763135873fc259b07dd1d18feaa7d6837ef8a616bb37b76866ac8"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/ticket.obj",
+      "sha256": "c20a3f99e14090f10c2c3174a5223b72a72287d7b7de66d47ffcedaf5dbe6ce3"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/viaduct.mtl",
+      "sha256": "aad09bb5b12e0466c9c6f63e78f94d32980a248ef2f8af8c1432af7cf37f981e"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/viaduct.obj",
+      "sha256": "014debfc0d98b18fa3df21581e26a5c9e9250a25c45a733f005ced2c9a45b859"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/windmill.mtl",
+      "sha256": "a01de1e90867c0d9b2bd8c9855d9ccf1500056392e2c7b9fbc2d4645803a8dff"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/windmill.obj",
+      "sha256": "477fb8dd731d0cd1ee9fdc103b4e789eda6d7439aadfc5f44a70191bba7668d2"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/windway.mtl",
+      "sha256": "94bae2d627f6875b6086f03eef95ff5e989388a8967989eb54eead5e04c1bda2"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/windway.obj",
+      "sha256": "288cd986eb09b41c0d989956080abe12e5ef6a31d9b8f9ccefa2801a7ddc4107"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/wings.mtl",
+      "sha256": "6933baad5a28abe57286d615421ee4d40bd3d1c3e372a3f1c4db6a2a342a8a36"
+    },
+    {
+      "path": "Templates/PlatformerKit/Assets/Models/Windpost/wings.obj",
+      "sha256": "ee289a1878fe63fecd1bc478a0a30eb7813a72a92b2a8e0ab72ec38129c65b0f"
+    }
+  ]
+}

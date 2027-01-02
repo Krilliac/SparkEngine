@@ -1,4 +1,4 @@
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSAssert.h"
 #include "Core/FPSLog.h"
 #ifdef SPARK_PLATFORM_WINDOWS
@@ -6,38 +6,35 @@
 #endif // SPARK_PLATFORM_WINDOWS
 #include <cstdint>
 #include <cctype>
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <chrono>
 #include <cstdio>
 
 #include "Game.h"
 #include "ClassSystem.h"
-#include "Core/FaultIsolation.h"
-#include "Utils/SparkError.h"
+#include <Spark/NativeDiagnostics.h>
 
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/TextureSystem.h"
-#include "Graphics/AssetPipeline.h"
-#include "Physics/PhysicsSystem.h"
-#include "Input/InputManager.h"
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/NativePhysics.h>
+#include <Spark/SparkEngineCamera.h>
 #include <Spark/GameObject.h>
 #include <Spark/CubeObject.h>
 #include <Spark/PlaneObject.h>
 #include <Spark/SphereObject.h>
 #include <Spark/WallObject.h>
 #include "ModelObject.h"
+#include "FPSPalette.h"
 #include "FPSAssetPaths.h"
 #include "MultiplayerSystem.h"
+#ifdef ENABLE_NETWORKING
+#include <Spark/NativeNetwork.h>
+#endif
 #include "Player.h"
 #include "Projectiles/ProjectilePool.h"
-#include "SceneManager/SceneManager.h"
+#include <Spark/SceneManager.h>
 #include "Console/AdvancedConsoleCommands.h"
+#include "Console/FPSConsolePolicy.h"
 #include <Spark/IConsole.h>
 #include <Spark/EventSystem.h>
-#include "Audio/MusicManager.h"
+#include <Spark/IMusicService.h>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -92,7 +89,7 @@ HRESULT Game::Initialize(GraphicsEngine* graphics, InputManager* input)
     // A NullRHI / headless host supplies a GraphicsEngine without a D3D11 device.
     // Gameplay state is still built in full; GPU resource creation and rendering
     // are the only things skipped, so a package smoke can drive the real module.
-    m_renderingEnabled = (m_graphics->GetDevice() != nullptr) && (m_graphics->GetContext() != nullptr);
+    m_renderingEnabled = (NativeRenderer().GetDevice() != nullptr) && (NativeRenderer().GetContext() != nullptr);
     if (!m_renderingEnabled)
     {
         FPS_CONSOLE("No D3D11 device - running gameplay only (GPU resources and rendering disabled)", "WARNING");
@@ -135,9 +132,10 @@ HRESULT Game::Initialize(GraphicsEngine* graphics, InputManager* input)
     m_camera = std::make_unique<SparkEngineCamera>();
     FPS_ASSERT(m_camera);
 
-    UINT winHeight = m_graphics->GetWindowHeight();
-    float aspect = (winHeight > 0) ? float(m_graphics->GetWindowWidth()) / float(winHeight)
-                                   : 16.0f / 9.0f; // Safe fallback if window is minimized
+    const UINT winWidth = NativeRenderer().GetWindowWidth();
+    const UINT winHeight = NativeRenderer().GetWindowHeight();
+    float aspect = (winWidth > 0 && winHeight > 0) ? float(winWidth) / float(winHeight)
+                                                   : 16.0f / 9.0f; // Safe fallback if window is minimized
     FPS_ASSERT_MSG(aspect > 0.0f, "Invalid aspect ratio");
 
     m_camera->Initialize(aspect);
@@ -169,8 +167,12 @@ HRESULT Game::Initialize(GraphicsEngine* graphics, InputManager* input)
             }
         }
     }
-    // Preserve the verified visible fallback when older scenes have no camera.
-    m_camera->SetPosition(authoredCamera ? authoredCamera->position : XMFLOAT3{0.0f, 2.0f, -20.0f});
+    // Frame both staggered cover lanes when older scenes have no camera.
+    m_camera->SetPosition(authoredCamera ? authoredCamera->position : XMFLOAT3{0.0f, 2.0f, -21.5f});
+    if (!authoredCamera)
+    {
+        m_camera->Console_SetFOV(65.0f);
+    }
     if (authoredCamera)
     {
         const auto fovProperty = authoredCamera->properties.find("fov");
@@ -228,8 +230,8 @@ HRESULT Game::Initialize(GraphicsEngine* graphics, InputManager* input)
     // Initialize unconditionally: on a device-less host the pool populates itself
     // without GPU meshes, so firing still spawns a real projectile. Skipping this call
     // left the injected pool empty and turned every shot into a silent no-op.
-    HRESULT hr = m_projectilePool->Initialize(m_renderingEnabled ? m_graphics->GetDevice() : nullptr,
-                                              m_renderingEnabled ? m_graphics->GetContext() : nullptr);
+    HRESULT hr = m_projectilePool->Initialize(m_renderingEnabled ? NativeRenderer().GetDevice() : nullptr,
+                                              m_renderingEnabled ? NativeRenderer().GetContext() : nullptr);
     FPS_ASSERT_MSG(SUCCEEDED(hr), "ProjectilePool::Initialize failed");
     if (FAILED(hr))
     {
@@ -244,7 +246,7 @@ HRESULT Game::Initialize(GraphicsEngine* graphics, InputManager* input)
     FPS_ASSERT(m_player);
     m_player->SetProjectilePool(m_projectilePool.get());
 
-    hr = m_player->Initialize(m_graphics->GetDevice(), m_graphics->GetContext(), m_camera.get(), m_input);
+    hr = m_player->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext(), m_camera.get(), m_input);
     FPS_ASSERT_MSG(SUCCEEDED(hr), "Player::Initialize failed");
     if (FAILED(hr))
     {
@@ -362,6 +364,15 @@ HRESULT Game::Initialize(GraphicsEngine* graphics, InputManager* input)
         std::printf("SPARK_FPS_STARTUP_CAMERA position=%.9g,%.9g,%.9g fov=%.9g near=%.9g far=%.9g\n", state.position.x,
                     state.position.y, state.position.z, state.defaultFov, state.nearPlane, state.farPlane);
         std::printf("SPARK_FPS_STARTUP_PLAYER position=%.9g,%.9g,%.9g\n", spawn.x, spawn.y, spawn.z);
+        if (m_respawnSystem)
+        {
+            const auto preferred = m_respawnSystem->GetBestSpawnPoint(-1);
+            std::printf(
+                "SPARK_FPS_STARTUP_SPAWN count=%zu priority=%d position=%.9g,%.9g,%.9g rotation=%.9g,%.9g,%.9g\n",
+                m_respawnSystem->GetSpawnPoints().size(), preferred.priority, preferred.position.x,
+                preferred.position.y, preferred.position.z, preferred.rotation.x, preferred.rotation.y,
+                preferred.rotation.z);
+        }
         std::fflush(stdout);
     }
     return S_OK;
@@ -460,7 +471,7 @@ void Game::InvalidateSceneBasicMaterials()
 
     for (const auto& materialPath : materialPaths)
     {
-        m_graphics->InvalidateBasicMaterial(materialPath, projectRootUtf8);
+        NativeRenderer().InvalidateBasicMaterial(materialPath, projectRootUtf8);
     }
 }
 
@@ -487,8 +498,13 @@ void Game::Shutdown()
     // Subscription handles capture this Game. Detach them before destroying any
     // systems those callbacks may access.
     m_eventSubscriptions.clear();
+    if (m_player)
+    {
+        m_player->SetLootSystem(nullptr);
+    }
     m_enemies.clear();
     m_gameObjects.clear();
+    m_rangeBackdrop.reset();
     m_lootSystem.reset();
     m_progression.reset();
     m_waveSpawner.reset();
@@ -513,7 +529,7 @@ void Game::Shutdown()
     if (m_networkInitialized)
     {
         SparkFPS::FPSMultiplayerSystem::GetInstance().Shutdown();
-        Spark::Net::NetworkManager::GetInstance().Shutdown();
+        Spark::Net::NativeNetwork::Shutdown();
         m_networkInitialized = false;
     }
 #endif
@@ -562,37 +578,48 @@ void Game::SetEventBus(Spark::EventBus* bus)
     m_eventSubscriptions.emplace_back(bus->Subscribe<Spark::EntityKilledEvent>(
         [this](const Spark::EntityKilledEvent& e)
         {
+            const bool isCritKill = m_projectilePool && (m_projectilePool->GetLastHitSummary().criticalKills > 0);
+
             if (m_gameMode)
             {
-                m_gameMode->RecordKill("Player1", "Enemy");
+                m_gameMode->RecordKill("Player1", "Enemy", isCritKill);
             }
 
             if (m_progression)
             {
-                int xp = Spark::ProgressionSystem::XP_PER_KILL;
+                int xp = Spark::ProgressionSystem::XP_PER_KILL +
+                         (isCritKill ? Spark::ProgressionSystem::XP_PER_HEADSHOT_BONUS : 0);
                 if (m_lootSystem && m_lootSystem->HasBuff(Spark::PowerUpType::DoubleXP))
                 {
                     xp *= 2;
                 }
-                m_progression->AwardXP(xp, "kill");
+                m_progression->AwardXP(xp, isCritKill ? "headshot_kill" : "kill");
             }
 
-            // The event currently carries no world position, so place drops a
-            // short distance from the player instead of stacking them at the origin.
+            // Prefer the actual enemy elimination position recorded by ProjectilePool;
+            // fall back to a nearby offset only for synthetic events with no hit position.
             if (m_lootSystem && m_player)
             {
                 XMFLOAT3 deathPos = m_player->GetPosition();
-                deathPos.x += 2.0f;
-                deathPos.z += 2.0f;
+                if (m_projectilePool && m_projectilePool->GetLastHitSummary().hasKillPosition)
+                {
+                    deathPos = m_projectilePool->GetLastHitSummary().lastKillPosition;
+                }
+                else
+                {
+                    deathPos.x += 2.0f;
+                    deathPos.z += 2.0f;
+                }
                 const bool isBoss = m_waveSpawner && m_waveSpawner->IsBossWave();
                 m_lootSystem->SpawnEnemyLoot(deathPos, 0, isBoss);
             }
 
-            // Show hit marker and add kill feed entry on HUD
+            // Show 3-tier kill hit-marker, combo counter, and kill feed entry on HUD
             if (m_hudSystem)
             {
-                m_hudSystem->ShowHitMarker(false);
-                m_hudSystem->AddKillFeedEntry("Player1", "Enemy", e.cause);
+                m_hudSystem->ShowKillHitMarker(isCritKill);
+                m_hudSystem->RegisterComboKill(isCritKill);
+                m_hudSystem->AddKillFeedEntry("Player1", "Enemy", e.cause, isCritKill);
             }
 
             // Progress kill-based quest objectives
@@ -645,12 +672,6 @@ void Game::SetEventBus(Spark::EventBus* bus)
                 m_player->Respawn(e.spawnX, e.spawnY, e.spawnZ);
             }
 
-            // Reset HUD damage indicators on respawn
-            if (m_hudSystem)
-            {
-                m_hudSystem->ShowHitMarker(false); // Clear any lingering hit marker
-            }
-
             std::string msg = "Player respawned at (" + std::to_string(e.spawnX) + ", " + std::to_string(e.spawnY) +
                               ", " + std::to_string(e.spawnZ) + ")";
             FPS_CONSOLE(msg, "INFO");
@@ -692,80 +713,108 @@ void Game::Update(float dt)
     }
 
     bool inputUpdateCompleted = false;
-    SPARK_CATCH_ALL("Game", {
-        HandleInput(dt);
-        RecordInputObservation("dispatch");
-        UpdateArenaAutopilot(dt);
-        UpdateCamera(dt);
-        UpdateGameObjects(dt);
-        inputUpdateCompleted = true;
-    });
+    Spark::NativeDiagnostics::CatchAll("Game",
+                                       [&]
+                                       {
+                                           HandleInput(dt);
+                                           RecordInputObservation("dispatch");
+                                           UpdateArenaAutopilot(dt);
+                                           UpdateCamera(dt);
+                                           UpdateGameObjects(dt);
+                                           inputUpdateCompleted = true;
+                                       });
     if (m_inputObservationEnabled && !inputUpdateCompleted)
     {
         m_inputObservationFailed = true;
     }
 
-    SPARK_GUARDED_UPDATE("Game:ClassSystem", "Game", {
-        if (m_classSystem)
-        {
-            m_classSystem->Update(dt);
-        }
-    });
-    SPARK_GUARDED_UPDATE("Game:Player", "Game", {
-        if (m_player)
-        {
-            m_player->Update(dt);
-        }
-    });
-    SPARK_GUARDED_UPDATE("Game:Projectiles", "Game", {
-        if (m_projectilePool)
-        {
-            m_projectilePool->Update(dt);
-            m_projectilePool->ResolveEnemyHits(m_enemies, m_eventBus);
-        }
-    });
+    Spark::NativeDiagnostics::GuardedUpdate("Game:ClassSystem",
+                                            [&]
+                                            {
+                                                if (m_classSystem)
+                                                {
+                                                    m_classSystem->Update(dt);
+                                                }
+                                            });
+    Spark::NativeDiagnostics::GuardedUpdate("Game:Player",
+                                            [&]
+                                            {
+                                                if (m_player)
+                                                {
+                                                    m_player->Update(dt);
+                                                }
+                                            });
+    Spark::NativeDiagnostics::GuardedUpdate("Game:Projectiles",
+                                            [&]
+                                            {
+                                                if (m_projectilePool)
+                                                {
+                                                    m_projectilePool->Update(dt);
+                                                    const size_t hits =
+                                                        m_projectilePool->ResolveEnemyHits(m_enemies, m_eventBus);
+                                                    if (hits > 0 && m_hudSystem)
+                                                    {
+                                                        const auto& summary = m_projectilePool->GetLastHitSummary();
+                                                        if (summary.kills > 0)
+                                                        {
+                                                            m_hudSystem->ShowKillHitMarker(summary.criticalKills > 0);
+                                                        }
+                                                        else
+                                                        {
+                                                            m_hudSystem->ShowHitMarker(summary.criticalHits > 0);
+                                                        }
+                                                    }
+                                                }
+                                            });
 
     // Vehicle simulation runs from SparkGameModule::OnFixedUpdate so it is
     // deterministic and is not advanced twice by variable + fixed ticks.
-    SPARK_GUARDED_UPDATE("Game:Interaction", "Game", {
-        if (m_interactionSystem)
-        {
-            m_interactionSystem->Update(dt, m_player.get());
-        }
-        if (m_damageZoneSystem)
-        {
-            m_damageZoneSystem->Update(dt, m_player.get());
-        }
-        if (m_respawnSystem)
-        {
-            m_respawnSystem->Update(dt);
-        }
-    });
+    Spark::NativeDiagnostics::GuardedUpdate("Game:Interaction",
+                                            [&]
+                                            {
+                                                if (m_interactionSystem)
+                                                {
+                                                    m_interactionSystem->Update(dt, m_player.get());
+                                                }
+                                                if (m_damageZoneSystem)
+                                                {
+                                                    m_damageZoneSystem->Update(dt, m_player.get());
+                                                }
+                                                if (m_respawnSystem)
+                                                {
+                                                    m_respawnSystem->Update(dt);
+                                                }
+                                            });
 
     // Gameplay systems
-    SPARK_GUARDED_UPDATE("Game:WaveSpawner", "Game", {
-        if (m_waveSpawner)
-        {
-            m_waveSpawner->Update(dt, GetAliveEnemyCount(), this);
-        }
-        if (m_lootSystem)
-        {
-            m_lootSystem->Update(dt, m_player.get());
-        }
-    });
+    Spark::NativeDiagnostics::GuardedUpdate("Game:WaveSpawner",
+                                            [&]
+                                            {
+                                                if (m_waveSpawner)
+                                                {
+                                                    m_waveSpawner->Update(dt, GetAliveEnemyCount(), this);
+                                                }
+                                                if (m_lootSystem)
+                                                {
+                                                    m_lootSystem->Update(dt, m_player.get());
+                                                }
+                                            });
 
     // Integrated systems
-    SPARK_GUARDED_UPDATE("Game:GameMode", "Game", {
-        if (m_gameMode)
-        {
-            m_gameMode->Update(dt);
-        }
-        if (m_hudSystem)
-        {
-            m_hudSystem->Update(dt);
-        }
-        Spark::QuestOps::UpdateTimers(m_playerQuests, m_questRegistry, dt);
-    });
+    Spark::NativeDiagnostics::GuardedUpdate("Game:GameMode",
+                                            [&]
+                                            {
+                                                if (m_gameMode)
+                                                {
+                                                    m_gameMode->Update(dt);
+                                                }
+                                                if (m_hudSystem)
+                                                {
+                                                    SyncHUDTelemetry();
+                                                    m_hudSystem->Update(dt);
+                                                }
+                                                Spark::QuestOps::UpdateTimers(m_playerQuests, m_questRegistry, dt);
+                                            });
 
     // Track play time for save metadata
     m_playTime += dt;
@@ -773,7 +822,7 @@ void Game::Update(float dt)
     // Update dynamic music intensity based on nearby enemies
     if (m_audioInitialized && m_engineContext)
     {
-        if (auto* music = m_engineContext->GetMusic())
+        if (auto* music = m_engineContext->GetMusicService())
         {
             size_t aliveEnemies = GetAliveEnemyCount();
             auto intensity = (aliveEnemies > 4)   ? Spark::Audio::CombatIntensity::Combat
@@ -812,40 +861,74 @@ void Game::Update(float dt)
 
 #ifdef ENABLE_NETWORKING
     // Update networking - process incoming messages, send outgoing state
-    SPARK_GUARDED_UPDATE("Game:Networking", "Game", {
-        if (m_networkInitialized)
-        {
-            UpdateMultiplayer(dt);
-        }
-    });
+    Spark::NativeDiagnostics::GuardedUpdate("Game:Networking",
+                                            [&]
+                                            {
+                                                if (m_networkInitialized)
+                                                {
+                                                    UpdateMultiplayer(dt);
+                                                }
+                                            });
 #endif
 
     // Update advanced systems through main GraphicsEngine
-    SPARK_GUARDED_UPDATE("Game:Graphics", "Game", {
-        if (m_graphics)
-        {
-            if (auto textureSystem = m_graphics->GetTextureSystem())
-            {
-                textureSystem->Update(dt);
-            }
-            if (auto assetPipeline = m_graphics->GetAssetPipeline())
-            {
-                assetPipeline->Update(dt);
-            }
-        }
-    });
+    Spark::NativeDiagnostics::GuardedUpdate("Game:Graphics",
+                                            [&]
+                                            {
+                                                if (m_graphics)
+                                                {
+                                                    NativeRenderer().UpdateResources(dt);
+                                                }
+                                            });
 
     // Update physics via engine context
-    SPARK_GUARDED_UPDATE("Game:Physics", "Game", {
-        if (m_engineContext)
-        {
-            if (auto* physics = m_engineContext->GetPhysics())
-            {
-                physics->Update(dt);
-            }
-        }
-    });
+    Spark::NativeDiagnostics::GuardedUpdate("Game:Physics",
+                                            [&]
+                                            {
+                                                if (m_engineContext)
+                                                {
+                                                    if (auto* physics = m_engineContext->GetPhysics())
+                                                    {
+                                                        Spark::NativePhysics(*physics).Update(dt);
+                                                    }
+                                                }
+                                            });
     RecordInputObservation("complete");
+    if (m_arenaTrace)
+    {
+        RecordArenaObservation();
+    }
+}
+
+// Opt-in diagnostics only. Sample transitions, never synthesize input or advance the simulation.
+void Game::RecordArenaObservation() noexcept
+{
+    if (!m_input || !m_camera || !m_player || !m_gameMode || !m_respawnSystem || !m_waveSpawner ||
+        m_arenaSamples >= 128)
+    {
+        return;
+    }
+    const int keys = (NativeControls().IsFrameKeyDown(VK_F11) ? 1 : 0) | (NativeControls().IsFrameKeyDown('W') ? 2 : 0);
+    const auto tally = SparkFPS::FPSArenaAutopilot::ReadTally(*m_gameMode, *m_respawnSystem);
+    if (keys == m_previousArenaKeys && tally.kills == m_previousArenaTally.kills &&
+        tally.deaths == m_previousArenaTally.deaths && tally.respawns == m_previousArenaTally.respawns &&
+        tally.score == m_previousArenaTally.score)
+    {
+        return;
+    }
+    m_previousArenaTally = tally;
+    m_previousArenaKeys = keys;
+    ++m_arenaSamples;
+    const auto pos = m_player->GetPosition();
+    const auto eye = m_camera->GetPosition();
+    std::printf("SPARK_FPS_ARENA frame=%llu keys=%d active=%d dev=%d auto=%d player=%.9g,%.9g,%.9g "
+                "camera=%.9g,%.9g,%.9g health=%.9g kills=%d deaths=%d respawns=%d score=%d\n",
+                static_cast<unsigned long long>(NativeControls().GetInputFrameSequence()), keys,
+                static_cast<int>(m_waveSpawner->GetState() != Spark::WaveState::Idle),
+                static_cast<int>(SparkFPS::ConsolePolicy::kDeveloperCommandsEnabled),
+                static_cast<int>(m_arenaAutopilot.IsEnabled()), pos.x, pos.y, pos.z, eye.x, eye.y, eye.z,
+                m_player->GetHealth(), tally.kills, tally.deaths, tally.respawns, tally.score);
+    std::fflush(stdout);
 }
 
 /*-------------------------------------------------------------
@@ -868,7 +951,7 @@ void Game::Render()
     bool frameStarted = false;
     try
     {
-        m_graphics->BeginFrame();
+        NativeRenderer().BeginFrame();
         frameStarted = true;
 
         // Collect all renderable objects for unified rendering
@@ -923,18 +1006,31 @@ void Game::Render()
         XMMATRIX view = m_camera->GetViewMatrix();
         XMMATRIX proj = m_camera->GetProjectionMatrix();
 
-        // Call the unified RenderScene method
-        m_graphics->RenderScene(view, proj, renderableObjects);
+        auto renderer = NativeRenderer();
+        {
+#ifdef _WIN32
+            SparkFPS::Palette::SceneTargets targets(renderer.GetContext());
+#endif
+            renderer.RenderScene(view, proj, renderableObjects);
+        }
 
-        // **ENHANCED: Render player weapons in first-person view**
+        // Draw against the resolved scene depth. The kit and center building remain
+        // ordinary world objects. The optional perimeter adds no gameplay IDs.
+        renderer.UpdateFrameConstants(view, proj, m_camera->GetPosition());
+        if (m_rangeBackdrop)
+        {
+            SparkFPS::Palette::Draw(renderer, *m_rangeBackdrop, renderer.GetContext(), XMMatrixIdentity(), view, proj,
+                                    0.19f);
+        }
+        if (m_projectilePool)
+        {
+            renderer.SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+            renderer.SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+            m_projectilePool->Render(view, proj);
+        }
         if (m_player)
         {
             m_player->Render(view, proj);
-        }
-
-        if (m_projectilePool)
-        {
-            m_projectilePool->Render(view, proj);
         }
     }
     catch (const std::exception& e)
@@ -949,11 +1045,76 @@ void Game::Render()
     // Always call EndFrame exactly once if BeginFrame succeeded
     if (frameStarted)
     {
-        SPARK_CATCH_ALL("Render", { m_graphics->EndFrame(); });
+        Spark::NativeDiagnostics::CatchAll("Render", [&] { NativeRenderer().EndFrame(); });
     }
 }
 
 /*-------------------------------------------------------------*/
+void Game::SyncHUDTelemetry()
+{
+    if (!m_hudSystem)
+    {
+        return;
+    }
+
+    if (m_player)
+    {
+        m_hudSystem->SetCrosshairSpread(m_player->GetEffectiveSpread());
+    }
+
+    if (m_input)
+    {
+        m_hudSystem->GetConfig().showScoreboard = NativeControls().IsKeyDown(VK_TAB);
+    }
+
+    // Populate live rotating radar blips for enemies, loot pickups, and vehicles
+    m_hudSystem->ClearMinimapBlips();
+    for (const Enemy* enemy : m_enemies)
+    {
+        if (enemy && enemy->IsActive() && enemy->IsAlive())
+        {
+            const bool isBossArchetype = (enemy->GetType() == EnemyType::Heavy);
+            m_hudSystem->AddMinimapBlip(enemy->GetPosition(), Spark::MinimapBlipType::Enemy, isBossArchetype);
+        }
+    }
+
+    if (m_lootSystem)
+    {
+        for (const auto& drop : m_lootSystem->GetWorldDrops())
+        {
+            if (!drop.collected)
+            {
+                m_hudSystem->AddMinimapBlip(drop.position, Spark::MinimapBlipType::Pickup,
+                                            drop.type == Spark::WorldDrop::DropType::PowerUp);
+            }
+        }
+    }
+
+    if (m_vehicleSystem)
+    {
+        for (const auto& vehicle : m_vehicleSystem->GetVehicles())
+        {
+            if (vehicle && vehicle->IsActive())
+            {
+                m_hudSystem->AddMinimapBlip(vehicle->GetPosition(), Spark::MinimapBlipType::Ally, false);
+            }
+        }
+    }
+
+    // Sync contextual interaction prompt
+    if (m_interactionSystem)
+    {
+        if (const auto* highlighted = m_interactionSystem->GetHighlightedObject())
+        {
+            m_hudSystem->SetInteractionPrompt("", highlighted->GetInteractionPrompt(), "E");
+        }
+        else
+        {
+            m_hudSystem->ClearInteractionPrompt();
+        }
+    }
+}
+
 void Game::UpdateCamera(float dt)
 {
     // No logging for per-frame operations
@@ -996,13 +1157,13 @@ void Game::HandleInput(float)
     // InputManager::Initialize warped to the window center -- and turning the
     // camera on those made unattended runs (and their screenshots) depend on
     // whatever the desktop pointer happened to do.
-    const bool mouseLookActive = m_input->IsMouseCaptured();
+    const bool mouseLookActive = NativeControls().IsMouseCaptured();
 #else
     // The POSIX/SDL path never enters capture on click, so the uncaptured
     // cursor is the only mouse-look source there.
     const bool mouseLookActive = true;
 #endif
-    auto [dx, dy] = m_input->GetMouseDelta();
+    auto [dx, dy] = NativeControls().GetMouseDelta();
     if (mouseLookActive && (dx != 0 || dy != 0))
     {
         constexpr float mouseSens = 0.005f;
@@ -1010,12 +1171,12 @@ void Game::HandleInput(float)
         m_camera->Pitch(-dy * mouseSens);
     }
 
-    m_camera->SetZoom(m_input->IsMouseButtonDown(1));
+    m_camera->SetZoom(NativeControls().IsMouseButtonDown(1));
 
     // Player-facing persistence remains available when the developer console is
     // disabled. Edge queries prevent held keys from repeatedly rewriting/loading.
-    const bool savePressed = m_input->WasKeyPressed(VK_F2);
-    const bool loadPressed = m_input->WasKeyPressed(VK_F3);
+    const bool savePressed = NativeControls().WasKeyPressed(VK_F2);
+    const bool loadPressed = NativeControls().WasKeyPressed(VK_F3);
     // Simultaneous rising edges must not overwrite a slot before loading it.
     if (savePressed != loadPressed)
     {
@@ -1045,49 +1206,49 @@ void Game::HandleInput(float)
     }
 
     // Class switching with F5-F10 keys
-    if (m_input->WasKeyPressed(VK_F5))
+    if (NativeControls().WasKeyPressed(VK_F5))
     {
         SetPlayerClass(PlayerClass::SCOUT);
     }
-    if (m_input->WasKeyPressed(VK_F6))
+    if (NativeControls().WasKeyPressed(VK_F6))
     {
         SetPlayerClass(PlayerClass::MEDIC);
     }
-    if (m_input->WasKeyPressed(VK_F7))
+    if (NativeControls().WasKeyPressed(VK_F7))
     {
         SetPlayerClass(PlayerClass::ENGINEER);
     }
-    if (m_input->WasKeyPressed(VK_F8))
+    if (NativeControls().WasKeyPressed(VK_F8))
     {
         SetPlayerClass(PlayerClass::RECON);
     }
-    if (m_input->WasKeyPressed(VK_F9))
+    if (NativeControls().WasKeyPressed(VK_F9))
     {
         SetPlayerClass(PlayerClass::VANGUARD);
     }
-    if (m_input->WasKeyPressed(VK_F10))
+    if (NativeControls().WasKeyPressed(VK_F10))
     {
         SetPlayerClass(PlayerClass::TITAN);
     }
 
     // F11 starts or restarts the complete survival loop used by UI and console.
-    if (m_input->WasKeyPressed(VK_F11))
+    if (NativeControls().WasKeyPressed(VK_F11))
     {
         StartWaves();
     }
 
     // Cycle classes with [ and ]
-    if (m_input->WasKeyPressed(VK_OEM_4))
+    if (NativeControls().WasKeyPressed(VK_OEM_4))
     {
         CyclePrevClass(); // [ key
     }
-    if (m_input->WasKeyPressed(VK_OEM_6))
+    if (NativeControls().WasKeyPressed(VK_OEM_6))
     {
         CycleNextClass(); // ] key
     }
 
     // Vehicle enter/exit with V key
-    if (m_input->WasKeyPressed('V'))
+    if (NativeControls().WasKeyPressed('V'))
     {
         if (m_player && m_player->IsInVehicle())
         {
@@ -1117,7 +1278,7 @@ void Game::CreateTestObjects()
     {
         auto ground = std::make_unique<PlaneObject>(20.0f, 20.0f);
         FPS_ASSERT(ground);
-        HRESULT hr = ground->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+        HRESULT hr = ground->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
         if (SUCCEEDED(hr))
         {
             FPS_CONSOLE("Ground plane created successfully", "INFO");
@@ -1137,7 +1298,7 @@ void Game::CreateTestObjects()
     {
         auto cube = std::make_unique<CubeObject>(1.0f);
         FPS_ASSERT(cube);
-        HRESULT hr = cube->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+        HRESULT hr = cube->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
         if (SUCCEEDED(hr))
         {
             cube->SetPosition({i * 3.0f - 6.0f, 1.0f, 10.0f});
@@ -1157,7 +1318,7 @@ void Game::CreateTestObjects()
     {
         auto sphere = std::make_unique<SphereObject>(1.0f, 16, 16);
         FPS_ASSERT(sphere);
-        HRESULT hr = sphere->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+        HRESULT hr = sphere->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
         if (SUCCEEDED(hr))
         {
             FPS_CONSOLE("Sphere created successfully", "INFO");
@@ -1176,7 +1337,7 @@ void Game::CreateTestObjects()
         // Target practice targets
         auto target1 = std::make_unique<ModelObject>(Spark::FPSAssets::Resolve(L"Models/target.obj"));
         FPS_ASSERT(target1);
-        HRESULT hr = target1->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+        HRESULT hr = target1->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
         if (SUCCEEDED(hr))
         {
             target1->SetPosition({-8.0f, 2.0f, 15.0f});
@@ -1191,7 +1352,7 @@ void Game::CreateTestObjects()
 
         auto target2 = std::make_unique<ModelObject>(Spark::FPSAssets::Resolve(L"Models/target.obj"));
         FPS_ASSERT(target2);
-        hr = target2->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+        hr = target2->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
         if (SUCCEEDED(hr))
         {
             target2->SetPosition({8.0f, 2.0f, 15.0f});
@@ -1207,7 +1368,7 @@ void Game::CreateTestObjects()
         // Character model for testing
         auto character = std::make_unique<ModelObject>(Spark::FPSAssets::Resolve(L"Models/character.obj"));
         FPS_ASSERT(character);
-        hr = character->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+        hr = character->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
         if (SUCCEEDED(hr))
         {
             character->SetPosition({0.0f, 0.0f, 8.0f});
@@ -1223,7 +1384,7 @@ void Game::CreateTestObjects()
         // Weapon display (rifle on a stand)
         auto weaponDisplay = std::make_unique<ModelObject>(Spark::FPSAssets::Resolve(L"Models/rifle.obj"));
         FPS_ASSERT(weaponDisplay);
-        hr = weaponDisplay->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+        hr = weaponDisplay->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
         if (SUCCEEDED(hr))
         {
             weaponDisplay->SetPosition({-3.0f, 1.5f, 5.0f});

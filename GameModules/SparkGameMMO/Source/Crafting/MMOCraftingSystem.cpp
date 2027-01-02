@@ -4,9 +4,9 @@
  */
 
 #include "MMOCraftingSystem.h"
-#include "Utils/ContainerUtils.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ContainerUtils.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -24,9 +24,9 @@ namespace MMO
         m_context = context;
         m_invSystem = inventorySystem;
         RegisterDefaultRecipes();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO crafting system initialized: %zu recipes", m_recipes.size());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Crafting system initialized (" +
-                                                    std::to_string(m_recipes.size()) + " recipes)");
+        Spark::ModuleLog::Info(m_context, "MMO crafting system initialized: {} recipes", m_recipes.size());
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Crafting system initialized (" +
+                                                                std::to_string(m_recipes.size()) + " recipes)");
         return true;
     }
 
@@ -233,7 +233,7 @@ namespace MMO
     {
         if (crafter.isCrafting || !CanCraft(crafter, inv, recipeId))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "Crafting attempt failed for recipe %u", recipeId);
+            Spark::ModuleLog::Warn(m_context, "Crafting attempt failed for recipe {}", recipeId);
             return false;
         }
 
@@ -304,18 +304,16 @@ namespace MMO
         InventoryData completedInventory = inv;
         if (m_invSystem->AddItem(completedInventory, recipe->resultItemId, recipe->resultCount) != recipe->resultCount)
         {
-            Spark::SimpleConsole::GetInstance().LogWarning(
-                "[MMO] Craft complete but awaiting inventory space for the result");
+            Spark::NativeDiagnostics::ConsoleLogWarning(
+                m_context, "[MMO] Craft complete but awaiting inventory space for the result");
             return false;
         }
         inv = std::move(completedInventory);
 
         AwardSkillXP(crafter, recipe->discipline, recipe->skillXP);
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Crafting complete: %s (x%d)", recipe->name.c_str(),
-                       recipe->resultCount);
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO] Crafted: " + recipe->name);
+        Spark::ModuleLog::Info(m_context, "Crafting complete: {} (x{})", recipe->name, recipe->resultCount);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Crafted: " + recipe->name);
         return true;
     }
 

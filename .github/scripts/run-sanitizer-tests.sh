@@ -78,7 +78,9 @@ command=("$@")
 [[ "$minimum_tests" =~ ^[1-9][0-9]*$ ]] || die_usage "--minimum-tests must be a positive integer"
 [[ "$timeout_seconds" =~ ^[1-9][0-9]*$ ]] || die_usage "--timeout-seconds must be a positive integer"
 (( timeout_seconds <= 7200 )) || die_usage "--timeout-seconds exceeds the 7200 second limit"
-(( minimum_tests <= 10000 )) || die_usage "--minimum-tests exceeds the verifier ceiling"
+# Keep aligned with MAX_JUNIT_TESTS in verify-sanitizer-evidence.py. Check the
+# decimal width before shell arithmetic so an oversized argument cannot wrap.
+(( ${#minimum_tests} <= 5 && minimum_tests <= 16384 )) || die_usage "--minimum-tests exceeds the verifier ceiling"
 
 case "$sanitizer:$runtime_env" in
     asan:ASAN_OPTIONS|tsan:TSAN_OPTIONS|msan:MSAN_OPTIONS) ;;

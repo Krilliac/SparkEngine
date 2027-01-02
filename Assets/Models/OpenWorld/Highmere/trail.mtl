@@ -1,0 +1,27 @@
+newmtl Mere_cairn
+Kd 0.329412 0.380392 0.407843
+illum 2
+
+newmtl Mere_foot
+Kd 0.384314 0.305882 0.282353
+illum 2
+
+newmtl Mere_gravel
+Kd 0.427451 0.352941 0.286275
+illum 2
+
+newmtl Mere_grit
+Kd 0.349020 0.274510 0.215686
+illum 2
+
+newmtl Mere_scree
+Kd 0.737255 0.678431 0.568627
+illum 2
+
+newmtl Mere_stair
+Kd 0.458824 0.376471 0.305882
+illum 2
+
+newmtl Mere_stone
+Kd 0.592157 0.549020 0.529412
+illum 2

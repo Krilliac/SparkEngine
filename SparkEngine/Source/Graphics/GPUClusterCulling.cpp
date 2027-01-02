@@ -10,6 +10,8 @@
 
 #include <format>
 #include <chrono>
+#include <algorithm>
+#include <limits>
 
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <d3dcompiler.h>
@@ -44,8 +46,17 @@ namespace Spark::Graphics
         if (!device)
             return false;
 
+        if (config.gridX == 0 || config.gridY == 0 || config.gridZ == 0 || config.maxLightsPerCluster == 0 ||
+            uint64_t(config.gridX) * config.gridY >
+                std::numeric_limits<UINT>::max() / sizeof(GPUClusterAABB) / config.gridZ ||
+            uint64_t(config.gridX) * config.gridY >
+                std::numeric_limits<UINT>::max() / sizeof(uint32_t) / config.maxLightsPerCluster / config.gridZ)
+        {
+            return false;
+        }
+        const uint64_t clusterCount = uint64_t(config.gridX) * config.gridY * config.gridZ;
         m_config = config;
-        uint32_t totalClusters = config.gridX * config.gridY * config.gridZ;
+        const uint32_t totalClusters = static_cast<uint32_t>(clusterCount);
 
         // Compile compute shader
         ComPtr<ID3DBlob> shaderBlob;
@@ -188,7 +199,8 @@ namespace Spark::Graphics
     void GPUClusterCulling::UploadClusterGrid(ID3D11DeviceContext* context, const GPUClusterAABB* clusters,
                                               uint32_t count)
     {
-        if (!m_initialized || !context || !clusters)
+        if (!m_initialized || !context || !clusters ||
+            count > uint64_t(m_config.gridX) * m_config.gridY * m_config.gridZ)
             return;
 
         D3D11_MAPPED_SUBRESOURCE mapped = {};
@@ -203,8 +215,12 @@ namespace Spark::Graphics
     void GPUClusterCulling::DispatchCull(ID3D11DeviceContext* context, const GPULightData* lights, uint32_t lightCount,
                                          const float* inverseProjection, float nearPlane, float farPlane)
     {
-        if (!m_initialized || !context)
+        if (!m_initialized || !context || !inverseProjection || (lightCount != 0 && !lights))
+        {
             return;
+        }
+        constexpr uint32_t kMaxLights = 1024;
+        lightCount = std::min(lightCount, kMaxLights);
 
         auto startTime = std::chrono::high_resolution_clock::now();
 
@@ -213,8 +229,15 @@ namespace Spark::Graphics
         HRESULT hr = context->Map(m_lightBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
         if (SUCCEEDED(hr) && mapped.pData)
         {
-            memcpy(mapped.pData, lights, lightCount * sizeof(GPULightData));
+            if (lightCount != 0)
+            {
+                memcpy(mapped.pData, lights, size_t(lightCount) * sizeof(GPULightData));
+            }
             context->Unmap(m_lightBuffer.Get(), 0);
+        }
+        else
+        {
+            return;
         }
 
         // Update constants
@@ -240,6 +263,10 @@ namespace Spark::Graphics
             cb->pad0 = 0.0f;
             memcpy(cb->inverseProjection, inverseProjection, 16 * sizeof(float));
             context->Unmap(m_constantBuffer.Get(), 0);
+        }
+        else
+        {
+            return;
         }
 
         // Clear light counts to zero

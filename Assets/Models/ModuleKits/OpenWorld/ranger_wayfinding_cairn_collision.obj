@@ -1,4 +1,4 @@
-# Blender 5.2.0 LTS
+# Blender 5.2.1 LTS
 # www.blender.org
 mtllib ranger_wayfinding_cairn_collision.mtl
 g ow_cairn_collision_rocks_Cylinder.104
@@ -101,7 +101,7 @@ f 7/38/10 11/24/10 15/25/10
 f 7/38/10 9/31/10 11/24/10
 f 8/30/4 10/22/4 9/21/4
 f 8/30/4 9/21/4 7/28/4
-g ow_cairn_collision_sign_Cube.206
+g ow_cairn_collision_sign_Cube.292
 v -0.070000 0.000000 -0.120000
 v -0.070000 1.550000 -0.120000
 v -0.070000 0.000000 0.120000

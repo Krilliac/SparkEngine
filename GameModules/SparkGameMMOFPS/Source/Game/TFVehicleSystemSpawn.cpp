@@ -17,9 +17,9 @@
 #include "Game/TFVehicleSystemInternal.h"
 #include "Game/TFVisualUtils.h"
 
-#include "Engine/ECS/Components.h"
+#include "Game/TFWorldAccess.h"
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -99,38 +99,42 @@ namespace Terrafront
         if (!world)
             return 0;
 
-        EntityID e = world->CreateEntity("TF_Veh_" + def.name);
-        if (static_cast<uint32_t>(e) == 0)
-            e = world->CreateEntity("TF_Veh_" + def.name); // id 0 is "no entity" in TF contracts
+        uint32_t e = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_Veh_" + def.name);
+        if (e == 0)
+            e = Spark::NativeDiagnostics::WorldCreateEntity(
+                *world, "TF_Veh_" + def.name); // id 0 is "no entity" in TF contracts
 
-        Transform& t = world->AddComponent<Transform>(e);
+        TFTransformState t;
         t.position = {pos[0], pos[1], pos[2]};
         t.rotation.y = yaw * kRadToDeg;
+        t.Save(*world, e);
 
-        HealthComponent& hc = world->AddComponent<HealthComponent>(e);
-        hc.health = def.health;
-        hc.maxHealth = def.health;
+        Spark::NativeDiagnostics::WorldSetHealth(*world, e, def.health, def.health);
 
-        world->AddComponent<TFFactionComp>(e).faction = faction;
-        TFVehicleComp& vc = world->AddComponent<TFVehicleComp>(e);
+        Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFFactionComp>(*world, e, "TF::TFFactionComp").faction =
+            faction;
+        TFVehicleComp& vc =
+            Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFVehicleComp>(*world, e, "TF::TFVehicleComp");
         vc.vehId = def.id;
-        world->AddComponent<TFAegisDeployComp>(e).active = false;
+        Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFAegisDeployComp>(*world, e, "TF::TFAegisDeployComp")
+            .active = false;
 
         // Faction-tinted OBJ visual (same tint materials as pawns; vehicles.json
         // model paths are Assets-relative).
         if (!def.model.empty())
         {
-            MeshRenderer& mr = world->AddComponent<MeshRenderer>(e);
+            TFMeshState mr;
             mr.meshPath = "Assets/" + def.model;
             mr.materialPath = FactionStructureMaterial(*m_ctx, faction);
             mr.castShadows = true;
+            mr.Save(*world, e);
         }
 
         // W8: turret + barrel/head aim-rig children (seat-driven aim; the ECS
         // render pass uses the hierarchical GetWorldMatrix, so children follow
         // the hull's pose and add their own aim rotation on top).
-        AttachTurretRig(static_cast<uint32_t>(e), def, faction, outRig);
-        return static_cast<uint32_t>(e);
+        AttachTurretRig(e, def, faction, outRig);
+        return e;
     }
 
     // ---------------------------------------------------------------------------
@@ -153,20 +157,22 @@ namespace Terrafront
         World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
         if (!world || hullLocal == 0)
             return;
-        const auto hull = static_cast<EntityID>(hullLocal);
+        const auto hull = static_cast<uint32_t>(hullLocal);
 
-        const auto makeChild = [&](const char* name, EntityID parent, const float pivot[3],
+        const auto makeChild = [&](const char* name, uint32_t parent, const float pivot[3],
                                    const std::string& meshAssetsRel) -> uint32_t
         {
-            const auto child = world->CreateEntity(name);
-            Transform& ct = world->AddComponent<Transform>(child);
-            world->SetParent(child, parent);
+            const auto child = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
+            TFTransformState ct;
             ct.position = {pivot[0], pivot[1], pivot[2]};
-            MeshRenderer& cmr = world->AddComponent<MeshRenderer>(child);
+            ct.Save(*world, child);
+            Spark::NativeDiagnostics::WorldSetParent(*world, child, parent);
+            TFMeshState cmr;
             cmr.meshPath = "Assets/" + meshAssetsRel;
             cmr.materialPath = FactionStructureMaterial(*m_ctx, faction);
             cmr.castShadows = true;
-            return static_cast<uint32_t>(child);
+            cmr.Save(*world, child);
+            return child;
         };
 
         // Data-driven turret mesh (Ravager tank_turret): the yaw part.
@@ -190,7 +196,7 @@ namespace Terrafront
         {
             // Ravager: the barrel pitches as a child of the yawing turret.
             out.pitchChild =
-                makeChild("TF_VehTurretBarrel", static_cast<EntityID>(out.yawChild), spec->pitchPivot, spec->pitchMesh);
+                makeChild("TF_VehTurretBarrel", static_cast<uint32_t>(out.yawChild), spec->pitchPivot, spec->pitchMesh);
         }
     }
 
@@ -199,23 +205,28 @@ namespace Terrafront
         World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
         if (!world)
             return;
-        auto& registry = world->GetRegistry();
         const float localYawDeg = QuantAim::WrapPi(aimYaw - hullYaw) * kRadToDeg;
         const float pitchDeg = aimPitch * kRadToDeg; // camera convention == Transform +X
 
         if (rig.yawChild != 0)
         {
-            const auto e = static_cast<EntityID>(rig.yawChild);
-            if (registry.valid(e))
-                if (Transform* t = world->GetComponent<Transform>(e))
-                    t->rotation.y = localYawDeg;
+            const auto e = static_cast<uint32_t>(rig.yawChild);
+            if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+                if (TFTransformState t; t.Load(*world, e))
+                {
+                    t.rotation.y = localYawDeg;
+                    t.Save(*world, e);
+                }
         }
         if (rig.pitchChild != 0)
         {
-            const auto e = static_cast<EntityID>(rig.pitchChild);
-            if (registry.valid(e))
-                if (Transform* t = world->GetComponent<Transform>(e))
-                    t->rotation.x = pitchDeg;
+            const auto e = static_cast<uint32_t>(rig.pitchChild);
+            if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+                if (TFTransformState t; t.Load(*world, e))
+                {
+                    t.rotation.x = pitchDeg;
+                    t.Save(*world, e);
+                }
         }
     }
 
@@ -223,13 +234,13 @@ namespace Terrafront
     {
         World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
         // Grandchild barrel first, then turret/head, then the pedestal.
-        for (uint32_t* id : {&rig.pitchChild, &rig.yawChild, &rig.baseChild})
+        for (uint32_t* id : {&rig.pitchChild, &rig.yawChild, &rig.baseChild, &rig.pylonChild})
         {
             if (*id != 0 && world)
             {
-                const auto e = static_cast<EntityID>(*id);
-                if (world->GetRegistry().valid(e))
-                    world->DestroyEntity(e);
+                const auto e = static_cast<uint32_t>(*id);
+                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, e);
             }
             *id = 0;
         }
@@ -327,8 +338,8 @@ namespace Terrafront
         if (m_joltDrive)
             m_joltDrive->AttachVehicle(v.entity, vehId, v.pos, yaw, v.local);
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] vehicle %u (%s) purchased by player %u at (%.0f %.0f %.0f)",
-                       v.entity, def->name.c_str(), player, pos[0], pos[1], pos[2]);
+        Spark::ModuleLog::Info("[TF] vehicle {} ({}) purchased by player {} at ({:.0f} {:.0f} {:.0f})", v.entity,
+                               def->name.c_str(), player, pos[0], pos[1], pos[2]);
 
         if (m_events)
             m_events->Fire(EvVehicleSpawned{v.entity, vehId, player});

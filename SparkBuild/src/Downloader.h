@@ -2,6 +2,7 @@
 
 #include "Platform.h"
 #include <string>
+#include <cstdint>
 #include <functional>
 
 namespace SparkBuild
@@ -19,9 +20,14 @@ namespace SparkBuild
     class Downloader
     {
       public:
-        // Download a file from a URL to a local path.
+        // Download HTTP(S) into a sibling staging directory and replace the
+        // local file only after completion. Failure preserves an existing file.
         static bool DownloadFile(const std::string& url, const std::string& outputPath,
                                  DownloadProgressCallback progress = nullptr);
+
+        // Parse an HTTP(S) endpoint without network I/O. Any thread. Arguments
+        // remain caller-owned. Outputs are updated only after successful parsing.
+        static bool ParseHttpEndpoint(const std::string& url, std::string& host, std::uint16_t& port, bool& isHttps);
 
         // Detect the archive container from its leading magic bytes
         // (PK\x03\x04 = ZIP, 1F 8B = gzip-compressed tar), never from its name.

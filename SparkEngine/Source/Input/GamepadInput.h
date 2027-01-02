@@ -47,6 +47,8 @@
 #include <unordered_map>
 #include <functional>
 #include <array>
+#include <algorithm>
+#include <cmath>
 
 #ifdef _MSC_VER
 #pragma comment(lib, "xinput.lib")
@@ -335,6 +337,25 @@ class GamepadInput
      */
     void SetDeadZone(GamepadStick stick, float deadZone);
 
+    /// Pure, allocation-free radial rescaling. Callable on any thread with value inputs.
+    static XMFLOAT2 ProcessRadialDeadZone(float x, float y, float inner, float outer = 1.0f)
+    {
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(inner) || !std::isfinite(outer))
+        {
+            return {0.0f, 0.0f};
+        }
+        inner = std::clamp(inner, 0.0f, 1.0f);
+        outer = std::clamp(outer, 0.0f, 1.0f);
+        const double magnitude = std::hypot(static_cast<double>(x), static_cast<double>(y));
+        if (inner >= outer || magnitude <= inner)
+        {
+            return {0.0f, 0.0f};
+        }
+        const double span = (std::max)(static_cast<double>(outer) - inner, 1e-6);
+        const double scaled = std::clamp((magnitude - inner) / span, 0.0, 1.0);
+        return {static_cast<float>(x / magnitude * scaled), static_cast<float>(y / magnitude * scaled)};
+    }
+
     /**
      * @brief Get the current dead zone radius for a thumbstick
      * @param stick Which thumbstick to query
@@ -353,13 +374,19 @@ class GamepadInput
      * @brief Set the minimum trigger value to register input
      * @param threshold Trigger activation threshold in [0.0, 1.0] (default: 0.12)
      */
-    void SetTriggerThreshold(float threshold) { m_triggerThreshold = threshold; }
+    void SetTriggerThreshold(float threshold)
+    {
+        m_triggerThreshold = std::isfinite(threshold) ? std::clamp(threshold, 0.0f, 1.0f) : 0.12f;
+    }
 
     /**
      * @brief Set the global thumbstick sensitivity multiplier
      * @param sensitivity Multiplier applied after dead zone correction (default: 1.0)
      */
-    void SetStickSensitivity(float sensitivity) { m_stickSensitivity = sensitivity; }
+    void SetStickSensitivity(float sensitivity)
+    {
+        m_stickSensitivity = std::isfinite(sensitivity) ? std::clamp(sensitivity, 0.0f, 100.0f) : 1.0f;
+    }
 
     // ============================================================================
     // Action Mapping (maps gamepad inputs to named game actions)

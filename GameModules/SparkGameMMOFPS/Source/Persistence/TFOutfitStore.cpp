@@ -10,7 +10,7 @@
 #include "Persistence/TFOutfitStore.h"
 #include "Persistence/TFSavePaths.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cctype>
@@ -128,9 +128,8 @@ namespace Terrafront
     TFOutfitStore::~TFOutfitStore()
     {
         if (m_open && !Close())
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] outfit store destroyed after an unrecoverable final flush failure for %s",
-                            SavePaths::Utf8ForLog(m_path).c_str());
+            Spark::ModuleLog::Error("[TF] outfit store destroyed after an unrecoverable final flush failure for {}",
+                                    SavePaths::Utf8ForLog(m_path).c_str());
     }
 
     bool TFOutfitStore::Open(const std::filesystem::path& path)
@@ -152,9 +151,9 @@ namespace Terrafront
         std::error_code lockEc;
         if (!m_fileLock.TryLock(m_path, lockEc))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] outfit store open refused for %s: another authority owns the persistence lock (%s)",
-                            SavePaths::Utf8ForLog(m_path).c_str(), lockEc.message().c_str());
+            Spark::ModuleLog::Error(
+                "[TF] outfit store open refused for {}: another authority owns the persistence lock ({})",
+                SavePaths::Utf8ForLog(m_path).c_str(), lockEc.message().c_str());
             return false;
         }
 
@@ -168,8 +167,8 @@ namespace Terrafront
         if (existsEc)
         {
             m_recoveryLatched = true;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] outfit store stat failed for %s: %s",
-                            SavePaths::Utf8ForLog(m_path).c_str(), existsEc.message().c_str());
+            Spark::ModuleLog::Error("[TF] outfit store stat failed for {}: {}", SavePaths::Utf8ForLog(m_path).c_str(),
+                                    existsEc.message().c_str());
             m_fileLock.Unlock();
             return false;
         }
@@ -180,9 +179,9 @@ namespace Terrafront
             if (SavePaths::FindRecoveryBackup(m_path, recoveryBackup, recoveryEc))
             {
                 m_recoveryLatched = true;
-                SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                "[TF] outfit primary %s is missing while recovery backup %s exists; recovery required",
-                                SavePaths::Utf8ForLog(m_path).c_str(), SavePaths::Utf8ForLog(recoveryBackup).c_str());
+                Spark::ModuleLog::Error(
+                    "[TF] outfit primary {} is missing while recovery backup {} exists; recovery required",
+                    SavePaths::Utf8ForLog(m_path).c_str(), SavePaths::Utf8ForLog(recoveryBackup).c_str());
                 m_fileLock.Unlock();
                 return false;
             }
@@ -205,22 +204,20 @@ namespace Terrafront
                     backupPath += ".corrupt-" + std::to_string(NowMs()) + ".bak";
                     std::error_code backupEc;
                     fs::copy_file(m_path, backupPath, fs::copy_options::none, backupEc);
-                    SPARK_LOG_ERROR(
-                        Spark::LogCategory::Game,
-                        "[TF] corrupt outfit store %s retained; recovery backup %s created=%d; retries latched off",
+                    Spark::ModuleLog::Error(
+                        "[TF] corrupt outfit store {} retained; recovery backup {} created={}; retries latched off",
                         SavePaths::Utf8ForLog(m_path).c_str(), SavePaths::Utf8ForLog(backupPath).c_str(),
                         backupEc ? 0 : 1);
                 }
                 else if (result == LoadResult::UnsupportedVersion)
                 {
-                    SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                    "[TF] outfit store %s is from a newer build; left untouched, retries latched off",
-                                    SavePaths::Utf8ForLog(m_path).c_str());
+                    Spark::ModuleLog::Error(
+                        "[TF] outfit store {} is from a newer build; left untouched, retries latched off",
+                        SavePaths::Utf8ForLog(m_path).c_str());
                 }
                 else
-                    SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                    "[TF] unreadable outfit store %s left in place; retries latched off",
-                                    SavePaths::Utf8ForLog(m_path).c_str());
+                    Spark::ModuleLog::Error("[TF] unreadable outfit store {} left in place; retries latched off",
+                                            SavePaths::Utf8ForLog(m_path).c_str());
                 m_fileLock.Unlock();
                 return false;
             }
@@ -236,8 +233,8 @@ namespace Terrafront
             return true;
         if (m_dirty && !SaveNow())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] outfit store close refused after flush failure; state and lock retained for retry");
+            Spark::ModuleLog::Error(
+                "[TF] outfit store close refused after flush failure; state and lock retained for retry");
             return false;
         }
         m_open = false;
@@ -271,8 +268,8 @@ namespace Terrafront
         }
         else
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] outfit store flush FAILED for %s (kept dirty)",
-                            SavePaths::Utf8ForLog(m_path).c_str());
+            Spark::ModuleLog::Error("[TF] outfit store flush FAILED for {} (kept dirty)",
+                                    SavePaths::Utf8ForLog(m_path).c_str());
         }
         return ok;
     }

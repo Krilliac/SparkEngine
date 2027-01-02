@@ -31,14 +31,13 @@
 
 #include "RegionMapEditorInternal.h"
 #include "Utils/EditorProcessLaunch.h"
+#include "Utils/EditorFileRead.h"
 #include "Utils/JsonUtils.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -51,6 +50,7 @@ namespace SparkEditor
 
     namespace
     {
+        constexpr size_t kMaxDocumentBytes = 32ULL * 1024u * 1024u;
         constexpr const char* kDefaultDataFile = "regions.json";
 
         void AppendEscaped(std::string& out, const std::string& in)
@@ -239,17 +239,16 @@ namespace SparkEditor
         m_overrideSave = false;
         m_fitRequested = true;
 
-        std::ifstream file(m_dataPath, std::ios::binary);
-        if (!file.is_open())
+        std::string text;
+        const auto status = ReadRegularFileBounded(m_dataPath, kMaxDocumentBytes, text);
+        if (status != BoundedReadStatus::Ok)
         {
-            outError = "cannot open '" + m_dataPath + "'";
+            outError = status == BoundedReadStatus::TooLarge ? "document exceeds 32 MiB: " + m_dataPath
+                                                             : "cannot read '" + m_dataPath + "'";
             m_statusMsg = outError;
             m_statusIsError = true;
             return false;
         }
-        std::stringstream ss;
-        ss << file.rdbuf();
-        const std::string text = ss.str();
 
         Spark::Json::Value root;
         std::string parseErr;

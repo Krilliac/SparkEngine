@@ -10,6 +10,10 @@
     "SparkLauncher/src/LauncherBackend.h": 0,
     "SparkLauncher/src/LauncherBackendLinux.cpp": 0,
     "SparkLauncher/src/LauncherBackendWindows.cpp": 0,
+    "SparkLauncher/src/LauncherGallery.h": 0,
+    "SparkLauncher/src/LauncherGalleryInput.h": 0,
+    "SparkLauncher/src/LauncherTemplateCaptures.h": 0,
+    "SparkLauncher/src/LauncherTemplateGrid.h": 0,
     "SparkLauncher/src/LauncherViews.cpp": 0,
     "SparkLauncher/src/LauncherViews.h": 0,
     "SparkLauncher/src/main.cpp": 0

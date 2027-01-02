@@ -1,4 +1,5 @@
 #include "LevelStreamingSystem.h"
+#include "StreamingTileIO.h"
 #include "../Core/EditorIcons.h"
 #include "SparkUI/Runtime.h"
 #include "SparkUI/Widgets.h"
@@ -9,9 +10,12 @@
 #include <cmath>
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <chrono>
 #include <iterator>
+#include <limits>
+#include <unordered_set>
 
 using namespace DirectX;
 namespace SparkEditor
@@ -59,12 +63,23 @@ namespace SparkEditor
 
         /// Opacity of a tile's state tint on the overview canvas.
         constexpr float kTileFillAlpha = 0.55f;
+
+        int ClampTilePriority(int64_t priority)
+        {
+            return static_cast<int>(
+                std::clamp<int64_t>(priority, (std::numeric_limits<int>::min)(), (std::numeric_limits<int>::max)()));
+        }
     } // namespace
 
     // --- WorldTile ---
 
     bool WorldTile::ContainsPoint(const XMFLOAT3& point) const
     {
+        if (!IsValidStreamingBounds(worldPosition, worldSize) || !std::isfinite(point.x) || !std::isfinite(point.y) ||
+            !std::isfinite(point.z))
+        {
+            return false;
+        }
         float halfX = worldSize.x * 0.5f;
         float halfZ = worldSize.z * 0.5f;
         return point.x >= worldPosition.x - halfX && point.x <= worldPosition.x + halfX &&
@@ -118,6 +133,11 @@ namespace SparkEditor
 
     bool StreamingVolume::ContainsPoint(const XMFLOAT3& point) const
     {
+        if (!IsValidStreamingBounds(center, size) || !std::isfinite(point.x) || !std::isfinite(point.y) ||
+            !std::isfinite(point.z))
+        {
+            return false;
+        }
         float halfX = size.x * 0.5f;
         float halfY = size.y * 0.5f;
         float halfZ = size.z * 0.5f;
@@ -328,12 +348,12 @@ namespace SparkEditor
         // Read world name length + name
         uint32_t nameLen = 0;
         file.read(reinterpret_cast<char*>(&nameLen), sizeof(nameLen));
-        if (nameLen > 4096)
+        if (!file || nameLen == 0 || nameLen > 4096)
         {
             return false;
         }
-        m_worldName.resize(nameLen);
-        file.read(m_worldName.data(), nameLen);
+        std::string worldName(nameLen, '\0');
+        file.read(worldName.data(), nameLen);
 
         // Read tile count
         uint32_t tileCount = 0;
@@ -343,8 +363,9 @@ namespace SparkEditor
             return false;
         }
 
-        m_tiles.clear();
-        m_tiles.reserve(tileCount);
+        std::vector<WorldTile> tiles;
+        std::unordered_set<std::string> tileNames;
+        tiles.reserve(tileCount);
         for (uint32_t i = 0; i < tileCount; ++i)
         {
             WorldTile tile;
@@ -375,10 +396,17 @@ namespace SparkEditor
             file.read(reinterpret_cast<char*>(&tile.streamingDistance), sizeof(float));
             file.read(reinterpret_cast<char*>(&tile.unloadingDistance), sizeof(float));
             file.read(reinterpret_cast<char*>(&tile.priority), sizeof(int));
-            file.read(reinterpret_cast<char*>(&tile.alwaysLoaded), sizeof(bool));
+            std::uint8_t alwaysLoaded = 0;
+            static_assert(sizeof(bool) == sizeof(alwaysLoaded));
+            file.read(reinterpret_cast<char*>(&alwaysLoaded), sizeof(alwaysLoaded));
+            if (!file || alwaysLoaded > 1 || !tile.HasValidAuthoringData() || !tileNames.insert(tile.name).second)
+            {
+                return false;
+            }
+            tile.alwaysLoaded = alwaysLoaded != 0;
 
             tile.state = StreamingState::UNLOADED;
-            m_tiles.push_back(std::move(tile));
+            tiles.push_back(std::move(tile));
         }
 
         // Read volume count
@@ -389,8 +417,9 @@ namespace SparkEditor
             return false;
         }
 
-        m_streamingVolumes.clear();
-        m_streamingVolumes.reserve(volumeCount);
+        std::vector<StreamingVolume> volumes;
+        std::unordered_set<std::string> volumeNames;
+        volumes.reserve(volumeCount);
         for (uint32_t i = 0; i < volumeCount; ++i)
         {
             StreamingVolume vol;
@@ -404,16 +433,35 @@ namespace SparkEditor
             file.read(vol.name.data(), volNameLen);
             file.read(reinterpret_cast<char*>(&vol.center), sizeof(XMFLOAT3));
             file.read(reinterpret_cast<char*>(&vol.size), sizeof(XMFLOAT3));
-            m_streamingVolumes.push_back(std::move(vol));
+            if (!file || vol.name.empty() || !IsValidStreamingBounds(vol.center, vol.size) ||
+                !volumeNames.insert(vol.name).second)
+            {
+                return false;
+            }
+            volumes.push_back(std::move(vol));
         }
 
+        if (!file || file.peek() != std::char_traits<char>::eof())
+        {
+            return false;
+        }
+        m_worldName = std::move(worldName);
+        m_tiles = std::move(tiles);
+        m_streamingVolumes = std::move(volumes);
+        m_selectedTile.clear();
         SetModified(false);
-        return file.good();
+        return true;
     }
 
     bool LevelStreamingSystem::SaveWorld(const std::string& filePath)
     {
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Saving world '%s' to: %s", m_worldName.c_str(), filePath.c_str());
+        std::vector<std::string> errors;
+        if (!ValidateWorld(errors) || m_worldName.size() > 4096 || m_tiles.size() > 100000 ||
+            m_streamingVolumes.size() > 10000)
+        {
+            return false;
+        }
         std::ofstream file(filePath, std::ios::binary);
         if (!file.is_open())
         {
@@ -460,12 +508,21 @@ namespace SparkEditor
             file.write(reinterpret_cast<const char*>(&vol.size), sizeof(XMFLOAT3));
         }
 
+        file.flush();
+        if (!file)
+        {
+            return false;
+        }
         SetModified(false);
-        return file.good();
+        return true;
     }
 
     bool LevelStreamingSystem::AddTile(WorldTile tile)
     {
+        if (m_tiles.size() >= 100000 || !tile.HasValidAuthoringData())
+        {
+            return false;
+        }
         // Check for duplicate name
         for (const auto& t : m_tiles)
         {
@@ -533,6 +590,13 @@ namespace SparkEditor
 
     void LevelStreamingSystem::AddStreamingVolume(const StreamingVolume& volume)
     {
+        if (m_streamingVolumes.size() >= 10000 || volume.name.empty() || volume.name.size() > 4096 ||
+            !IsValidStreamingBounds(volume.center, volume.size) ||
+            std::any_of(m_streamingVolumes.begin(), m_streamingVolumes.end(),
+                        [&](const auto& entry) { return entry.name == volume.name; }))
+        {
+            return;
+        }
         m_streamingVolumes.push_back(volume);
         SetModified(true);
     }
@@ -679,8 +743,20 @@ namespace SparkEditor
     int LevelStreamingSystem::GenerateTileGridFromHeightmap(const std::string& /*heightmapPath*/,
                                                             const XMFLOAT2& tileSize, const XMFLOAT2& worldSize)
     {
-        int tilesX = std::max(1, static_cast<int>(std::ceil(worldSize.x / tileSize.x)));
-        int tilesY = std::max(1, static_cast<int>(std::ceil(worldSize.y / tileSize.y)));
+        if (!std::isfinite(tileSize.x) || !std::isfinite(tileSize.y) || !std::isfinite(worldSize.x) ||
+            !std::isfinite(worldSize.y) || tileSize.x <= 0.0f || tileSize.y <= 0.0f || worldSize.x <= 0.0f ||
+            worldSize.y <= 0.0f)
+        {
+            return 0;
+        }
+        const double countX = std::ceil(static_cast<double>(worldSize.x) / tileSize.x);
+        const double countY = std::ceil(static_cast<double>(worldSize.y) / tileSize.y);
+        if (countX > 100000.0 || countY > 100000.0 || countX * countY > 100000.0)
+        {
+            return 0;
+        }
+        const int tilesX = static_cast<int>(countX);
+        const int tilesY = static_cast<int>(countY);
         int count = 0;
 
         for (int y = 0; y < tilesY; ++y)
@@ -748,21 +824,19 @@ namespace SparkEditor
             valid = false;
         }
 
-        // Check for duplicate tile names
+        std::unordered_set<std::string> tileNames;
         for (size_t i = 0; i < m_tiles.size(); ++i)
         {
-            if (m_tiles[i].name.empty())
+            if (!m_tiles[i].HasValidAuthoringData())
             {
-                errors.push_back("Tile at index " + std::to_string(i) + " has empty name");
+                errors.push_back("Tile at index " + std::to_string(i) +
+                                 " has invalid name, bounds, distances or LOD data");
                 valid = false;
             }
-            for (size_t j = i + 1; j < m_tiles.size(); ++j)
+            if (!tileNames.insert(m_tiles[i].name).second)
             {
-                if (m_tiles[i].name == m_tiles[j].name)
-                {
-                    errors.push_back("Duplicate tile name: " + m_tiles[i].name);
-                    valid = false;
-                }
+                errors.push_back("Duplicate tile name: " + m_tiles[i].name);
+                valid = false;
             }
         }
 
@@ -777,12 +851,19 @@ namespace SparkEditor
             }
         }
 
-        // Check for overlapping volumes with same tile references
+        // Check volume identities and authored bounds
+        std::unordered_set<std::string> volumeNames;
         for (size_t i = 0; i < m_streamingVolumes.size(); ++i)
         {
-            if (m_streamingVolumes[i].name.empty())
+            if (!volumeNames.insert(m_streamingVolumes[i].name).second)
             {
-                errors.push_back("Streaming volume at index " + std::to_string(i) + " has empty name");
+                errors.push_back("Duplicate streaming volume name: " + m_streamingVolumes[i].name);
+                valid = false;
+            }
+            if (m_streamingVolumes[i].name.empty() || m_streamingVolumes[i].name.size() > 4096 ||
+                !IsValidStreamingBounds(m_streamingVolumes[i].center, m_streamingVolumes[i].size))
+            {
+                errors.push_back("Streaming volume at index " + std::to_string(i) + " has invalid name or bounds");
                 valid = false;
             }
         }
@@ -937,10 +1018,11 @@ namespace SparkEditor
                     m_selectedTile = tile.name;
                 }
 
+                const bool canLoad = tile.state == StreamingState::UNLOADED || tile.state == StreamingState::FAILED;
                 if (isSelected && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
                 {
                     // Double-click to load/unload
-                    if (tile.state == StreamingState::UNLOADED)
+                    if (canLoad)
                     {
                         RequestTileLoad(tile.name, tile.priority);
                     }
@@ -965,7 +1047,7 @@ namespace SparkEditor
                     ImGui::SliderFloat("Unload Dist", &tile.unloadingDistance, 100.0f, 15000.0f);
                     ImGui::Checkbox("Always Loaded", &tile.alwaysLoaded);
 
-                    if (tile.state == StreamingState::UNLOADED && Spark::Ui::SecondaryButton("Load"))
+                    if (canLoad && Spark::Ui::SecondaryButton("Load"))
                     {
                         RequestTileLoad(tile.name, tile.priority);
                     }
@@ -1147,7 +1229,7 @@ namespace SparkEditor
 
             if (tile.alwaysLoaded && tile.state == StreamingState::UNLOADED)
             {
-                RequestTileLoad(tile.name, tile.priority + 100);
+                RequestTileLoad(tile.name, ClampTilePriority(static_cast<int64_t>(tile.priority) + 100));
                 continue;
             }
 
@@ -1206,8 +1288,8 @@ namespace SparkEditor
             float distance = tile.GetDistanceToBounds(predicted);
             if (distance <= tile.streamingDistance)
             {
-                int priority = CalculateTilePriority(tile) - 5; // Lower priority than immediate needs
-                RequestTileLoad(tile.name, std::max(0, priority));
+                // Apply the predictive discount before narrowing, keeping the existing zero floor.
+                RequestTileLoad(tile.name, std::max(0, CalculateTilePriority(tile, -5)));
             }
         }
     }
@@ -1307,39 +1389,55 @@ namespace SparkEditor
 
         tile->state = StreamingState::LOADING;
         tile->loadingProgress = 0.0f;
+        tile->memoryUsage = 0;
+        tile->loadedData.clear();
+        tile->errorMessage.clear();
 
-        // Load the tile's scene file from disk if a path is set
+        const auto fail = [&](const char* reason)
+        {
+            tile->errorMessage = reason;
+            tile->state = StreamingState::FAILED;
+            if (m_statistics.failedLoads < (std::numeric_limits<int>::max)())
+            {
+                ++m_statistics.failedLoads;
+            }
+            SPARK_LOG_WARN(Spark::LogCategory::Editor, "Failed to load tile '%s' from '%s': %s", tileName.c_str(),
+                           tile->filePath.c_str(), reason);
+            return false;
+        };
+
         if (!tile->filePath.empty())
         {
-            std::ifstream file(tile->filePath, std::ios::binary | std::ios::ate);
-            if (file.is_open())
+            // Query the directory entry itself so a symlink to a regular file is rejected too.
+            std::error_code ec;
+            const std::filesystem::path path(tile->filePath);
+            if (tile->filePath.find('\0') != std::string::npos ||
+                !std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)) || ec)
             {
-                auto fileSize = file.tellg();
-                tile->memoryUsage = static_cast<size_t>(fileSize);
-                file.close();
-                tile->loadingProgress = 0.5f;
+                return fail("Expected a regular tile file");
+            }
 
-                // Read the raw data (the scene serializer can parse it later)
-                tile->loadedData.resize(tile->memoryUsage);
-                std::ifstream dataFile(tile->filePath, std::ios::binary);
-                if (dataFile.is_open())
-                {
-                    dataFile.read(reinterpret_cast<char*>(tile->loadedData.data()),
-                                  static_cast<std::streamsize>(tile->memoryUsage));
-                }
-                SPARK_LOG_INFO(Spark::LogCategory::Editor, "Loaded tile '%s' from '%s' (%zu bytes)", tileName.c_str(),
-                               tile->filePath.c_str(), tile->memoryUsage);
-            }
-            else
+            // Measure and read from the same open file. Never publish a partially filled buffer.
+            std::ifstream file(path, std::ios::binary | std::ios::ate);
+            const std::streamoff fileSize = file.tellg();
+            file.seekg(0, std::ios::beg);
+            if (!ReadStreamingTileBytes(file, fileSize, tile->loadedData))
             {
-                SPARK_LOG_WARN(Spark::LogCategory::Editor, "Tile file not found: '%s'", tile->filePath.c_str());
-                tile->memoryUsage = static_cast<size_t>(tile->worldSize.x * tile->worldSize.z * 4);
+                return fail("Tile file exceeds the size limit or could not be read completely");
             }
+            tile->memoryUsage = tile->loadedData.size();
+            SPARK_LOG_INFO(Spark::LogCategory::Editor, "Loaded tile '%s' from '%s' (%zu bytes)", tileName.c_str(),
+                           tile->filePath.c_str(), tile->memoryUsage);
         }
         else
         {
-            // No file path — estimate memory from tile dimensions
-            tile->memoryUsage = static_cast<size_t>(tile->worldSize.x * tile->worldSize.z * 4);
+            // The exclusive bound 2^digits is exact even when SIZE_MAX rounds up in double.
+            const double bytes = static_cast<double>(tile->worldSize.x) * tile->worldSize.z * 4.0;
+            if (!std::isfinite(bytes) || bytes < 0.0 || bytes >= std::ldexp(1.0, std::numeric_limits<size_t>::digits))
+            {
+                return fail("Tile memory estimate is out of range");
+            }
+            tile->memoryUsage = static_cast<size_t>(bytes);
         }
 
         tile->loadingProgress = 1.0f;
@@ -1361,19 +1459,22 @@ namespace SparkEditor
         }
 
         tile->state = StreamingState::UNLOADING;
+        std::vector<uint8_t>().swap(tile->loadedData);
         tile->memoryUsage = 0;
         tile->loadingProgress = 0.0f;
         tile->state = StreamingState::UNLOADED;
         return true;
     }
 
-    int LevelStreamingSystem::CalculateTilePriority(const WorldTile& tile) const
+    int LevelStreamingSystem::CalculateTilePriority(const WorldTile& tile, int adjustment) const
     {
-        float distance = tile.GetDistanceToCenter(m_streamingViewer.position);
-        // Closer tiles get higher priority
-        int distancePriority = static_cast<int>(std::max(0.0f, 100.0f - distance * 0.01f));
-        // Factor in the tile's base priority
-        return tile.priority + distancePriority;
+        const float distance = tile.GetDistanceToCenter(m_streamingViewer.position);
+        int64_t priority = static_cast<int64_t>(tile.priority) + adjustment;
+        if (std::isfinite(distance))
+        {
+            priority += static_cast<int64_t>(std::clamp(100.0 - distance * 0.01, 0.0, 100.0));
+        }
+        return ClampTilePriority(priority);
     }
 
     size_t LevelStreamingSystem::GetTileMemoryUsage(const std::string& tileName) const

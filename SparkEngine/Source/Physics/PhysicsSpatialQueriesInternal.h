@@ -18,15 +18,100 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
+#include <Jolt/Physics/Collision/Shape/ConvexShape.h>
+#include <Jolt/Physics/PhysicsSettings.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 
 // ============================================================================
-// LAYER-MASK BODY FILTER
+// SPATIAL QUERY INPUT VALIDATION & LAYER-MASK BODY FILTER
 // ============================================================================
 
 namespace
 {
+    inline constexpr double kMinDirectionLengthSq = 1.0e-12;
+
+    inline bool IsFiniteFloat3(const DirectX::XMFLOAT3& value) noexcept
+    {
+        const double lengthSq = static_cast<double>(value.x) * value.x + static_cast<double>(value.y) * value.y +
+                                static_cast<double>(value.z) * value.z;
+        return std::isfinite(lengthSq) && lengthSq <= std::numeric_limits<float>::max() / 16.0;
+    }
+
+    inline bool IsSafeQueryExtent(float extent) noexcept
+    {
+        return std::isfinite(extent) && extent > 0.0f && extent <= std::sqrt(std::numeric_limits<float>::max()) / 16.0f;
+    }
+
+    inline bool TryBuildScaledRayDirection(const DirectX::XMFLOAT3& direction, float maxDistance,
+                                           JPH::Vec3& outScaledDirection) noexcept
+    {
+        if (!IsFiniteFloat3(direction) || !IsSafeQueryExtent(maxDistance))
+        {
+            return false;
+        }
+
+        const auto dx = static_cast<double>(direction.x);
+        const auto dy = static_cast<double>(direction.y);
+        const auto dz = static_cast<double>(direction.z);
+        const double lenSq = dx * dx + dy * dy + dz * dz;
+        if (!std::isfinite(lenSq) || lenSq <= kMinDirectionLengthSq)
+        {
+            return false;
+        }
+
+        const double invLen = 1.0 / std::sqrt(lenSq);
+        const auto ux = static_cast<float>(dx * invLen);
+        const auto uy = static_cast<float>(dy * invLen);
+        const auto uz = static_cast<float>(dz * invLen);
+        const float sx = ux * maxDistance;
+        const float sy = uy * maxDistance;
+        const float sz = uz * maxDistance;
+        if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(sz))
+        {
+            return false;
+        }
+
+        const double scaledLenSq =
+            static_cast<double>(sx) * sx + static_cast<double>(sy) * sy + static_cast<double>(sz) * sz;
+        if (!std::isfinite(scaledLenSq) || scaledLenSq <= 0.0)
+        {
+            return false;
+        }
+
+        outScaledDirection = JPH::Vec3(sx, sy, sz);
+        return true;
+    }
+
+    inline DirectX::XMFLOAT3 SanitizeQueryNormal(const JPH::Vec3& normal) noexcept
+    {
+        const float nx = normal.GetX();
+        const float ny = normal.GetY();
+        const float nz = normal.GetZ();
+        if (!std::isfinite(nx) || !std::isfinite(ny) || !std::isfinite(nz))
+        {
+            return {0.0f, 1.0f, 0.0f};
+        }
+
+        const double lenSq = static_cast<double>(nx) * nx + static_cast<double>(ny) * ny + static_cast<double>(nz) * nz;
+        if (!std::isfinite(lenSq) || lenSq <= kMinDirectionLengthSq)
+        {
+            return {0.0f, 1.0f, 0.0f};
+        }
+
+        const auto invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
+        return {nx * invLen, ny * invLen, nz * invLen};
+    }
+
+    inline float ComputeSafeBoxConvexRadius(const DirectX::XMFLOAT3& halfExtents) noexcept
+    {
+        const float minExtent = (std::min)({halfExtents.x, halfExtents.y, halfExtents.z});
+        return (std::min)(JPH::cDefaultConvexRadius, (std::max)(0.0f, minExtent * 0.5f));
+    }
+
     /**
      * @brief Jolt BodyFilter that applies the engine's collision-layer bitmask
      *        (PhysicsBody::GetCollisionGroup() vs. query layerMask) and an

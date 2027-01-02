@@ -146,6 +146,11 @@ namespace Terrafront
         /// @brief Keep a restored sanctuary checkpoint; discard the ordinary spawn-pad teleport queued by spawn.
         void ServerAdoptHandoff(PlayerId player);
 
+#ifdef ENABLE_NETWORKING
+        /// In-process loopback delivery mirror for TFMsg::ContinentHopReply (called by TFClientNet::DeliverLoopbackReply).
+        void DeliverContinentHopReply(const void* data, size_t size) { OnNetContinentHopReply(data, size); }
+#endif
+
         /// Debug panel toggle (tf_* console pattern).
         void ToggleDebugUI() { m_showDebug = !m_showDebug; }
 

@@ -27,10 +27,17 @@
 
 #pragma once
 
+#include <Spark/StringUtils.h>
+
 #include <cstdint>
+#include <charconv>
+#include <cmath>
+#include <algorithm>
+#include <system_error>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 
 namespace Spark::Input
@@ -321,7 +328,8 @@ namespace Spark::Input
 
                 // Read analog from the primary key; apply deadzone
                 float raw = backend.GetAnalogValue(action.primaryKey);
-                action.analogValue = (raw > -action.deadzone && raw < action.deadzone) ? 0.0f : raw;
+                action.analogValue =
+                    std::isfinite(raw) && std::abs(raw) >= action.deadzone ? std::clamp(raw, -1.0f, 1.0f) : 0.0f;
             }
         }
 
@@ -378,7 +386,16 @@ namespace Spark::Input
                 if (!first)
                     json += ",\n";
                 first = false;
-                json += "  \"" + name + "\": { ";
+                std::string escaped;
+                for (char c : name)
+                {
+                    if (c == '"' || c == '\\')
+                    {
+                        escaped += '\\';
+                    }
+                    escaped += c;
+                }
+                json += "  \"" + escaped + "\": { ";
                 json += "\"primary\": " + std::to_string(static_cast<uint16_t>(action.primaryKey));
                 json += ", \"secondary\": " + std::to_string(static_cast<uint16_t>(action.secondaryKey));
                 json += ", \"deadzone\": " + std::to_string(action.deadzone);
@@ -397,73 +414,165 @@ namespace Spark::Input
          */
         void LoadFromConfig(std::string_view json)
         {
-            // Lightweight parse: scan for "name": { "primary": N, "secondary": N, "deadzone": F }
+            // Transactional parse of the format emitted above. No live binding changes
+            // until every field and the complete document have been validated.
             size_t pos = 0;
-            while (pos < json.size())
+            auto skipSpace = [&]()
             {
-                try
+                while (pos < json.size() &&
+                       (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n'))
                 {
-                    // Find next action name
-                    auto nameStart = json.find('"', pos);
-                    if (nameStart == std::string_view::npos)
-                        break;
-                    nameStart++;
-                    auto nameEnd = json.find('"', nameStart);
-                    if (nameEnd == std::string_view::npos)
-                        break;
-                    std::string name(json.substr(nameStart, nameEnd - nameStart));
-
-                    // Find "primary":
-                    auto primaryPos = json.find("\"primary\":", nameEnd);
-                    if (primaryPos == std::string_view::npos)
-                        break;
-                    primaryPos += 10; // skip past "primary":
-                    while (primaryPos < json.size() && json[primaryPos] == ' ')
-                        primaryPos++;
-                    auto primaryEnd = json.find_first_of(",}", primaryPos);
-                    uint16_t primaryVal =
-                        static_cast<uint16_t>(std::stoi(std::string(json.substr(primaryPos, primaryEnd - primaryPos))));
-
-                    // Find "secondary":
-                    auto secondaryPos = json.find("\"secondary\":", primaryEnd);
-                    if (secondaryPos == std::string_view::npos)
-                        break;
-                    secondaryPos += 12;
-                    while (secondaryPos < json.size() && json[secondaryPos] == ' ')
-                        secondaryPos++;
-                    auto secondaryEnd = json.find_first_of(",}", secondaryPos);
-                    uint16_t secondaryVal = static_cast<uint16_t>(
-                        std::stoi(std::string(json.substr(secondaryPos, secondaryEnd - secondaryPos))));
-
-                    // Find "deadzone":
-                    auto dzPos = json.find("\"deadzone\":", secondaryEnd);
-                    float dzVal = 0.15f;
-                    if (dzPos != std::string_view::npos && dzPos < json.find('}', secondaryEnd) + 1)
+                    ++pos;
+                }
+            };
+            auto consume = [&](char expected)
+            {
+                skipSpace();
+                if (pos >= json.size() || json[pos] != expected)
+                {
+                    return false;
+                }
+                ++pos;
+                return true;
+            };
+            auto readName = [&](std::string& name)
+            {
+                if (!consume('"'))
+                {
+                    return false;
+                }
+                while (pos < json.size())
+                {
+                    char c = json[pos++];
+                    if (c == '"')
                     {
-                        dzPos += 11;
-                        while (dzPos < json.size() && json[dzPos] == ' ')
-                            dzPos++;
-                        auto dzEnd = json.find_first_of(",} ", dzPos);
-                        dzVal = std::stof(std::string(json.substr(dzPos, dzEnd - dzPos)));
+                        return !name.empty();
                     }
-
-                    InputAction action;
-                    action.name = name;
-                    action.primaryKey = static_cast<PlatformKeyCode>(primaryVal);
-                    action.secondaryKey = static_cast<PlatformKeyCode>(secondaryVal);
-                    action.deadzone = dzVal;
-                    m_actions[name] = std::move(action);
-
-                    // Advance past this action's closing brace
-                    pos = json.find('}', secondaryEnd);
-                    if (pos == std::string_view::npos)
-                        break;
-                    pos++;
+                    if (static_cast<unsigned char>(c) < 0x20)
+                    {
+                        return false;
+                    }
+                    if (c == '\\')
+                    {
+                        if (pos >= json.size() || (json[pos] != '\\' && json[pos] != '"'))
+                        {
+                            return false;
+                        }
+                        c = json[pos++];
+                    }
+                    name += c;
                 }
-                catch (const std::exception&)
+                return false;
+            };
+            auto field = [&](std::string_view name)
+            {
+                std::string actual;
+                return readName(actual) && actual == name && consume(':');
+            };
+            auto number = [&](auto& value)
+            {
+                skipSpace();
+                if (pos >= json.size())
                 {
-                    break; // Malformed entry — stop parsing
+                    return false;
                 }
+                size_t digit = pos + (json[pos] == '-' ? 1 : 0);
+                if (digit >= json.size() || json[digit] < '0' || json[digit] > '9' ||
+                    (json[digit] == '0' && digit + 1 < json.size() && json[digit + 1] >= '0' && json[digit + 1] <= '9'))
+                {
+                    return false;
+                }
+                using Number = std::remove_reference_t<decltype(value)>;
+                if constexpr (std::is_floating_point_v<Number>)
+                {
+                    // libc++ lacks floating-point from_chars. The portable reader consumes a
+                    // whole token, but JSON also requires a digit after a decimal point.
+                    const auto end = json.find_first_not_of("-+0123456789.eE", pos);
+                    const auto token = json.substr(pos, end - pos);
+                    const auto point = token.find('.');
+                    if (point != std::string_view::npos &&
+                        (point + 1 == token.size() || token[point + 1] < '0' || token[point + 1] > '9'))
+                    {
+                        return false;
+                    }
+                    const auto parsed = Spark::StringUtils::ParseFloatingExact<Number>(token);
+                    if (!parsed)
+                    {
+                        return false;
+                    }
+                    value = *parsed;
+                    pos += token.size();
+                }
+                else
+                {
+                    const char* first = json.data() + pos;
+                    const char* last = json.data() + json.size();
+                    const auto result = std::from_chars(first, last, value);
+                    if (result.ec != std::errc{} || result.ptr == first)
+                    {
+                        return false;
+                    }
+                    pos = static_cast<size_t>(result.ptr - json.data());
+                }
+                return true;
+            };
+            const auto validKey = [](unsigned int key)
+            {
+                const auto in = [key](PlatformKeyCode first, PlatformKeyCode last)
+                { return key >= static_cast<unsigned>(first) && key <= static_cast<unsigned>(last); };
+                using Key = PlatformKeyCode;
+                return in(Key::None, Key::Z) || in(Key::Num0, Key::Num9) || in(Key::F1, Key::F12) ||
+                       in(Key::Space, Key::Down) || in(Key::Shift, Key::Alt) || in(Key::Mouse_Left, Key::Mouse_X2) ||
+                       in(Key::Gamepad_A, Key::Gamepad_RightStickY);
+            };
+            std::unordered_map<std::string, InputAction> pending;
+            if (!consume('{'))
+            {
+                return;
+            }
+            skipSpace();
+            if (pos < json.size() && json[pos] != '}')
+            {
+                while (true)
+                {
+                    InputAction action;
+                    unsigned int primary = 0;
+                    unsigned int secondary = 0;
+                    if (!readName(action.name) || !consume(':') || !consume('{') || !field("primary") ||
+                        !number(primary) || !consume(',') || !field("secondary") || !number(secondary) ||
+                        (consume(',') && (!field("deadzone") || !number(action.deadzone))) || !consume('}') ||
+                        !validKey(primary) || !validKey(secondary) || !std::isfinite(action.deadzone) ||
+                        action.deadzone < 0.0f || action.deadzone > 1.0f || pending.count(action.name) != 0)
+                    {
+                        return;
+                    }
+                    action.primaryKey = static_cast<PlatformKeyCode>(primary);
+                    action.secondaryKey = static_cast<PlatformKeyCode>(secondary);
+                    const auto name = action.name;
+                    pending.emplace(name, std::move(action));
+                    skipSpace();
+                    if (pos < json.size() && json[pos] == '}')
+                    {
+                        break;
+                    }
+                    if (!consume(','))
+                    {
+                        return;
+                    }
+                }
+            }
+            if (!consume('}'))
+            {
+                return;
+            }
+            skipSpace();
+            if (pos != json.size())
+            {
+                return;
+            }
+            for (auto& [name, action] : pending)
+            {
+                m_actions[name] = std::move(action);
             }
         }
 

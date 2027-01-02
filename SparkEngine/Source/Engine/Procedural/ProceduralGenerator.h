@@ -6,7 +6,7 @@
  *
  * Provides procedural generation utilities for terrain heightmaps, cave systems,
  * dungeon layouts, and tile-based generation via Wave Function Collapse. Uses
- * FastNoiseLite (already bundled) for noise generation with seed-based determinism.
+ * seeded interpolated value or Perlin gradient noise for deterministic heightmaps.
  *
  * ## Usage
  * @code
@@ -31,8 +31,10 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <numeric>
 #include <random>
@@ -49,12 +51,13 @@ namespace Spark::Procedural
      */
     struct HeightmapParams
     {
-        int octaves = 6;          ///< Number of noise octaves (detail layers)
-        float frequency = 0.005f; ///< Base frequency (lower = larger features)
-        float lacunarity = 2.0f;  ///< Frequency multiplier per octave
-        float gain = 0.5f;        ///< Amplitude multiplier per octave (persistence)
-        float amplitude = 1.0f;   ///< Overall height scale
-        float exponent = 1.0f;    ///< Power curve for redistribution (>1 = sharper peaks)
+        int octaves = 6;             ///< Number of noise octaves (detail layers)
+        float frequency = 0.005f;    ///< Base frequency (lower = larger features)
+        float lacunarity = 2.0f;     ///< Frequency multiplier per octave
+        float gain = 0.5f;           ///< Amplitude multiplier per octave (persistence)
+        float amplitude = 1.0f;      ///< Overall height scale
+        float exponent = 1.0f;       ///< Power curve for redistribution (>1 = sharper peaks)
+        bool usePerlinNoise = false; ///< Use gradient noise instead of the original interpolated value noise.
     };
 
     /**
@@ -109,14 +112,24 @@ namespace Spark::Procedural
         DungeonTile GetTile(int x, int y) const
         {
             if (x < 0 || x >= width || y < 0 || y >= height)
+            {
                 return DungeonTile::Wall;
-            return tiles[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
+            }
+            const size_t index = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            return index < tiles.size() ? tiles[index] : DungeonTile::Wall;
         }
 
         void SetTile(int x, int y, DungeonTile tile)
         {
-            if (x >= 0 && x < width && y >= 0 && y < height)
-                tiles[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = tile;
+            if (x < 0 || x >= width || y < 0 || y >= height)
+            {
+                return;
+            }
+            const size_t index = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            if (index < tiles.size())
+            {
+                tiles[index] = tile;
+            }
         }
     };
 
@@ -146,8 +159,11 @@ namespace Spark::Procedural
         int GetTile(int x, int y) const
         {
             if (x < 0 || x >= width || y < 0 || y >= height)
+            {
                 return -1;
-            return tiles[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
+            }
+            const size_t index = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            return index < tiles.size() ? tiles[index] : -1;
         }
     };
 
@@ -156,7 +172,8 @@ namespace Spark::Procedural
      *
      * Singleton providing noise-based heightmaps, dungeon layouts, and
      * Wave Function Collapse tile generation. All generation is deterministic
-     * given the same seed.
+     * given the same seed. The caller serializes access to this singleton because
+     * generation advances its owned random engine. Results own their allocations.
      */
     class ProceduralGenerator
     {
@@ -177,8 +194,7 @@ namespace Spark::Procedural
          */
         void Initialize(uint32_t seed = 42)
         {
-            m_seed = seed;
-            m_rng.seed(seed);
+            SetSeed(seed);
             m_initialized = true;
         }
 
@@ -195,6 +211,7 @@ namespace Spark::Procedural
         {
             m_seed = seed;
             m_rng.seed(seed);
+            SeedNoise(seed);
         }
 
         /**
@@ -212,9 +229,12 @@ namespace Spark::Procedural
          */
         std::vector<float> GenerateHeightmap(int width, int height, const HeightmapParams& params = {})
         {
-            if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
+            const size_t cellCount = GridCellCount(width, height);
+            if (cellCount == 0)
+            {
                 return {};
-            std::vector<float> heightmap(static_cast<size_t>(width) * height, 0.0f);
+            }
+            std::vector<float> heightmap(cellCount, 0.0f);
 
             float maxVal = 0.0f;
             float minVal = 1e10f;
@@ -224,14 +244,14 @@ namespace Spark::Procedural
                 for (int x = 0; x < width; ++x)
                 {
                     float value = 0.0f;
-                    float freq = params.frequency;
+                    double freq = params.frequency;
                     float amp = params.amplitude;
 
                     for (int oct = 0; oct < params.octaves; ++oct)
                     {
-                        float nx = static_cast<float>(x) * freq;
-                        float ny = static_cast<float>(y) * freq;
-                        float noise = SimplexNoise2D(nx + static_cast<float>(m_seed), ny + static_cast<float>(m_seed));
+                        const double nx = static_cast<double>(x) * freq + m_noisePhaseX;
+                        const double ny = static_cast<double>(y) * freq + m_noisePhaseY;
+                        const float noise = params.usePerlinNoise ? PerlinNoise2D(nx, ny) : SimplexNoise2D(nx, ny);
                         value += noise * amp;
                         freq *= params.lacunarity;
                         amp *= params.gain;
@@ -239,7 +259,9 @@ namespace Spark::Procedural
 
                     // Apply power curve
                     if (params.exponent != 1.0f)
+                    {
                         value = std::pow(std::max(0.0f, value), params.exponent);
+                    }
 
                     heightmap[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = value;
                     maxVal = std::max(maxVal, value);
@@ -252,7 +274,9 @@ namespace Spark::Procedural
             if (range > 1e-6f)
             {
                 for (auto& h : heightmap)
+                {
                     h = (h - minVal) / range;
+                }
             }
 
             return heightmap;
@@ -268,11 +292,14 @@ namespace Spark::Procedural
         DungeonResult GenerateDungeon(int width, int height, const DungeonParams& params = {})
         {
             DungeonResult result;
+            const size_t cellCount = GridCellCount(width, height);
+            if (cellCount == 0)
+            {
+                return result;
+            }
             result.width = width;
             result.height = height;
-            if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
-                return result;
-            result.tiles.assign(static_cast<size_t>(width) * height, DungeonTile::Wall);
+            result.tiles.assign(cellCount, DungeonTile::Wall);
 
             std::uniform_int_distribution<int> sizeDist(params.roomMinSize, params.roomMaxSize);
 
@@ -303,8 +330,12 @@ namespace Spark::Procedural
                 {
                     // Carve room
                     for (int ry = room.y; ry < room.y + room.height; ++ry)
+                    {
                         for (int rx = room.x; rx < room.x + room.width; ++rx)
+                        {
                             result.SetTile(rx, ry, DungeonTile::Floor);
+                        }
+                    }
 
                     // Connect to previous room with an L-shaped corridor
                     if (!result.rooms.empty())
@@ -320,13 +351,17 @@ namespace Spark::Procedural
                         for (int x = cx; x != nx; x += xStep)
                         {
                             for (int w = 0; w < params.corridorWidth; ++w)
+                            {
                                 result.SetTile(x, cy + w, DungeonTile::Corridor);
+                            }
                         }
                         int yStep = (ny > cy) ? 1 : -1;
                         for (int y = cy; y != ny; y += yStep)
                         {
                             for (int w = 0; w < params.corridorWidth; ++w)
+                            {
                                 result.SetTile(nx + w, y, DungeonTile::Corridor);
+                            }
                         }
                     }
 
@@ -348,136 +383,136 @@ namespace Spark::Procedural
         WFCResult GenerateWFC(int width, int height, const std::vector<WFCTileRule>& rules, int maxIterations = 10000)
         {
             WFCResult result;
+            const size_t cellCount = GridCellCount(width, height);
+            if (cellCount == 0)
+            {
+                return result;
+            }
+
             result.width = width;
             result.height = height;
-
-            if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
-            {
-                result.success = false;
-                return result;
-            }
-
+            result.tiles.assign(cellCount, -1);
             if (rules.empty())
             {
-                result.tiles.assign(static_cast<size_t>(width) * height, -1);
                 return result;
             }
 
-            // Initialize — each cell starts with all possible tiles
-            size_t cellCount = static_cast<size_t>(width) * height;
-            std::vector<std::vector<int>> possibilities(cellCount);
-            for (auto& cell : possibilities)
+            std::unordered_map<int, const WFCTileRule*> byId;
+            std::vector<int> tileIds;
+            for (const auto& rule : rules)
             {
-                for (const auto& rule : rules)
-                    cell.push_back(rule.tileId);
+                if (rule.tileId == -1 || !std::isfinite(rule.weight) || rule.weight < 0.0f ||
+                    !byId.emplace(rule.tileId, &rule).second)
+                {
+                    return result;
+                }
+                tileIds.push_back(rule.tileId);
+            }
+            std::vector<std::vector<int>> possibilities(cellCount, tileIds);
+            std::deque<size_t> pending;
+            std::vector<uint8_t> inQueue(cellCount, 1);
+            for (size_t i = 0; i < cellCount; ++i)
+            {
+                pending.push_back(i);
             }
 
-            result.tiles.assign(cellCount, -1);
-            result.success = true;
+            // Establish arc consistency before the first collapse, including domains
+            // with several candidates. Every subsequent reduction schedules its cell.
+            const auto stride = static_cast<size_t>(width);
+            const auto propagate = [&]()
+            {
+                while (!pending.empty())
+                {
+                    const size_t index = pending.front();
+                    pending.pop_front();
+                    inQueue[index] = 0;
+                    const size_t x = index % stride;
+                    if ((x > 0 && !Propagate(possibilities, index, index - 1, &WFCTileRule::allowedLeft,
+                                             &WFCTileRule::allowedRight, byId, pending, inQueue)) ||
+                        (x + 1 < stride && !Propagate(possibilities, index, index + 1, &WFCTileRule::allowedRight,
+                                                      &WFCTileRule::allowedLeft, byId, pending, inQueue)) ||
+                        (index >= stride && !Propagate(possibilities, index, index - stride, &WFCTileRule::allowedUp,
+                                                       &WFCTileRule::allowedDown, byId, pending, inQueue)) ||
+                        (index + stride < cellCount &&
+                         !Propagate(possibilities, index, index + stride, &WFCTileRule::allowedDown,
+                                    &WFCTileRule::allowedUp, byId, pending, inQueue)))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            };
 
-            auto getIdx = [width](int x, int y) -> size_t
-            { return static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x); };
+            if (!propagate())
+            {
+                return result;
+            }
 
             for (int iter = 0; iter < maxIterations; ++iter)
             {
-                // Find cell with minimum entropy (fewest possibilities > 1)
-                int minEntropy = static_cast<int>(rules.size()) + 1;
-                int bestCell = -1;
-
+                // Stable row-major tie-breaking and candidate order avoid depending
+                // on hash-container iteration or platform distribution algorithms.
+                size_t best = cellCount;
                 for (size_t i = 0; i < cellCount; ++i)
                 {
-                    int entropy = static_cast<int>(possibilities[i].size());
-                    if (entropy > 1 && entropy < minEntropy)
+                    if (possibilities[i].size() > 1 &&
+                        (best == cellCount || possibilities[i].size() < possibilities[best].size()))
                     {
-                        minEntropy = entropy;
-                        bestCell = static_cast<int>(i);
+                        best = i;
                     }
                 }
-
-                if (bestCell == -1)
-                    break; // All cells resolved
-
-                // Collapse: pick a weighted random tile
-                auto& opts = possibilities[static_cast<size_t>(bestCell)];
-                float totalWeight = 0.0f;
-                for (int tileId : opts)
+                if (best == cellCount)
                 {
-                    for (const auto& r : rules)
-                    {
-                        if (r.tileId == tileId)
-                        {
-                            totalWeight += r.weight;
-                            break;
-                        }
-                    }
+                    break;
                 }
 
-                std::uniform_real_distribution<float> weightDist(0.0f, totalWeight);
-                float pick = weightDist(m_rng);
-                float cumulative = 0.0f;
-                int chosenTile = opts.front();
-
-                for (int tileId : opts)
+                auto& options = possibilities[best];
+                double totalWeight = 0.0;
+                for (int tile : options)
                 {
-                    for (const auto& r : rules)
-                    {
-                        if (r.tileId == tileId)
-                        {
-                            cumulative += r.weight;
-                            if (cumulative >= pick)
-                            {
-                                chosenTile = tileId;
-                                goto collapsed;
-                            }
-                            break;
-                        }
-                    }
+                    totalWeight += byId.at(tile)->weight;
                 }
-            collapsed:
-                opts = {chosenTile};
-                result.tiles[static_cast<size_t>(bestCell)] = chosenTile;
 
-                // Propagate constraints to neighbors
-                int cx = bestCell % width;
-                int cy = bestCell / width;
-
-                const WFCTileRule* chosenRule = nullptr;
-                for (const auto& r : rules)
+                // A domain containing only zero-weight candidates has a uniform
+                // fallback. An integer engine sample makes selection reproducible.
+                const bool uniform = totalWeight == 0.0;
+                if (uniform)
                 {
-                    if (r.tileId == chosenTile)
+                    totalWeight = static_cast<double>(options.size());
+                }
+                const double pick = (static_cast<double>(m_rng()) / 4294967296.0) * totalWeight;
+                double cumulative = 0.0;
+                int chosen = options.back();
+                for (int tile : options)
+                {
+                    cumulative += uniform ? 1.0 : byId.at(tile)->weight;
+                    if (cumulative > pick)
                     {
-                        chosenRule = &r;
+                        chosen = tile;
                         break;
                     }
                 }
-
-                if (chosenRule)
+                options = {chosen};
+                pending.push_back(best);
+                inQueue[best] = 1;
+                if (!propagate())
                 {
-                    // Right neighbor
-                    if (cx + 1 < width)
-                        Propagate(possibilities[getIdx(cx + 1, cy)], chosenRule->allowedRight, result.success);
-                    // Left neighbor
-                    if (cx - 1 >= 0)
-                        Propagate(possibilities[getIdx(cx - 1, cy)], chosenRule->allowedLeft, result.success);
-                    // Down neighbor
-                    if (cy + 1 < height)
-                        Propagate(possibilities[getIdx(cx, cy + 1)], chosenRule->allowedDown, result.success);
-                    // Up neighbor
-                    if (cy - 1 >= 0)
-                        Propagate(possibilities[getIdx(cx, cy - 1)], chosenRule->allowedUp, result.success);
+                    return result;
                 }
-
-                if (!result.success)
-                    break;
             }
 
-            // Fill remaining resolved cells
+            result.success = true;
             for (size_t i = 0; i < cellCount; ++i)
             {
-                if (result.tiles[i] == -1 && possibilities[i].size() == 1)
+                if (possibilities[i].size() == 1)
+                {
                     result.tiles[i] = possibilities[i].front();
+                }
+                else
+                {
+                    result.success = false;
+                }
             }
-
             return result;
         }
 
@@ -488,73 +523,145 @@ namespace Spark::Procedural
         std::string Console_GetStatus() const { return "ProceduralGenerator: seed=" + std::to_string(m_seed); }
 
       private:
-        ProceduralGenerator() = default;
+        ProceduralGenerator() { SetSeed(m_seed); }
 
-        /**
-         * @brief Propagate WFC constraints — remove impossible tiles from a cell
-         */
-        static void Propagate(std::vector<int>& cellPossibilities, const std::unordered_set<int>& allowed,
-                              bool& success)
+        static constexpr size_t GridCellCount(int width, int height)
         {
-            if (cellPossibilities.size() <= 1)
-                return;
-
-            std::vector<int> filtered;
-            for (int id : cellPossibilities)
+            constexpr int maxDimension = 16384;
+            static_assert(SIZE_MAX / maxDimension >= maxDimension);
+            if (width <= 0 || height <= 0 || width > maxDimension || height > maxDimension)
             {
-                if (allowed.contains(id))
-                    filtered.push_back(id);
+                return 0;
             }
-
-            if (filtered.empty())
-            {
-                success = false;
-                return;
-            }
-
-            cellPossibilities = std::move(filtered);
+            return static_cast<size_t>(width) * static_cast<size_t>(height);
         }
 
-        /**
-         * @brief Simple 2D simplex-like noise using value noise with smoothstep
-         *
-         * Not a true simplex implementation but sufficient for procedural generation.
-         * For production quality, use FastNoiseLite via the bundled header.
-         */
-        static float SimplexNoise2D(float x, float y)
+        using AllowedTiles = std::unordered_set<int> WFCTileRule::*;
+
+        // Generation-thread-only. Domains, queue and bitmap are owned by GenerateWFC.
+        // Pruning preserves candidate order and queues every changed domain, even
+        // when it still has multiple candidates. Queue nodes allocate as needed.
+        static bool Propagate(std::vector<std::vector<int>>& possibilities, size_t source, size_t target,
+                              AllowedTiles forward, AllowedTiles reverse,
+                              const std::unordered_map<int, const WFCTileRule*>& byId, std::deque<size_t>& pending,
+                              std::vector<uint8_t>& inQueue)
         {
-            // Hash-based value noise with cosine interpolation
-            auto hash = [](int ix, int iy) -> float
+            auto& domain = possibilities[target];
+            const size_t previousSize = domain.size();
+            std::erase_if(domain,
+                          [&](int candidate)
+                          {
+                              const auto& reverseAllowed = byId.at(candidate)->*reverse;
+                              return std::none_of(possibilities[source].begin(), possibilities[source].end(),
+                                                  [&](int tile) {
+                                                      return (byId.at(tile)->*forward).contains(candidate) &&
+                                                             reverseAllowed.contains(tile);
+                                                  });
+                          });
+            if (domain.empty())
             {
-                uint32_t h = static_cast<uint32_t>(ix) * 374761393u + static_cast<uint32_t>(iy) * 668265263u;
-                h = (h ^ (h >> 13)) * 1274126177u;
-                h = h ^ (h >> 16);
-                return static_cast<float>(h & 0x7FFFFFFF) / static_cast<float>(0x7FFFFFFF);
+                return false;
+            }
+            if (domain.size() != previousSize && !inQueue[target])
+            {
+                pending.push_back(target);
+                inQueue[target] = 1;
+            }
+            return true;
+        }
+
+        static uint32_t MixSeed(uint32_t value)
+        {
+            value = (value ^ (value >> 16)) * 0x7feb352du;
+            value = (value ^ (value >> 15)) * 0x846ca68bu;
+            return value ^ (value >> 16);
+        }
+
+        // Owns its permutation and bounded phases. Uses a separate engine so noise
+        // initialization does not consume dungeon/WFC random samples. No allocation.
+        void SeedNoise(uint32_t seed)
+        {
+            std::array<uint8_t, 256> permutation{};
+            std::iota(permutation.begin(), permutation.end(), uint8_t{0});
+            std::mt19937 noiseRng(seed);
+            for (size_t i = permutation.size() - 1; i > 0; --i)
+            {
+                const size_t selected = static_cast<size_t>(noiseRng()) % (i + 1);
+                std::swap(permutation[i], permutation[selected]);
+            }
+            for (size_t i = 0; i < m_permutation.size(); ++i)
+            {
+                m_permutation[i] = permutation[i & 255];
+            }
+            m_noisePhaseX = static_cast<double>(MixSeed(seed) & 0xffffu) / 2048.0;
+            m_noisePhaseY = static_cast<double>(MixSeed(seed ^ 0x9e3779b9u) & 0xffffu) / 2048.0;
+        }
+
+        float SimplexNoise2D(double x, double y) const { return LatticeNoise(x, y, false); }
+        float PerlinNoise2D(double x, double y) const { return LatticeNoise(x, y, true); }
+
+        /** @brief Smooth interpolated lattice noise, read-only and allocation-free.
+         * Double coordinates preserve fractional samples at every seed. Wrapping
+         * the integer lattice before conversion also handles extreme finite input
+         * without floating-to-integer overflow. Non-finite samples return zero.
+         */
+        float LatticeNoise(double x, double y, bool gradient) const
+        {
+            if (!std::isfinite(x) || !std::isfinite(y))
+            {
+                return 0.0f;
+            }
+            const double floorX = std::floor(x);
+            const double floorY = std::floor(y);
+            const auto latticeIndex = [](double value)
+            {
+                const double wrapped = std::fmod(value, 256.0);
+                return static_cast<size_t>(wrapped < 0.0 ? wrapped + 256.0 : wrapped);
             };
-
-            int ix = static_cast<int>(std::floor(x));
-            int iy = static_cast<int>(std::floor(y));
-            float fx = x - static_cast<float>(ix);
-            float fy = y - static_cast<float>(iy);
-
-            // Smoothstep interpolation
-            float sx = fx * fx * (3.0f - 2.0f * fx);
-            float sy = fy * fy * (3.0f - 2.0f * fy);
-
-            float n00 = hash(ix, iy);
-            float n10 = hash(ix + 1, iy);
-            float n01 = hash(ix, iy + 1);
-            float n11 = hash(ix + 1, iy + 1);
-
-            float nx0 = n00 + sx * (n10 - n00);
-            float nx1 = n01 + sx * (n11 - n01);
-
-            return nx0 + sy * (nx1 - nx0);
+            const size_t ix = latticeIndex(floorX);
+            const size_t iy = latticeIndex(floorY);
+            const double fx = x - floorX;
+            const double fy = y - floorY;
+            const auto fade = [gradient](double t)
+            { return gradient ? t * t * t * (t * (t * 6 - 15) + 10) : t * t * (3 - 2 * t); };
+            const double sx = fade(fx);
+            const double sy = fade(fy);
+            const auto sample = [&](size_t dx, size_t dy)
+            {
+                const auto hash = m_permutation[m_permutation[ix + dx] + iy + dy];
+                if (!gradient)
+                {
+                    return static_cast<double>(hash) / 255.0;
+                }
+                // Eight unit gradients. Map their signed contributions to a
+                // nonnegative range before applying the heightmap power curve.
+                constexpr double diagonal = 0.7071067811865475;
+                constexpr double directions[8][2] = {{1, 0},
+                                                     {0, 1},
+                                                     {-1, 0},
+                                                     {0, -1},
+                                                     {diagonal, diagonal},
+                                                     {-diagonal, diagonal},
+                                                     {-diagonal, -diagonal},
+                                                     {diagonal, -diagonal}};
+                const auto& direction = directions[hash & 7];
+                return 0.5 + 0.5 * diagonal * (direction[0] * (fx - dx) + direction[1] * (fy - dy));
+            };
+            const double n00 = sample(0, 0);
+            const double n10 = sample(1, 0);
+            const double n01 = sample(0, 1);
+            const double n11 = sample(1, 1);
+            const double nx0 = n00 + sx * (n10 - n00);
+            const double nx1 = n01 + sx * (n11 - n01);
+            return static_cast<float>(nx0 + sy * (nx1 - nx0));
         }
 
         bool m_initialized = false;
         uint32_t m_seed = 42;
         std::mt19937 m_rng;
+        std::array<uint8_t, 512> m_permutation{};
+        double m_noisePhaseX = 0.0;
+        double m_noisePhaseY = 0.0;
     };
 
 } // namespace Spark::Procedural

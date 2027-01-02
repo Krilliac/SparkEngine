@@ -18,10 +18,12 @@
 #include "Data/TFDataTables.h"
 #include "Game/TFProgressionSystem.h" // loadout-depth wave: GetLoadout (grenade kind resolution)
 #include "Net/TFServerSim.h"
+#include "World/TFAssetPaths.h"
+#include "World/TFWorldSetup.h"
 
-#include "Graphics/Mesh.h"
-#include "Utils/JsonUtils.h" // loadout-depth wave: own lazy "grenadeEffect" parse (TFOpticsSystem precedent)
-#include "Utils/LogMacros.h"
+#include <Spark/Mesh.h>
+#include <Spark/JsonUtils.h> // loadout-depth wave: own lazy "grenadeEffect" parse (TFOpticsSystem precedent)
+#include <Spark/ModuleLog.h>
 
 #include <fstream>
 #include <sstream>
@@ -51,18 +53,22 @@ namespace Terrafront
         events.Subscribe<EvPlayerKilled>([this](const EvPlayerKilled& ev) { OnPlayerKilled(ev); });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFGrenadeSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFGrenadeSystem initialized");
         return true;
     }
 
     void TFGrenadeSystem::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
 
 #ifdef ENABLE_NETWORKING
         if (m_clientHandlers)
+        {
             ReleaseClientHandlers();
+        }
 #endif
         m_throwers.clear();
         m_live.clear();
@@ -70,6 +76,8 @@ namespace Terrafront
         m_clientGrenades.clear();
         m_booms.clear();
         m_smokePuffs.clear(); // loadout-depth wave
+        m_effectByKey.clear();
+        m_effectTableLoaded = false;
         m_sphere.reset();
         m_quad.reset();
         m_initialized = false;
@@ -78,14 +86,18 @@ namespace Terrafront
     void TFGrenadeSystem::Update(float deltaTime)
     {
         if (!m_initialized || !m_ctx)
+        {
             return;
+        }
 
 #ifdef ENABLE_NETWORKING
         // Client mirror handler lifecycle (TFAbilitySystem pattern: registered
         // after link-up so the real handler wins the per-type slot).
         const bool clientUp = ClientNetActive();
         if (clientUp && !m_clientHandlers)
+        {
             EnsureClientHandlers();
+        }
         else if (!clientUp && m_clientHandlers)
         {
             ReleaseClientHandlers();
@@ -110,12 +122,16 @@ namespace Terrafront
     {
         m_clock += fixedDeltaTime;
         if (!m_initialized || !m_ctx || !m_ctx->IsAuthority() || !m_ctx->data || !m_ctx->data->IsLoaded())
+        {
             return;
+        }
 
         m_updateAccum += fixedDeltaTime;
         const bool sendTick = m_updateAccum >= kTFGrenadeUpdatePeriodSec;
         if (sendTick)
+        {
             m_updateAccum -= kTFGrenadeUpdatePeriodSec;
+        }
 
         for (auto it = m_live.begin(); it != m_live.end();)
         {
@@ -137,7 +153,9 @@ namespace Terrafront
 
             const bool wasResting = g.resting;
             if (!g.resting)
+            {
                 ServerStepGrenade(g, fixedDeltaTime);
+            }
 
             // Rest transitions get one reliable pin; airborne grenades get the
             // ~10 Hz unreliable correction stream.
@@ -161,14 +179,18 @@ namespace Terrafront
     double TFGrenadeSystem::NowSec() const
     {
         if (m_ctx && m_ctx->IsAuthority() && m_ctx->serverSim)
+        {
             return m_ctx->serverSim->ServerTime();
+        }
         return m_clock;
     }
 
     const WeaponDef* TFGrenadeSystem::FragDef() const
     {
         if (!m_ctx || !m_ctx->data || !m_ctx->data->IsLoaded())
+        {
             return nullptr;
+        }
         return m_ctx->data->GetWeaponByKey(kTFGrenadeWeaponKey);
     }
 
@@ -191,7 +213,9 @@ namespace Terrafront
                         // re-checking the unlock here means a later un-grant
                         // can't leave a stale pick silently in effect.
                         if (m_ctx->progression->IsWeaponUnlocked(player, def->id))
+                        {
                             return def;
+                        }
                     }
                 }
             }
@@ -202,44 +226,73 @@ namespace Terrafront
     void TFGrenadeSystem::EnsureEffectTable()
     {
         if (m_effectTableLoaded)
+        {
             return;
-        m_effectTableLoaded = true; // one attempt; missing/malformed == everything defaults to damage
+        }
 
-        std::ifstream f(kGrenadeDataJsonPath, std::ios::binary);
-        if (!f.is_open())
+        if (m_ctx && m_ctx->contentRootUtf8.empty())
+        {
+            EnsureContextContentRoot(*m_ctx);
+        }
+        const std::string_view contentRoot =
+            (m_ctx && m_ctx->world && !m_ctx->world->ContentRoot().empty())
+                ? m_ctx->world->ContentRoot()
+                : (m_ctx ? std::string_view(m_ctx->contentRootUtf8) : std::string_view{});
+        const std::filesystem::path resolvedPath = ResolveContentFilesystemPath(contentRoot, kGrenadeDataJsonPath);
+        if (resolvedPath.empty())
+        {
             return;
+        }
+
+        std::ifstream f(resolvedPath, std::ios::binary);
+        if (!f.is_open())
+        {
+            return;
+        }
         std::ostringstream ss;
         ss << f.rdbuf();
 
         const Spark::Json::Value root = Spark::Json::Parse(ss.str());
         if (!root.IsObject() || !root.HasKey("weapons") || !root["weapons"].IsArray())
+        {
             return;
+        }
+
+        m_effectByKey.clear();
+        m_effectTableLoaded = true;
 
         const Spark::Json::Value& weapons = root["weapons"];
         for (size_t i = 0; i < weapons.Size(); ++i)
         {
             const Spark::Json::Value& w = weapons[i];
             if (!w.IsObject() || !w.HasKey("key") || !w.HasKey("grenadeEffect"))
+            {
                 continue;
+            }
             const std::string key = w["key"].AsString({});
             const std::string effect = w["grenadeEffect"].AsString({});
             if (key.empty())
+            {
                 continue;
+            }
 
             uint8_t kind = kTFGrenadeEffectDamage;
             if (effect == "smoke")
+            {
                 kind = kTFGrenadeEffectSmoke;
+            }
             else if (effect == "flash")
+            {
                 kind = kTFGrenadeEffectFlash;
+            }
             else if (effect != "damage" && !effect.empty())
             {
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "[TF] grenade effect: '%s': unknown grenadeEffect '%s' (damage)", key.c_str(),
-                               effect.c_str());
+                Spark::ModuleLog::Warn("[TF] grenade effect: '{}': unknown grenadeEffect '{}' (damage)", key.c_str(),
+                                       effect.c_str());
             }
             m_effectByKey[key] = kind;
         }
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] grenade effect: %zu tagged rows", m_effectByKey.size());
+        Spark::ModuleLog::Info("[TF] grenade effect: {} tagged rows", m_effectByKey.size());
     }
 
     uint8_t TFGrenadeSystem::EffectKindOf(const std::string& weaponKey)
@@ -256,7 +309,9 @@ namespace Terrafront
     void TFGrenadeSystem::OnPlayerSpawned(const EvPlayerSpawned& ev)
     {
         if (!m_ctx || !m_ctx->IsAuthority())
+        {
             return;
+        }
         const ClassDef* cls = m_ctx->data ? m_ctx->data->GetClass(ev.cls) : nullptr;
         ThrowerRec& rec = m_throwers[ev.player];
         rec.remaining = cls ? cls->grenades : 0;
@@ -266,7 +321,9 @@ namespace Terrafront
     void TFGrenadeSystem::OnPlayerKilled(const EvPlayerKilled& ev)
     {
         if (!m_ctx || !m_ctx->IsAuthority())
+        {
             return;
+        }
         // Per-LIFE quota: the record dies with the pawn (respawn reseeds it).
         // Live grenades keep flying — a dead thrower's frag still detonates.
         m_throwers.erase(ev.victim);

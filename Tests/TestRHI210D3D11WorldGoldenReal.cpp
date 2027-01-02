@@ -402,7 +402,9 @@ TEST(D3D11WorldGolden_OpaqueAndSprites)
                                                             centre.sprites[i]->position, eye);
                 for (int c = 0; c < 3; ++c)
                 {
-                    colour[c] = lit[c] * tint.w + colour[c] * (1.0f - tint.w);
+                    // The UNORM output merger clamps source colour before alpha blending.
+                    // Quantizing only after the blend would let highlights above 1 leak through.
+                    colour[c] = std::clamp(lit[c], 0.0f, 1.0f) * tint.w + colour[c] * (1.0f - tint.w);
                 }
                 colour = Quantize(colour);
                 ++covering;

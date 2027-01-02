@@ -296,9 +296,11 @@ TEST(GfxStress_SSAOZeroKernelSize)
 
 TEST(GfxStress_SSAOMassiveKernelSize)
 {
-    // Generate a very large kernel — should handle without crash
-    auto kernel = SSAOKernel::GenerateKernel(10000);
-    EXPECT_EQ((int)kernel.size(), 10000);
+    // Exercise every sample at the supported limit and reject oversized allocations.
+    EXPECT_TRUE(SSAOKernel::GenerateKernel(4097).empty());
+    EXPECT_TRUE(SSAOKernel::GenerateKernel(10000).empty());
+    auto kernel = SSAOKernel::GenerateKernel(4096);
+    EXPECT_EQ((int)kernel.size(), 4096);
 
     // All samples should have finite length
     for (const auto& s : kernel)

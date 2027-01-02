@@ -25,53 +25,287 @@
       "path": "Models/arena_wall.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "327ea8766049890af833b6e3e72981a26100da707d95f288505b582c10415b6a"
+      "sha256": "1780c1a42059b138fc5496e11f9360b159aeb2353661f3c2992634a166cfafd4"
     },
     {
       "path": "Models/arena_wall.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "94daccfc6ebf03bc7b787f49cb6f48500dabb55af0d97d724facb25aea1819d8"
+      "sha256": "18bcf2f882580bc6531d6bbaa8bbccea9b0611f01d98918ea5ee0b43832e12b6"
     },
     {
       "path": "Models/cover_barrier.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "f956c1c85e495c16543a8d3a9c8ef56994f873bca1b92b5f43f29cfad5a387df"
+      "sha256": "6b676872e0c51c444b9583551f7fc8b5124ff1d637c9425866f96f28588ee8b2"
     },
     {
       "path": "Models/cover_barrier.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "80490117dd11d8438fe33146e2dd245be21833b56e9077eabfb70db427c59abd"
+      "sha256": "bc595b4d22a08d3971f479f36c9d3b47d68a52af0c4b95d87f4927deadb80fc5"
     },
     {
       "path": "Models/training_rifle.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "ea0096e564ac2f9eb52fe11b67f4394eae3d94ee7738c99fc003d2bbef8fcd05"
+      "sha256": "e4f60a967412762e3e7f261013fe822020bc524c16b49f06934033813a592228"
     },
     {
       "path": "Models/training_rifle.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "f9976c9e7df1ea6f1ddf06b2f75d9d1bf9e3985dfcfe66efcfdcbef613b8c3c9"
+      "sha256": "bc595b4d22a08d3971f479f36c9d3b47d68a52af0c4b95d87f4927deadb80fc5"
     },
     {
       "path": "Models/training_target.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "4bb35cf4fac415a3e6a61bfdcff43b4e778105f62ab898a06b13b90b18986b75"
+      "sha256": "8595cb81911208f82bcc9b095d7476d2778635f338bd440a848f134d70339f11"
     },
     {
       "path": "Models/training_target.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "1403032f5e0b97c6f5b1d486c5b2f311b1aae2d22cea054d247c1b801ff85b01"
+      "sha256": "5c98544acba0d4cf9423438147af4c9e447bc8e1c5d2142d38563a9358ba277c"
+    },
+    {
+      "path": "Materials/drydock.json",
+      "kind": "material descriptor",
+      "origin": "SparkEngine Breakwater 07, numerical material pipeline in surface_revision.py",
+      "sha256": "6e30222079ca0ce9f770487be97307862ea7b8918299267b0444d688655ab4cc"
+    },
+    {
+      "path": "Materials/scoring_case.json",
+      "kind": "material descriptor",
+      "origin": "SparkEngine Breakwater 07, numerical material pipeline in surface_revision.py",
+      "sha256": "3fc34f22ed4b8bde75531486cc30a441dbe14592c8a468b581d7fd959f3524ed"
+    },
+    {
+      "path": "Materials/strait.json",
+      "kind": "material descriptor",
+      "origin": "SparkEngine Breakwater 07, numerical material pipeline in surface_revision.py",
+      "sha256": "cc7528389c6fba5ca906ce05ea0935b5d1638a654e9b8991e0c637f4f1674823"
+    },
+    {
+      "path": "Models/Breakwater/breakwater.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "7a57fc83d114c75339c4f58ce68be7b1ecbf4a31be85e5ec9a6613848e0a6f35"
+    },
+    {
+      "path": "Models/Breakwater/breakwater.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "9a856a1e962e05887d55eee86e26d5ea3629801522ba42e103abdcbb2a86a4ad"
+    },
+    {
+      "path": "Models/Breakwater/cover_barrier.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "86f97fbf09948e9bc328f214a435ca247a2df3000547c267f01dc0d35937e0b5"
+    },
+    {
+      "path": "Models/Breakwater/cover_barrier.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "5da5ed5e4695079a96ed8ee34748d92808d81890283773a0da10da0dc2f07599"
+    },
+    {
+      "path": "Models/Breakwater/gull_charge.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "7c9cbff6edef035efd4da4085bc8da0064e4fef08c889d5a42d2bc82eb908f77"
+    },
+    {
+      "path": "Models/Breakwater/gull_charge.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "7317e0cf2f01fccc4a083728e2579b915ddbd9aaa046d65f7b4514ed6be04dd4"
+    },
+    {
+      "path": "Models/Breakwater/gull_frame.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "64e16223d74702d2dfc4c14a89fc83c23bd13db7b46a5079a212e7106ef518d0"
+    },
+    {
+      "path": "Models/Breakwater/gull_frame.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "91792466aca7a7dc4c494dd24fc7d17cac618e358f9fb88aa47a4f8045f8b160"
+    },
+    {
+      "path": "Models/Breakwater/gull_pack.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "41393544ec0081cda2b2873a9bc4c1db34f51a3296f94e651c81364ca81aa6c4"
+    },
+    {
+      "path": "Models/Breakwater/gull_pack.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "3205fece257d360a4ae9ee6c062620ef3b1aa7a7de1b21a4eaa5d3170a1f36e1"
+    },
+    {
+      "path": "Models/Breakwater/gull_slide.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "a7eb6133d834e709044d9bc3b8153ed42efbe23820d0742fa6629d201b0f264a"
+    },
+    {
+      "path": "Models/Breakwater/gull_slide.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "3d7320582882f89f9d38e275b5ee7d7deb53f34e9d29dfdd5c0fcfa808f93e21"
+    },
+    {
+      "path": "Models/Breakwater/harbour_sky.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "b62fbda1af86f70a6fb24586b7c9e641d79590c75d87408a3fea8d05c4c2b868"
+    },
+    {
+      "path": "Models/Breakwater/harbour_sky.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "999d171fe0dcfd20ff51e7149f67ee92e6caff201df1274b15b157d75ca4ebe5"
+    },
+    {
+      "path": "Models/Breakwater/headlands.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "637d0e84d1e909f94f69b10184a2db36a659f661a907b5343e23a8b38229a502"
+    },
+    {
+      "path": "Models/Breakwater/headlands.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "fca2b5cfee412296c5d61799844b014a9ee48b8cb0d2a1d25e8882faa88353c0"
+    },
+    {
+      "path": "Models/Breakwater/lane_marker.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "828d5c3f6d502968ed165250afadd9f05cdabf80742e62bd6c9cf4a280f8ddcc"
+    },
+    {
+      "path": "Models/Breakwater/lane_marker.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "5200dfd7a2c71acc0a6445d811ee126e8ce0a7ecb4b24c2bf3ff3aad972929b4"
+    },
+    {
+      "path": "Models/Breakwater/radar_terminal.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py, with the FPS kit radar_terminal mesh input",
+      "sha256": "14c8ed38ca8987a2dd1e48856ef97011059ab9fbcfed94de8faa1f4fedc12783"
+    },
+    {
+      "path": "Models/Breakwater/radar_terminal.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py, with the FPS kit radar_terminal mesh input",
+      "sha256": "980f54e878d44ee779956c2702fb6cd59644fba45b129fa0a49872120b8b66a5"
+    },
+    {
+      "path": "Models/Breakwater/scoring_case.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "eaa49bbada82894fd1e3f3168d695b9a3885078f66e8d9938552de153392f3cb"
+    },
+    {
+      "path": "Models/Breakwater/scoring_case.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",
+      "sha256": "8b3c034feffe6868792dc8439aef0878ac44b1b6b73535765a9e75f4f093c027"
+    },
+    {
+      "path": "Models/Breakwater/weapon_rack.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py, with training_rifle and weapon_rack project mesh inputs",
+      "sha256": "c84f8559969cb872cc1beeee1b8b2fcfb9ed83fe845eafbeee8bffc3423a729f"
+    },
+    {
+      "path": "Models/Breakwater/weapon_rack.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py, with training_rifle and weapon_rack project mesh inputs",
+      "sha256": "97588a6f20dea5602427dde5a946c85ce6ed6285106c02faf8797c9d542aea88"
+    },
+    {
+      "path": "Models/Kit/fps_armory_supply_gantry.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "Original SparkEngine FPS kit, Assets/Models/FPS/Kit/fps_armory_supply_gantry.mtl",
+      "sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0"
+    },
+    {
+      "path": "Models/Kit/fps_armory_supply_gantry.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "Original SparkEngine FPS kit, Assets/Models/FPS/Kit/fps_armory_supply_gantry.obj",
+      "sha256": "0b1e7fb62e6059a01a191f7a0d147b815569be2085cc48b9b146d428d9a2fe15"
+    },
+    {
+      "path": "Models/Kit/fps_tactical_command_bunker.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "Original SparkEngine FPS kit, Assets/Models/FPS/Kit/fps_tactical_command_bunker.mtl",
+      "sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0"
+    },
+    {
+      "path": "Models/Kit/fps_tactical_command_bunker.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "Original SparkEngine FPS kit, Assets/Models/FPS/Kit/fps_tactical_command_bunker.obj",
+      "sha256": "ede9e2b1841fa26ba3e6120cbc6414b89fcfefb22454fc8c1fe921de1ac27bfa"
+    },
+    {
+      "path": "Textures/Breakwater/drydock.png",
+      "kind": "generated texture",
+      "origin": "SparkEngine Breakwater 07, numerical material pipeline in surface_revision.py",
+      "sha256": "f0481ec7e631aa283d6b75ea153a1326f4bc641d5374217538cf362b6f03e4fd"
+    },
+    {
+      "path": "Textures/Breakwater/drydock_n.png",
+      "kind": "generated texture",
+      "origin": "SparkEngine Breakwater 07, numerical material pipeline in surface_revision.py",
+      "sha256": "3e63f4956a5185092d194b91c78e644f04175a4479460aa7feb56afd65a3af14"
+    },
+    {
+      "path": "Textures/Breakwater/range_hud.png",
+      "kind": "RGBA instrument cards, original pixel lettering and segmented masks",
+      "origin": "SparkEngine Breakwater 07, original geometric artwork from tools/templates/generate_breakwater_hud.py",
+      "sha256": "40df700c8c48175fa05f6ad13d0f0ab4896fb23fb7fffd751a6cc2a441e696ef"
+    },
+    {
+      "path": "Textures/Breakwater/signal.png",
+      "kind": "generated texture",
+      "origin": "SparkEngine Breakwater 07, numerical material pipeline in surface_revision.py",
+      "sha256": "7d8457bdc3a5faaa7c99b47f8d5d8585ab00b84f1712f1b1135aa40485dbbad1"
+    },
+    {
+      "path": "Textures/Breakwater/signal_n.png",
+      "kind": "generated texture",
+      "origin": "SparkEngine Breakwater 07, numerical material pipeline in surface_revision.py",
+      "sha256": "bf3d6b0dfa018ee0298bbd0e37dd16ae7d53f864d98385ff92a54e3688d19f49"
+    },
+    {
+      "path": "Textures/Breakwater/strait.png",
+      "kind": "generated texture",
+      "origin": "SparkEngine Breakwater 07, numerical material pipeline in surface_revision.py",
+      "sha256": "3ace9c2e5b70a6748ee98818cfc8cd1b99d248342e0b3b0bb05430d123550f89"
+    },
+    {
+      "path": "Audio/Showcase/shot.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "392a5636d0dbb349bdce422fb43ff12d243ddee2ce7685fcfb31b49eb8192fae"
+    },
+    {
+      "path": "Audio/Showcase/reload.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "c3a15c2d0671af436882d063c32cdd5cce8952e09492f28ada4a5858e0dc4287"
     }
   ],
   "enginePrimitives": [
     "__spark_primitive_ground__.obj"
   ],
-  "notes": "The reflected scene uses repository-original authored OBJ/MTL models; the built-in ground primitive remains for the world floor, and the atlas provides complementary UI and sprite art."
+  "notes": "The original FPSStarter assets are retained for the runtime sheet, F2 props, and legacy users. Breakwater 07 adds the bounded scoring case, decorative lane markers, roomier perimeter, and Dry Dock material family."
 }

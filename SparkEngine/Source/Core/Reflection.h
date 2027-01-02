@@ -188,11 +188,15 @@ namespace Spark
     class TypeRegistry
     {
       public:
+#if defined(_WIN32)
+        static TypeRegistry& Get();
+#else
         static TypeRegistry& Get()
         {
             static TypeRegistry instance;
             return instance;
         }
+#endif
 
         /**
          * @brief Register a type with its metadata.
@@ -349,11 +353,15 @@ namespace Spark
     class ComponentFactory
     {
       public:
+#if defined(_WIN32)
+        static ComponentFactory& Get();
+#else
         static ComponentFactory& Get()
         {
             static ComponentFactory instance;
             return instance;
         }
+#endif
 
         /** @brief Register component operations for a type name. */
         void Register(const std::string& name, ComponentOps ops) { m_ops[name] = ops; }

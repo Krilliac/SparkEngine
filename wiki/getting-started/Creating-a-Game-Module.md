@@ -106,10 +106,10 @@ and values are preserved, so this extraction left SDK ABI v7 unchanged. The head
 `<Spark/StateMachine.h>` and `<Spark/AngleUtils.h>` follow the same single-definition
 pattern: the engine's `Utils/StateMachine.h` and `Utils/AngleUtils.h` only include them.
 
-These migrations do not complete the installed-SDK-only module boundary. FPS
-still needs concrete rendering, scene, input, physics and save APIs; its CMake
-target still links the engine library on Windows. Prototype integration files
-also retain private subsystem APIs. The current remaining dependencies are
+The Windows FPS consumer builds against only public SDK headers and imports
+the same `SparkRuntime.dll` as the host. The `game-sdk` install component
+provides the standalone module package. Prototype integration files retain
+some private subsystem APIs. The current remaining dependencies are
 recorded in [`module-content-inventory.json`](../../GameModules/module-content-inventory.json).
 SDK-only package consumers separately exercise the migrated logging helpers,
 cross-library binding isolation, rate limits, and always-on preconditions. Those
@@ -287,7 +287,7 @@ The `spark_add_game_module(TARGET_NAME ...)` function performs the following:
 |------|--------|
 | 1 | Creates a `SHARED` library target from the provided sources |
 | 2 | Defines `SPARK_MODULE_DLL` and `SPARK_GAME_DLL` compile definitions |
-| 3 | Links against `Spark::SparkEngineLib` |
+| 3 | Imports `Spark::SparkRuntime` on Windows or resolves symbols from the POSIX host |
 | 4 | Sets up SDK include directories (`SPARK_ENGINE_INCLUDE_DIR`) |
 | 5 | Enforces C++23 standard (`cxx_std_23`) |
 | 6 | On MSVC, sets the runtime library to `MultiThreadedDLL` / `MultiThreadedDebugDLL` |

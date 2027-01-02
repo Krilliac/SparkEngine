@@ -1,0 +1,232 @@
+# Ion Court | solid faceted diffuse palette
+
+newmtl IC_amber
+Kd 1 0.5803922 0.1686275
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_blue
+Kd 0.0196078 0.4980392 0.7764706
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_cloud
+Kd 0.9882353 0.6352941 0.5529412
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_coal
+Kd 0.0627451 0.0901961 0.1607843
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_cyan
+Kd 0 0.8627451 1
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_dawn
+Kd 0.5803922 0.3411765 0.5294118
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_dock
+Kd 0.0784314 0.1176471 0.2039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_edge
+Kd 0.4470588 0.5294118 0.6627451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_far
+Kd 0.5921569 0.3333333 0.4470588
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_gold
+Kd 1 0.7686275 0.3137255
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_haze
+Kd 0.8509804 0.4117647 0.5333333
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_ink
+Kd 0.027451 0.0509804 0.1058824
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_iron
+Kd 0.1254902 0.1607843 0.2627451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_lavender
+Kd 0.5607843 0.4823529 0.6862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_led
+Kd 0.9960784 0.9647059 0.7568627
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_lemon
+Kd 1 0.9372549 0.5960784
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_line
+Kd 0.2705882 0.345098 0.454902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_navy
+Kd 0.0862745 0.2745098 0.4862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_orchid
+Kd 0.7607843 0.2156863 0.5137255
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_peach
+Kd 1 0.6 0.5176471
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_pink
+Kd 1 0.0980392 0.4470588
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_plum
+Kd 0.3176471 0.0784314 0.2588235
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_shadow
+Kd 0.0431373 0.0784314 0.1647059
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_signal
+Kd 1 0.3019608 0.2196078
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_sill
+Kd 0.2431373 0.2156863 0.3764706
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_sky
+Kd 0.345098 0.2862745 0.4627451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_slate
+Kd 0.0823529 0.1254902 0.2627451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_steel
+Kd 0.2588235 0.3254902 0.4666667
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_tan
+Kd 0.7921569 0.4431373 0.2039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_teal
+Kd 0.0666667 0.545098 0.6117647
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_tower
+Kd 0.1647059 0.1529412 0.2862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_twilight
+Kd 0.3490196 0.254902 0.4196078
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl IC_wine
+Kd 0.5019608 0.0823529 0.3176471
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

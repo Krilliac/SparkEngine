@@ -5,7 +5,8 @@
 # run: status in English, spawn one entity, switch to French, status again. The French status proves the installed
 #   package carries its own Assets/Localization/SparkGame string tables (the showcase loads them relative to the
 #   working directory; the source tree is never on the path), and the spawned count must rise by exactly one.
-# runA, runB: two more fresh processes each print showcase_outcome at 7 s of loop time. The coroutine sequence
+# runA, runB: headless startup is actor-only. Explicitly place the original exhibit in each fresh process,
+# then print showcase_outcome at 7 s of loop time. The coroutine sequence
 #   (spawn, 3 s, damage, 2 s, heal) must be complete with its one damage event, and all four exhibit props must
 #   name meshes that exist under the installed bin directory. runB's outcome must equal runA's in every field but
 #   the time-of-day hour, which advances with wall-clock-paced frames.
@@ -48,10 +49,12 @@ function(spark_objective_verify_run phase out_ok out_reason)
 endfunction()
 
 foreach(_showcase_run IN ITEMS runA runB)
-    set(SPARK_OBJECTIVE_${_showcase_run}_SCRIPT "t7 showcase_outcome
+    set(SPARK_OBJECTIVE_${_showcase_run}_SCRIPT "t1 showcase_exhibit
+t7 showcase_outcome
 ")
     set(SPARK_OBJECTIVE_${_showcase_run}_SECONDS 9)
     set(SPARK_OBJECTIVE_${_showcase_run}_EXPECT
+        "showcase_exhibit|Exhibit props placed"
         "showcase_outcome|SPARK_SHOWCASE_OUTCOME stage=complete target_hp=100 damage_events=1 kill_events=0 "
         "showcase_outcome| exhibit=4/4 spawned=4(\n|$)")
 endforeach()

@@ -274,6 +274,26 @@ TEST(VisualScriptHotReload_EditedConstantTakesEffect)
     EXPECT_NEAR(fx.StepRight(), 16.0f * dt, 1e-5f);
 }
 
+TEST(VisualScriptWorld_OverlappingOwnersAndRollback)
+{
+    GameplayFixture game;
+    ASSERT_TRUE(game.ready);
+    AngelScriptEngine::BindWorld(nullptr); // Drop ScriptRuntimeSystem::Update's independent host binding.
+    ASSERT_TRUE(AngelScriptEngine::GetBoundWorld() == &game.world);
+    int replacement = 0;
+    int rejected = 0;
+    World candidateWorld;
+    AngelScriptEngine::BindWorld(&game.world, &replacement);
+    game.demo.reset();
+    EXPECT_TRUE(AngelScriptEngine::GetBoundWorld() == &game.world);
+    AngelScriptEngine::BindWorld(&candidateWorld, &rejected);
+    EXPECT_TRUE(AngelScriptEngine::GetBoundWorld() == &candidateWorld);
+    AngelScriptEngine::BindWorld(nullptr, &rejected);
+    EXPECT_TRUE(AngelScriptEngine::GetBoundWorld() == &game.world);
+    AngelScriptEngine::BindWorld(nullptr, &replacement);
+    EXPECT_TRUE(AngelScriptEngine::GetBoundWorld() != &game.world);
+}
+
 TEST(VisualScriptHotReload_CompileErrorLeavesDemoRunning)
 {
     HotReloadFixture fx;

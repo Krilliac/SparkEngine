@@ -12,7 +12,8 @@
 #pragma once
 
 #include "Spark/IEngineContext.h"
-#include "Utils/EventBus.h"
+#include <Spark/EventBus.h>
+#include "World/OWFrontierScene.h"
 #include "Persistence/OWSaveData.h"
 
 #include <filesystem>
@@ -41,6 +42,8 @@ namespace OpenWorld
         void BindGameState(OWPlayerSystem& player, OWExplorationSystem& exploration, OWGatheringSystem& gathering,
                            OWSettlementSystem& settlements, OWWildlifeSystem& wildlife, OWDynamicEventSystem& events);
         void Update(float deltaTime);
+        void Render() const { m_frontier.Render(); }
+        void Resize(int width, int height) const { m_frontier.Resize(width, height); }
         void Shutdown();
 
         // Console command helpers
@@ -75,6 +78,8 @@ namespace OpenWorld
 
         Spark::IEngineContext* m_context = nullptr;
         bool m_initialized = false;
+        OWFrontierScene m_frontier;
+        std::vector<std::string_view> m_registeredTrees;
         std::vector<Spark::SubscriptionHandle> m_eventHandles;
         OWPlayerSystem* m_player = nullptr;
         OWExplorationSystem* m_exploration = nullptr;

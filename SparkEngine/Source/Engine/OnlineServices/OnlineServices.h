@@ -46,6 +46,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
+#include "../Networking/SnapshotAtomic.h"
 #include <optional>
 #include <string>
 #include <string_view>
@@ -80,6 +82,9 @@ namespace Spark::OnlineServices
         uint32_t maxPlayers = 0;     ///< Maximum players
         uint32_t ping = 0;           ///< Latency in ms
         bool isPublic = true;        ///< Whether the session is publicly visible
+        // No deadline for local sessions or adapters that manage expiry internally.
+        std::optional<std::chrono::system_clock::time_point> expiresAt;
+        [[nodiscard]] bool IsExpired() const { return expiresAt && *expiresAt <= std::chrono::system_clock::now(); }
     };
 
     /** @brief Leaderboard score entry */
@@ -231,6 +236,7 @@ namespace Spark::OnlineServices
             SPARK_LOG_INFO(Spark::LogCategory::Network, "Online: Logout (offline mode)");
             m_loggedIn = false;
             m_player.isOnline = false;
+            m_currentSession = {};
         }
 
         bool IsLoggedIn() const override { return m_loggedIn; }
@@ -239,12 +245,17 @@ namespace Spark::OnlineServices
         std::vector<SessionInfo> FindSessions(const std::string& /*filter*/) override
         {
             m_lastError.clear();
+            std::erase_if(m_sessions, [](const SessionInfo& session) { return session.IsExpired(); });
             return m_sessions;
         }
 
         bool CreateSession(const SessionInfo& settings) override
         {
             m_lastError.clear();
+            if (settings.IsExpired())
+            {
+                return false;
+            }
             m_currentSession = settings;
             m_currentSession.sessionId = "local_" + std::to_string(m_nextSessionId++);
             m_sessions.push_back(m_currentSession);
@@ -256,7 +267,7 @@ namespace Spark::OnlineServices
             m_lastError.clear();
             for (auto& s : m_sessions)
             {
-                if (s.sessionId == sessionId)
+                if (s.sessionId == sessionId && !s.IsExpired())
                 {
                     m_currentSession = s;
                     return true;
@@ -267,7 +278,10 @@ namespace Spark::OnlineServices
         }
 
         void LeaveSession() override { m_currentSession = {}; }
-        SessionInfo GetCurrentSession() const override { return m_currentSession; }
+        SessionInfo GetCurrentSession() const override
+        {
+            return m_currentSession.IsExpired() ? SessionInfo{} : m_currentSession;
+        }
 
         bool SubmitScore(const std::string& boardName, int64_t score) override
         {
@@ -284,7 +298,9 @@ namespace Spark::OnlineServices
             std::stable_sort(board.begin(), board.end(),
                              [](const auto& a, const auto& b) { return a.score > b.score; });
             for (uint32_t i = 0; i < board.size(); ++i)
+            {
                 board[i].rank = i + 1;
+            }
             return true;
         }
 
@@ -293,7 +309,9 @@ namespace Spark::OnlineServices
             m_lastError.clear();
             auto it = m_leaderboards.find(boardName);
             if (it == m_leaderboards.end())
+            {
                 return {};
+            }
             auto& board = it->second;
             uint32_t count = std::min(maxResults, static_cast<uint32_t>(board.size()));
             return {board.begin(), board.begin() + count};
@@ -368,7 +386,9 @@ namespace Spark::OnlineServices
             m_lastError.clear();
             std::vector<CloudSaveInfo> result;
             for (const auto& [name, data] : m_cloudSaves)
+            {
                 result.push_back({name, data.size(), ""});
+            }
             return result;
         }
 
@@ -669,13 +689,15 @@ namespace Spark::OnlineServices
     /** @brief Failure accounting for one capability of the active adapter */
     struct OnlineCapabilityHealth
     {
-        uint32_t consecutiveFailures = 0; ///< Failures since the last success (reset by a success)
-        uint64_t totalFailures = 0;       ///< Failed or throwing calls since the adapter was attached
-        uint64_t rejectedCalls = 0;       ///< Calls failed immediately because the circuit was open
-        bool circuitOpen = false;         ///< True while calls fail fast (a probe is allowed after the cooldown)
-        double retryAtSeconds = 0.0;      ///< Manager clock time at which a probe call is allowed
-        uint64_t budgetOverruns = 0;      ///< Calls that took longer than OnlineCircuitPolicy::callBudget
-        uint64_t maxCallMicroseconds = 0; ///< Slowest call that reached the adapter
+        Net::SnapshotAtomic<uint32_t> consecutiveFailures = 0; ///< Failures since the last success (reset by a success)
+        Net::SnapshotAtomic<uint64_t> totalFailures = 0; ///< Failed or throwing calls since the adapter was attached
+        Net::SnapshotAtomic<uint64_t> rejectedCalls = 0; ///< Calls failed immediately because the circuit was open
+        Net::SnapshotAtomic<bool> circuitOpen =
+            false; ///< True while calls fail fast (a probe is allowed after the cooldown)
+        Net::SnapshotAtomic<double> retryAtSeconds = 0.0; ///< Manager clock time at which a probe call is allowed
+        Net::SnapshotAtomic<uint64_t> budgetOverruns =
+            0; ///< Calls that took longer than OnlineCircuitPolicy::callBudget
+        Net::SnapshotAtomic<uint64_t> maxCallMicroseconds = 0; ///< Slowest call that reached the adapter
     };
 
     /**
@@ -708,6 +730,8 @@ namespace Spark::OnlineServices
         /** @brief Attach an adapter (non-owning) and reset all accounting */
         void Attach(IOnlinePlatform* target, const bool circuitEnabled)
         {
+            std::lock_guard lock(m_mutex);
+            m_tokenExpiry.reset();
             m_target = target;
             m_circuitEnabled = circuitEnabled;
             m_health = {};
@@ -718,16 +742,33 @@ namespace Spark::OnlineServices
         /** @brief Advance the clock that open circuits cool down on */
         void AdvanceTime(const float deltaSeconds)
         {
+            std::lock_guard lock(m_mutex);
             if (deltaSeconds > 0.0f && std::isfinite(deltaSeconds))
             {
                 m_nowSeconds += deltaSeconds;
             }
         }
 
-        void SetPolicy(const OnlineCircuitPolicy& policy) { m_policy = policy; }
-        const OnlineCircuitPolicy& GetPolicy() const { return m_policy; }
-        bool IsCircuitEnabled() const { return m_circuitEnabled; }
-        double GetNowSeconds() const { return m_nowSeconds; }
+        void SetPolicy(const OnlineCircuitPolicy& policy)
+        {
+            std::lock_guard lock(m_mutex);
+            m_policy = policy;
+        }
+        OnlineCircuitPolicy GetPolicy() const
+        {
+            std::lock_guard lock(m_mutex);
+            return m_policy;
+        }
+        bool IsCircuitEnabled() const
+        {
+            std::lock_guard lock(m_mutex);
+            return m_circuitEnabled;
+        }
+        double GetNowSeconds() const
+        {
+            std::lock_guard lock(m_mutex);
+            return m_nowSeconds;
+        }
 
         const OnlineCapabilityHealth& GetHealth(const OnlineCapability capability) const
         {
@@ -744,6 +785,7 @@ namespace Spark::OnlineServices
         }
         std::string GetLastError() const override
         {
+            std::lock_guard lock(m_mutex);
             if (!m_guardError.empty())
             {
                 return m_guardError;
@@ -753,9 +795,31 @@ namespace Spark::OnlineServices
 
         bool Login(const std::string& username, const std::string& token) override
         {
+            return LoginUntil(username, token, std::nullopt);
+        }
+
+        // Opaque tokens remain adapter-validated. A trusted issuer deadline additionally
+        // bounds the session, even when the game clock is paused.
+        bool LoginUntil(const std::string& username, const std::string& token,
+                        std::optional<std::chrono::system_clock::time_point> deadline)
+        {
+            std::lock_guard lock(m_mutex);
+            if (deadline && (token.empty() || *deadline <= std::chrono::system_clock::now()))
+            {
+                return false;
+            }
             const bool loggedIn =
                 GuardBool(OnlineCapability::Authentication, "Login", [&] { return m_target->Login(username, token); });
             RedactFromGuardError(token);
+            if (loggedIn)
+            {
+                m_tokenExpiry = deadline;
+                if (TokenExpired())
+                {
+                    Logout();
+                    return false;
+                }
+            }
             return loggedIn;
         }
         void Logout() override
@@ -764,27 +828,45 @@ namespace Spark::OnlineServices
         }
         bool IsLoggedIn() const override
         {
-            return GuardConst<bool>("IsLoggedIn", false, [&] { return m_target->IsLoggedIn(); });
+            return GuardConst<bool>("IsLoggedIn", false, [&] { return m_target->IsLoggedIn(); }, true);
         }
         OnlinePlayerInfo GetLocalPlayer() const override
         {
-            return GuardConst<OnlinePlayerInfo>("GetLocalPlayer", {}, [&] { return m_target->GetLocalPlayer(); });
+            return GuardConst<OnlinePlayerInfo>("GetLocalPlayer", {}, [&] { return m_target->GetLocalPlayer(); }, true);
         }
 
         std::vector<SessionInfo> FindSessions(const std::string& filter) override
         {
-            return GuardQuery(OnlineCapability::Sessions, "FindSessions",
-                              [&] { return m_target->FindSessions(filter); });
+            auto sessions =
+                GuardQuery(OnlineCapability::Sessions, "FindSessions", [&] { return m_target->FindSessions(filter); });
+            std::erase_if(sessions, [](const SessionInfo& session) { return session.IsExpired(); });
+            return sessions;
         }
         bool CreateSession(const SessionInfo& settings) override
         {
+            if (settings.IsExpired())
+            {
+                return false;
+            }
             return GuardBool(OnlineCapability::Sessions, "CreateSession",
                              [&] { return m_target->CreateSession(settings); });
         }
         bool JoinSession(const std::string& sessionId) override
         {
             return GuardBool(OnlineCapability::Sessions, "JoinSession",
-                             [&] { return m_target->JoinSession(sessionId); });
+                             [&]
+                             {
+                                 if (!m_target->JoinSession(sessionId))
+                                 {
+                                     return false;
+                                 }
+                                 if (!m_target->GetCurrentSession().IsExpired())
+                                 {
+                                     return true;
+                                 }
+                                 m_target->LeaveSession();
+                                 return false;
+                             });
         }
         void LeaveSession() override
         {
@@ -792,7 +874,14 @@ namespace Spark::OnlineServices
         }
         SessionInfo GetCurrentSession() const override
         {
-            return GuardConst<SessionInfo>("GetCurrentSession", {}, [&] { return m_target->GetCurrentSession(); });
+            return GuardConst<SessionInfo>(
+                "GetCurrentSession", {},
+                [&]
+                {
+                    auto session = m_target->GetCurrentSession();
+                    return session.IsExpired() ? SessionInfo{} : session;
+                },
+                true);
         }
 
         bool SubmitScore(const std::string& boardName, int64_t score) override
@@ -893,7 +982,7 @@ namespace Spark::OnlineServices
             }
             ++health.rejectedCalls;
             m_guardError = std::format("{} failed: {} circuit open after {} consecutive failures (retry in {:.1f}s)",
-                                       operation, OnlineCapabilityName(capability), health.consecutiveFailures,
+                                       operation, OnlineCapabilityName(capability), health.consecutiveFailures.load(),
                                        health.retryAtSeconds - m_nowSeconds);
             return true;
         }
@@ -904,7 +993,8 @@ namespace Spark::OnlineServices
         {
             OnlineCapabilityHealth& health = Health(capability);
             const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(elapsed);
-            health.maxCallMicroseconds = std::max(health.maxCallMicroseconds, static_cast<uint64_t>(micros.count()));
+            health.maxCallMicroseconds =
+                std::max(health.maxCallMicroseconds.load(), static_cast<uint64_t>(micros.count()));
             if (micros <= m_policy.callBudget)
             {
                 return false;
@@ -950,14 +1040,21 @@ namespace Spark::OnlineServices
                 health.retryAtSeconds = m_nowSeconds + m_policy.cooldownSeconds;
                 SPARK_LOG_WARN(Spark::LogCategory::Network,
                                "Online: %s circuit open after %u consecutive failures, retry in %.1fs",
-                               OnlineCapabilityName(capability), health.consecutiveFailures, m_policy.cooldownSeconds);
+                               OnlineCapabilityName(capability), health.consecutiveFailures.load(),
+                               m_policy.cooldownSeconds);
             }
         }
 
         template <typename Call> bool GuardBool(const OnlineCapability capability, const char* operation, Call&& call)
         {
+            std::lock_guard lock(m_mutex);
+            if (!m_target)
+            {
+                return false;
+            }
             m_guardError.clear();
-            if (RejectIfOpen(capability, operation))
+            if ((capability != OnlineCapability::Authentication && TokenExpired()) ||
+                RejectIfOpen(capability, operation))
             {
                 return false;
             }
@@ -972,9 +1069,15 @@ namespace Spark::OnlineServices
         template <typename Call>
         auto GuardQuery(const OnlineCapability capability, const char* operation, Call&& call) -> decltype(call())
         {
+            std::lock_guard lock(m_mutex);
+            if (!m_target)
+            {
+                return {};
+            }
             m_guardError.clear();
             decltype(call()) result{};
-            if (RejectIfOpen(capability, operation))
+            if ((capability != OnlineCapability::Authentication && TokenExpired()) ||
+                RejectIfOpen(capability, operation))
             {
                 return result;
             }
@@ -993,14 +1096,20 @@ namespace Spark::OnlineServices
 
         template <typename Call> void GuardVoid(const char* operation, Call&& call)
         {
+            std::lock_guard lock(m_mutex);
+            if (!m_target)
+            {
+                return;
+            }
             m_guardError.clear();
             InvokeAdapter(operation, std::forward<Call>(call));
         }
 
         template <typename Result, typename Call>
-        Result GuardConst(const char* operation, Result fallback, Call&& call) const
+        Result GuardConst(const char* operation, Result fallback, Call&& call, bool requiresLiveToken = false) const
         {
-            if (!m_target)
+            std::lock_guard lock(m_mutex);
+            if (!m_target || (requiresLiveToken && TokenExpired()))
             {
                 return fallback;
             }
@@ -1028,6 +1137,12 @@ namespace Spark::OnlineServices
             }
         }
 
+        friend class OnlineServiceManager;
+        // Lifecycle changes and calls through previously returned guard pointers share
+        // the same lock. Nested calls include status queries and guard error reporting.
+        mutable std::recursive_mutex m_mutex;
+        std::optional<std::chrono::system_clock::time_point> m_tokenExpiry;
+        bool TokenExpired() const { return m_tokenExpiry && *m_tokenExpiry <= std::chrono::system_clock::now(); }
         IOnlinePlatform* m_target = nullptr;
         bool m_circuitEnabled = false;
         OnlineCircuitPolicy m_policy;
@@ -1065,7 +1180,10 @@ namespace Spark::OnlineServices
         /** @brief Initialize with the default (Null) platform */
         void Initialize()
         {
-            m_nullPlatform = std::make_unique<NullOnlinePlatform>();
+            std::lock_guard lock(m_guard.m_mutex);
+            auto platform = std::make_unique<NullOnlinePlatform>();
+            m_guard.Attach(nullptr, false);
+            m_nullPlatform = std::move(platform);
             m_customPlatform.reset();
             m_activePlatform = m_nullPlatform.get();
             m_guard.Attach(m_activePlatform, false);
@@ -1076,9 +1194,12 @@ namespace Spark::OnlineServices
         /** @brief Shut down and release all platforms */
         void Shutdown()
         {
+            std::lock_guard lock(m_guard.m_mutex);
             SPARK_LOG_INFO(Spark::LogCategory::Core, "OnlineServiceManager shutting down");
             if (m_activePlatform)
+            {
                 m_guard.Logout(); // Guarded: a throwing adapter cannot abort shutdown
+            }
             m_guard.Attach(nullptr, false);
             m_activePlatform = nullptr;
             m_customPlatform.reset();
@@ -1093,7 +1214,18 @@ namespace Spark::OnlineServices
         void Update(float deltaTime) { m_guard.AdvanceTime(deltaTime); }
 
         /** @brief Get the active platform interface (the guarded front), or nullptr before Initialize() */
-        IOnlinePlatform* GetPlatform() { return m_activePlatform ? &m_guard : nullptr; }
+        IOnlinePlatform* GetPlatform()
+        {
+            std::lock_guard lock(m_guard.m_mutex);
+            return m_activePlatform ? &m_guard : nullptr;
+        }
+
+        /// Login with an externally verified token deadline. Never retain the token.
+        bool LoginUntil(const std::string& username, const std::string& token,
+                        std::chrono::system_clock::time_point deadline)
+        {
+            return m_guard.LoginUntil(username, token, deadline);
+        }
 
         /**
          * @brief Set a custom platform implementation
@@ -1101,6 +1233,7 @@ namespace Spark::OnlineServices
          */
         void SetPlatform(std::unique_ptr<IOnlinePlatform> platform)
         {
+            std::lock_guard lock(m_guard.m_mutex);
             if (!platform)
             {
                 SPARK_LOG_WARN(Spark::LogCategory::Core,
@@ -1108,6 +1241,7 @@ namespace Spark::OnlineServices
                 ResetToNullPlatform();
                 return;
             }
+            m_guard.Attach(nullptr, false);
             m_customPlatform = std::move(platform);
             m_activePlatform = m_customPlatform.get();
             m_guard.Attach(m_activePlatform, true);
@@ -1118,6 +1252,8 @@ namespace Spark::OnlineServices
         /** @brief Reset to the default Null platform */
         void ResetToNullPlatform()
         {
+            std::lock_guard lock(m_guard.m_mutex);
+            m_guard.Attach(nullptr, false);
             m_customPlatform.reset();
             m_activePlatform = m_nullPlatform.get();
             m_guard.Attach(m_activePlatform, false);
@@ -1135,8 +1271,11 @@ namespace Spark::OnlineServices
         /** @brief Get console-friendly status */
         std::string Console_GetStatus() const
         {
+            std::lock_guard lock(m_guard.m_mutex);
             if (!m_initialized)
+            {
                 return "[OnlineServices] Not initialized";
+            }
             std::string status = "[OnlineServices] Platform: ";
             status += m_activePlatform ? m_guard.GetPlatformName() : "None";
             if (m_activePlatform)
@@ -1178,7 +1317,7 @@ namespace Spark::OnlineServices
                 }
                 health += health.empty() ? "" : ", ";
                 health += std::format("{} {} consecutive failures", OnlineCapabilityName(capability),
-                                      entry.consecutiveFailures);
+                                      entry.consecutiveFailures.load());
                 if (entry.circuitOpen)
                 {
                     const double remaining = std::max(0.0, entry.retryAtSeconds - m_guard.GetNowSeconds());
@@ -1208,7 +1347,7 @@ namespace Spark::OnlineServices
                 }
                 budget += budget.empty() ? "" : ", ";
                 budget += std::format("{} {} calls over {:.1f} ms (max {:.1f} ms)", OnlineCapabilityName(capability),
-                                      entry.budgetOverruns,
+                                      entry.budgetOverruns.load(),
                                       static_cast<double>(m_guard.GetPolicy().callBudget.count()) / 1000.0,
                                       static_cast<double>(entry.maxCallMicroseconds) / 1000.0);
             }

@@ -14,14 +14,16 @@
 #include "Net/TFClientNet.h"
 #include "UI/TFHUD.h"
 #include "UI/TFKeybinds.h"
+#include "World/TFAssetPaths.h"
 #include "World/TFRegionSystem.h"
 
-#include "Graphics/GraphicsEngine.h"
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeGraphics.h>
+#include <Spark/NativeInput.h>
 
 #ifdef SPARK_HAS_IMGUI
+#include "UI/TFUiCommon.h"
 #include <imgui.h>
 #endif
 
@@ -59,7 +61,7 @@ namespace Terrafront
                                           { Ensure(ev.player, ev.faction).cls = ev.cls; });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFScoreboard initialized");
+        Spark::ModuleLog::Info("[TF] TFScoreboard initialized");
         return true;
     }
 
@@ -290,7 +292,7 @@ namespace Terrafront
         const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
                                        ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings |
                                        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus;
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.02f, 0.02f, 0.04f, 0.72f));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, TFUi::Tint(TFUi::Role::SurfaceOverlay, 0.72f));
         if (!ImGui::Begin("##TFScoreboard", nullptr, flags))
         {
             ImGui::End();
@@ -402,7 +404,20 @@ namespace Terrafront
         }
 
         GraphicsEngine* gfx = m_ctx->engine ? m_ctx->engine->GetGraphics() : nullptr;
-        const bool canDrawIcons = gfx && gfx->GetDevice() && gfx->GetContext();
+        const bool canDrawIcons =
+            gfx && Spark::NativeGraphics(*gfx).GetDevice() && Spark::NativeGraphics(*gfx).GetContext();
+        const auto loadIconSrv = [&](const char* declaredPath) -> ID3D11ShaderResourceView*
+        {
+            if (!canDrawIcons)
+                return nullptr;
+            std::string path = declaredPath;
+            if (const auto resolved = ResolveContentAssetPath(m_ctx->contentRootUtf8, declaredPath))
+            {
+                const auto u8 = resolved->nativePath.u8string();
+                path.assign(reinterpret_cast<const char*>(u8.data()), u8.size());
+            }
+            return Spark::NativeGraphics(*gfx).GetOrLoadTextureSRV(path);
+        };
 
         char tableId[32];
         std::snprintf(tableId, sizeof(tableId), "##tfsb_%u", static_cast<uint32_t>(faction));
@@ -426,11 +441,11 @@ namespace Terrafront
             ImGui::TableNextRow();
             if (isLocal)
                 ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0,
-                                       ImGui::ColorConvertFloat4ToU32(ImVec4(0.9f, 0.8f, 0.3f, 0.22f)));
+                                       TFUi::Ink(TFUi::Role::Warning, static_cast<int>((0.22f) * 255.0f)));
 
             char name[16];
             PlayerLabel(id, m_ctx->localPlayer, name);
-            const ImVec4 rowCol = isLocal ? ImVec4(1.0f, 0.95f, 0.6f, 1.0f) : ImVec4(0.92f, 0.92f, 0.92f, 1.0f);
+            const ImVec4 rowCol = isLocal ? TFUi::Tint(TFUi::Role::Warning) : TFUi::Tint(TFUi::Role::Text);
 
             ImGui::TableSetColumnIndex(0);
             ImGui::TextColored(rowCol, "%s", name);
@@ -450,7 +465,7 @@ namespace Terrafront
                 {
                     char iconPath[80];
                     std::snprintf(iconPath, sizeof(iconPath), "Assets/Textures/MMOFPS/ui/64/class_%s.png", key);
-                    if (ID3D11ShaderResourceView* srv = gfx->GetOrLoadTextureSRV(iconPath))
+                    if (ID3D11ShaderResourceView* srv = loadIconSrv(iconPath))
                     {
                         ImGui::Image(static_cast<void*>(srv), ImVec2(18.0f, 18.0f));
                         drewIcon = true;

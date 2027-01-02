@@ -1,16 +1,11 @@
 /**
  * @file TFCrypto.cpp
- * @brief libsodium SHA-256 / HMAC-SHA256 with PBKDF2-HMAC-SHA256 composition.
+ * @brief TERRAFRONT account primitives backed by the host SDK.
  */
 #include "Account/TFCrypto.h"
 
-#include "Utils/SecureMemory.h"
-
-#include <sodium.h>
-
-#ifndef SPARK_HAS_LIBSODIUM
-#error "TFCrypto requires libsodium"
-#endif
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/SecureMemory.h>
 
 #include <algorithm>
 #include <stdexcept>
@@ -21,8 +16,6 @@ namespace Terrafront::Crypto
     namespace
     {
 
-        // One non-elidable bulk erase (Utils/SecureMemory.h): the PBKDF2 loop below
-        // erases its schedule and intermediate states every round.
         using Spark::SecureErase;
 
         class EraseOnExit
@@ -39,61 +32,6 @@ namespace Terrafront::Crypto
             size_t m_size;
         };
 
-        class EraseVectorOnFailure
-        {
-          public:
-            explicit EraseVectorOnFailure(std::vector<uint8_t>& value) noexcept : m_value(value) {}
-            ~EraseVectorOnFailure()
-            {
-                if (m_armed && !m_value.empty())
-                    SecureErase(m_value.data(), m_value.size());
-            }
-
-            EraseVectorOnFailure(const EraseVectorOnFailure&) = delete;
-            EraseVectorOnFailure& operator=(const EraseVectorOnFailure&) = delete;
-
-            void Release() noexcept { m_armed = false; }
-
-          private:
-            std::vector<uint8_t>& m_value;
-            bool m_armed = true;
-        };
-
-        // libsodium keeps both keyed HMAC pad states after init. A per-round copy
-        // preserves the existing PBKDF2 key-schedule optimization.
-        using HmacSha256Key = crypto_auth_hmacsha256_state;
-
-        void RequireSodium(int result)
-        {
-            if (result < 0)
-            {
-                throw std::runtime_error("libsodium SHA-256 operation failed");
-            }
-        }
-
-        void PrepareHmacSha256Key(HmacSha256Key& prepared, const uint8_t* key, size_t keyLen)
-        {
-            RequireSodium(sodium_init());
-            RequireSodium(crypto_auth_hmacsha256_init(&prepared, key, keyLen));
-        }
-
-        Sha256Digest HmacSha256WithKey(const HmacSha256Key& prepared, const uint8_t* data, size_t dataLen)
-        {
-            HmacSha256Key state = prepared;
-            const EraseOnExit clearState(&state, sizeof(state));
-            if (dataLen > 0)
-            {
-                RequireSodium(crypto_auth_hmacsha256_update(&state, data, dataLen));
-            }
-            Sha256Digest output{};
-            if (crypto_auth_hmacsha256_final(&state, output.data()) < 0)
-            {
-                SecureErase(output.data(), output.size());
-                throw std::runtime_error("libsodium HMAC-SHA256 operation failed");
-            }
-            return output;
-        }
-
         int HexNibble(char c)
         {
             if (c >= '0' && c <= '9')
@@ -109,16 +47,12 @@ namespace Terrafront::Crypto
 
     Sha256Digest Sha256(const uint8_t* data, size_t len)
     {
-        RequireSodium(sodium_init());
-        crypto_hash_sha256_state state{};
-        const EraseOnExit clearState(&state, sizeof(state));
-        RequireSodium(crypto_hash_sha256_init(&state));
-        if (len > 0)
-        {
-            RequireSodium(crypto_hash_sha256_update(&state, data, len));
-        }
         Sha256Digest output{};
-        RequireSodium(crypto_hash_sha256_final(&state, output.data()));
+        if (!Spark::NativeDiagnostics::CryptoSha256(data, len, output.data()))
+        {
+            SecureErase(output.data(), output.size());
+            throw std::runtime_error("SHA-256 operation failed");
+        }
         return output;
     }
 
@@ -129,10 +63,13 @@ namespace Terrafront::Crypto
 
     Sha256Digest HmacSha256(const uint8_t* key, size_t keyLen, const uint8_t* data, size_t dataLen)
     {
-        HmacSha256Key prepared;
-        const EraseOnExit clearPrepared(&prepared, sizeof(prepared));
-        PrepareHmacSha256Key(prepared, key, keyLen);
-        return HmacSha256WithKey(prepared, data, dataLen);
+        Sha256Digest output{};
+        if (!Spark::NativeDiagnostics::CryptoHmacSha256(key, keyLen, data, dataLen, output.data()))
+        {
+            SecureErase(output.data(), output.size());
+            throw std::runtime_error("HMAC-SHA256 operation failed");
+        }
+        return output;
     }
 
     Sha256Digest HmacSha256(const std::string& key, const std::string& data)
@@ -144,41 +81,18 @@ namespace Terrafront::Crypto
     std::vector<uint8_t> Pbkdf2HmacSha256(const std::string& password, const std::vector<uint8_t>& salt,
                                           uint32_t iterations, size_t dkLen)
     {
-        constexpr size_t kHLen = 32;
-        std::vector<uint8_t> dk;
-        EraseVectorOnFailure clearDerivedKeyOnFailure(dk);
-        dk.reserve(dkLen);
+        if (dkLen == 0)
+            return {};
 
-        HmacSha256Key prepared;
-        const EraseOnExit clearPrepared(&prepared, sizeof(prepared));
-        PrepareHmacSha256Key(prepared, reinterpret_cast<const uint8_t*>(password.data()), password.size());
-        const uint32_t blockCount = static_cast<uint32_t>((dkLen + kHLen - 1) / kHLen);
-
-        for (uint32_t i = 1; i <= blockCount; ++i)
+        // The original implementation always computed U1, even for a zero iteration count.
+        std::vector<uint8_t> dk(dkLen);
+        if (!Spark::NativeDiagnostics::CryptoPbkdf2HmacSha256(reinterpret_cast<const uint8_t*>(password.data()),
+                                                              password.size(), salt.data(), salt.size(),
+                                                              std::max(iterations, uint32_t{1}), dk.data(), dk.size()))
         {
-            std::vector<uint8_t> saltIdx = salt;
-            saltIdx.push_back(static_cast<uint8_t>(i >> 24));
-            saltIdx.push_back(static_cast<uint8_t>(i >> 16));
-            saltIdx.push_back(static_cast<uint8_t>(i >> 8));
-            saltIdx.push_back(static_cast<uint8_t>(i));
-
-            Sha256Digest u = HmacSha256WithKey(prepared, saltIdx.data(), saltIdx.size());
-            Sha256Digest t = u;
-            const EraseOnExit clearU(u.data(), u.size());
-            const EraseOnExit clearT(t.data(), t.size());
-            for (uint32_t round = 1; round < iterations; ++round)
-            {
-                Sha256Digest nextU = HmacSha256WithKey(prepared, u.data(), u.size());
-                const EraseOnExit clearNextU(nextU.data(), nextU.size());
-                u = nextU;
-                for (size_t k = 0; k < t.size(); ++k)
-                    t[k] ^= u[k];
-            }
-
-            const size_t take = std::min(kHLen, dkLen - dk.size());
-            dk.insert(dk.end(), t.begin(), t.begin() + static_cast<std::ptrdiff_t>(take));
+            SecureErase(dk.data(), dk.size());
+            throw std::runtime_error("PBKDF2-HMAC-SHA256 operation failed");
         }
-        clearDerivedKeyOnFailure.Release();
         return dk;
     }
 
@@ -221,7 +135,7 @@ namespace Terrafront::Crypto
     {
         if (a.size() != b.size())
             return false;
-        uint8_t diff = 0;
+        volatile uint8_t diff = 0;
         for (size_t i = 0; i < a.size(); ++i)
             diff |= static_cast<uint8_t>(a[i] ^ b[i]);
         return diff == 0;
@@ -231,7 +145,7 @@ namespace Terrafront::Crypto
     {
         if (a.size() != b.size())
             return false;
-        uint8_t diff = 0;
+        volatile uint8_t diff = 0;
         for (size_t i = 0; i < a.size(); ++i)
             diff |= static_cast<uint8_t>(a[i]) ^ static_cast<uint8_t>(b[i]);
         return diff == 0;
@@ -249,7 +163,7 @@ namespace Terrafront::Crypto
 
     bool ConstantTimeEquals(const Sha256Digest& a, const Sha256Digest& b)
     {
-        uint8_t diff = 0;
+        volatile uint8_t diff = 0;
         for (size_t i = 0; i < a.size(); ++i)
         {
             diff |= static_cast<uint8_t>(a[i] ^ b[i]);

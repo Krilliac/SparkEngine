@@ -6,12 +6,13 @@
 #include "VisualScriptDemoWorld.h"
 
 #include "VisualScriptDemoRuntime.h"
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
-#include "Engine/Scripting/AngelScriptEngine.h"
+#include "VisualScriptGraphMetrics.h"
 #include "Spark/ModuleLog.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/IEngineContext.h>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -22,19 +23,13 @@ namespace Spark::VisualScriptDemo
 {
     namespace
     {
-        /**
-         * The clip list a script entity is authored with. The playAnimation() binding switches an
-         * existing AnimationController to a listed clip and never creates one, so an entity whose
-         * script requests a clip must be spawned with its controller.
-         */
-        AnimationController MakeAnimationController(std::vector<std::string> clips)
+        struct Socket
         {
-            AnimationController controller;
-            controller.defaultAnimation = clips.front();
-            controller.currentAnimation = clips.front();
-            controller.loop = true;
-            controller.availableAnimations = std::move(clips);
-            return controller;
+            float x, z;
+        };
+        constexpr Socket CoinSocket(std::size_t index)
+        {
+            return {-10.0f + static_cast<float>(index) * 5.0f, 8.0f + static_cast<float>(index % 2) * 4.0f};
         }
 
         /// 1-based line number of a byte offset inside a script source.
@@ -69,6 +64,7 @@ namespace Spark::VisualScriptDemo
     DemoWorld::~DemoWorld()
     {
         DestroyEntities();
+        NativeDiagnostics::BindScriptWorld(nullptr, this);
     }
 
     void DemoWorld::Fail(const std::string& message)
@@ -82,6 +78,8 @@ namespace Spark::VisualScriptDemo
         m_lastError.clear();
         m_scriptSources.clear();
         m_scriptRoot.clear();
+        m_graphSummaries.clear();
+        m_reloadSummary.clear();
 
         const auto root = SelectCompleteScriptRoot(searchPaths,
                                                    [](const std::filesystem::path& path)
@@ -99,14 +97,16 @@ namespace Spark::VisualScriptDemo
                 std::error_code error;
                 if (!std::filesystem::is_directory(candidate, error))
                 {
-                    missing += (missing.empty() ? "" : "; ") + candidate.generic_string() + " (no such directory)";
+                    missing += (missing.empty() ? "" : "; ") + PathUtf8(candidate) + " (no such directory)";
                     continue;
                 }
                 for (const auto& asset : ScriptManifest)
                 {
                     const auto path = candidate / std::filesystem::path(asset.fileName);
                     if (!std::filesystem::is_regular_file(path, error))
-                        missing += (missing.empty() ? "" : "; ") + path.generic_string();
+                    {
+                        missing += (missing.empty() ? "" : "; ") + PathUtf8(path);
+                    }
                 }
             }
             Fail("Could not find a complete five-script asset set; missing: " + (missing.empty() ? "?" : missing));
@@ -121,8 +121,65 @@ namespace Spark::VisualScriptDemo
 
         m_scriptRoot = *root;
         m_scriptSources = std::move(sources);
-        Spark::ModuleLog::Info(m_context, "[VisualScript] Validated 5 visual scripts from {}", m_scriptRoot.string());
+        RefreshGraphSummaries(m_scriptRoot, m_scriptSources);
+        Spark::ModuleLog::Info(m_context, "[VisualScript] Validated 5 visual scripts from {}", PathUtf8(m_scriptRoot));
         return true;
+    }
+
+    void DemoWorld::RefreshGraphSummaries(const std::filesystem::path& root,
+                                          const std::unordered_map<std::string, std::string>& sources)
+    {
+        m_graphSummaries.clear();
+        m_graphSummaries.reserve(ScriptManifest.size());
+        const std::filesystem::path graphDir = (root / ".." / ".." / "Graphs").lexically_normal();
+
+        for (const auto& asset : ScriptManifest)
+        {
+            ScriptGraphSummary summary;
+            summary.className = std::string(asset.className);
+            summary.fileName = std::string(asset.fileName);
+            summary.configuredInstances = asset.instanceCount;
+
+            if (const auto srcIt = sources.find(summary.className); srcIt != sources.end())
+            {
+                const std::string& code = srcIt->second;
+                summary.sourceLineCount = 1u + static_cast<uint32_t>(std::count(code.begin(), code.end(), '\n'));
+                summary.hasOnStart = code.find("void Start(") != std::string::npos;
+                summary.hasOnUpdate = code.find("void Update(") != std::string::npos;
+
+                std::string ops;
+                const auto appendOp = [&ops](bool present, const char* label)
+                {
+                    if (!present)
+                    {
+                        return;
+                    }
+                    if (!ops.empty())
+                    {
+                        ops += ", ";
+                    }
+                    ops += label;
+                };
+                appendOp(code.find("getKey") != std::string::npos, "Input");
+                appendOp(code.find("setPosition") != std::string::npos, "Transform");
+                appendOp(code.find("setHealth") != std::string::npos, "Health");
+                appendOp(code.find("playSound") != std::string::npos, "Audio");
+                appendOp(code.find("playAnimation") != std::string::npos, "Anim");
+                appendOp(code.find("print(") != std::string::npos, "Log");
+                summary.keyOperations = ops.empty() ? "Passive" : ops;
+            }
+
+            const std::filesystem::path graphFile = graphDir / (summary.className + ".vscript");
+            if (const auto counts = ReadGraphMetrics(graphFile, summary.className))
+            {
+                summary.hasTopology = true;
+                summary.nodeCount = counts->nodes;
+                summary.connectionCount = counts->connections;
+                summary.variableCount = counts->variables;
+            }
+
+            m_graphSummaries.push_back(std::move(summary));
+        }
     }
 
     bool DemoWorld::ReadAndValidateScripts(const std::filesystem::path& root,
@@ -134,49 +191,43 @@ namespace Spark::VisualScriptDemo
             std::ifstream stream(path, std::ios::binary);
             std::ostringstream source;
             if (stream)
+            {
                 source << stream.rdbuf();
-            if (!stream || source.str().empty())
+            }
+            auto text = std::move(source).str();
+            if (!stream || text.empty())
             {
-                Fail("Failed to read: " + path.generic_string());
+                Fail("Failed to read: " + PathUtf8(path));
                 return false;
             }
 
-            // CompileScriptFile names the section after the file path, so the
-            // engine diagnostic already reads "<path>:<line>:<column>". The
-            // script builder normalizes that path to forward slashes, so every
-            // diagnostic here uses generic_string() to name files the same way
-            // on Windows and POSIX. The module (named after the file stem) is a
-            // validation build only: entities run per-entity modules.
-            if (!m_scriptEngine.CompileScriptFile(path.string()))
-            {
-                Fail("Failed to compile: " + path.generic_string() + " — " + m_scriptEngine.GetLastError());
-                return false;
-            }
+            // Use the UTF-8 path as the validation module's section name so compiler
+            // errors preserve file and line. Each live entity gets a separate module.
             const std::string className(asset.className);
-            if (!m_scriptEngine.HasScriptClass(path.stem().string(), className))
+            std::string error;
+            if (!NativeDiagnostics::CompileAndCheckScriptClass(m_scriptEngine, PathUtf8(path), text, className, error))
             {
-                Fail(path.generic_string() + ": does not declare class " + className);
+                Fail("Failed to compile: " + PathUtf8(path) + " - " + error);
                 return false;
             }
 
-            const std::string text = source.str();
             const size_t first = text.find(SelfEntityDeclaration);
             if (first == std::string::npos)
             {
-                Fail(path.generic_string() + ": " + className + " must declare '" + std::string(SelfEntityDeclaration) +
+                Fail(PathUtf8(path) + ": " + className + " must declare '" + std::string(SelfEntityDeclaration) +
                      "' exactly once (found none)");
                 return false;
             }
             const size_t second = text.find(SelfEntityDeclaration, first + SelfEntityDeclaration.size());
             if (second != std::string::npos)
             {
-                Fail(path.generic_string() + ":" + std::to_string(LineOfOffset(text, second)) + ": " + className +
+                Fail(PathUtf8(path) + ":" + std::to_string(LineOfOffset(text, second)) + ": " + className +
                      " declares '" + std::string(SelfEntityDeclaration) + "' again (first at line " +
                      std::to_string(LineOfOffset(text, first)) + ")");
                 return false;
             }
 
-            sources.emplace(className, text);
+            sources.emplace(className, std::move(text));
             Spark::ModuleLog::Info(m_context, "[VisualScript] Validated: {}", className);
         }
         return true;
@@ -201,6 +252,7 @@ namespace Spark::VisualScriptDemo
             return false;
         }
         m_scriptSources = std::move(sources); // a later Spawn() (vs_restart) binds the new sources too
+        RefreshGraphSummaries(m_scriptRoot, m_scriptSources);
 
         struct ClassTotals
         {
@@ -215,15 +267,14 @@ namespace Spark::VisualScriptDemo
 
         for (EntityID entity : m_entities)
         {
-            const auto* script = m_world.GetRegistry().valid(entity) ? m_world.GetComponent<Script>(entity) : nullptr;
-            if (!script)
+            std::string className, moduleName;
+            bool enabled = false;
+            if (!Owns(entity) || !NativeDiagnostics::GetEntityScriptBinding(m_world, static_cast<uint32_t>(entity),
+                                                                            className, moduleName, enabled))
             {
                 continue;
             }
-            // Copied: the reload re-attaches the instance and must not read through the component.
-            const std::string className = script->className;
-            const std::string moduleName = script->moduleName;
-            const std::string diagnosticPath = (m_scriptRoot / (className + ".as")).generic_string();
+            const std::string diagnosticPath = PathUtf8(m_scriptRoot / (className + ".as"));
 
             // Validation guarantees exactly one placeholder; a failed bind means validation and
             // SelfEntityDeclaration drifted apart, so report it instead of dereferencing an empty optional.
@@ -234,8 +285,10 @@ namespace Spark::VisualScriptDemo
                             std::to_string(static_cast<uint32_t>(entity)) + " lost its selfEntity placeholder";
                 continue;
             }
-            const bool reloaded = m_scriptEngine.HotReloadModuleFromSource(moduleName, *bound);
-            const auto& report = m_scriptEngine.GetLastHotReloadReport();
+            NativeHotReloadStats report;
+            std::string error;
+            const bool reloaded =
+                NativeDiagnostics::HotReloadScriptModule(m_scriptEngine, moduleName, *bound, report, error);
             auto& classTotals = totals[className];
             classTotals.instances += report.instances;
             classTotals.carried += report.carried;
@@ -248,12 +301,12 @@ namespace Spark::VisualScriptDemo
                 // a script and the others keep reloading.
                 failures += (failures.empty() ? "" : "; ") + className + " on entity " +
                             std::to_string(static_cast<uint32_t>(entity)) + " — " +
-                            LocateInFile(m_scriptEngine.GetLastError(), moduleName, diagnosticPath);
+                            LocateInFile(error, moduleName, diagnosticPath);
             }
         }
 
         std::ostringstream summary;
-        summary << "Reloaded visual scripts from " << m_scriptRoot.generic_string();
+        summary << "Reloaded visual scripts from " << PathUtf8(m_scriptRoot);
         for (const auto& asset : ScriptManifest)
         {
             const auto& classTotals = totals[std::string(asset.className)];
@@ -278,81 +331,90 @@ namespace Spark::VisualScriptDemo
 
     bool DemoWorld::Spawn()
     {
+        // A restart can arrive from the HUD or console while a host swaps worlds.
+        if (m_context && m_context->GetWorld() != &m_world)
+        {
+            Fail("Cannot restart while the demo world is detached. Reattach it or reload the module.");
+            return false;
+        }
         DestroyEntities();
+        const auto lifetime = NativeDiagnostics::WorldCreateLifetimeToken({});
+        m_sceneLifetime = lifetime;
         m_lastError.clear();
-        AngelScriptEngine::BindWorld(&m_world);
+        NativeDiagnostics::BindScriptWorld(&m_world, this);
 
         // Returns false after rolling back everything this call created.
         const auto rollBack = [this]()
         {
             DestroyEntities();
-            if (AngelScriptEngine::GetBoundWorld() == &m_world)
-                AngelScriptEngine::BindWorld(nullptr);
+            NativeDiagnostics::BindScriptWorld(nullptr, this);
             return false;
         };
 
-        // --- Player: "PlayerController" handles WASD movement, sprint, jump, health ---
+        // Only scene setup lives here. Movement, scoring and combat stay in the five scripts.
+        const auto spawn = [this, &lifetime](const std::string& name, const char* script, const char* mesh,
+                                             const float(&position)[3], const float(&scale)[3], const float(&tint)[3],
+                                             float health, float maxHealth, const char* const* clips, size_t clipCount,
+                                             float emissive)
         {
-            auto player = m_world.CreateEntity("VS_Player");
-            m_world.AddComponent<Transform>(player, Transform{{0.0f, 1.0f, 0.0f}, {0, 0, 0}, {1, 1, 1}});
-            m_world.AddComponent<HealthComponent>(player, HealthComponent{100.0f, 100.0f});
-            m_world.AddComponent<MeshRenderer>(player).meshPath = "Assets/Models/character.obj";
-            if (!AttachScript(player, "PlayerController"))
-                return rollBack();
-            Spark::ModuleLog::Info(m_context, "[VisualScript] Spawned Player with PlayerController script");
-        }
-
-        // --- Collectibles: "Collectible" handles spin, proximity pickup and score increment ---
-        for (int i = 0; i < 5; i++)
+            const uint32_t id = NativeDiagnostics::WorldCreateEntity(m_world, name);
+            NativeDiagnostics::WorldAttachOwnerProbe(m_world, id, reinterpret_cast<uintptr_t>(this), lifetime);
+            const float rotation[3] = {};
+            if (mesh)
+            {
+                NativeDiagnostics::WorldSetTransform(m_world, id, position, rotation, scale);
+            }
+            if (maxHealth > 0.0f)
+            {
+                NativeDiagnostics::WorldSetHealth(m_world, id, health, maxHealth);
+            }
+            if (mesh)
+            {
+                NativeDiagnostics::WorldSetMesh(m_world, id, mesh, emissive);
+                NativeDiagnostics::WorldSetMeshTint(m_world, id, tint[0], tint[1], tint[2], 1.0f);
+            }
+            if (clipCount)
+            {
+                NativeDiagnostics::WorldSetAnimationClips(m_world, id, clips, clipCount);
+            }
+            return AttachScript(static_cast<EntityID>(id), script);
+        };
+        const char* coinClips[] = {"idle", "collect_burst"};
+        const char* enemyClips[] = {"idle", "walk", "attack_swing"};
+        if (!spawn("VS_Player", "PlayerController", "Assets/Models/VisualScript/Copperline/courier.obj", {0, 1, 0},
+                   {1, 1, 1}, {0.94f, 0.98f, 1.0f}, 100, 100, nullptr, 0, 0.35f))
         {
-            const float x = -10.0f + i * 5.0f;
-            const float z = 8.0f + (i % 2) * 4.0f;
-
-            auto coin = m_world.CreateEntity("VS_Coin_" + std::to_string(i));
-            m_world.AddComponent<Transform>(coin, Transform{{x, 0.5f, z}, {0, 0, 0}, {0.5f, 0.5f, 0.5f}});
-            auto& coinMesh = m_world.AddComponent<MeshRenderer>(coin);
-            coinMesh.meshPath = "Assets/Models/Sphere.obj";
-            coinMesh.emissive = 1.0f;
-            m_world.AddComponent<AnimationController>(coin, MakeAnimationController({"idle", "collect_burst"}));
-            if (!AttachScript(coin, "Collectible"))
-                return rollBack();
+            return rollBack();
         }
-        Spark::ModuleLog::Info(m_context, "[VisualScript] Spawned 5 collectible items with Collectible script");
-
-        // --- Enemies: "EnemyPatrol" handles waypoint patrol, detection, chase, attack ---
-        for (int i = 0; i < 3; i++)
+        m_player = static_cast<uint32_t>(m_entities.back());
+        for (std::size_t i = 0; i < m_contacts.size(); ++i)
+        {
+            const auto [x, z] = CoinSocket(i);
+            if (!spawn("VS_Coin_" + std::to_string(i), "Collectible", "Assets/Models/VisualScript/Copperline/token.obj",
+                       {x, 0.5f, z}, {0.5f, 0.5f, 0.5f}, {1, 0.97f, 0.87f}, 0, 0, coinClips, 2, 0.54f))
+            {
+                return rollBack();
+            }
+            m_contacts[i].coin = static_cast<uint32_t>(m_entities.back());
+        }
+        for (int i = 0; i < 3; ++i)
         {
             const float x = 15.0f + i * 10.0f;
-
-            auto enemy = m_world.CreateEntity("VS_Enemy_" + std::to_string(i));
-            m_world.AddComponent<Transform>(enemy, Transform{{x, 0.0f, 5.0f}, {0, 0, 0}, {1, 1, 1}});
-            m_world.AddComponent<HealthComponent>(enemy, HealthComponent{50.0f, 50.0f});
-            m_world.AddComponent<MeshRenderer>(enemy).meshPath = "Assets/Models/Pyramid.obj";
-            m_world.AddComponent<AnimationController>(enemy, MakeAnimationController({"idle", "walk", "attack_swing"}));
-            if (!AttachScript(enemy, "EnemyPatrol"))
+            if (!spawn("VS_Enemy_" + std::to_string(i), "EnemyPatrol",
+                       "Assets/Models/VisualScript/Copperline/sentry.obj", {x, 0, 5}, {1, 1, 1}, {1.0f, 0.93f, 0.91f},
+                       50, 50, enemyClips, 3, 0.39f))
+            {
                 return rollBack();
+            }
         }
-        Spark::ModuleLog::Info(m_context, "[VisualScript] Spawned 3 enemies with EnemyPatrol script");
-
-        // --- Game manager: "GameManager" tracks score (in HealthComponent::health) and win/lose ---
+        if (!spawn("VS_GameManager", "GameManager", nullptr, {0, 0, 0}, {1, 1, 1}, {1, 1, 1}, 0, 500, nullptr, 0, 0))
         {
-            auto manager = m_world.CreateEntity("VS_GameManager");
-            m_world.AddComponent<HealthComponent>(manager, HealthComponent{0.0f, 500.0f});
-            if (!AttachScript(manager, "GameManager"))
-                return rollBack();
-            Spark::ModuleLog::Info(m_context, "[VisualScript] Spawned GameManager with scoring/win-condition script");
+            return rollBack();
         }
-
-        // --- Healing pickup: "HealthPickup" handles proximity healing and respawn cooldown ---
+        if (!spawn("VS_HealthPack", "HealthPickup", "Assets/Models/VisualScript/Copperline/fieldkit.obj",
+                   {-5, 0.3f, -5}, {0.7f, 0.7f, 0.7f}, {0.94f, 1.0f, 0.95f}, 0, 0, nullptr, 0, 0.27f))
         {
-            auto heal = m_world.CreateEntity("VS_HealthPack");
-            m_world.AddComponent<Transform>(heal, Transform{{-5.0f, 0.3f, -5.0f}, {0, 0, 0}, {0.7f, 0.7f, 0.7f}});
-            auto& healthMesh = m_world.AddComponent<MeshRenderer>(heal);
-            healthMesh.meshPath = "Assets/Models/Cube.obj";
-            healthMesh.emissive = 0.5f;
-            if (!AttachScript(heal, "HealthPickup"))
-                return rollBack();
-            Spark::ModuleLog::Info(m_context, "[VisualScript] Spawned HealthPack with HealthPickup script");
+            return rollBack();
         }
 
         if (m_entities.size() != ExpectedEntityCount)
@@ -370,33 +432,276 @@ namespace Spark::VisualScriptDemo
 
     void DemoWorld::PlaceKitProps()
     {
-        // Blueprint-lab dressing from tools/blender/author_visualscript_kit.py. The props carry no script, so they
-        // are named VSKit_* (outside the VS_ script-entity contract) and tracked apart from m_entities. Kit props
-        // face +Z; a 180-degree yaw turns the lever, door and lamps toward the spawn, since the player walks +Z.
+        if (m_context && m_context->IsHeadless())
+        {
+            return;
+        }
+        // Game-thread scene setup. Each created entity is owned here and cleaned in reverse order.
         struct KitPlacement
         {
             const char* name;
             const char* meshPath;
-            DirectX::XMFLOAT3 position;
-            float yawDegrees;
+            float position[3];
+            float yaw;
+            float scale[3];
+            float tint[3];
+            float emission = 0.0f;
         };
-        static constexpr KitPlacement placements[] = {
-            {"VSKit_SpawnPlate", "Assets/Models/VisualScript/Kit/pressure_plate.obj", {0.0f, 0.0f, 0.0f}, 0.0f},
-            {"VSKit_SpawnLever", "Assets/Models/VisualScript/Kit/lever.obj", {2.0f, 0.0f, 2.5f}, 180.0f},
-            {"VSKit_ExitDoor", "Assets/Models/VisualScript/Kit/sliding_door.obj", {0.0f, 0.0f, 17.0f}, 180.0f},
-            {"VSKit_ExitLamp_0", "Assets/Models/VisualScript/Kit/signal_lamp.obj", {-1.9f, 0.0f, 17.0f}, 180.0f},
-            {"VSKit_ExitLamp_1", "Assets/Models/VisualScript/Kit/signal_lamp.obj", {1.9f, 0.0f, 17.0f}, 180.0f},
+        static constexpr KitPlacement controls[] = {
+            {"VSKit_SpawnPlate",
+             "Assets/Models/VisualScript/Kit/pressure_plate.obj",
+             {0, 0, 0},
+             0,
+             {1, 1, 1},
+             {0.22f, 0.6f, 0.85f}},
+            {"VSKit_SpawnLever",
+             "Assets/Models/VisualScript/Kit/lever.obj",
+             {2, 0, 2.5f},
+             180,
+             {1, 1, 1},
+             {1.0f, 0.55f, 0.12f}},
+            {"VSKit_ExitDoor",
+             "Assets/Models/VisualScript/Kit/sliding_door.obj",
+             {0, 0, 17},
+             180,
+             {1, 1, 1},
+             {0.48f, 0.32f, 0.9f}},
+            {"VSKit_ExitLamp_0",
+             "Assets/Models/VisualScript/Kit/signal_lamp.obj",
+             {-1.9f, 0, 17},
+             180,
+             {1, 1, 1},
+             {0.1f, 1.0f, 0.55f}},
+            {"VSKit_ExitLamp_1",
+             "Assets/Models/VisualScript/Kit/signal_lamp.obj",
+             {1.9f, 0, 17},
+             180,
+             {1, 1, 1},
+             {0.15f, 0.75f, 1.0f}},
         };
-
-        for (const auto& placement : placements)
+        const auto place = [this](const KitPlacement& placement)
         {
-            auto prop = m_world.CreateEntity(placement.name);
-            m_kitProps.push_back(prop);
-            m_world.AddComponent<Transform>(
-                prop, Transform{placement.position, {0.0f, placement.yawDegrees, 0.0f}, {1.0f, 1.0f, 1.0f}});
-            m_world.AddComponent<MeshRenderer>(prop).meshPath = placement.meshPath;
+            const uint32_t prop = NativeDiagnostics::WorldCreateEntity(m_world, placement.name);
+            NativeDiagnostics::WorldAttachOwnerProbe(m_world, prop, reinterpret_cast<uintptr_t>(this),
+                                                     m_sceneLifetime.lock());
+            m_kitProps.push_back(static_cast<EntityID>(prop));
+            const float rotation[3] = {0, placement.yaw, 0};
+            NativeDiagnostics::WorldSetTransform(m_world, prop, placement.position, rotation, placement.scale);
+            NativeDiagnostics::WorldSetMesh(m_world, prop, placement.meshPath);
+            NativeDiagnostics::WorldSetMeshTint(m_world, prop, placement.tint[0], placement.tint[1], placement.tint[2],
+                                                1.0f);
+            if (placement.emission > 0)
+            {
+                NativeDiagnostics::WorldSetMeshEmissive(m_world, prop, placement.emission);
+            }
+            return prop;
+        };
+        for (const auto& control : controls)
+        {
+            place(control);
         }
-        Spark::ModuleLog::Info(m_context, "[VisualScript] Placed {} blueprint-lab kit props", m_kitProps.size());
+        // The null-context script fixture deliberately contains exactly the five controls.
+        if (!m_context)
+        {
+            return;
+        }
+        constexpr auto gate = "Assets/Models/VisualScript/Kit/logic_gate.obj";
+        constexpr auto relay = "Assets/Models/VisualScript/Kit/energy_node.obj";
+        constexpr auto trace = "Assets/Models/Cube.obj";
+        constexpr KitPlacement stage[] = {
+            {"VSKit_StageFloor", "Assets/Models/Plane.obj", {12, -0.075f, 6}, 0, {60, 1, 34}, {0.055f, 0.1f, 0.2f}},
+            {"VSKit_InputA", gate, {-6.6f, 0, 4.2f}, 155, {1.22f, 1.22f, 1.22f}, {0.25f, 0.82f, 1}},
+            {"VSKit_InputB", gate, {6.6f, 0, 4.2f}, 205, {1.22f, 1.22f, 1.22f}, {0.29f, 1, 0.68f}},
+            {"VSKit_OutputA", gate, {-4.4f, 0, 16.7f}, 165, {1.7f, 1.7f, 1.7f}, {0.38f, 0.68f, 1}},
+            {"VSKit_OutputB", gate, {4.4f, 0, 16.7f}, 195, {1.7f, 1.7f, 1.7f}, {0.42f, 1, 0.58f}},
+            {"VSKit_RelayLeft", relay, {-6.6f, 0, 12}, 0, {1.5f, 1.5f, 1.5f}, {0.24f, 0.84f, 1}},
+            {"VSKit_RelayRight", relay, {6.6f, 0, 12}, 0, {1.5f, 1.5f, 1.5f}, {0.38f, 1, 0.59f}},
+            {"VSKit_BusLeft", trace, {-6.6f, -0.035f, 8.1f}, 0, {0.16f, 0.069f, 7.8f}, {0.1f, 0.67f, 1}},
+            {"VSKit_BusRight", trace, {6.6f, -0.035f, 8.1f}, 0, {0.16f, 0.069f, 7.8f}, {0.16f, 0.92f, 0.57f}},
+            {"VSKit_Feed", trace, {0, -0.038f, 4.2f}, 0, {13.2f, 0.067f, 0.16f}, {0.15f, 0.53f, 0.68f}},
+            {"VSKit_Trigger", trace, {0, -0.035f, 2.1f}, 0, {0.16f, 0.069f, 4.2f}, {0.91f, 0.57f, 0.19f}},
+            {"VSKit_LeftOutput", trace, {-5.5f, -0.035f, 14.35f}, 25, {0.16f, 0.069f, 5.2f}, {0.1f, 0.67f, 1}},
+            {"VSKit_RightOutput", trace, {5.5f, -0.035f, 14.35f}, -25, {0.16f, 0.069f, 5.2f}, {0.16f, 0.92f, 0.57f}},
+            {"VSKit_ExecutionArch",
+             "Assets/Models/VisualScript/Kit/vs_logic_gate_archway.obj",
+             {0, 0, 16.4f},
+             180,
+             {1.12f, 1.12f, 1},
+             {0.56f, 0.76f, 1},
+             0.15f},
+            {"VSKit_StateCore",
+             "Assets/Models/VisualScript/Kit/vs_state_machine_core_pedestal.obj",
+             {-3.2f, 0, 8.2f},
+             152,
+             {1, 1, 1},
+             {1, 0.68f, 0.28f},
+             0.22f},
+            {"VSKit_StateInput", trace, {-4.9f, -0.035f, 8.2f}, 0, {3.4f, 0.069f, 0.16f}, {1, 0.63f, 0.2f}, 0.28f},
+            {"VSKit_RouterFeed", trace, {5.4f, -0.035f, 8.1f}, 0, {2.4f, 0.069f, 0.16f}, {0.16f, 0.92f, 0.57f}, 0.2f},
+            {"VSKit_SignalRouter",
+             "Assets/Models/VisualScript/Kit/vs_rotary_signal_router.obj",
+             {4.2f, 0, 8.1f},
+             196,
+             {1, 1, 1},
+             {1, 1, 1}},
+        };
+        for (const auto& prop : stage)
+        {
+            place(prop);
+        }
+        place({"VSKit_Motherboard",
+               "Assets/Models/VisualScript/Copperline/motherboard.obj",
+               {0, 0, 0},
+               0,
+               {1, 1, 1},
+               {1, 1, 1},
+               0.13f});
+        place({"VSKit_Gantries",
+               "Assets/Models/VisualScript/Copperline/gantries.obj",
+               {0, 0, 0},
+               0,
+               {1, 1, 1},
+               {1, 1, 1},
+               0.15f});
+        place({"VSKit_Casting",
+               "Assets/Models/VisualScript/Copperline/casting.obj",
+               {0, 0, 0},
+               0,
+               {1, 1, 1},
+               {1, 1, 1},
+               0.12f});
+        for (std::size_t i = 0; i < m_contacts.size(); ++i)
+        {
+            const auto [x, z] = CoinSocket(i);
+            const std::string name = "VSKit_Contact_" + std::to_string(i);
+            m_contacts[i].lamp = place({name.c_str(),
+                                        "Assets/Models/VisualScript/Copperline/contact.obj",
+                                        {x, 0, z},
+                                        0,
+                                        {1, 1, 1},
+                                        {1, 0.67f, 0.13f},
+                                        0.38f});
+        }
+        EnsureStageCamera();
+        Spark::ModuleLog::Info(m_context, "[VisualScript] Placed {} blueprint-lab stage meshes", GetLiveKitPropCount());
+    }
+
+    std::size_t DemoWorld::GetLiveKitPropCount() const
+    {
+        if (m_sceneLifetime.expired() || (m_context && m_context->GetWorld() != &m_world))
+        {
+            return 0;
+        }
+        const auto owner = reinterpret_cast<uintptr_t>(this);
+        std::size_t count = 0;
+        for (const auto entity : m_kitProps)
+        {
+            const auto id = static_cast<uint32_t>(entity);
+            if (id != m_stageCamera && NativeDiagnostics::WorldIsOwnedByNonce(m_world, id, owner) &&
+                NativeDiagnostics::WorldHasMesh(m_world, id))
+            {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    bool DemoWorld::Owns(EntityID entity) const
+    {
+        return !m_sceneLifetime.expired() && (!m_context || m_context->GetWorld() == &m_world) &&
+               NativeDiagnostics::WorldIsOwnedByNonce(m_world, static_cast<uint32_t>(entity),
+                                                      reinterpret_cast<uintptr_t>(this));
+    }
+
+    void DemoWorld::SyncContacts()
+    {
+        // Collectible.as parks a collected coin at y = -100. Mirror the script's state without modifying it.
+        for (auto& contact : m_contacts)
+        {
+            if (contact.lamp == UINT32_MAX || !Owns(static_cast<EntityID>(contact.coin)) ||
+                !Owns(static_cast<EntityID>(contact.lamp)))
+            {
+                continue;
+            }
+            float position[3], rotation[3], scale[3];
+            if (!NativeDiagnostics::WorldGetTransform(m_world, contact.coin, position, rotation, scale) ||
+                !std::isfinite(position[1]))
+            {
+                continue;
+            }
+            const bool hidden = position[1] <= -50.0f;
+            if (hidden == contact.collected || !NativeDiagnostics::WorldHasMesh(m_world, contact.lamp))
+            {
+                continue;
+            }
+            contact.collected = hidden;
+            if (hidden)
+            {
+                NativeDiagnostics::WorldSetMeshTint(m_world, contact.lamp, 0.11f, 1, 0.83f, 1);
+            }
+            else
+            {
+                NativeDiagnostics::WorldSetMeshTint(m_world, contact.lamp, 1, 0.67f, 0.13f, 1);
+            }
+            NativeDiagnostics::WorldSetMeshEmissive(m_world, contact.lamp, hidden ? 0.8f : 0.38f);
+        }
+    }
+
+    void DemoWorld::EnsureStageCamera()
+    {
+        if (m_context && !m_context->IsHeadless() && m_context->GetWorld() == &m_world && !m_entities.empty() &&
+            !m_sceneLifetime.expired())
+        {
+            const auto owner = reinterpret_cast<uintptr_t>(this);
+            SyncContacts();
+            const bool host = NativeDiagnostics::WorldHasForeignMainCamera(m_world, owner);
+            // Keep the entire coin route still. Pan only as the player departs for the outer patrol lanes.
+            float cameraPosition[3] = {-6, 25, -13};
+            constexpr float cameraRotation[3] = {53.13f, 0, 0};
+            float position[3], rotation[3], scale[3];
+            if (!host && Owns(static_cast<EntityID>(m_player)) &&
+                NativeDiagnostics::WorldGetTransform(m_world, m_player, position, rotation, scale) &&
+                std::isfinite(position[0]) && std::isfinite(position[2]))
+            {
+                cameraPosition[0] += position[0] - std::clamp(position[0], -10.0f, 10.0f);
+                cameraPosition[2] += position[2] - std::clamp(position[2], -5.0f, 12.0f);
+            }
+            if (m_stageCamera != UINT32_MAX)
+            {
+                // With no foreign main, a nonzero owner's main must be ours. A demoted camera
+                // still has a Camera component, so presence alone cannot prove it drives the view.
+                if (!host && NativeDiagnostics::WorldIsOwnedByNonce(m_world, m_stageCamera, owner) &&
+                    NativeDiagnostics::WorldHasCamera(m_world, m_stageCamera) &&
+                    NativeDiagnostics::WorldHasForeignMainCamera(m_world, 0))
+                {
+                    if (!NativeDiagnostics::WorldGetTransform(m_world, m_stageCamera, position, rotation, scale) ||
+                        position[0] != cameraPosition[0] || position[2] != cameraPosition[2])
+                    {
+                        constexpr float unitScale[3] = {1, 1, 1};
+                        NativeDiagnostics::WorldSetTransform(m_world, m_stageCamera, cameraPosition, cameraRotation,
+                                                             unitScale);
+                    }
+                    return;
+                }
+                NativeDiagnostics::WorldDestroyOwnedByNonce(m_world, m_stageCamera, owner);
+                std::erase(m_kitProps, static_cast<EntityID>(m_stageCamera));
+                m_stageCamera = UINT32_MAX;
+            }
+            if (host)
+            {
+                return;
+            }
+            const auto previousCameras = NativeDiagnostics::WorldGetCameraEntities(m_world);
+            const auto camera = NativeDiagnostics::WorldEnsureMainCamera(m_world, "VS_MainCamera", cameraPosition,
+                                                                         cameraRotation, 52, 0.1f, 500);
+            if (camera != 0xFFFFFFFFu &&
+                std::find(previousCameras.begin(), previousCameras.end(), camera) == previousCameras.end())
+            {
+                NativeDiagnostics::WorldAttachOwnerProbe(m_world, camera, owner, m_sceneLifetime.lock());
+                m_stageCamera = camera;
+                m_kitProps.push_back(static_cast<EntityID>(camera));
+            }
+        }
     }
 
     bool DemoWorld::AttachScript(EntityID entity, const std::string& className)
@@ -406,8 +711,7 @@ namespace Spark::VisualScriptDemo
         m_entities.push_back(entity);
 
         const std::filesystem::path scriptFile = m_scriptRoot / (className + ".as");
-        const std::string filePath = scriptFile.string();
-        const std::string diagnosticPath = scriptFile.generic_string();
+        const std::string diagnosticPath = PathUtf8(scriptFile);
         const auto source = m_scriptSources.find(className);
         if (source == m_scriptSources.end())
         {
@@ -426,23 +730,12 @@ namespace Spark::VisualScriptDemo
         }
 
         const std::string moduleName = className + "_Entity_" + std::to_string(entityValue);
-        if (!m_scriptEngine.CompileScriptFromString(*boundSource, moduleName))
-        {
-            Fail("Failed to bind " + className + " to entity " + std::to_string(entityValue) + " — " +
-                 LocateInFile(m_scriptEngine.GetLastError(), moduleName, diagnosticPath));
-            return false;
-        }
-
-        Script script;
-        script.scriptPath = filePath;
-        script.className = className;
-        script.moduleName = moduleName;
-        m_world.AddComponent<Script>(entity, script);
-
-        if (!m_scriptEngine.AttachScript(entity, className, moduleName))
+        std::string error;
+        if (!NativeDiagnostics::AttachEntityScript(m_world, m_scriptEngine, entityValue, className, moduleName,
+                                                   *boundSource, error))
         {
             Fail("Failed to attach " + className + " to entity " + std::to_string(entityValue) + " — " +
-                 LocateInFile(m_scriptEngine.GetLastError(), moduleName, diagnosticPath));
+                 LocateInFile(error, moduleName, diagnosticPath));
             return false;
         }
 
@@ -451,19 +744,30 @@ namespace Spark::VisualScriptDemo
 
     void DemoWorld::DestroyEntities()
     {
-        for (auto it = m_entities.rbegin(); it != m_entities.rend(); ++it)
+        // A world replacement can retire the registry before this module unloads.
+        // Recycled IDs in a replacement scene must never receive the old script teardown.
+        if (!m_sceneLifetime.expired())
         {
-            m_scriptEngine.DetachScript(*it);
-            if (m_world.GetRegistry().valid(*it))
-                m_world.DestroyEntity(*it);
+            const auto owner = reinterpret_cast<uintptr_t>(this);
+            for (auto it = m_entities.rbegin(); it != m_entities.rend(); ++it)
+            {
+                const auto id = static_cast<uint32_t>(*it);
+                if (NativeDiagnostics::WorldIsOwnedByNonce(m_world, id, owner))
+                {
+                    NativeDiagnostics::DetachEntityScript(m_world, m_scriptEngine, id);
+                    NativeDiagnostics::WorldDestroyOwnedByNonce(m_world, id, owner);
+                }
+            }
+            for (auto it = m_kitProps.rbegin(); it != m_kitProps.rend(); ++it)
+            {
+                NativeDiagnostics::WorldDestroyOwnedByNonce(m_world, static_cast<uint32_t>(*it), owner);
+            }
         }
+        m_contacts = {};
+        m_player = UINT32_MAX;
+        m_sceneLifetime.reset();
         m_entities.clear();
-
-        for (auto it = m_kitProps.rbegin(); it != m_kitProps.rend(); ++it)
-        {
-            if (m_world.GetRegistry().valid(*it))
-                m_world.DestroyEntity(*it);
-        }
         m_kitProps.clear();
+        m_stageCamera = UINT32_MAX;
     }
 } // namespace Spark::VisualScriptDemo

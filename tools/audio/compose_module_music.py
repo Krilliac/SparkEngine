@@ -2,42 +2,46 @@
 """
 Compose the music tracks the Platformer, Racing, RPG and RTS game modules register.
 
-A deterministic procedural composer (Python standard library only). Every track is
+A deterministic procedural composer (legacy tracks use the Python standard library). Every track is
 written from a small score description: key and mode, tempo, a chord progression,
 and a style that decides the bass line, pad, lead melody/arpeggio and noise-based
 percussion. Output is mono 16-bit 22050 Hz WAV, the one format the engine audio
 backends decode.
 
-Looping tracks are a whole number of bars (8-16 s). They loop without a click: the
-pad voice is rendered circularly, so its sustain and release wrap past the loop point
-into the first bar, and every other voice finishes before the loop point. Stingers
-(victory, defeat, countdown, ...) are short non-looping cues under 4 s that fade to
-silence.
+Looping tracks are a whole number of bars (8-16 s). Voices and room reflections
+are rendered circularly, with a short cosine blend aligning the loop endpoints.
+Band-limited harmonic voices use individual ADSR envelopes and a subtle chorus.
+Stingers (victory, defeat, countdown, ...) are short non-looping cues under 4 s
+that fade to silence.
 
 All generated audio is free to use (public domain / CC0): it is procedurally
 generated from this script and contains no third-party content. Output bytes are
 identical across runs.
 
 Usage:
-    python3 tools/audio/compose_module_music.py [--repo .] [--output-root DIR]
+    python3 tools/audio/compose_module_music.py [--repo .] [--output-root DIR] [--showcase-only]
 
 ``--output-root`` defaults to ``<repo>/Assets``; tracks land in
 ``<output-root>/Audio/<Module>/Music/<stem>.wav``.
+The nine starter showcase cues use NumPy and SciPy and land directly in
+``<output-root>/Audio/Showcase``. ``--showcase-only`` renders only those cues.
 """
 from __future__ import annotations
 
 import argparse
 import array
 import math
+import os
 import sys
 import wave
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 SAMPLE_RATE = 22050
 PEAK_LEVEL = 0.89
-LOOP_GUARD_SECONDS = 0.03  # non-pad voices end this far before the loop point
 TRUNCATE_FADE_SECONDS = 0.005
+TABLE_SIZE = 2048
 
 MODES = {
     "ionian": (0, 2, 4, 5, 7, 9, 11),
@@ -262,8 +266,8 @@ def oscillator(wave_name: str, phase: float) -> float:
     raise ValueError(f"unknown waveform {wave_name}")
 
 
-def tone(wave_name: str, freq: float, seconds: float, amp: float, release: float = 0.05) -> list[float]:
-    """Render one note of a named voice, including its release tail."""
+def _visualscript_tone(wave_name: str, freq: float, seconds: float, amp: float, release: float = 0.05) -> list[float]:
+    """Keep the independently packaged VisualScript cues byte-compatible."""
     held = max(1, int(seconds * SAMPLE_RATE))
     tail = int(release * SAMPLE_RATE)
     attack = int(0.005 * SAMPLE_RATE)
@@ -275,11 +279,7 @@ def tone(wave_name: str, freq: float, seconds: float, amp: float, release: float
         if i >= held:
             env *= 1.0 - (i - held) / tail
         phase = i * inc
-        if wave_name == "flute":
-            vib = 0.004 * math.sin(2.0 * math.pi * 5.0 * t) * min(1.0, t / 0.3)
-            env *= min(1.0, i / (0.06 * SAMPLE_RATE))
-            s = math.sin(2.0 * math.pi * phase * (1.0 + vib)) + 0.15 * math.sin(4.0 * math.pi * phase)
-        elif wave_name == "brass":
+        if wave_name == "brass":
             env *= min(1.0, i / (0.03 * SAMPLE_RATE)) * (0.8 + 0.2 * math.exp(-t / 0.15))
             s = 0.6 * oscillator("saw", phase) + 0.4 * oscillator("triangle", phase)
         elif wave_name == "bell":
@@ -293,6 +293,97 @@ def tone(wave_name: str, freq: float, seconds: float, amp: float, release: float
             s = 0.7 * math.sin(2.0 * math.pi * phase) + 0.3 * oscillator("triangle", phase * 1.003)
         else:
             s = oscillator(wave_name, phase)
+        out.append(amp * env * s)
+    return out
+
+
+@lru_cache(maxsize=128)
+def harmonic_table(wave_name: str, harmonics: int) -> tuple[float, ...]:
+    """Own an immutable, shared wavetable; callers only read it on any thread.
+
+    The cache avoids harmonic summation in the per-sample render loop. All partials
+    are below the note's Nyquist limit; interpolation avoids table-step edges.
+    """
+    weights = []
+    for harmonic in range(1, harmonics + 1):
+        if wave_name == "sine":
+            weight = 1.0 if harmonic == 1 else 0.0
+        elif wave_name == "triangle":
+            weight = (-1.0) ** ((harmonic - 1) // 2) / harmonic ** 2 if harmonic % 2 else 0.0
+        elif wave_name == "square":
+            weight = 1.0 / harmonic if harmonic % 2 else 0.0
+        elif wave_name == "pulse25":
+            weight = math.sin(math.pi * harmonic * 0.25) / harmonic
+        elif wave_name == "saw":
+            weight = (-1.0) ** (harmonic + 1) / harmonic
+        elif wave_name == "brass":
+            weight = (1.0, 0.52, 0.32, 0.19, 0.12, 0.07)[harmonic - 1] if harmonic <= 6 else 0.0
+        elif wave_name == "flute":
+            weight = (1.0, 0.16, 0.08, 0.025)[harmonic - 1] if harmonic <= 4 else 0.0
+        elif wave_name == "bell":
+            weight = (1.0, 0.3, 0.12, 0.06)[harmonic - 1] if harmonic <= 4 else 0.0
+        elif wave_name == "pluck":
+            weight = 1.0 / harmonic ** 1.7
+        elif wave_name == "pad":
+            weight = 1.0 / harmonic ** 2.3
+        else:
+            raise ValueError(f"unknown waveform {wave_name}")
+        weights.append(weight)
+    scale = sum(abs(weight) for weight in weights) or 1.0
+    return tuple(sum(weight * math.sin(2.0 * math.pi * harmonic * i / TABLE_SIZE)
+                     for harmonic, weight in enumerate(weights, 1)) / scale
+                 for i in range(TABLE_SIZE))
+
+
+def table_sample(table: tuple[float, ...], phase: float) -> float:
+    """Read an immutable table without allocating; phase is in cycles."""
+    position = (phase % 1.0) * TABLE_SIZE
+    index = int(position)
+    fraction = position - index
+    return table[index] + fraction * (table[(index + 1) % TABLE_SIZE] - table[index])
+
+
+def tone(wave_name: str, freq: float, seconds: float, amp: float, release: float = 0.05) -> list[float]:
+    """Return an owned note buffer; inputs are read-only and rendering is reentrant.
+
+    Wavetable reads and ADSR arithmetic bound per-sample cost. Phase accumulates
+    continuously through vibrato, so modulation does not cause pitch sweeps.
+    """
+    held = max(1, int(seconds * SAMPLE_RATE))
+    tail = max(1, int(release * SAMPLE_RATE))
+    attack_seconds, decay_seconds, sustain = {
+        "pad": (0.14, 0.32, 0.76), "flute": (0.045, 0.12, 0.85),
+        "brass": (0.025, 0.14, 0.72), "bell": (0.003, 0.4, 0.25),
+        "pluck": (0.003, 0.16, 0.24),
+    }.get(wave_name, (0.006, 0.08, 0.7))
+    attack = min(max(1, int(attack_seconds * SAMPLE_RATE)), max(1, held // 3))
+    decay = max(1, int(decay_seconds * SAMPLE_RATE))
+    harmonics = max(1, min(12, int(0.45 * SAMPLE_RATE / (freq * 1.004))))
+    table = harmonic_table(wave_name, harmonics)
+    out = []
+    inc = freq / SAMPLE_RATE
+    phase = detuned_phase = 0.0
+    release_level = 0.0
+    for i in range(held + tail):
+        t = i / SAMPLE_RATE
+        if i < held:
+            env = i / attack if i < attack else sustain + (1.0 - sustain) * math.exp(-(i - attack) / decay)
+            if wave_name == "bell":
+                env *= math.exp(-t / 0.75)
+            elif wave_name == "pluck":
+                env *= math.exp(-t / 0.3)
+            release_level = env
+        else:
+            remaining = 1.0 - (i - held) / max(1, tail - 1)
+            env = release_level * remaining * remaining
+        s = table_sample(table, phase)
+        vibrato = 0.0
+        if wave_name == "flute":
+            vibrato = 0.0025 * math.sin(2.0 * math.pi * 5.0 * t) * min(1.0, t / 0.3)
+        elif wave_name == "pad":
+            s = 0.72 * s + 0.28 * table_sample(table, detuned_phase)
+        phase = (phase + inc * (1.0 + vibrato)) % 1.0
+        detuned_phase = (detuned_phase + inc * 1.003) % 1.0
         out.append(amp * env * s)
     return out
 
@@ -350,7 +441,7 @@ class Mix:
     def __init__(self, length: int, loop: bool) -> None:
         self.buffer = [0.0] * length
         self.loop = loop
-        self.limit = length - int(LOOP_GUARD_SECONDS * SAMPLE_RATE) if loop else length
+        self.limit = length
 
     def place(self, start: int, samples: list[float], wrap: bool = False) -> None:
         length = len(self.buffer)
@@ -383,6 +474,57 @@ def lowpass(signal: list[float], cutoff: float, circular: bool) -> list[float]:
     return out
 
 
+def room_and_chorus(signal: list[float], loop: bool) -> list[float]:
+    """Return an owned, warm mono mix without mutating the caller's buffer.
+
+    Feed-forward reflections use a darkened source, avoiding feedback instability.
+    Loop modulation has an integer number of cycles and circular delay reads, so
+    its phase and room tails agree at the join. All state is local to the call.
+    """
+    wet = lowpass(signal, 2600.0, circular=loop)
+    length = len(signal)
+    cycles = max(1, round(length / SAMPLE_RATE * 0.7))
+    rate = cycles / length if loop else 0.7 / SAMPLE_RATE
+    taps = tuple((int(seconds * SAMPLE_RATE), gain)
+                 for seconds, gain in ((0.029, 0.13), (0.053, 0.09), (0.097, 0.06)))
+    out = []
+    for i, sample in enumerate(signal):
+        delay = SAMPLE_RATE * (0.016 + 0.002 * math.sin(2.0 * math.pi * rate * i))
+        position = i - delay
+        index = math.floor(position)
+        fraction = position - index
+        if loop:
+            chorus = wet[index % length] * (1.0 - fraction) + wet[(index + 1) % length] * fraction
+        else:
+            chorus = ((wet[index] if index >= 0 else 0.0) * (1.0 - fraction)
+                      + (wet[index + 1] if index + 1 >= 0 else 0.0) * fraction)
+        sample += 0.12 * chorus
+        for delay_samples, gain in taps:
+            previous = i - delay_samples
+            if loop or previous >= 0:
+                sample += gain * wet[previous % length]
+        out.append(sample)
+    return out
+
+
+def align_loop_join(signal: list[float]) -> None:
+    """Align endpoints in place using an 8 ms cosine crossfade on either side.
+
+    The caller exclusively owns the buffer. No samples are added or removed, so
+    the bar grid and oscillator timing remain intact; gains meet smoothly inside
+    each edge window. This is offline processing with no shared mutable state.
+    """
+    width = min(int(0.008 * SAMPLE_RATE), len(signal) // 2)
+    if width < 2:
+        return
+    join = (signal[0] + signal[-1]) * 0.5
+    head_delta, tail_delta = join - signal[0], join - signal[-1]
+    for i in range(width):
+        blend = 0.5 + 0.5 * math.cos(math.pi * i / (width - 1))
+        signal[i] += head_delta * blend
+        signal[-1 - i] += tail_delta * blend
+
+
 def master(signal: list[float], loop: bool) -> list[int]:
     """Remove DC, soft-limit, normalise and quantise to 16-bit."""
     if loop:
@@ -390,6 +532,8 @@ def master(signal: list[float], loop: bool) -> list[int]:
         signal = [s - mean for s in signal]
     drive = 1.4
     signal = [math.tanh(s * drive) for s in signal]
+    if loop:
+        align_loop_join(signal)
     peak = max(abs(s) for s in signal) or 1.0
     gain = PEAK_LEVEL / peak
     if not loop:  # stingers fade to exact silence
@@ -429,20 +573,34 @@ def compose_loop(track: LoopTrack) -> list[int]:
     def note(degree: int, octave: int) -> float:
         return midi_to_hz(degree_to_midi(track.root, track.mode, degree) + 12 * octave)
 
-    # Pad: the chord triad, one octave below the lead, wrapped across the loop point.
+    # Pad: choose inversions with small voice movement between successive chords.
+    previous_voicing = None
     for start in range(0, total_beats, track.chord_beats):
         root = chord_root(start)
         seconds = track.chord_beats * beat / SAMPLE_RATE
-        for offset in (0, 2, 4):
-            mix.place(at(start), tone("pad", note(root + offset, -1), seconds, 0.09, release=0.25), wrap=True)
+        triad = [degree_to_midi(track.root, track.mode, root + offset) - 12 for offset in (0, 2, 4)]
+        candidates = []
+        for inversion in range(3):
+            voiced = triad[inversion:] + [pitch + 12 for pitch in triad[:inversion]]
+            candidates.extend(tuple(pitch + shift for pitch in voiced) for shift in (-12, 0, 12))
+        target = previous_voicing or tuple(triad)
+        voicing = min(candidates, key=lambda pitches: sum(abs(pitch - before) for pitch, before in zip(pitches, target)))
+        previous_voicing = voicing
+        for pitch in voicing:
+            mix.place(at(start), tone("pad", midi_to_hz(pitch), seconds, 0.085, release=0.32), wrap=True)
 
     # Bass: the style's step pattern of chord-relative degrees, two octaves down.
     steps = style["bass_steps"]
     position, index = 0.0, 0
     while position < total_beats:
         degree = chord_root(position) + steps[index % len(steps)]
+        # A quiet scale-step pickup leads into each change instead of another root.
+        pickup = position + style["bass_len"] >= (int(position // track.chord_beats) + 1) * track.chord_beats
+        if pickup and style["bass_len"] <= 1.0:
+            degree = chord_root((position + style["bass_len"]) % total_beats) - 1
         seconds = style["bass_len"] * beat / SAMPLE_RATE * 0.9
-        mix.place(at(position), tone(style["bass"], note(degree, -2), seconds, 0.22, release=0.03))
+        accent = 0.19 if pickup else 0.23
+        mix.place(at(position), tone(style["bass"], note(degree, -2), seconds, accent, release=0.045), wrap=True)
         position += style["bass_len"]
         index += 1
 
@@ -453,7 +611,7 @@ def compose_loop(track: LoopTrack) -> list[int]:
         while position < total_beats:
             degree = chord_root(position) + pattern[index % len(pattern)]
             seconds = subdivision * beat / SAMPLE_RATE * 0.8
-            mix.place(at(position), tone(wave_name, note(degree, 0), seconds, amp, release=0.03))
+            mix.place(at(position), tone(wave_name, note(degree, 0), seconds, amp, release=0.045), wrap=True)
             position += subdivision
             index += 1
 
@@ -467,19 +625,31 @@ def compose_loop(track: LoopTrack) -> list[int]:
         for (onset, length), offset in zip(rhythm, motif):
             b = pair * 8 + onset
             seconds = length * beat / SAMPLE_RATE * 0.92
-            mix.place(at(b), tone(style["lead"], note(chord_root(b) + offset, 0), seconds, style["lead_amp"]))
+            accent = 1.0 if onset % 2 == 0 else 0.82
+            mix.place(at(b), tone(style["lead"], note(chord_root(b) + offset, 0), seconds, style["lead_amp"] * accent), wrap=True)
+
+        # A lower answering voice enters in the second half of each phrase.
+        counter_wave = "triangle" if "chip" in track.style else "flute"
+        for onset, offset in ((3.25, 4), (5.25, 2), (7.25, 0)):
+            b = pair * 8 + onset
+            degree = chord_root(b) + offset
+            mix.place(at(b), tone(counter_wave, note(degree, -1), 0.55 * beat / SAMPLE_RATE, 0.075, 0.12), wrap=True)
 
     # Percussion: 16 steps per bar.
     for bar in range(track.bars):
         for kind, pattern in style["drums"].items():
             for step, mark in enumerate(pattern):
                 if mark != ".":
-                    mix.place(at(bar * 4 + step * 0.25), drum(kind, noise))
+                    accent = 0.95 if step % 4 == 0 else 0.68 + 0.12 * (step % 3) / 2.0
+                    mix.place(at(bar * 4 + step * 0.25), drum(kind, noise, accent), wrap=True)
 
-    return master(lowpass(mix.buffer, style["cutoff"], circular=True), loop=True)
+    return master(room_and_chorus(lowpass(mix.buffer, style["cutoff"], circular=True), loop=True), loop=True)
 
 
 def compose_stinger(cue: Stinger) -> list[int]:
+    # VisualScript carries its own asset checksums and ships separately.
+    legacy = cue.module == "SparkGameVisualScript"
+    voice = _visualscript_tone if legacy else tone
     beat = SAMPLE_RATE * 60.0 / cue.bpm
     events = [b + d for b, d, _ in cue.lead] + [cue.chord[0] + cue.chord[1]]
     length = int(round(max(events) * beat)) + int(cue.tail_seconds * SAMPLE_RATE)
@@ -490,15 +660,16 @@ def compose_stinger(cue: Stinger) -> list[int]:
         return midi_to_hz(degree_to_midi(cue.root, cue.mode, degree) + 12 * octave)
 
     for b, d, degree in cue.lead:
-        mix.place(int(b * beat), tone(cue.lead_wave, note(degree, 0), d * beat / SAMPLE_RATE * 0.92, 0.25, 0.2))
+        mix.place(int(b * beat), voice(cue.lead_wave, note(degree, 0), d * beat / SAMPLE_RATE * 0.92, 0.25, 0.2))
     start, held, degrees = cue.chord
     for degree in degrees:
-        mix.place(int(start * beat), tone("pad", note(degree, 0), held * beat / SAMPLE_RATE, 0.1, release=0.3))
+        mix.place(int(start * beat), voice("pad", note(degree, 0), held * beat / SAMPLE_RATE, 0.1, release=0.3))
     for b, d, degree in cue.bass:
-        mix.place(int(b * beat), tone("triangle", note(degree, -1), d * beat / SAMPLE_RATE * 0.9, 0.22, 0.1))
+        mix.place(int(b * beat), voice("triangle", note(degree, -1), d * beat / SAMPLE_RATE * 0.9, 0.22, 0.1))
     for b, kind in cue.hits:
         mix.place(int(b * beat), drum(kind, noise))
-    return master(lowpass(mix.buffer, 6000.0, circular=False), loop=False)
+    dry = lowpass(mix.buffer, 6000.0, circular=False)
+    return master(dry if legacy else room_and_chorus(dry, loop=False), loop=False)
 
 
 # ---------------------------------------------------------------------------
@@ -534,13 +705,155 @@ def compose_all(output_root: Path) -> list[Path]:
     return written
 
 
+@dataclass(frozen=True)
+class ShowcaseCue:
+    """Immutable offline score, shared read-only with no engine/thread affinity.
+
+    All degrees and rhythms are original authored material. Frequencies use MIDI
+    equal temperament, and timbres contain only synthesized partials and noise.
+    """
+
+    stem: str
+    seconds: float
+    root: int
+    mode: str
+    degrees: tuple[int, ...]
+    rhythm: tuple[float, ...]
+    beat_seconds: float
+    brightness: float
+    percussion: float
+    loop: bool
+    seed: int
+
+
+SHOWCASE_CUES = (
+    ShowcaseCue("blank_3d", 8.0, 57, "lydian", (0, 4, 1, 6), (0, 2.5, 5, 6.5), 0.5, 1800, 0.02, True, 1101),
+    ShowcaseCue("empty_project", 8.0, 60, "ionian", (0, 2, 6, 4), (0, 1.5, 4.5, 7), 0.5, 2300, 0.01, True, 1102),
+    ShowcaseCue("fps_starter", 8.0, 45, "phrygian", (0, 1, 4, 3), (0, 0.75, 2.5, 3.5), 0.5, 2900, 0.32, True, 1103),
+    ShowcaseCue("mmo_starter", 10.0, 55, "dorian", (0, 5, 2, 4), (0, 2, 3.5, 6.5), 0.625, 2100, 0.07, True, 1104),
+    ShowcaseCue("multiplayer_arena", 3.0, 62, "mixolydian", (0, 4, 2, 7), (0, 0.5, 1.25, 2), 0.5, 4600, 0.34, False, 1105),
+    ShowcaseCue("platformer_kit", 2.4, 74, "lydian", (0, 3, 2, 7), (0, 0.5, 1.5, 2.25), 0.4, 5200, 0.12, False, 1106),
+    ShowcaseCue("rpg_starter", 10.0, 53, "ionian", (0, 3, 1, 4), (0, 1, 3.5, 6), 0.625, 2400, 0.05, True, 1107),
+    ShowcaseCue("third_person_starter", 8.0, 58, "dorian", (0, 2, 5, 3), (0, 1.5, 3, 6.5), 0.5, 2800, 0.14, True, 1108),
+    ShowcaseCue("top_down_starter", 1.2, 69, "aeolian", (0, 2, 5, 4), (0, 0.5, 1.25, 2), 0.2, 4100, 0.2, False, 1109),
+)
+
+
+def compose_showcase(cue: ShowcaseCue) -> list[int]:
+    """Return an owned PCM buffer from an offline, reentrant layered DSP render.
+
+    NumPy/SciPy are imported only for the new showcase path. Arrays and filter
+    state belong to this call. O(frame count) buffers are bounded by the fixed
+    score duration. No playback thread, external samples or mutable RNG is used.
+    """
+    import numpy as np
+    from scipy import signal
+
+    count = round(cue.seconds * SAMPLE_RATE)
+    time = np.arange(count, dtype=np.float64) / SAMPLE_RATE
+    mix = np.zeros(count, dtype=np.float64)
+    noise = Noise(cue.seed)
+    air = np.fromiter((noise.next() for _ in range(count)), dtype=np.float64, count=count)
+    air_filter = signal.butter(2, (180, cue.brightness), btype="bandpass", fs=SAMPLE_RATE, output="sos")
+    # Prime the filters from the preceding period so looping ambience is circular.
+    air = signal.sosfilt(air_filter, np.tile(air, 2))[-count:]
+    mix += air * (0.012 + 0.006 * np.sin(2 * np.pi * time / cue.seconds))
+
+    def place(onset: float, frequency: float, duration: float, amplitude: float, pluck: bool) -> None:
+        length = max(2, round(duration * SAMPLE_RATE))
+        local = np.arange(length, dtype=np.float64) / SAMPLE_RATE
+        envelope = np.sin(np.pi * np.arange(length, dtype=np.float64) / (length - 1)) ** 2
+        if pluck:
+            envelope *= np.exp(-local / max(0.07, duration * 0.24))
+        voice = np.zeros(length, dtype=np.float64)
+        for partial, gain in ((1, 1.0), (2, 0.24), (3, 0.1), (5, 0.035)):
+            if frequency * partial < SAMPLE_RATE * 0.45:
+                voice += gain * np.sin(2 * np.pi * frequency * partial * local)
+        voice *= amplitude * envelope
+        start = round(onset * SAMPLE_RATE)
+        if cue.loop:
+            np.add.at(mix, (start + np.arange(length)) % count, voice)
+        elif start < count:
+            available = min(length, count - start)
+            mix[start:start + available] += voice[:available]
+
+    # Long pads, an answering bell and a low pulse share the harmonic plan.
+    section = cue.seconds / 4 if cue.loop else cue.beat_seconds * 0.5
+    for index, degree in enumerate(cue.degrees):
+        onset = index * section
+        held = section * 1.35 if cue.loop else min(1.0, cue.seconds - onset)
+        for offset in (0, 2, 4):
+            pitch = degree_to_midi(cue.root, cue.mode, degree + offset) - 12
+            place(onset, midi_to_hz(pitch), held, 0.1, False)
+        place(onset, midi_to_hz(degree_to_midi(cue.root, cue.mode, degree) - 24), held, 0.17, False)
+
+    repeats = 2 if cue.loop else 1
+    phrase = cue.seconds / repeats
+    for repeat in range(repeats):
+        for index, beat in enumerate(cue.rhythm):
+            onset = repeat * phrase + beat * cue.beat_seconds
+            pitch = degree_to_midi(cue.root + 12, cue.mode, cue.degrees[index] + (2 if repeat else 0))
+            duration = min(0.9, cue.seconds - onset) if not cue.loop else 0.9
+            place(onset, midi_to_hz(pitch), duration, 0.31, True)
+
+    # Filtered noise transients and a decaying sine supply percussion without samples.
+    step = cue.beat_seconds * (2 if cue.loop else 1)
+    for index in range(max(1, int((cue.seconds - 0.3) / step))):
+        onset = index * step
+        start = round(onset * SAMPLE_RATE)
+        length = min(round(0.24 * SAMPLE_RATE), count - start)
+        local = np.arange(length, dtype=np.float64) / SAMPLE_RATE
+        attack = np.minimum(1.0, local / 0.004)
+        hit = np.sin(2 * np.pi * (55 * local + 3 * (1 - np.exp(-local * 40))))
+        hit += 0.18 * air[start:start + length]
+        mix[start:start + length] += cue.percussion * attack * np.exp(-local * 20) * hit
+
+    # A finite room impulse is convolved once. Loop tails wrap into the next bar.
+    impulse = np.zeros(round(0.43 * SAMPLE_RATE), dtype=np.float64)
+    impulse[0] = 1
+    for seconds, gain in ((0.037, 0.17), (0.071, 0.12), (0.113, 0.09), (0.191, 0.05), (0.359, 0.025)):
+        impulse[round(seconds * SAMPLE_RATE)] = gain
+    # Evaluate the sparse FIR directly, avoiding FFT rounding and large work arrays.
+    reflected = np.zeros(count + len(impulse) - 1, dtype=np.float64)
+    for delay in np.flatnonzero(impulse):
+        reflected[delay:delay + count] += mix * impulse[delay]
+    if cue.loop:
+        reflected[:len(reflected) - count] += reflected[count:]
+    mix = reflected[:count]
+    mix -= np.mean(mix)
+    mix = np.tanh(mix * 1.3)
+    # Smooth zero crossings have zero edge slope and preserve the exact sample count.
+    fade = round((0.012 if cue.loop else 0.04) * SAMPLE_RATE)
+    taper = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, fade))
+    mix[:fade] *= taper
+    mix[-fade:] *= taper[::-1]
+    mix *= 0.82 * 32767 / max(float(np.max(np.abs(mix))), 1e-12)
+    pcm = np.rint(mix).astype(np.int16)
+    pcm[0] = pcm[-1] = 0
+    return pcm.tolist()
+
+
+def compose_showcases(output_root: Path) -> list[Path]:
+    """Render the nine immutable showcase scores into caller-selected asset storage."""
+    written = []
+    for cue in SHOWCASE_CUES:
+        path = output_root / "Audio" / "Showcase" / f"{cue.stem}.wav"
+        write_wav(path, compose_showcase(cue))
+        os.utime(path, (0, 0))
+        written.append(path)
+    return written
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--output-root", type=Path, default=None, help="defaults to <repo>/Assets")
+    parser.add_argument("--showcase-only", action="store_true", help="render only the nine starter showcase cues")
     args = parser.parse_args(argv)
     output_root = args.output_root or args.repo / "Assets"
-    for path in compose_all(output_root):
+    paths = [] if args.showcase_only else compose_all(output_root)
+    paths.extend(compose_showcases(output_root))
+    for path in paths:
         print(path)
     return 0
 

@@ -112,7 +112,7 @@ if(INSTALLER_GUI_AVAILABLE)
         target_link_libraries(SparkInstaller PRIVATE d3d11 dxgi d3dcompiler user32 gdi32 shell32 ole32 oleaut32 uuid comdlg32 advapi32)
     else()
         find_package(Threads REQUIRED)
-        target_link_libraries(SparkInstaller PRIVATE Threads::Threads)
+        target_link_libraries(SparkInstaller PRIVATE Threads::Threads OpenGL::GL)
     endif()
 endif()
 

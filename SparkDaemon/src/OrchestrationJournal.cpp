@@ -4,10 +4,13 @@
  */
 
 #include "OrchestrationJournal.h"
+#include "ServiceFileIO.h"
+#include "Utils/SaveFileDurability.h"
 
+#include <atomic>
 #include <chrono>
-#include <fstream>
 #include <limits>
+#include <mutex>
 #include <system_error>
 #include <unordered_map>
 #include <unordered_set>
@@ -16,6 +19,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -27,6 +31,14 @@ namespace Spark::Daemon
         constexpr std::string_view kMagic = "SPORCH2";
         constexpr size_t kMaximumJournalBlob = 8 * 1024 * 1024;
         constexpr uint32_t kWalMagic = 0x4C415753;
+
+        // A commit is snapshot + WAL, and compaction is snapshot + truncate.
+        // Keep those compound operations indivisible between local callers.
+        std::recursive_mutex& JournalMutex()
+        {
+            static std::recursive_mutex mutex;
+            return mutex;
+        }
 
         enum class WalKind : uint8_t
         {
@@ -52,40 +64,94 @@ namespace Spark::Daemon
             return wal;
         }
 
-        bool DurableWrite(const std::filesystem::path& path, const std::vector<uint8_t>& bytes, bool append)
+        bool DurableWrite(const std::filesystem::path& path, const std::vector<uint8_t>& bytes, bool append,
+                          bool exclusive = false)
         {
 #if defined(_WIN32)
             HANDLE file = ::CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                        append ? OPEN_ALWAYS : CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                                        exclusive ? CREATE_NEW : OPEN_ALWAYS,
+                                        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
             if (file == INVALID_HANDLE_VALUE)
                 return false;
-            if (append)
-                ::SetFilePointer(file, 0, nullptr, FILE_END);
-            DWORD written = 0;
-            const bool success = bytes.size() <= MAXDWORD &&
-                                 ::WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
-                                 written == bytes.size() && ::FlushFileBuffers(file);
-            ::CloseHandle(file);
-            return success;
+            bool succeeded = false;
+            const auto closeFile = Spark::MakeScopeExit(
+                [&]
+                {
+                    ::CloseHandle(file);
+                    if (exclusive && !succeeded)
+                        (void)::DeleteFileW(path.c_str());
+                });
+            BY_HANDLE_FILE_INFORMATION information{};
+            LARGE_INTEGER previousSize{};
+            if (::GetFileType(file) != FILE_TYPE_DISK || !::GetFileInformationByHandle(file, &information) ||
+                (information.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 ||
+                information.nNumberOfLinks != 1 || !::GetFileSizeEx(file, &previousSize) || previousSize.QuadPart < 0 ||
+                static_cast<uint64_t>(previousSize.QuadPart) > kMaximumJournalBlob ||
+                bytes.size() > kMaximumJournalBlob - (append ? static_cast<size_t>(previousSize.QuadPart) : 0))
+                return false;
+            LARGE_INTEGER position{};
+            if (!::SetFilePointerEx(file, position, nullptr, append ? FILE_END : FILE_BEGIN) ||
+                (!append && !::SetEndOfFile(file)))
+                return false;
+            size_t offset = 0;
+            while (offset < bytes.size())
+            {
+                DWORD written = 0;
+                if (!::WriteFile(file, bytes.data() + offset, static_cast<DWORD>(bytes.size() - offset), &written,
+                                 nullptr) ||
+                    written == 0)
+                {
+                    if (append && ::SetFilePointerEx(file, previousSize, nullptr, FILE_BEGIN))
+                        (void)::SetEndOfFile(file);
+                    return false;
+                }
+                offset += written;
+            }
+            succeeded = ::FlushFileBuffers(file) != FALSE;
+            return succeeded;
 #else
-            const int file =
-                ::open(path.c_str(), O_CREAT | O_WRONLY | (append ? O_APPEND : O_TRUNC), S_IRUSR | S_IWUSR);
+            const int file = ::open(path.c_str(),
+                                    O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | (append ? O_APPEND : 0) |
+                                        (exclusive ? O_EXCL : 0),
+                                    S_IRUSR | S_IWUSR);
             if (file < 0)
+                return false;
+            bool succeeded = false;
+            const auto closeFile = Spark::MakeScopeExit(
+                [&]
+                {
+                    ::close(file);
+                    if (exclusive && !succeeded)
+                        (void)::unlink(path.c_str());
+                });
+            struct stat information
+            {
+            };
+            if (::flock(file, LOCK_EX | LOCK_NB) != 0 || ::fstat(file, &information) != 0 ||
+                !S_ISREG(information.st_mode) || information.st_nlink != 1 || information.st_size < 0 ||
+                static_cast<uint64_t>(information.st_size) > kMaximumJournalBlob ||
+                bytes.size() > kMaximumJournalBlob - (append ? static_cast<size_t>(information.st_size) : 0) ||
+                (!append && ::ftruncate(file, 0) != 0))
                 return false;
             size_t position = 0;
             while (position < bytes.size())
             {
                 const ssize_t written = ::write(file, bytes.data() + position, bytes.size() - position);
+                if (written < 0 && errno == EINTR)
+                    continue;
                 if (written <= 0)
                 {
-                    ::close(file);
+                    // A failed append must not strand a torn record in front of
+                    // subsequent successful records, which recovery would ignore.
+                    if (append && ::ftruncate(file, information.st_size) != 0)
+                    {
+                    }
                     return false;
                 }
                 position += static_cast<size_t>(written);
             }
-            const bool success = ::fsync(file) == 0;
-            ::close(file);
-            return success;
+            succeeded = ::fsync(file) == 0;
+            return succeeded;
 #endif
         }
 
@@ -104,7 +170,8 @@ namespace Spark::Daemon
             std::unordered_set<std::string> processIds;
             for (const auto& process : state.processes)
             {
-                if (!processIds.insert(process.definition.id).second ||
+                if (process.definition.id.empty() || process.definition.id != process.status.id ||
+                    process.status.processId < 0 || !processIds.insert(process.definition.id).second ||
                     !IsRepresentableUnixMilliseconds(process.status.drainDeadlineUnixMilliseconds))
                 {
                     return false;
@@ -132,38 +199,26 @@ namespace Spark::Daemon
 
         bool ReadFileBounded(const std::filesystem::path& path, std::vector<uint8_t>& bytes)
         {
-            std::ifstream input(path, std::ios::binary);
-            if (!input)
-            {
-                bytes.clear();
-                return true;
-            }
-            input.seekg(0, std::ios::end);
-            const auto length = input.tellg();
-            if (length < 0 || static_cast<uint64_t>(length) > kMaximumJournalBlob)
-                return false;
-            input.seekg(0, std::ios::beg);
-            bytes.resize(static_cast<size_t>(length));
-            input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-            return input.good() || input.eof();
+            return ReadServiceFile(path, kMaximumJournalBlob, bytes, true);
         }
     } // namespace
 
     std::optional<OrchestrationJournalState> LoadOrchestrationJournal(const std::filesystem::path& path,
                                                                       size_t maximumProcesses, size_t maximumClients)
     {
-        std::ifstream input(path, std::ios::binary);
-        if (!input)
-            return OrchestrationJournalState{};
-        input.seekg(0, std::ios::end);
-        const auto length = input.tellg();
-        if (length < 0 || static_cast<uint64_t>(length) > kMaximumJournalBlob)
+        std::lock_guard lock(JournalMutex());
+        std::vector<uint8_t> bytes;
+        if (!ReadFileBounded(path, bytes))
             return std::nullopt;
-        input.seekg(0, std::ios::beg);
-        std::vector<uint8_t> bytes(static_cast<size_t>(length));
-        input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        if (!input && !bytes.empty())
-            return std::nullopt;
+        if (bytes.empty())
+        {
+            std::error_code error;
+            // A missing snapshot is a new journal; an existing empty snapshot
+            // is corruption and must not silently discard the replay ledger.
+            return !std::filesystem::exists(path, error) && !error
+                       ? std::optional<OrchestrationJournalState>{OrchestrationJournalState{}}
+                       : std::nullopt;
+        }
 
         Wire::Reader reader(bytes);
         std::string magic;
@@ -229,6 +284,7 @@ namespace Spark::Daemon
 
     bool WriteOrchestrationJournal(const std::filesystem::path& path, const OrchestrationJournalState& state)
     {
+        std::lock_guard lock(JournalMutex());
         if (state.processes.size() > std::numeric_limits<uint32_t>::max() ||
             state.mutations.size() > std::numeric_limits<uint32_t>::max() || !IsValidJournalState(state))
         {
@@ -278,26 +334,20 @@ namespace Spark::Daemon
             std::filesystem::create_directories(path.parent_path(), error);
         if (error)
             return false;
+        static std::atomic<uint64_t> stagingSequence{0};
         auto temporary = path;
-        temporary += ".tmp";
-        if (!DurableWrite(temporary, bytes, false))
-            return false;
 #if defined(_WIN32)
-        if (!::MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            return false;
+        const auto processId = ::GetCurrentProcessId();
 #else
-        std::filesystem::rename(temporary, path, error);
-        if (error)
-            return false;
-        const auto directoryPath = path.parent_path().empty() ? std::filesystem::path{"."} : path.parent_path();
-        const int directory = ::open(directoryPath.c_str(), O_RDONLY);
-        if (directory >= 0)
-        {
-            (void)::fsync(directory);
-            ::close(directory);
-        }
+        const auto processId = ::getpid();
 #endif
-        return true;
+        temporary += ".tmp." + std::to_string(processId) + "." +
+                     std::to_string(stagingSequence.fetch_add(1, std::memory_order_relaxed));
+        if (!DurableWrite(temporary, bytes, false, true))
+            return false;
+        const auto cleanup = Spark::MakeScopeExit([&] { std::filesystem::remove(temporary, error); });
+        return Spark::SaveFileDurability::ReplaceFileAtomically(temporary, path, error) ==
+               Spark::SaveFileDurability::ReplaceOutcome::CommittedDurable;
     }
 
     namespace
@@ -321,6 +371,7 @@ namespace Spark::Daemon
 
     bool AppendOrchestrationIntent(const std::filesystem::path& path, const OrchestrationIntent& intent)
     {
+        std::lock_guard lock(JournalMutex());
         Wire::Writer writer;
         writer.Write(WalKind::Intent);
         if (!WriteMutationKey(writer, intent.key))
@@ -336,6 +387,7 @@ namespace Spark::Daemon
     bool AppendOrchestrationCommit(const std::filesystem::path& path, const MutationKey& key,
                                    const OrchestrationJournalState& state)
     {
+        std::lock_guard lock(JournalMutex());
         // The atomic snapshot is the authoritative post-operation state. The
         // following small WAL record closes the preceding intent. If a crash
         // occurs between these writes, recovery recognizes the mutation in the
@@ -358,6 +410,7 @@ namespace Spark::Daemon
     std::optional<OrchestrationJournalState> RecoverOrchestrationJournal(const std::filesystem::path& path,
                                                                          size_t maximumProcesses, size_t maximumClients)
     {
+        std::lock_guard lock(JournalMutex());
         auto recovered = LoadOrchestrationJournal(path, maximumProcesses, maximumClients);
         if (!recovered)
             return std::nullopt;
@@ -367,7 +420,7 @@ namespace Spark::Daemon
 
         std::unordered_map<std::string, MutationKey> pending;
         size_t position = 0;
-        while (position + 20 <= wal.size())
+        while (wal.size() - position >= 20)
         {
             std::vector<uint8_t> headerBytes(wal.begin() + static_cast<std::ptrdiff_t>(position),
                                              wal.begin() + static_cast<std::ptrdiff_t>(position + 16));
@@ -376,7 +429,7 @@ namespace Spark::Daemon
             uint32_t payloadSize = 0;
             uint64_t checksum = 0;
             if (!header.Read(magic) || !header.Read(payloadSize) || !header.Read(checksum) || magic != kWalMagic ||
-                payloadSize > kMaximumJournalBlob || position + 20ull + payloadSize > wal.size())
+                payloadSize > kMaximumJournalBlob || payloadSize > wal.size() - position - 20)
                 break; // Torn/invalid tail: preserve every prior complete record.
             const uint32_t duplicateSize =
                 static_cast<uint32_t>(wal[position + 16]) | (static_cast<uint32_t>(wal[position + 17]) << 8) |
@@ -427,6 +480,7 @@ namespace Spark::Daemon
 
     bool CompactOrchestrationJournal(const std::filesystem::path& path, const OrchestrationJournalState& state)
     {
+        std::lock_guard lock(JournalMutex());
         return WriteOrchestrationJournal(path, state) && DurableWrite(WalPath(path), {}, false);
     }
 } // namespace Spark::Daemon

@@ -6,9 +6,11 @@
 #include "GatewayCoordinator.h"
 
 #include "GatewayLocalAdapters.h"
+#include "Utils/ScopeGuard.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Spark::Gateway
 {
@@ -47,19 +49,25 @@ namespace Spark::Gateway
     {
         std::lock_guard lock(m_mutex);
         if (!m_endpoints.empty() || !m_sessions.empty())
+        {
             return false;
+        }
 
         for (const AreaEndpoint& endpoint : endpoints)
         {
             if (endpoint.area.areaName.empty() || endpoint.host != "127.0.0.1" || endpoint.area.port == 0 ||
                 endpoint.area.maxClients <= 0)
+            {
                 return false;
+            }
         }
         for (const AreaEndpoint& endpoint : endpoints)
         {
             const Net::AreaID id = m_worldServer->RegisterAreaServer(endpoint.area);
             if (id == Net::INVALID_AREA)
+            {
                 return false;
+            }
             m_endpoints.emplace_back(id, endpoint);
             m_controlPlane->RegisterEndpoint(id, endpoint);
         }
@@ -169,18 +177,24 @@ namespace Spark::Gateway
     {
         std::lock_guard lock(m_mutex);
         auto found = m_sessions.find(std::string(sessionId));
-        if (found == m_sessions.end() || FindEndpoint(targetArea) == nullptr)
+        if (!m_accepting || found == m_sessions.end() || found->second.advancing || FindEndpoint(targetArea) == nullptr)
+        {
             return std::nullopt;
+        }
 
         SessionSnapshot& session = found->second.snapshot;
         if (session.state != SessionState::Active)
         {
             if (session.targetArea == targetArea)
+            {
                 return session.epoch;
+            }
             return std::nullopt;
         }
-        if (session.authoritativeArea == targetArea)
+        if (session.authoritativeArea == targetArea || session.epoch == std::numeric_limits<uint64_t>::max())
+        {
             return std::nullopt;
+        }
 
         ++session.epoch;
         session.targetArea = targetArea;
@@ -196,50 +210,88 @@ namespace Spark::Gateway
             std::lock_guard lock(m_mutex);
             auto found = m_sessions.find(std::string(sessionId));
             if (found == m_sessions.end())
+            {
                 return AdvanceResult::InvalidSession;
+            }
             const SessionSnapshot& session = found->second.snapshot;
             if (session.epoch != epoch)
+            {
                 return AdvanceResult::StaleEpoch;
+            }
             if (session.state == SessionState::Active)
+            {
                 return AdvanceResult::InvalidState;
+            }
+            if (found->second.advancing)
+            {
+                return AdvanceResult::WaitingForRetry;
+            }
             phase = session.state;
             command = {session.sessionId, session.epoch, session.authoritativeArea, session.targetArea};
+            found->second.advancing = true;
         }
 
+        const auto finishAdvance = Spark::MakeScopeExit(
+            [&]
+            {
+                std::lock_guard lock(m_mutex);
+                const auto found = m_sessions.find(command.sessionId);
+                if (found != m_sessions.end())
+                {
+                    found->second.advancing = false;
+                }
+            });
+
         HandoffOperationResult operation = HandoffOperationResult::Rejected;
-        switch (phase)
+        try
         {
-        case SessionState::Preparing:
-            operation = m_controlPlane->Prepare(command);
-            break;
-        case SessionState::Transferring:
-            operation = m_controlPlane->Transfer(command);
-            break;
-        case SessionState::Committing:
-            operation = m_controlPlane->Commit(command);
-            break;
-        case SessionState::AwaitingAcknowledgement:
-            operation = m_controlPlane->Acknowledge(command);
-            break;
-        case SessionState::Aborting:
-            operation = m_controlPlane->Abort(command);
-            break;
-        case SessionState::Active:
-            return AdvanceResult::InvalidState;
+            switch (phase)
+            {
+            case SessionState::Preparing:
+                operation = m_controlPlane->Prepare(command);
+                break;
+            case SessionState::Transferring:
+                operation = m_controlPlane->Transfer(command);
+                break;
+            case SessionState::Committing:
+                operation = m_controlPlane->Commit(command);
+                break;
+            case SessionState::AwaitingAcknowledgement:
+                operation = m_controlPlane->Acknowledge(command);
+                break;
+            case SessionState::Aborting:
+                operation = m_controlPlane->Abort(command);
+                break;
+            case SessionState::Active:
+                return AdvanceResult::InvalidState;
+            }
+        }
+        catch (...)
+        {
+            // A failing adapter may already have applied its phase. Retry the same fenced operation.
+            operation = HandoffOperationResult::Unavailable;
         }
 
         std::lock_guard lock(m_mutex);
         auto found = m_sessions.find(std::string(sessionId));
         if (found == m_sessions.end())
+        {
             return AdvanceResult::InvalidSession;
+        }
         SessionRecord& record = found->second;
         if (record.snapshot.epoch != epoch)
+        {
             return AdvanceResult::StaleEpoch;
+        }
         if (record.snapshot.state != phase)
+        {
             return AdvanceResult::InvalidState;
+        }
 
         if (operation == HandoffOperationResult::Unavailable)
+        {
             return AdvanceResult::WaitingForRetry;
+        }
         if (operation == HandoffOperationResult::Rejected)
         {
             if (phase != SessionState::Aborting)
@@ -285,8 +337,11 @@ namespace Spark::Gateway
     {
         std::lock_guard lock(m_mutex);
         auto found = m_sessions.find(std::string(sessionId));
-        if (found == m_sessions.end() || found->second.snapshot.state != SessionState::Active)
+        if (found == m_sessions.end() || found->second.advancing ||
+            found->second.snapshot.state != SessionState::Active)
+        {
             return false;
+        }
         m_worldServer->HandlePlayerDisconnect(found->second.snapshot.clientId);
         m_sessionByClient.erase(found->second.snapshot.clientId);
         m_sessions.erase(found);
@@ -306,7 +361,9 @@ namespace Spark::Gateway
         {
             (void)sessionId;
             if (record.snapshot.state != SessionState::Active)
+            {
                 return false;
+            }
         }
         return true;
     }
@@ -316,7 +373,9 @@ namespace Spark::Gateway
         std::lock_guard lock(m_mutex);
         const auto found = m_sessions.find(std::string(sessionId));
         if (found == m_sessions.end())
+        {
             return std::nullopt;
+        }
         return found->second.snapshot;
     }
 
@@ -350,7 +409,9 @@ namespace Spark::Gateway
             }
         }
         if (!world || !world->IsRunning() || !m_authenticator->IsReady() || !control || areas.empty() || !accepting)
+        {
             return false;
+        }
 
         bool allReady = true;
         for (const Net::AreaID id : areas)
@@ -385,7 +446,9 @@ namespace Spark::Gateway
         for (const auto& [registeredId, endpoint] : m_endpoints)
         {
             if (registeredId == areaId)
+            {
                 return &endpoint;
+            }
         }
         return nullptr;
     }

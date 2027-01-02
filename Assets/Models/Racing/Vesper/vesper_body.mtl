@@ -1,0 +1,65 @@
+# Vesper 13 | tint-ready linear diffuse constants
+
+newmtl Vesper_Carbon
+Ns 14.32653
+Ka 1.0 1.0 1.0
+Kd 0.04600000 0.05500000 0.07400000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2
+
+newmtl Vesper_Flank
+Ns 21.78121
+Ka 1.0 1.0 1.0
+Kd 0.53000000 0.54000000 0.57000000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2
+
+newmtl Vesper_Inlet
+Ns 2.08163
+Ka 1.0 1.0 1.0
+Kd 0.01100000 0.01400000 0.01900000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2
+
+newmtl Vesper_Pearl
+Ns 32.72222
+Ka 1.0 1.0 1.0
+Kd 0.91000000 0.91000000 0.94000000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2
+
+newmtl Vesper_Rotor
+Ns 16.36547
+Ka 1.0 1.0 1.0
+Kd 0.28000000 0.30000000 0.34000000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2
+
+newmtl Vesper_Silver
+Ns 32.72222
+Ka 1.0 1.0 1.0
+Kd 0.78000000 0.81000000 0.84000000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2
+
+newmtl Vesper_Slick
+Ns 1.85802
+Ka 1.0 1.0 1.0
+Kd 0.04200000 0.04600000 0.05600000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2
+
+newmtl Vesper_Smoked
+Ns 126.00000
+Ka 1.0 1.0 1.0
+Kd 0.09400000 0.13400000 0.19000000
+Ks 0.35 0.35 0.35
+d 1.0
+illum 2

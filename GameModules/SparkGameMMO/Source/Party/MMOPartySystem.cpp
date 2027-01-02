@@ -4,8 +4,8 @@
  */
 
 #include "MMOPartySystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -20,8 +20,8 @@ namespace MMO
     bool MMOPartySystem::Initialize(Spark::IEngineContext* context)
     {
         m_context = context;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO party system initialized");
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Party system initialized");
+        Spark::ModuleLog::Info(m_context, "MMO party system initialized");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Party system initialized");
         return true;
     }
 
@@ -61,7 +61,7 @@ namespace MMO
         party.members.push_back(leader);
 
         uint32_t id = party.partyId;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Party created: ID %u, leader=%s", id, leaderName.c_str());
+        Spark::ModuleLog::Info(m_context, "Party created: ID {}, leader={}", id, leaderName);
         m_parties[id] = std::move(party);
         return id;
     }
@@ -90,7 +90,7 @@ namespace MMO
                 return false;
         }
 
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Party member joined: %s (party %u)", newName.c_str(), partyId);
+        Spark::ModuleLog::Debug(m_context, "Party member joined: {} (party {})", newName, partyId);
         PartyMember member;
         member.playerId = newId;
         member.name = newName;

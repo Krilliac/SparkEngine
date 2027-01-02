@@ -1,0 +1,11 @@
+{
+  "name": "Dry dock",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/Breakwater/drydock.png",
+  "normal": "Assets/Textures/Breakwater/drydock_n.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.81
+}

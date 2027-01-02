@@ -260,8 +260,12 @@ namespace Spark::Graphics
             return true;
         }
 
-        /** @brief Access a frustum plane by index. */
-        const Plane& GetPlane(int index) const { return m_planes[index]; }
+        /** @brief Access a frustum plane by index (clamped to valid range [0, 5]). */
+        const Plane& GetPlane(int index) const
+        {
+            const int clamped = (index < 0) ? 0 : ((index >= kPlaneCount) ? (kPlaneCount - 1) : index);
+            return m_planes[clamped];
+        }
 
         /**
          * @brief Batch-cull multiple AABBs using SIMD (Redot/ReX-inspired optimization).
@@ -277,62 +281,80 @@ namespace Spark::Graphics
          */
         uint32_t BatchTestAABB(const AABB* boxes, uint32_t count, bool* outVisible) const
         {
+            if (count == 0 || !boxes || !outVisible)
+            {
+                return 0;
+            }
+
             uint32_t visibleCount = 0;
 
-            // Pre-load plane normals and distances into SIMD-friendly layout
-            // Process planes in pairs of 4 (we have 6, so 4+2)
-            DirectX::XMVECTOR planeNormX =
+            // Pre-load all 6 plane normals and distances into two 4-wide SIMD groups:
+            // Group 0: Left, Right, Bottom, Top (planes 0..3)
+            // Group 1: Near, Far, Near, Far (planes 4..5 duplicated across lanes)
+            const DirectX::XMVECTOR zero = DirectX::XMVectorZero();
+            const DirectX::XMVECTOR planeNormX0 =
                 DirectX::XMVectorSet(m_planes[0].a, m_planes[1].a, m_planes[2].a, m_planes[3].a);
-            DirectX::XMVECTOR planeNormY =
+            const DirectX::XMVECTOR planeNormY0 =
                 DirectX::XMVectorSet(m_planes[0].b, m_planes[1].b, m_planes[2].b, m_planes[3].b);
-            DirectX::XMVECTOR planeNormZ =
+            const DirectX::XMVECTOR planeNormZ0 =
                 DirectX::XMVectorSet(m_planes[0].c, m_planes[1].c, m_planes[2].c, m_planes[3].c);
-            DirectX::XMVECTOR planeDist =
+            const DirectX::XMVECTOR planeDist0 =
                 DirectX::XMVectorSet(m_planes[0].d, m_planes[1].d, m_planes[2].d, m_planes[3].d);
+            const DirectX::XMVECTOR signMaskX0 = DirectX::XMVectorGreaterOrEqual(planeNormX0, zero);
+            const DirectX::XMVECTOR signMaskY0 = DirectX::XMVectorGreaterOrEqual(planeNormY0, zero);
+            const DirectX::XMVECTOR signMaskZ0 = DirectX::XMVectorGreaterOrEqual(planeNormZ0, zero);
+
+            const DirectX::XMVECTOR planeNormX1 =
+                DirectX::XMVectorSet(m_planes[4].a, m_planes[5].a, m_planes[4].a, m_planes[5].a);
+            const DirectX::XMVECTOR planeNormY1 =
+                DirectX::XMVectorSet(m_planes[4].b, m_planes[5].b, m_planes[4].b, m_planes[5].b);
+            const DirectX::XMVECTOR planeNormZ1 =
+                DirectX::XMVectorSet(m_planes[4].c, m_planes[5].c, m_planes[4].c, m_planes[5].c);
+            const DirectX::XMVECTOR planeDist1 =
+                DirectX::XMVectorSet(m_planes[4].d, m_planes[5].d, m_planes[4].d, m_planes[5].d);
+            const DirectX::XMVECTOR signMaskX1 = DirectX::XMVectorGreaterOrEqual(planeNormX1, zero);
+            const DirectX::XMVECTOR signMaskY1 = DirectX::XMVectorGreaterOrEqual(planeNormY1, zero);
+            const DirectX::XMVECTOR signMaskZ1 = DirectX::XMVectorGreaterOrEqual(planeNormZ1, zero);
 
             for (uint32_t i = 0; i < count; ++i)
             {
                 const AABB& box = boxes[i];
-                bool visible = true;
-
-                // Test first 4 planes using SIMD
-                // Select positive vertex components based on plane normal sign
-                DirectX::XMVECTOR pX = DirectX::XMVectorSelect(
-                    DirectX::XMVectorReplicate(box.min.x), DirectX::XMVectorReplicate(box.max.x),
-                    DirectX::XMVectorGreaterOrEqual(planeNormX, DirectX::XMVectorZero()));
-                DirectX::XMVECTOR pY = DirectX::XMVectorSelect(
-                    DirectX::XMVectorReplicate(box.min.y), DirectX::XMVectorReplicate(box.max.y),
-                    DirectX::XMVectorGreaterOrEqual(planeNormY, DirectX::XMVectorZero()));
-                DirectX::XMVECTOR pZ = DirectX::XMVectorSelect(
-                    DirectX::XMVectorReplicate(box.min.z), DirectX::XMVectorReplicate(box.max.z),
-                    DirectX::XMVectorGreaterOrEqual(planeNormZ, DirectX::XMVectorZero()));
-
-                // Distance = dot(normal, pVertex) + d
-                DirectX::XMVECTOR dist =
-                    DirectX::XMVectorAdd(DirectX::XMVectorAdd(DirectX::XMVectorMultiply(planeNormX, pX),
-                                                              DirectX::XMVectorMultiply(planeNormY, pY)),
-                                         DirectX::XMVectorAdd(DirectX::XMVectorMultiply(planeNormZ, pZ), planeDist));
-
-                // If any distance < 0, the AABB is outside that plane
-                if (DirectX::XMVector4Less(dist, DirectX::XMVectorZero()))
+                // Reject inverted or NaN AABBs cleanly
+                if (!(box.min.x <= box.max.x && box.min.y <= box.max.y && box.min.z <= box.max.z))
                 {
-                    visible = false;
+                    outVisible[i] = false;
+                    continue;
                 }
-                else
+
+                const DirectX::XMVECTOR minX = DirectX::XMVectorReplicate(box.min.x);
+                const DirectX::XMVECTOR maxX = DirectX::XMVectorReplicate(box.max.x);
+                const DirectX::XMVECTOR minY = DirectX::XMVectorReplicate(box.min.y);
+                const DirectX::XMVECTOR maxY = DirectX::XMVectorReplicate(box.max.y);
+                const DirectX::XMVECTOR minZ = DirectX::XMVectorReplicate(box.min.z);
+                const DirectX::XMVECTOR maxZ = DirectX::XMVectorReplicate(box.max.z);
+
+                // Test planes 0..3 using SIMD: ALL 4 signed distances must be >= 0.
+                // (XMVector4Less previously tested whether ALL 4 were < 0 simultaneously,
+                // which falsely reported off-frustum AABBs as visible.)
+                const DirectX::XMVECTOR pX0 = DirectX::XMVectorSelect(minX, maxX, signMaskX0);
+                const DirectX::XMVECTOR pY0 = DirectX::XMVectorSelect(minY, maxY, signMaskY0);
+                const DirectX::XMVECTOR pZ0 = DirectX::XMVectorSelect(minZ, maxZ, signMaskZ0);
+                const DirectX::XMVECTOR dist0 =
+                    DirectX::XMVectorAdd(DirectX::XMVectorAdd(DirectX::XMVectorMultiply(planeNormX0, pX0),
+                                                              DirectX::XMVectorMultiply(planeNormY0, pY0)),
+                                         DirectX::XMVectorAdd(DirectX::XMVectorMultiply(planeNormZ0, pZ0), planeDist0));
+
+                bool visible = false;
+                if (DirectX::XMVector4GreaterOrEqual(dist0, zero))
                 {
-                    // Test remaining 2 planes (Near, Far) scalar
-                    for (int p = 4; p < kPlaneCount; ++p)
-                    {
-                        const Plane& pl = m_planes[p];
-                        DirectX::XMFLOAT3 pVertex{(pl.a >= 0) ? box.max.x : box.min.x,
-                                                  (pl.b >= 0) ? box.max.y : box.min.y,
-                                                  (pl.c >= 0) ? box.max.z : box.min.z};
-                        if (pl.DistanceToPoint(pVertex) < 0.0f)
-                        {
-                            visible = false;
-                            break;
-                        }
-                    }
+                    const DirectX::XMVECTOR pX1 = DirectX::XMVectorSelect(minX, maxX, signMaskX1);
+                    const DirectX::XMVECTOR pY1 = DirectX::XMVectorSelect(minY, maxY, signMaskY1);
+                    const DirectX::XMVECTOR pZ1 = DirectX::XMVectorSelect(minZ, maxZ, signMaskZ1);
+                    const DirectX::XMVECTOR dist1 = DirectX::XMVectorAdd(
+                        DirectX::XMVectorAdd(DirectX::XMVectorMultiply(planeNormX1, pX1),
+                                             DirectX::XMVectorMultiply(planeNormY1, pY1)),
+                        DirectX::XMVectorAdd(DirectX::XMVectorMultiply(planeNormZ1, pZ1), planeDist1));
+                    visible = DirectX::XMVector4GreaterOrEqual(dist1, zero);
                 }
 
                 outVisible[i] = visible;
@@ -360,31 +382,36 @@ namespace Spark::Graphics
         uint32_t ParallelBatchCull(const AABB* boxes, uint32_t count, bool* outVisible,
                                    uint32_t minBatchSize = 256) const
         {
+            if (count == 0 || !boxes || !outVisible)
+            {
+                return 0;
+            }
+
+            const uint32_t effectiveBatch = (minBatchSize > 0) ? minBatchSize : 1u;
             auto& jobs = Spark::JobSystem::Get();
 
             // Fall back to single-threaded if JobSystem unavailable or small count
-            if (!jobs.IsInitialized() || count <= minBatchSize)
+            if (!jobs.IsInitialized() || count <= effectiveBatch)
             {
                 return BatchTestAABB(boxes, count, outVisible);
             }
 
             std::atomic<uint32_t> totalVisible{0};
-            int total = static_cast<int>(count);
-            int batch = static_cast<int>(minBatchSize);
+            const uint32_t chunkCount = (count + effectiveBatch - 1u) / effectiveBatch;
 
             jobs.ParallelFor(
-                0, total,
-                [&](int i)
+                0, static_cast<int>(chunkCount),
+                [&](int chunkIndex)
                 {
-                    const AABB& box = boxes[i];
-                    bool visible = (TestAABB(box) != CullResult::Outside);
-                    outVisible[i] = visible;
-                    if (visible)
+                    const uint32_t start = static_cast<uint32_t>(chunkIndex) * effectiveBatch;
+                    const uint32_t sliceCount = ((count - start) < effectiveBatch) ? (count - start) : effectiveBatch;
+                    const uint32_t sliceVisible = BatchTestAABB(boxes + start, sliceCount, outVisible + start);
+                    if (sliceVisible > 0)
                     {
-                        totalVisible.fetch_add(1, std::memory_order_relaxed);
+                        totalVisible.fetch_add(sliceVisible, std::memory_order_relaxed);
                     }
                 },
-                batch);
+                1);
 
             return totalVisible.load(std::memory_order_relaxed);
         }

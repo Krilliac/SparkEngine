@@ -1915,6 +1915,36 @@ class TestPackageWalk(PackageTestCase):
             pe_imports.closure_errors(graph, self.closure(("msvcp140.dll", "bundled")), AUTHORITY)[0],
         )
 
+    def test_packaged_msvcp140_2_requires_its_own_vcredist_identity(self) -> None:
+        self.stage("SparkEditor.exe", build_pe(["MSVCP140_2.dll"]))
+        self.stage("SparkRuntime.dll", build_pe(["msvcp140_2.dll"]))
+        self.stage("msvcp140_2.dll", build_pe(["msvcp140.dll"]))
+        self.stage("msvcp140.dll", build_pe())
+        graph = self.walk(["SparkEditor.exe", "SparkRuntime.dll"])
+        runtime = self.resolution(graph, "msvcp140_2.dll")
+        self.assertEqual(runtime["resolution"], "package")
+        self.assertEqual(runtime["importedBy"], ["SparkEditor.exe", "SparkRuntime.dll"])
+
+        base = self.closure(("msvcp140.dll", "vcredist"))
+        closure = base + self.closure(("msvcp140_2.dll", "vcredist"))
+        self.assertEqual(pe_imports.closure_errors(graph, closure, AUTHORITY), [])
+
+        missing = (
+            "measured import 'msvcp140_2.dll' (imported by SparkEditor.exe, SparkRuntime.dll) "
+            "is not declared in the dependency closure"
+        )
+        self.assertEqual(pe_imports.closure_errors(graph, base, AUTHORITY), [missing])
+        wrong_name = base + self.closure(("msvcp140_1.dll", "vcredist"))
+        self.assertEqual(
+            pe_imports.closure_errors(graph, wrong_name, AUTHORITY),
+            [missing, "declared dependency 'msvcp140_1.dll' is not imported by any image in the package"],
+        )
+        wrong_source = base + self.closure(("msvcp140_2.dll", "bundled"))
+        self.assertEqual(
+            pe_imports.closure_errors(graph, wrong_source, AUTHORITY),
+            ["'msvcp140_2.dll' is declared from 'bundled' but the authority resolves it from 'vcredist'"],
+        )
+
     def test_an_app_local_system_library_is_rejected(self) -> None:
         self.stage("SparkEngine.exe", build_pe(["msvcp140.dll", "d3d11.dll"]))
         self.stage("d3d11.dll", build_pe())

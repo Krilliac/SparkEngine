@@ -1,0 +1,10 @@
+{
+  "name": "roadbed",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/OpenWorld/Highmere/roadbed.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.89
+}

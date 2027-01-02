@@ -34,6 +34,9 @@
 #include <mutex>
 #include <shared_mutex>
 #include <string>
+#include <string_view>
+#include <type_traits>
+#include <typeinfo>
 #include <unordered_map>
 #include <vector>
 
@@ -74,19 +77,10 @@ template <typename T> TypeId GetTypeId()
 }
 #endif
 
-// ============================================================================
-// Hash for TypeId (const void*) to use in unordered containers
-// ============================================================================
-
-struct TypeIdHash
-{
-    size_t operator()(TypeId id) const noexcept { return std::hash<const void*>{}(id); }
-};
-
 /**
  * @brief Concrete IEngineContext - central service locator for all engine subsystems
  *
- * Uses a single generic registry (TypeId -> void*) as the source of truth.
+ * Uses a single generic registry keyed by the subsystem's native type name.
  * Named getters delegate to this registry, providing backward compatibility while
  * eliminating duplicated state.
  *
@@ -109,8 +103,7 @@ class EngineContext : public Spark::IEngineContext
     /**
      * @brief Install a non-owning EngineContext pointer for the current module image
      *
-     * SparkEngineLib is a static library linked into every game-module DLL, so the
-     * owning @c g_engineContext global is per-image and is null inside modules. The
+     * Legacy modules with a private engine copy have no owned context. The
      * host injects its live EngineContext across the DLL boundary via this setter so
      * that @c Get() inside a module returns the engine's real context instead of a
      * dead per-image instance. Passing a raw (non-owning) pointer here — never the
@@ -292,6 +285,13 @@ class EngineContext : public Spark::IEngineContext
     Spark::IStateValidation* GetStateValidation() override { return &m_sdkStateValidation; }
 
     Spark::IWeatherService* GetWeatherService() override { return GetWeather() ? &m_sdkWeather : nullptr; }
+    Spark::ISaveService* GetSaveService() override;
+    Spark::Audio::IMusicService* GetMusicService() override;
+    Spark::IDialogueService* GetDialogueService() override;
+    Spark::IDestructionService* GetDestructionService() override;
+    Spark::IReplayService* GetReplayService() override;
+    Spark::Cinematic::ISequenceService* GetSequenceService() override;
+    Spark::ITemplateSceneService* GetTemplateSceneService() override;
 
     // =========================================================================
     // Named setters — delegate to generic registry (R1.1)
@@ -360,14 +360,26 @@ class EngineContext : public Spark::IEngineContext
      */
     template <typename T> bool RegisterSystem(T* system)
     {
-        const TypeId typeId = GetTypeId<T>();
+        // A scene holds a borrowed World. Retire its entities on the game thread
+        // before replacement, outside the registry lock (ECS observers can re-enter).
+        if constexpr (std::is_same_v<T, ::World>)
+        {
+            if (m_templateSceneService && GetSystem<::World>() != system)
+            {
+                m_templateSceneService->DetachWorld();
+            }
+        }
+        const auto key = SystemKey<T>();
         std::unique_lock<std::shared_mutex> lock(m_systemsMutex);
         if (system == nullptr)
         {
-            m_systems.erase(typeId);
+            if (auto it = m_systems.find(key); it != m_systems.end())
+            {
+                m_systems.erase(it);
+            }
             return true;
         }
-        m_systems[typeId] = static_cast<void*>(system);
+        m_systems.insert_or_assign(std::string(key), static_cast<void*>(system));
         return true;
     }
 
@@ -378,9 +390,9 @@ class EngineContext : public Spark::IEngineContext
      */
     template <typename T> T* GetSystem() const
     {
-        const TypeId typeId = GetTypeId<T>();
+        const auto key = SystemKey<T>();
         std::shared_lock<std::shared_mutex> lock(m_systemsMutex);
-        auto it = m_systems.find(typeId);
+        auto it = m_systems.find(key);
         if (it != m_systems.end())
         {
             return static_cast<T*>(it->second);
@@ -422,11 +434,29 @@ class EngineContext : public Spark::IEngineContext
     uint32_t GetSDKVersion() const override;
 
   private:
-    // Generic system registry (void* with TypeId key) — single source of truth.
+    // An address-based type marker belongs to a particular EXE or DLL. The
+    // native pointer type name is shared across ABI-matched images and works
+    // with forward declarations. Own the key so unloading the registering
+    // image cannot leave a dangling RTTI reference. Lookups never allocate.
+    template <typename T> static std::string_view SystemKey() noexcept
+    {
+#ifdef _MSC_VER
+        return typeid(T*).raw_name();
+#else
+        return typeid(T*).name();
+#endif
+    }
+
+    struct SystemKeyHash
+    {
+        using is_transparent = void;
+        size_t operator()(std::string_view key) const noexcept { return std::hash<std::string_view>{}(key); }
+    };
+
     // Guarded by m_systemsMutex: startup is single-threaded, but module hot-reload
     // can RegisterSystem at runtime while game/render/network threads GetSystem, and
     // a concurrent insert that rehashes during a reader's find() is UB.
-    mutable std::unordered_map<TypeId, void*, TypeIdHash> m_systems;
+    std::unordered_map<std::string, void*, SystemKeyHash, std::equal_to<>> m_systems;
     mutable std::shared_mutex m_systemsMutex;
 
     // Stateless: forwards to the Logger singleton, so it is valid for the context's whole life.
@@ -437,4 +467,12 @@ class EngineContext : public Spark::IEngineContext
     EngineSdkStateValidation m_sdkStateValidation;
     // Resolves the registry on each command; never retains a subsystem pointer.
     EngineSdkWeather m_sdkWeather{*this};
+    // The host-only detach hook keeps the borrowed SDK service pointer stable.
+    class SceneAdapter : public Spark::ITemplateSceneService
+    {
+      public:
+        virtual void DetachWorld() = 0;
+    };
+    class TemplateSceneService;
+    std::unique_ptr<SceneAdapter> m_templateSceneService;
 };

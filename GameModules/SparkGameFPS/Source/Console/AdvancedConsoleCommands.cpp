@@ -10,16 +10,13 @@
 
 #include "AdvancedConsoleCommands.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "FPSConsolePolicy.h"
 
 #include <Spark/IConsole.h>
 #include "Game/Game.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Shader.h"
-#include "Graphics/TextureSystem.h"
-#include "Graphics/AssetPipeline.h"
-#include "Physics/PhysicsSystem.h"
+#include <Spark/NativeGraphics.h>
+#include <Spark/NativePhysics.h>
 #include <optional>
 #include <sstream>
 #include <string_view>
@@ -65,15 +62,16 @@ namespace SparkConsole
     /**
  * @brief Register all advanced console commands for the unified GraphicsEngine
  */
-    void RegisterAdvancedCommands(Spark::IConsole& hostConsole, Game* game, GraphicsEngine* graphics)
+    void RegisterAdvancedCommands(Spark::IConsole& hostConsole, Game* game, GraphicsEngine* engine)
     {
-        if (graphics == nullptr)
+        if (engine == nullptr)
         {
             FPS_LOG_ERROR("{}: 'graphics' must not be null", __func__);
             return;
         }
         FPS_LOG_INFO("Registering advanced console commands");
 
+        const Spark::NativeGraphics graphics(*engine);
         UnregisterAdvancedCommands(hostConsole);
         TrackedConsoleRegistrar console(hostConsole);
 
@@ -85,9 +83,9 @@ namespace SparkConsole
             "tex_list",
             [graphics](const std::vector<std::string>&) -> std::string
             {
-                if (auto textureSystem = graphics->GetTextureSystem())
+                if (auto textureSystem = graphics.Textures())
                 {
-                    return textureSystem->Console_ListTextures();
+                    return textureSystem->List();
                 }
                 return "Texture system not available";
             },
@@ -99,9 +97,9 @@ namespace SparkConsole
             {
                 if (args.empty())
                     return "Usage: tex_info <texture_name>";
-                if (auto textureSystem = graphics->GetTextureSystem())
+                if (auto textureSystem = graphics.Textures())
                 {
-                    return textureSystem->Console_GetTextureInfo(args[0]);
+                    return textureSystem->GetInfo(args[0]);
                 }
                 return "Texture system not available";
             },
@@ -113,9 +111,9 @@ namespace SparkConsole
             {
                 if (args.empty())
                     return "Usage: tex_quality <quality>";
-                if (auto textureSystem = graphics->GetTextureSystem())
+                if (auto textureSystem = graphics.Textures())
                 {
-                    textureSystem->Console_SetQuality(args[0]);
+                    textureSystem->SetQuality(args[0]);
                     return "Texture quality set to: " + args[0];
                 }
                 return "Texture system not available";
@@ -128,7 +126,7 @@ namespace SparkConsole
             {
                 if (args.empty())
                     return "Usage: tex_memory <mb>";
-                if (auto textureSystem = graphics->GetTextureSystem())
+                if (auto textureSystem = graphics.Textures())
                 {
                     // Casting a NaN, negative or out-of-range float to size_t is undefined.
                     const std::optional<float> mb = SparkFPS::ConsolePolicy::ParseFiniteFloat(args[0]);
@@ -137,7 +135,7 @@ namespace SparkConsole
                     {
                         return "Invalid number: " + args[0];
                     }
-                    textureSystem->Console_SetMemoryBudget(static_cast<size_t>(*mb));
+                    textureSystem->SetMemoryBudget(static_cast<size_t>(*mb));
                     return "Texture memory budget set to: " + args[0] + " MB";
                 }
                 return "Texture system not available";
@@ -151,7 +149,7 @@ namespace SparkConsole
                 if (args.empty())
                     return "Usage: hdr <on/off>";
                 bool enabled = (args[0] == "on" || args[0] == "true" || args[0] == "1");
-                graphics->Console_SetHDR(enabled);
+                graphics.SetHDR(enabled);
                 return "HDR " + std::string(enabled ? "enabled" : "disabled");
             },
             "Enable/disable HDR");
@@ -164,9 +162,9 @@ namespace SparkConsole
             "asset_list",
             [graphics](const std::vector<std::string>&) -> std::string
             {
-                if (auto assetPipeline = graphics->GetAssetPipeline())
+                if (auto assetPipeline = graphics.Assets())
                 {
-                    return assetPipeline->Console_ListAssets();
+                    return assetPipeline->List();
                 }
                 return "Asset pipeline not available";
             },
@@ -178,9 +176,9 @@ namespace SparkConsole
             {
                 if (args.empty())
                     return "Usage: asset_load <asset_path>";
-                if (auto assetPipeline = graphics->GetAssetPipeline())
+                if (auto assetPipeline = graphics.Assets())
                 {
-                    bool success = assetPipeline->Console_LoadAsset(args[0]);
+                    bool success = assetPipeline->Load(args[0]);
                     return success ? "Asset loaded: " + args[0] : "Failed to load asset: " + args[0];
                 }
                 return "Asset pipeline not available";
@@ -198,7 +196,7 @@ namespace SparkConsole
                 auto* context = game ? game->GetEngineContext() : nullptr;
                 if (auto* physicsSystem = context ? context->GetPhysics() : nullptr)
                 {
-                    return physicsSystem->Console_ListBodies();
+                    return Spark::NativePhysics(*physicsSystem).ListBodies();
                 }
                 return "Physics system not available";
             },
@@ -220,7 +218,7 @@ namespace SparkConsole
                     {
                         return "Invalid number in arguments";
                     }
-                    physicsSystem->Console_SetGravity(*x, *y, *z);
+                    Spark::NativePhysics(*physicsSystem).SetGravity(*x, *y, *z);
                     return "Gravity set to: (" + args[0] + ", " + args[1] + ", " + args[2] + ")";
                 }
                 return "Physics system not available";
@@ -235,7 +233,7 @@ namespace SparkConsole
             "render_stats",
             [graphics](const std::vector<std::string>&) -> std::string
             {
-                auto stats = graphics->Console_GetStatistics();
+                auto stats = graphics.GetStatistics();
                 return "FPS: " + std::to_string(stats.fps) + ", Frame Time: " + std::to_string(stats.frameTime) + "ms" +
                        ", Draw Calls: " + std::to_string(stats.drawCalls) +
                        ", Triangles: " + std::to_string(stats.triangles);
@@ -248,7 +246,7 @@ namespace SparkConsole
             {
                 if (args.empty())
                     return "Usage: render_quality <low/medium/high/ultra>";
-                graphics->Console_SetQuality(args[0]);
+                graphics.SetQuality(args[0]);
                 return "Render quality set to: " + args[0];
             },
             "Set render quality preset");
@@ -260,7 +258,7 @@ namespace SparkConsole
                 if (args.empty())
                     return "Usage: wireframe <on/off>";
                 bool enabled = (args[0] == "on" || args[0] == "true" || args[0] == "1");
-                graphics->Console_SetWireframe(enabled);
+                graphics.SetWireframe(enabled);
                 return "Wireframe mode " + std::string(enabled ? "enabled" : "disabled");
             },
             "Enable/disable wireframe mode");
@@ -272,7 +270,7 @@ namespace SparkConsole
                 if (args.empty())
                     return "Usage: vsync <on/off>";
                 bool enabled = (args[0] == "on" || args[0] == "true" || args[0] == "1");
-                graphics->Console_SetVSync(enabled);
+                graphics.SetVSync(enabled);
                 return "VSync " + std::string(enabled ? "enabled" : "disabled");
             },
             "Enable/disable VSync");
@@ -282,7 +280,7 @@ namespace SparkConsole
             [graphics](const std::vector<std::string>& args) -> std::string
             {
                 std::string filename = (!args.empty()) ? args[0] : "screenshot.png";
-                bool success = graphics->Console_Screenshot(filename);
+                bool success = graphics.Screenshot(filename);
                 return success ? "Screenshot saved: " + filename : "Failed to save screenshot";
             },
             "Take screenshot");
@@ -304,7 +302,7 @@ namespace SparkConsole
             "shader_reload",
             [graphics](const std::vector<std::string>&) -> std::string
             {
-                graphics->Console_ReloadShaders();
+                graphics.ReloadShaders();
                 return "Shader reload triggered";
             },
             "Reload all shaders from disk");
@@ -317,9 +315,7 @@ namespace SparkConsole
                     return "Usage: shader_debug <on/off>";
                 bool enabled = (args[0] == "on" || args[0] == "true" || args[0] == "1");
                 // Toggle debug compilation through graphics engine settings
-                auto settings = graphics->GetGraphicsSettings();
-                settings.debugMode = enabled;
-                graphics->Console_ApplySettings(settings);
+                graphics.SetDebugMode(enabled);
                 return std::string("Shader debug mode ") + (enabled ? "enabled" : "disabled");
             },
             "Enable/disable shader debug compilation");
@@ -335,7 +331,7 @@ namespace SparkConsole
                 std::stringstream ss;
 
                 // Graphics metrics
-                auto renderStats = graphics->Console_GetStatistics();
+                auto renderStats = graphics.GetStatistics();
                 ss << "=== Unified Rendering System ===\n";
                 ss << "FPS: " << renderStats.fps << "\n";
                 ss << "Frame Time: " << renderStats.frameTime << "ms\n";
@@ -344,7 +340,7 @@ namespace SparkConsole
                 ss << "Visible Objects: " << renderStats.visibleObjects << "/" << renderStats.totalObjects << "\n";
 
                 // System information
-                ss << graphics->Console_GetSystemInfo();
+                ss << graphics.GetSystemInfo();
 
                 return ss.str();
             },

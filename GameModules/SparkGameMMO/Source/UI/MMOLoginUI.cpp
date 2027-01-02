@@ -6,10 +6,13 @@
 #include "MMOLoginUI.h"
 #include "Account/MMOAccountSystem.h"
 #include "Character/MMOCharacterSystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include "Session/MMOSessionGate.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeNetwork.h>
 
 #ifdef SPARK_HAS_IMGUI
+#include <Spark/UiTheme.h>
 #include <imgui.h>
 #endif
 
@@ -18,6 +21,62 @@
 
 namespace MMO
 {
+#ifdef SPARK_HAS_IMGUI
+    namespace
+    {
+        using Spark::Ui::Sdk::Color;
+        using Spark::Ui::Sdk::kFallbackError;
+        using Spark::Ui::Sdk::kFallbackSuccess;
+        using Spark::Ui::Sdk::kFallbackTextOnAccent;
+        using Spark::Ui::Sdk::kFallbackWarning;
+        using Spark::Ui::Sdk::Runtime;
+        using Spark::Ui::Sdk::UiRole;
+
+        float LoginPx(float logical)
+        {
+            if (const auto* block = Runtime(); block && block->scale > 0.0f)
+            {
+                return logical * block->scale;
+            }
+            const auto& style = ImGui::GetStyle();
+            return logical * std::max(0.5f, style.FontScaleMain * style.FontScaleDpi);
+        }
+
+        void PrepareLoginWindow(float width)
+        {
+            const auto* viewport = ImGui::GetMainViewport();
+            const float margin = LoginPx(16.0f);
+            const ImVec2 limit(std::max(1.0f, viewport->WorkSize.x - margin * 2.0f),
+                               std::max(1.0f, viewport->WorkSize.y - margin * 2.0f));
+            const float constrained = std::min(limit.x, LoginPx(width));
+            ImGui::SetNextWindowSizeConstraints(ImVec2(constrained, 0.0f), ImVec2(constrained, limit.y));
+            ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        }
+
+        // Flow the next control onto its own row when it no longer fits, including at high DPI.
+        void ContinueLoginRow(const char* label)
+        {
+            const auto& style = ImGui::GetStyle();
+            const float required = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            if (ImGui::GetItemRectMax().x + required <= right)
+            {
+                ImGui::SameLine();
+            }
+        }
+
+        void LoginFieldWidth(const char* caption)
+        {
+            const float label = ImGui::CalcTextSize(caption).x + ImGui::GetStyle().ItemInnerSpacing.x;
+            ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - label));
+        }
+
+        ImVec4 LoginText(UiRole role, ImU32 fallback)
+        {
+            return ImGui::ColorConvertU32ToFloat4(Color(role, fallback));
+        }
+    } // namespace
+#endif
 
     bool MMOLoginUI::Initialize(Spark::IEngineContext* context, MMOAccountSystem* accountSys,
                                 MMOCharacterSystem* charSys)
@@ -34,18 +93,98 @@ namespace MMO
         m_context = context;
         m_accountSys = accountSys;
         m_charSys = charSys;
+        m_netMgr = context ? context->GetNetwork() : nullptr;
         m_state = LoginUIState::Login;
+        m_loginError.clear();
+        m_loginSuccess.clear();
+        m_pendingGateOperation = 0;
+        m_pendingGateRequestId = 0;
+        m_pendingRemoteCharacter = {};
+        m_remoteCharacters.clear();
         std::memset(m_loginUsername, 0, sizeof(m_loginUsername));
         m_loginPassword.Clear();
         std::memset(m_registerEmail, 0, sizeof(m_registerEmail));
         std::memset(m_createName, 0, sizeof(m_createName));
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO Login UI initialized");
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Login UI initialized");
+        Spark::ModuleLog::Info(m_context, "MMO Login UI initialized");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Login UI initialized");
         return true;
     }
 
     void MMOLoginUI::Update(float deltaTime)
     {
+#ifdef ENABLE_NETWORKING
+        if (m_pendingGateOperation != 0 && m_sessionGate && IsClientNetworkRole())
+        {
+            const auto& reply = m_sessionGate->GetLastReply();
+            const auto expectedOp = static_cast<SessionGateWire::Operation>(m_pendingGateOperation);
+            if (reply.response && reply.operation == expectedOp && m_pendingGateRequestId != 0 &&
+                reply.requestId == m_pendingGateRequestId)
+            {
+                m_pendingGateOperation = 0;
+                m_pendingGateRequestId = 0;
+                if (reply.status == SessionGateWire::Status::Ok)
+                {
+                    if (expectedOp == SessionGateWire::Operation::Login)
+                    {
+                        m_loggedInAccountId = reply.accountId;
+                        m_sessionToken.clear();
+                        m_remoteCharacters.clear();
+                        m_loginError.clear();
+                        m_loginSuccess.clear();
+                        m_state = LoginUIState::CharacterSelect;
+                        m_selectedCharIndex = -1;
+                    }
+                    else if (expectedOp == SessionGateWire::Operation::Register)
+                    {
+                        m_loginSuccess = "Account created! You can now log in.";
+                        m_loginError.clear();
+                        m_isRegistering = false;
+                    }
+                    else if (expectedOp == SessionGateWire::Operation::CreateCharacter)
+                    {
+                        CharacterSummary created = m_pendingRemoteCharacter;
+                        created.characterId = reply.characterId;
+                        created.areaId = reply.areaId != 0 ? reply.areaId : 1u;
+                        created.areaName = "Area " + std::to_string(created.areaId);
+                        if (created.characterId != 0)
+                        {
+                            m_remoteCharacters.erase(
+                                std::remove_if(m_remoteCharacters.begin(), m_remoteCharacters.end(),
+                                               [&](const CharacterSummary& existing)
+                                               { return existing.characterId == created.characterId; }),
+                                m_remoteCharacters.end());
+                            m_remoteCharacters.push_back(std::move(created));
+                        }
+                        m_pendingRemoteCharacter = {};
+                        m_createError.clear();
+                        ReturnToCharacterSelect();
+                    }
+                    else if (expectedOp == SessionGateWire::Operation::EnterWorld)
+                    {
+                        SetState(LoginUIState::EnteringWorld);
+                        if (m_enterWorldCallback)
+                        {
+                            m_enterWorldCallback(m_loggedInAccountId, reply.characterId);
+                        }
+                    }
+                }
+                else
+                {
+                    if (expectedOp == SessionGateWire::Operation::CreateCharacter)
+                    {
+                        m_pendingRemoteCharacter = {};
+                        m_createError = "Server rejected character creation.";
+                    }
+                    else
+                    {
+                        m_loginError = "Server rejected request.";
+                        m_loginSuccess.clear();
+                    }
+                }
+            }
+        }
+#endif
+
         if (m_state != LoginUIState::EnteringWorld)
         {
             return;
@@ -63,15 +202,239 @@ namespace MMO
     {
         m_loginPassword.Clear();
         m_enterWorldCallback = {};
+        m_clientAuthCallback = {};
+        m_sessionGate = nullptr;
+        m_netMgr = nullptr;
+        m_pendingGateOperation = 0;
+        m_pendingGateRequestId = 0;
+        m_pendingRemoteCharacter = {};
+        m_remoteCharacters.clear();
         m_sessionToken.clear();
         m_loggedInAccountId = 0;
         m_selectedCharIndex = -1;
         m_confirmDelete = false;
         m_enterWorldTimer = 0.0f;
         m_state = LoginUIState::Login;
+        m_loginError.clear();
+        m_loginSuccess.clear();
         m_accountSys = nullptr;
         m_charSys = nullptr;
         m_context = nullptr;
+    }
+
+    Spark::Net::NetworkManager* MMOLoginUI::ResolveNetworkManager() const
+    {
+        if (m_netMgr)
+        {
+            return m_netMgr;
+        }
+        return m_context ? m_context->GetNetwork() : nullptr;
+    }
+
+    bool MMOLoginUI::IsClientNetworkRole() const
+    {
+        const auto* netMgr = ResolveNetworkManager();
+        return netMgr && Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) == Spark::Net::NativeNetworkRole::Client;
+    }
+
+    void MMOLoginUI::BindClientAuth(Spark::Net::NetworkManager* netMgr, ClientAuthCallback authCallback)
+    {
+        m_netMgr = netMgr;
+        m_sessionGate = nullptr;
+        m_clientAuthCallback = std::move(authCallback);
+        m_pendingGateOperation = 0;
+        m_pendingGateRequestId = 0;
+    }
+
+    void MMOLoginUI::BindClientAuth(Spark::Net::NetworkManager* netMgr, MMOSessionGate* sessionGate)
+    {
+        m_netMgr = netMgr;
+        m_sessionGate = sessionGate;
+        m_clientAuthCallback = {};
+        m_pendingGateOperation = 0;
+        m_pendingGateRequestId = 0;
+    }
+
+    AuthResult MMOLoginUI::SubmitLogin(std::string_view username, std::string_view password)
+    {
+        AuthResult result{};
+        if (IsClientNetworkRole())
+        {
+            if (m_pendingGateOperation != 0)
+            {
+                result.success = false;
+                result.errorMessage = "Another server request is already pending.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+            if (m_clientAuthCallback)
+            {
+                result = m_clientAuthCallback(false, username, password, {});
+            }
+#ifdef ENABLE_NETWORKING
+            else if (m_sessionGate)
+            {
+                SessionGateWire::Packet packet{};
+                packet.operation = SessionGateWire::Operation::Login;
+                if (username.empty() || username.size() >= packet.username.size() || password.empty() ||
+                    password.size() >= packet.password.size())
+                {
+                    result.success = false;
+                    result.errorMessage = "Invalid credential length for client session gate.";
+                    m_loginError = result.errorMessage;
+                    m_loginSuccess.clear();
+                    return result;
+                }
+                std::memcpy(packet.username.data(), username.data(), username.size());
+                std::memcpy(packet.password.data(), password.data(), password.size());
+                uint32_t sentRequestId = 0;
+                const bool sent = m_sessionGate->Send(packet, &sentRequestId);
+                Spark::SecureErase(packet.password.data(), packet.password.size());
+                if (!sent || sentRequestId == 0)
+                {
+                    result.success = false;
+                    result.errorMessage = "Client login failed: session gate rejected outbound packet.";
+                    m_loginError = result.errorMessage;
+                    m_loginSuccess.clear();
+                    return result;
+                }
+                m_pendingGateRequestId = sentRequestId;
+                m_pendingGateOperation = static_cast<uint8_t>(SessionGateWire::Operation::Login);
+                result.success = false;
+                result.errorMessage = "Authenticating with server...";
+                m_loginError.clear();
+                m_loginSuccess = result.errorMessage;
+                return result;
+            }
+#endif
+            else
+            {
+                result.success = false;
+                result.errorMessage = "Client authentication failed: remote session gate is not bound.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+        }
+        else
+        {
+            if (!m_accountSys)
+            {
+                result.success = false;
+                result.errorMessage = "Account system is not available.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+            result = m_accountSys->Login(std::string(username), password);
+        }
+
+        if (result.success)
+        {
+            Spark::ModuleLog::Info(m_context, "Login UI: login successful for {}", username);
+            m_sessionToken = result.sessionToken;
+            m_loggedInAccountId = result.accountId;
+            m_loginError.clear();
+            m_loginSuccess.clear();
+            m_state = LoginUIState::CharacterSelect;
+            m_selectedCharIndex = -1;
+        }
+        else
+        {
+            m_loginError = result.errorMessage.empty() ? "Login failed." : result.errorMessage;
+            m_loginSuccess.clear();
+        }
+        return result;
+    }
+
+    AuthResult MMOLoginUI::SubmitRegister(std::string_view username, std::string_view password, std::string_view email)
+    {
+        AuthResult result{};
+        if (IsClientNetworkRole())
+        {
+            if (m_pendingGateOperation != 0)
+            {
+                result.success = false;
+                result.errorMessage = "Another server request is already pending.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+            if (m_clientAuthCallback)
+            {
+                result = m_clientAuthCallback(true, username, password, email);
+            }
+#ifdef ENABLE_NETWORKING
+            else if (m_sessionGate)
+            {
+                SessionGateWire::Packet packet{};
+                packet.operation = SessionGateWire::Operation::Register;
+                if (username.empty() || username.size() >= packet.username.size() || password.empty() ||
+                    password.size() >= packet.password.size())
+                {
+                    result.success = false;
+                    result.errorMessage = "Invalid credential length for client session gate.";
+                    m_loginError = result.errorMessage;
+                    m_loginSuccess.clear();
+                    return result;
+                }
+                std::memcpy(packet.username.data(), username.data(), username.size());
+                std::memcpy(packet.password.data(), password.data(), password.size());
+                uint32_t sentRequestId = 0;
+                const bool sent = m_sessionGate->Send(packet, &sentRequestId);
+                Spark::SecureErase(packet.password.data(), packet.password.size());
+                if (!sent || sentRequestId == 0)
+                {
+                    result.success = false;
+                    result.errorMessage = "Client registration failed: session gate rejected outbound packet.";
+                    m_loginError = result.errorMessage;
+                    m_loginSuccess.clear();
+                    return result;
+                }
+                m_pendingGateRequestId = sentRequestId;
+                m_pendingGateOperation = static_cast<uint8_t>(SessionGateWire::Operation::Register);
+                result.success = false;
+                result.errorMessage = "Registering account with server...";
+                m_loginError.clear();
+                m_loginSuccess = result.errorMessage;
+                return result;
+            }
+#endif
+            else
+            {
+                result.success = false;
+                result.errorMessage = "Client registration failed: remote session gate is not bound.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+        }
+        else
+        {
+            if (!m_accountSys)
+            {
+                result.success = false;
+                result.errorMessage = "Account system is not available.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+            result = m_accountSys->Register(std::string(username), password, std::string(email));
+        }
+
+        if (result.success)
+        {
+            m_loginSuccess = "Account created! You can now log in.";
+            m_loginError.clear();
+            m_isRegistering = false;
+        }
+        else
+        {
+            m_loginError = result.errorMessage.empty() ? "Registration failed." : result.errorMessage;
+            m_loginSuccess.clear();
+        }
+        return result;
     }
 
     void MMOLoginUI::ReturnToCharacterSelect()
@@ -84,17 +447,192 @@ namespace MMO
 
     void MMOLoginUI::ReturnToLogin()
     {
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Login UI: returning to login screen");
-        if (!m_sessionToken.empty() && m_accountSys)
+        Spark::ModuleLog::Debug(m_context, "Login UI: returning to login screen");
+        if (!IsClientNetworkRole() && !m_sessionToken.empty() && m_accountSys)
         {
             m_accountSys->Logout(m_sessionToken);
         }
         m_sessionToken.clear();
         m_loginPassword.Clear();
         m_loggedInAccountId = 0;
+        m_pendingGateOperation = 0;
+        m_pendingGateRequestId = 0;
+        m_pendingRemoteCharacter = {};
+        m_remoteCharacters.clear();
         m_state = LoginUIState::Login;
         m_loginError.clear();
         m_loginSuccess.clear();
+    }
+
+    std::vector<CharacterSummary> MMOLoginUI::GetVisibleCharacters() const
+    {
+        if (IsClientNetworkRole())
+        {
+            return m_remoteCharacters;
+        }
+        return m_charSys ? m_charSys->GetCharacters(m_loggedInAccountId) : std::vector<CharacterSummary>{};
+    }
+
+    CharacterCreateResult MMOLoginUI::SubmitCreateCharacter(const CharacterCreateRequest& req)
+    {
+        CharacterCreateResult result{};
+        if (IsClientNetworkRole())
+        {
+            if (m_pendingGateOperation != 0)
+            {
+                result.success = false;
+                result.errorMessage = "Another server request is already pending.";
+                m_createError = result.errorMessage;
+                return result;
+            }
+#ifdef ENABLE_NETWORKING
+            if (m_sessionGate)
+            {
+                SessionGateWire::Packet packet{};
+                packet.operation = SessionGateWire::Operation::CreateCharacter;
+                if (req.name.empty() || req.name.size() >= packet.name.size())
+                {
+                    result.success = false;
+                    result.errorMessage = "Invalid character name length for client session gate.";
+                    m_createError = result.errorMessage;
+                    return result;
+                }
+                std::memcpy(packet.name.data(), req.name.data(), req.name.size());
+                packet.race = static_cast<uint8_t>(req.race);
+                packet.classId = static_cast<uint8_t>(req.classId);
+                uint32_t sentRequestId = 0;
+                if (!m_sessionGate->Send(packet, &sentRequestId) || sentRequestId == 0)
+                {
+                    result.success = false;
+                    result.errorMessage = "Client character creation failed: session gate rejected outbound packet.";
+                    m_createError = result.errorMessage;
+                    return result;
+                }
+                m_pendingRemoteCharacter = {};
+                m_pendingRemoteCharacter.name = req.name;
+                m_pendingRemoteCharacter.race = req.race;
+                m_pendingRemoteCharacter.classId = req.classId;
+                m_pendingRemoteCharacter.level = 1;
+                m_pendingRemoteCharacter.appearance = req.appearance;
+                m_pendingGateRequestId = sentRequestId;
+                m_pendingGateOperation = static_cast<uint8_t>(SessionGateWire::Operation::CreateCharacter);
+                result.success = false;
+                result.errorMessage = "Creating character on server...";
+                m_createError.clear();
+                return result;
+            }
+#endif
+            result.success = false;
+            result.errorMessage = "Client character creation failed: remote session gate is not bound.";
+            m_createError = result.errorMessage;
+            return result;
+        }
+
+        if (!m_charSys)
+        {
+            result.success = false;
+            result.errorMessage = "Character system is not available.";
+            m_createError = result.errorMessage;
+            return result;
+        }
+        result = m_charSys->CreateCharacter(m_loggedInAccountId, req);
+        if (result.success)
+        {
+            m_createError.clear();
+            ReturnToCharacterSelect();
+        }
+        else
+        {
+            m_createError = result.errorMessage;
+        }
+        return result;
+    }
+
+    bool MMOLoginUI::SubmitEnterWorld(uint32_t characterId, std::string_view characterName)
+    {
+        if (characterId == 0)
+        {
+            return false;
+        }
+        if (IsClientNetworkRole())
+        {
+            if (m_pendingGateOperation != 0)
+            {
+                m_loginError = "Another server request is already pending.";
+                return false;
+            }
+#ifdef ENABLE_NETWORKING
+            if (m_sessionGate)
+            {
+                SessionGateWire::Packet packet{};
+                packet.operation = SessionGateWire::Operation::EnterWorld;
+                packet.characterId = characterId;
+                uint32_t sentRequestId = 0;
+                if (!m_sessionGate->Send(packet, &sentRequestId) || sentRequestId == 0)
+                {
+                    m_loginError = "Client enter-world failed: session gate rejected outbound packet.";
+                    return false;
+                }
+                m_pendingGateRequestId = sentRequestId;
+                m_pendingGateOperation = static_cast<uint8_t>(SessionGateWire::Operation::EnterWorld);
+                m_loginError.clear();
+                return true;
+            }
+#endif
+            m_loginError = "Client enter-world failed: remote session gate is not bound.";
+            return false;
+        }
+
+        if (m_accountSys)
+        {
+            m_accountSys->SetActiveCharacter(m_sessionToken, characterId);
+        }
+        SetState(LoginUIState::EnteringWorld);
+        if (m_enterWorldCallback)
+        {
+            m_enterWorldCallback(m_loggedInAccountId, characterId);
+        }
+        if (!characterName.empty())
+        {
+            Spark::ModuleLog::Info(m_context, "Login UI: entering world as {}", characterName);
+            Spark::NativeDiagnostics::ConsoleLogInfo(m_context,
+                                                     "[MMO] Entering world as " + std::string(characterName));
+        }
+        return true;
+    }
+
+    bool MMOLoginUI::SubmitDeleteCharacter(uint32_t characterId)
+    {
+        if (characterId == 0)
+        {
+            return false;
+        }
+        if (IsClientNetworkRole())
+        {
+            m_loginError = "Character deletion is unavailable on client sessions without server authorization.";
+            return false;
+        }
+        if (!m_charSys)
+        {
+            return false;
+        }
+        const bool deleted = m_charSys->DeleteCharacter(m_loggedInAccountId, characterId);
+        if (deleted)
+        {
+            m_selectedCharIndex = -1;
+            m_confirmDelete = false;
+        }
+        return deleted;
+    }
+
+    bool MMOLoginUI::RenderPreWorldFrame()
+    {
+        if (m_state == LoginUIState::InGame)
+        {
+            return false;
+        }
+        RenderUI();
+        return true;
     }
 
     void MMOLoginUI::RenderUI()
@@ -123,13 +661,12 @@ namespace MMO
     void MMOLoginUI::RenderLoginScreen()
     {
 #ifdef SPARK_HAS_IMGUI
-        ImGui::SetNextWindowSize(ImVec2(400, 320), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+        PrepareLoginWindow(400.0f);
 
         ImGui::Begin("Spark MMO - Login", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize);
 
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Welcome to Spark MMO");
+        ImGui::TextColored(LoginText(UiRole::Accent, kFallbackWarning), "Welcome to Spark MMO");
         ImGui::Separator();
         ImGui::Spacing();
 
@@ -144,15 +681,15 @@ namespace MMO
             ImGui::Spacing();
         }
 
-        ImGui::SetNextItemWidth(250);
+        LoginFieldWidth("Username");
         ImGui::InputText("Username", m_loginUsername, sizeof(m_loginUsername));
 
-        ImGui::SetNextItemWidth(250);
+        LoginFieldWidth("Password");
         ImGui::InputText("Password", m_loginPassword.data(), m_loginPassword.capacity(), ImGuiInputTextFlags_Password);
 
         if (m_isRegistering)
         {
-            ImGui::SetNextItemWidth(250);
+            LoginFieldWidth("Email (optional)");
             ImGui::InputText("Email (optional)", m_registerEmail, sizeof(m_registerEmail));
         }
 
@@ -160,40 +697,26 @@ namespace MMO
 
         if (!m_loginError.empty())
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "%s", m_loginError.c_str());
+            ImGui::TextColored(LoginText(UiRole::Error, kFallbackError), "%s", m_loginError.c_str());
         }
         if (!m_loginSuccess.empty())
         {
-            ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "%s", m_loginSuccess.c_str());
+            ImGui::TextColored(LoginText(UiRole::Success, kFallbackSuccess), "%s", m_loginSuccess.c_str());
         }
 
         ImGui::Spacing();
 
         if (m_isRegistering)
         {
-            if (ImGui::Button("Register", ImVec2(120, 30)))
+            if (ImGui::Button("Register"))
             {
                 // The view is borrowed only for this synchronous call. The
                 // scope guard clears the entire UI buffer on every exit path.
                 const auto clearPassword = m_loginPassword.ClearOnScopeExit();
-                if (m_accountSys)
-                {
-                    auto result = m_accountSys->Register(m_loginUsername, m_loginPassword.View(), m_registerEmail);
-                    if (result.success)
-                    {
-                        m_loginSuccess = "Account created! You can now log in.";
-                        m_loginError.clear();
-                        m_isRegistering = false;
-                    }
-                    else
-                    {
-                        m_loginError = result.errorMessage;
-                        m_loginSuccess.clear();
-                    }
-                }
+                SubmitRegister(m_loginUsername, m_loginPassword.View(), m_registerEmail);
             }
-            ImGui::SameLine();
-            if (ImGui::Button("Back to Login", ImVec2(120, 30)))
+            ContinueLoginRow("Back to Login");
+            if (ImGui::Button("Back to Login"))
             {
                 m_loginPassword.Clear();
                 m_isRegistering = false;
@@ -202,33 +725,15 @@ namespace MMO
         }
         else
         {
-            if (ImGui::Button("Login", ImVec2(120, 30)))
+            if (ImGui::Button("Login"))
             {
                 // AccountSystem accepts a non-owning view, so submitting does
                 // not manufacture a heap string containing the password.
                 const auto clearPassword = m_loginPassword.ClearOnScopeExit();
-                if (m_accountSys)
-                {
-                    auto result = m_accountSys->Login(m_loginUsername, m_loginPassword.View());
-                    if (result.success)
-                    {
-                        SPARK_LOG_INFO(Spark::LogCategory::Game, "Login UI: login successful for %s", m_loginUsername);
-                        m_sessionToken = result.sessionToken;
-                        m_loggedInAccountId = result.accountId;
-                        m_loginError.clear();
-                        m_loginSuccess.clear();
-                        m_state = LoginUIState::CharacterSelect;
-                        m_selectedCharIndex = -1;
-                    }
-                    else
-                    {
-                        m_loginError = result.errorMessage;
-                        m_loginSuccess.clear();
-                    }
-                }
+                SubmitLogin(m_loginUsername, m_loginPassword.View());
             }
-            ImGui::SameLine();
-            if (ImGui::Button("Create Account", ImVec2(120, 30)))
+            ContinueLoginRow("Create Account");
+            if (ImGui::Button("Create Account"))
             {
                 m_loginPassword.Clear();
                 m_isRegistering = true;
@@ -237,6 +742,14 @@ namespace MMO
             }
         }
 
+        if (m_state == LoginUIState::Login && !m_isRegistering && m_pendingGateOperation == 0 && !IsClientNetworkRole())
+        {
+            ImGui::Separator();
+            if (ImGui::Button("Quick Enter Demo World"))
+            {
+                SetState(LoginUIState::InGame);
+            }
+        }
         ImGui::End();
 #endif
     }
@@ -249,22 +762,22 @@ namespace MMO
             return;
         }
 
-        ImGui::SetNextWindowSize(ImVec2(500, 450), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+        PrepareLoginWindow(500.0f);
 
         ImGui::Begin("Spark MMO - Character Select", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
 
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Select Your Character");
+        ImGui::TextColored(LoginText(UiRole::Accent, kFallbackWarning), "Select Your Character");
         ImGui::Text("Account: %s", m_loginUsername);
         ImGui::Separator();
         ImGui::Spacing();
 
-        auto characters = m_charSys->GetCharacters(m_loggedInAccountId);
+        auto characters = GetVisibleCharacters();
 
         if (characters.empty())
         {
-            ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "No characters found. Create one to begin!");
+            ImGui::TextColored(LoginText(UiRole::TextSecondary, ImGui::GetColorU32(ImGuiCol_TextDisabled)),
+                               "No characters found. Create one to begin!");
         }
         else
         {
@@ -278,7 +791,7 @@ namespace MMO
                 std::string label = ch.name + " - Lv" + std::to_string(ch.level) + " " +
                                     (raceDef ? raceDef->name : "?") + " " + (classDef ? classDef->name : "?");
 
-                if (ImGui::Selectable(label.c_str(), selected, 0, ImVec2(0, 40)))
+                if (ImGui::Selectable(label.c_str(), selected, 0, ImVec2(0.0f, ImGui::GetFrameHeight())))
                 {
                     m_selectedCharIndex = i;
                     m_confirmDelete = false;
@@ -286,8 +799,10 @@ namespace MMO
 
                 if (selected)
                 {
-                    ImGui::SameLine(ImGui::GetWindowWidth() - 160);
-                    ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "@ %s", ch.areaName.c_str());
+                    ImGui::Indent();
+                    ImGui::TextColored(LoginText(UiRole::Info, ImGui::GetColorU32(ImGuiCol_TextLink)), "@ %s",
+                                       ch.areaName.c_str());
+                    ImGui::Unindent();
                 }
             }
         }
@@ -301,24 +816,15 @@ namespace MMO
 
         if (hasSelection)
         {
-            if (ImGui::Button("Enter World", ImVec2(130, 35)))
+            if (ImGui::Button("Enter World"))
             {
                 const auto& ch = characters[m_selectedCharIndex];
-                m_accountSys->SetActiveCharacter(m_sessionToken, ch.characterId);
-                SetState(LoginUIState::EnteringWorld);
-
-                if (m_enterWorldCallback)
-                {
-                    m_enterWorldCallback(m_loggedInAccountId, ch.characterId);
-                }
-
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "Login UI: entering world as %s", ch.name.c_str());
-                Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Entering world as " + ch.name);
+                SubmitEnterWorld(ch.characterId, ch.name);
             }
-            ImGui::SameLine();
+            ContinueLoginRow("Create New");
         }
 
-        if (ImGui::Button("Create New", ImVec2(110, 35)))
+        if (ImGui::Button("Create New"))
         {
             m_state = LoginUIState::CharacterCreate;
             std::memset(m_createName, 0, sizeof(m_createName));
@@ -335,35 +841,35 @@ namespace MMO
 
         if (hasSelection)
         {
-            ImGui::SameLine();
+            ContinueLoginRow(m_confirmDelete ? "Confirm?" : "Delete");
             if (!m_confirmDelete)
             {
-                if (ImGui::Button("Delete", ImVec2(80, 35)))
+                if (ImGui::Button("Delete"))
                 {
                     m_confirmDelete = true;
                 }
             }
             else
             {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.2f, 0.2f, 1.0f));
-                if (ImGui::Button("Confirm?", ImVec2(80, 35)))
+                ImGui::PushStyleColor(ImGuiCol_Button, Color(UiRole::Error, kFallbackError));
+                ImGui::PushStyleColor(ImGuiCol_Text, Color(UiRole::TextOnAccent, kFallbackTextOnAccent));
+                if (ImGui::Button("Confirm?"))
                 {
                     const auto& ch = characters[m_selectedCharIndex];
-                    m_charSys->DeleteCharacter(m_loggedInAccountId, ch.characterId);
-                    m_selectedCharIndex = -1;
+                    SubmitDeleteCharacter(ch.characterId);
                     m_confirmDelete = false;
                 }
-                ImGui::PopStyleColor();
-                ImGui::SameLine();
-                if (ImGui::Button("Cancel", ImVec2(60, 35)))
+                ImGui::PopStyleColor(2);
+                ContinueLoginRow("Cancel");
+                if (ImGui::Button("Cancel"))
                 {
                     m_confirmDelete = false;
                 }
             }
         }
 
-        ImGui::SameLine(ImGui::GetWindowWidth() - 100);
-        if (ImGui::Button("Logout", ImVec2(80, 35)))
+        ContinueLoginRow("Logout");
+        if (ImGui::Button("Logout"))
         {
             ReturnToLogin();
         }
@@ -380,19 +886,18 @@ namespace MMO
             return;
         }
 
-        ImGui::SetNextWindowSize(ImVec2(550, 550), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+        PrepareLoginWindow(550.0f);
 
         ImGui::Begin("Spark MMO - Character Creation", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
 
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Create Your Character");
+        ImGui::TextColored(LoginText(UiRole::Accent, kFallbackWarning), "Create Your Character");
         ImGui::Separator();
         ImGui::Spacing();
 
         // === Name ===
         ImGui::Text("Character Name:");
-        ImGui::SetNextItemWidth(250);
+        LoginFieldWidth("");
         ImGui::InputText("##name", m_createName, sizeof(m_createName));
 
         ImGui::Spacing();
@@ -404,14 +909,15 @@ namespace MMO
         {
             if (i > 0)
             {
-                ImGui::SameLine();
+                ContinueLoginRow(races[i].name.c_str());
             }
             bool selected = (m_selectedRace == i);
             if (selected)
             {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.3f, 0.6f, 0.9f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, Color(UiRole::Accent, kFallbackWarning));
+                ImGui::PushStyleColor(ImGuiCol_Text, Color(UiRole::TextOnAccent, kFallbackTextOnAccent));
             }
-            if (ImGui::Button(races[i].name.c_str(), ImVec2(80, 30)))
+            if (ImGui::Button(races[i].name.c_str()))
             {
                 m_selectedRace = i;
                 // Reset class if not valid for new race
@@ -426,14 +932,15 @@ namespace MMO
             }
             if (selected)
             {
-                ImGui::PopStyleColor();
+                ImGui::PopStyleColor(2);
             }
         }
 
         if (m_selectedRace < static_cast<int>(races.size()))
         {
             ImGui::TextWrapped("  %s", races[m_selectedRace].description.c_str());
-            ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "  %s", races[m_selectedRace].lore.c_str());
+            ImGui::TextColored(LoginText(UiRole::TextSecondary, ImGui::GetColorU32(ImGuiCol_TextDisabled)), "  %s",
+                               races[m_selectedRace].lore.c_str());
         }
 
         ImGui::Spacing();
@@ -454,20 +961,21 @@ namespace MMO
             }
             if (btnCount > 0)
             {
-                ImGui::SameLine();
+                ContinueLoginRow(classes[i].name.c_str());
             }
             bool selected = (m_selectedClass == i);
             if (selected)
             {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.3f, 0.6f, 0.9f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, Color(UiRole::Accent, kFallbackWarning));
+                ImGui::PushStyleColor(ImGuiCol_Text, Color(UiRole::TextOnAccent, kFallbackTextOnAccent));
             }
-            if (ImGui::Button(classes[i].name.c_str(), ImVec2(80, 30)))
+            if (ImGui::Button(classes[i].name.c_str()))
             {
                 m_selectedClass = i;
             }
             if (selected)
             {
-                ImGui::PopStyleColor();
+                ImGui::PopStyleColor(2);
             }
             btnCount++;
         }
@@ -525,11 +1033,11 @@ namespace MMO
         // === Error ===
         if (!m_createError.empty())
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "%s", m_createError.c_str());
+            ImGui::TextColored(LoginText(UiRole::Error, kFallbackError), "%s", m_createError.c_str());
         }
 
         // === Buttons ===
-        if (ImGui::Button("Create Character", ImVec2(140, 35)))
+        if (ImGui::Button("Create Character"))
         {
             CharacterCreateRequest req;
             req.name = m_createName;
@@ -548,19 +1056,10 @@ namespace MMO
             req.appearance.bodyTypeIndex = m_bodyTypeIndex;
             req.appearance.markingIndex = m_markingIndex;
 
-            auto result = m_charSys->CreateCharacter(m_loggedInAccountId, req);
-            if (result.success)
-            {
-                m_createError.clear();
-                ReturnToCharacterSelect();
-            }
-            else
-            {
-                m_createError = result.errorMessage;
-            }
+            SubmitCreateCharacter(req);
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Back", ImVec2(80, 35)))
+        ContinueLoginRow("Back");
+        if (ImGui::Button("Back"))
         {
             ReturnToCharacterSelect();
         }
@@ -572,20 +1071,19 @@ namespace MMO
     void MMOLoginUI::RenderEnteringWorldScreen()
     {
 #ifdef SPARK_HAS_IMGUI
-        ImGui::SetNextWindowSize(ImVec2(300, 100), ImGuiCond_Always);
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        PrepareLoginWindow(300.0f);
 
         ImGui::Begin("##entering", nullptr,
                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoScrollbar);
+                         ImGuiWindowFlags_AlwaysAutoResize);
 
         ImGui::Spacing();
         ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize("Entering World...").x) * 0.5f);
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Entering World...");
+        ImGui::TextColored(LoginText(UiRole::Accent, kFallbackWarning), "Entering World...");
         ImGui::Spacing();
 
         float progress = 1.0f - (m_enterWorldTimer / 2.0f);
-        ImGui::ProgressBar(progress, ImVec2(-1, 20));
+        ImGui::ProgressBar(progress, ImVec2(-1.0f, ImGui::GetFrameHeight()));
 
         ImGui::End();
 

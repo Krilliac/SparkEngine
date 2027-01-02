@@ -28,7 +28,7 @@
 
 #pragma once
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 
 #include <optional>
 #include <span>

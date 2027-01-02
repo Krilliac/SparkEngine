@@ -34,15 +34,15 @@
 #include "DecorLayoutEditorPanel.h"
 
 #include "DecorLayoutEditorInternal.h"
+#include "Utils/EditorFileRead.h"
 #include "Utils/JsonUtils.h"
+#include "Utils/SaveFileDurability.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -51,7 +51,22 @@ namespace SparkEditor
 
     namespace
     {
+        constexpr size_t kMaxDocumentBytes = 32ULL * 1024u * 1024u;
         constexpr const char* kDataRelPath = "Assets/MMOFPS/Data/decor.json";
+
+        bool IsSafeDecorPath(const fs::path& path)
+        {
+#ifdef _WIN32
+            const DWORD attributes = ::GetFileAttributesW(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES)
+                return ::GetLastError() == ERROR_FILE_NOT_FOUND;
+            return (attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) == 0;
+#else
+            std::error_code ec;
+            const auto status = fs::symlink_status(path, ec);
+            return ec == std::errc::no_such_file_or_directory || (!ec && fs::is_regular_file(status));
+#endif
+        }
 
         /// @brief Number formatting for the writer: integers without a decimal
         ///        point (matches the hand-authored file), fractions trimmed.
@@ -67,9 +82,13 @@ namespace SparkEditor
             std::snprintf(buf, sizeof(buf), "%.3f", v);
             std::string s = buf;
             while (!s.empty() && s.back() == '0')
+            {
                 s.pop_back();
+            }
             if (!s.empty() && s.back() == '.')
+            {
                 s.pop_back();
+            }
             return s;
         }
 
@@ -159,7 +178,9 @@ namespace SparkEditor
         m_schemaNote.clear();
         m_clearanceM = 8.0f;
         for (TierTemplate& t : m_tiers)
+        {
             t = TierTemplate{};
+        }
         m_boundsCache.clear(); // a Reload should also pick up fixed/added OBJs
         m_selPiece = -1;
         m_selPart = -1;
@@ -171,17 +192,17 @@ namespace SparkEditor
         m_overrideSave = false;
         m_fitRequested = true;
 
-        std::ifstream file(m_dataPath, std::ios::binary);
-        if (!file.is_open())
+        std::string text;
+        const auto status = IsSafeDecorPath(m_dataPath) ? ReadRegularFileBounded(m_dataPath, kMaxDocumentBytes, text)
+                                                        : BoundedReadStatus::NotRegularFile;
+        if (status != BoundedReadStatus::Ok)
         {
-            outError = "cannot open '" + m_dataPath + "'";
+            outError = status == BoundedReadStatus::TooLarge ? "document exceeds 32 MiB: " + m_dataPath
+                                                             : "cannot read '" + m_dataPath + "'";
             m_statusMsg = outError;
             m_statusIsError = true;
             return false;
         }
-        std::stringstream ss;
-        ss << file.rdbuf();
-        const std::string text = ss.str();
 
         Spark::Json::Value root;
         std::string parseErr;
@@ -210,7 +231,9 @@ namespace SparkEditor
             for (int ti = 0; ti < kTierCount; ++ti)
             {
                 if (!templates.HasKey(kTierNames[ti]) || !templates[kTierNames[ti]].IsObject())
+                {
                     continue;
+                }
                 const Spark::Json::Value& t = templates[kTierNames[ti]];
                 TierTemplate& out = m_tiers[static_cast<size_t>(ti)];
                 out.present = true;
@@ -222,7 +245,9 @@ namespace SparkEditor
                     {
                         const Spark::Json::Value& p = pieces[i];
                         if (!p.IsObject())
+                        {
                             continue;
+                        }
                         Piece piece;
                         piece.model = GetStr(p, "model");
                         piece.material = GetStr(p, "material");
@@ -243,19 +268,31 @@ namespace SparkEditor
                             {
                                 const Spark::Json::Value& pv = parts[k];
                                 if (!pv.IsObject())
+                                {
                                     continue;
+                                }
                                 CollidePart part;
                                 if (pv.HasKey("offset") && pv["offset"].IsArray() && pv["offset"].Size() >= 3)
+                                {
                                     for (size_t a = 0; a < 3; ++a)
+                                    {
                                         part.off[a] = static_cast<float>(pv["offset"][a].AsNumber(0.0));
+                                    }
+                                }
                                 if (pv.HasKey("size") && pv["size"].IsArray() && pv["size"].Size() >= 3)
+                                {
                                     for (size_t a = 0; a < 3; ++a)
+                                    {
                                         part.size[a] = static_cast<float>(pv["size"][a].AsNumber(1.0));
+                                    }
+                                }
                                 part.yawDeg = GetNum(pv, "yawDeg", 0.0f);
                                 piece.collideParts.push_back(part);
                             }
                             if (!piece.collideParts.empty())
+                            {
                                 piece.collide = true; // loader rule: parts imply collide
+                            }
                         }
                         out.pieces.push_back(std::move(piece));
                         ++pieceTotal;
@@ -267,8 +304,12 @@ namespace SparkEditor
                     const Spark::Json::Value& s = t["scatter"];
                     Scatter& sc = out.scatter;
                     if (s.HasKey("models") && s["models"].IsArray())
+                    {
                         for (size_t i = 0; i < s["models"].Size(); ++i)
+                        {
                             sc.models.push_back(s["models"][i].AsString(std::string()));
+                        }
+                    }
                     if (s.HasKey("count") && s["count"].IsArray() && s["count"].Size() >= 2)
                     {
                         sc.countMin = s["count"][0].AsInt(0);
@@ -309,8 +350,12 @@ namespace SparkEditor
         out += "    \"templates\": {\n";
         std::vector<int> present;
         for (int ti = 0; ti < kTierCount; ++ti)
+        {
             if (m_tiers[static_cast<size_t>(ti)].present)
+            {
                 present.push_back(ti);
+            }
+        }
         for (size_t pi = 0; pi < present.size(); ++pi)
         {
             const int ti = present[pi];
@@ -327,20 +372,28 @@ namespace SparkEditor
                 out += "                { \"model\": ";
                 AppendEscaped(out, p.model);
                 if (p.collide && p.collideParts.empty())
+                {
                     out += ", \"collide\": true";
+                }
                 out += ", \"offset\": [" + FormatNum(p.offX) + ", " + FormatNum(p.offZ) + "]";
                 out += ", \"yaw\": " + FormatNum(p.yawDeg);
                 if (!p.terrainAlign)
+                {
                     out += ", \"terrainAlign\": false";
+                }
                 if (!p.material.empty())
                 {
                     out += ", \"material\": ";
                     AppendEscaped(out, p.material);
                 }
                 if (p.emissive != 0.0f)
+                {
                     out += ", \"emissive\": " + FormatNum(p.emissive);
+                }
                 if (!p.castShadows)
+                {
                     out += ", \"castShadows\": false";
+                }
                 if (!p.collideParts.empty())
                 {
                     out += ", \"collideParts\": [\n";
@@ -352,7 +405,9 @@ namespace SparkEditor
                                FormatNum(part.size[0]) + ", " + FormatNum(part.size[1]) + ", " +
                                FormatNum(part.size[2]) + "]";
                         if (part.yawDeg != 0.0f)
+                        {
                             out += ", \"yawDeg\": " + FormatNum(part.yawDeg);
+                        }
                         out += " }";
                         out += (k + 1 < p.collideParts.size()) ? ",\n" : "\n";
                     }
@@ -392,73 +447,63 @@ namespace SparkEditor
 
     bool DecorLayoutEditorPanel::SaveToDisk(std::string& outError)
     {
-        // 1) Backup the current file (if any) to decor.json.bak.
+        const fs::path path(m_dataPath);
+        const fs::path bakPath = Spark::SaveFileDurability::BackupPathFor(path);
+        if (!IsSafeDecorPath(path) || !IsSafeDecorPath(bakPath))
+        {
+            outError = "refusing a linked or inaccessible decor file or backup";
+            return false;
+        }
+
         std::string oldBytes;
-        bool hadOld = false;
+        const auto status = ReadRegularFileBounded(path, kMaxDocumentBytes, oldBytes);
+        const bool hadOld = status == BoundedReadStatus::Ok;
+        if (!hadOld && status != BoundedReadStatus::Missing)
         {
-            std::ifstream in(m_dataPath, std::ios::binary);
-            if (in.is_open())
-            {
-                std::stringstream ss;
-                ss << in.rdbuf();
-                oldBytes = ss.str();
-                hadOld = true;
-            }
-        }
-        const std::string bakPath = m_dataPath + ".bak";
-        if (hadOld)
-        {
-            std::ofstream bak(bakPath, std::ios::binary | std::ios::trunc);
-            if (!bak.is_open())
-            {
-                outError = "cannot write backup '" + bakPath + "' - save cancelled";
-                return false;
-            }
-            bak.write(oldBytes.data(), static_cast<std::streamsize>(oldBytes.size()));
-            if (!bak.good())
-            {
-                outError = "backup write failed for '" + bakPath + "' - save cancelled";
-                return false;
-            }
+            outError = "cannot back up decor file (read failed or exceeds 32 MiB)";
+            return false;
         }
 
-        // 2) Write the document.
         const std::string doc = SerializeDocument();
+        std::string parseErr;
+        Spark::Json::Value root;
+        if (doc.size() > kMaxDocumentBytes || !Spark::Json::ParseStrict(doc, &root, &parseErr))
         {
-            std::ofstream outFile(m_dataPath, std::ios::binary | std::ios::trunc);
-            if (!outFile.is_open())
-            {
-                outError = "cannot open '" + m_dataPath + "' for writing";
-                return false;
-            }
-            outFile.write(doc.data(), static_cast<std::streamsize>(doc.size()));
-            if (!outFile.good())
-            {
-                outError = "write failed for '" + m_dataPath + "'";
-                return false;
-            }
+            outError = "invalid or oversized decor document: " + parseErr;
+            return false;
         }
 
-        // 3) Re-read what actually hit the disk and ParseStrict-validate it.
+        // Back up exactly the bounded bytes we read, without reopening the original to copy it.
+        std::error_code ec;
+        if (hadOld && !Spark::SaveFileDurability::WriteFileAtomically(bakPath, oldBytes, false, ec))
         {
-            std::ifstream verify(m_dataPath, std::ios::binary);
-            std::stringstream ss;
-            ss << verify.rdbuf();
-            const std::string written = ss.str();
-            Spark::Json::Value root;
-            std::string parseErr;
-            if (!Spark::Json::ParseStrict(written, &root, &parseErr))
+            outError = "cannot write decor backup: " + ec.message();
+            return false;
+        }
+        if (!Spark::SaveFileDurability::WriteFileAtomically(path, doc, false, ec))
+        {
+            outError = "cannot save decor: " + ec.message();
+            return false;
+        }
+
+        std::string written;
+        if (!IsSafeDecorPath(path) ||
+            ReadRegularFileBounded(path, kMaxDocumentBytes, written) != BoundedReadStatus::Ok || written != doc ||
+            !Spark::Json::ParseStrict(written, &root, &parseErr))
+        {
+            outError = "decor post-save verification failed";
+            if (hadOld)
             {
-                // Restore the backup so the game never sees a corrupt file.
-                if (hadOld)
+                if (IsSafeDecorPath(path) && Spark::SaveFileDurability::WriteFileAtomically(path, oldBytes, false, ec))
                 {
-                    std::ofstream restore(m_dataPath, std::ios::binary | std::ios::trunc);
-                    restore.write(oldBytes.data(), static_cast<std::streamsize>(oldBytes.size()));
+                    outError += " - original restored";
                 }
-                outError = "post-save ParseStrict failed (" + parseErr + ")" +
-                           (hadOld ? " - original file restored from backup" : "");
-                return false;
+                else
+                {
+                    outError += " - restore failed, original retained in backup";
+                }
             }
+            return false;
         }
 
         m_dirty = false;

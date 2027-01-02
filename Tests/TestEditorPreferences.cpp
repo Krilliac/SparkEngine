@@ -22,6 +22,7 @@
 #include <system_error>
 
 using SparkEditor::EditorPreferences;
+using SparkEditor::EditorShortcut;
 
 namespace
 {
@@ -63,7 +64,12 @@ namespace
         prefs.reduceMotion = true;
         prefs.showStartPage = false;
         prefs.showStatusBar = false;
+        prefs.statusLabels = true;
+        prefs.statusPatterns = true;
         prefs.lastLayout = "Layouts/Animation Studio.ini";
+        prefs.workspacePreset = "Material & LookDev";
+        prefs.secondaryShortcuts[static_cast<std::size_t>(EditorShortcut::Play)] = 1;
+        prefs.secondaryShortcuts[static_cast<std::size_t>(EditorShortcut::Stop)] = 12;
         prefs.recentScenes = {"Scenes/level2.scene", "Scenes/level1.scene"};
         return prefs;
     }
@@ -81,6 +87,11 @@ TEST(EditorPreferences_RoundTripPreservesEveryField)
     const std::string text = SparkEditor::WriteEditorPreferences(original);
     EXPECT_STR_CONTAINS(text, "version=1\n");
     EXPECT_STR_CONTAINS(text, "uiScale=1.375\n");
+    EXPECT_STR_CONTAINS(text, "workspacePreset=Material & LookDev\n");
+    EXPECT_STR_CONTAINS(text, "statusLabels=true\n");
+    EXPECT_STR_CONTAINS(text, "statusPatterns=true\n");
+    EXPECT_STR_CONTAINS(text, "shortcut.play=1\n");
+    EXPECT_STR_CONTAINS(text, "shortcut.stop=12\n");
 
     EditorPreferences parsed;
     std::string error;
@@ -88,6 +99,21 @@ TEST(EditorPreferences_RoundTripPreservesEveryField)
     EXPECT_TRUE(error.empty());
     EXPECT_TRUE(parsed == original);
     EXPECT_EQ(SparkEditor::WriteEditorPreferences(parsed), text);
+
+    EXPECT_TRUE(SparkEditor::FindEditorShortcut(parsed, 1) == EditorShortcut::Play);
+    EXPECT_TRUE(SparkEditor::FindEditorShortcut(parsed, 12) == EditorShortcut::Stop);
+    EXPECT_TRUE(SparkEditor::SetEditorShortcut(parsed, EditorShortcut::Play, 1));
+    EXPECT_FALSE(SparkEditor::SetEditorShortcut(parsed, EditorShortcut::Play, 12));
+    EXPECT_FALSE(SparkEditor::SetEditorShortcut(parsed, EditorShortcut::Stop, -1));
+    EXPECT_FALSE(SparkEditor::SetEditorShortcut(parsed, EditorShortcut::Stop, 13));
+    EXPECT_FALSE(SparkEditor::SetEditorShortcut(parsed, EditorShortcut::Count, 2));
+    EXPECT_TRUE(parsed == original);
+    ASSERT_TRUE(SparkEditor::SetEditorShortcut(parsed, EditorShortcut::Stop, 0));
+    EXPECT_FALSE(SparkEditor::FindEditorShortcut(parsed, 12).has_value());
+    EXPECT_FALSE(SparkEditor::FindEditorShortcut(parsed, 0).has_value());
+    ASSERT_TRUE(SparkEditor::SetEditorShortcut(parsed, EditorShortcut::Play, 12));
+    EXPECT_FALSE(SparkEditor::FindEditorShortcut(parsed, 1).has_value());
+    EXPECT_TRUE(SparkEditor::FindEditorShortcut(parsed, 12) == EditorShortcut::Play);
 
     // Defaults survive a round trip too.
     EditorPreferences defaults;
@@ -105,6 +131,13 @@ TEST(EditorPreferences_UnknownKeysAndMalformedLinesAreIgnored)
                              "appearance=sepia\r\n"
                              "density=roomy\r\n"
                              "showStatusBar=maybe\r\n"
+                             "workspacePreset=Bad\tPreset\r\n"
+                             "statusLabels=1\r\n"
+                             "statusPatterns=maybe\r\n"
+                             "shortcut.play=13\r\n"
+                             "shortcut.stop=-1\r\n"
+                             "shortcut.playControl=01\r\n"
+                             "shortcut.unknown=4\r\n"
                              "  palette = Graphite Signal  \r\n"
                              "reduceMotion=1\r\n";
     EditorPreferences parsed;
@@ -115,6 +148,17 @@ TEST(EditorPreferences_UnknownKeysAndMalformedLinesAreIgnored)
     EXPECT_EQ(parsed.appearance, std::string("dark"));
     EXPECT_TRUE(parsed.density == Spark::Ui::Density::Standard);
     EXPECT_TRUE(parsed.showStatusBar);
+    EXPECT_TRUE(parsed.workspacePreset.empty());
+    EXPECT_TRUE(parsed.statusLabels);
+    EXPECT_FALSE(parsed.statusPatterns);
+    EXPECT_TRUE(parsed.secondaryShortcuts == EditorPreferences{}.secondaryShortcuts);
+
+    const auto repeated = "version=1\nshortcut.play=7\nshortcut.stop=7\nshortcut.playControl=12\n";
+    ASSERT_TRUE(SparkEditor::ParseEditorPreferences(repeated, parsed, nullptr));
+    EXPECT_TRUE(SparkEditor::FindEditorShortcut(parsed, 7) == EditorShortcut::Play);
+    EXPECT_EQ(parsed.secondaryShortcuts[static_cast<std::size_t>(EditorShortcut::Stop)], 0);
+    EXPECT_TRUE(SparkEditor::FindEditorShortcut(parsed, 12) == EditorShortcut::PlayControl);
+    EXPECT_FALSE(parsed.statusLabels);
 }
 
 TEST(EditorPreferences_RequiresSupportedVersion)
@@ -222,12 +266,15 @@ TEST(EditorPreferences_StringsWithControlCharactersAreNotStored)
     EditorPreferences prefs;
     prefs.palette = "Ember\nStudio";
     prefs.lastLayout = std::string("Layouts/a\0b.ini", 15);
+    prefs.workspacePreset = "LookDev\nstatusLabels=true";
     prefs.recentScenes = {"Scenes/ok.scene", "Scenes/bad\r.scene"};
     const std::string text = SparkEditor::WriteEditorPreferences(prefs);
     EditorPreferences parsed;
     ASSERT_TRUE(SparkEditor::ParseEditorPreferences(text, parsed, nullptr));
     EXPECT_EQ(parsed.palette, std::string("Ember Studio"));
     EXPECT_TRUE(parsed.lastLayout.empty());
+    EXPECT_TRUE(parsed.workspacePreset.empty());
+    EXPECT_FALSE(parsed.statusLabels);
     ASSERT_EQ(parsed.recentScenes.size(), std::size_t{1});
     EXPECT_EQ(parsed.recentScenes.front(), std::string("Scenes/ok.scene"));
 }

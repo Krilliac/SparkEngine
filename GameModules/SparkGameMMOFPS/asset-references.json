@@ -191,27 +191,93 @@
     },
     {
       "path": "Assets/Models/MMOFPS/Kit/comms_relay.obj",
-      "sha256": "0cf677e573e3542bffc160151019431a0bcc3150dd6d64bfadf0aa9fd2262064",
+      "sha256": "311baf23f93993e902a84832614e65b7640144466624cd21c8dd77b6e478434e",
+      "kind": "logistics-kit static mesh (OBJ)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/defense_turret.obj",
+      "sha256": "8c8340ec0a563adad9f502502e079cc950291413c2ba82331bfc78d0dba9c1ba",
       "kind": "logistics-kit static mesh (OBJ)",
       "provenanceRule": "mmofps-blender-kit"
     },
     {
       "path": "Assets/Models/MMOFPS/Kit/deployable_barricade.obj",
-      "sha256": "1c12a7514c1e98dc31913829f9123e3bd4fe337ba5ff60e88e807723463fe58c",
+      "sha256": "b04ab134745214da1eb80ad1e77ecf24f4d44cfdf111f37126ff8251c6dbb4c5",
+      "kind": "logistics-kit static mesh (OBJ)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/energy_barrier.obj",
+      "sha256": "683daa9714da9121c2b4468e1e2f0429bc777bae8a46e0f67d0863b7fbf10cbd",
+      "kind": "logistics-kit static mesh (OBJ)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/field_rover.obj",
+      "sha256": "971dcc79f6c2e2a3cadb330c53649d83527f89ee772816bfacaf61fc90eccf4a",
+      "kind": "logistics-kit static mesh (OBJ)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/outpost_bunker.obj",
+      "sha256": "5b300733fb661b425ce23cd775d5042724064c1fc8ffb01d46d7b2f3a63b6cd9",
       "kind": "logistics-kit static mesh (OBJ)",
       "provenanceRule": "mmofps-blender-kit"
     },
     {
       "path": "Assets/Models/MMOFPS/Kit/supply_drop_pod.obj",
-      "sha256": "c2f29676190b33ac85fd8ab9dcf41a5e606a7c02938e156443e37b12e572d8c4",
+      "sha256": "7c80501b645fa3f5fcc1160d3d109699d40bd7f9b640f4854a8cdb4159e58551",
       "kind": "logistics-kit static mesh (OBJ)",
       "provenanceRule": "mmofps-blender-kit"
     },
     {
+      "path": "Assets/Models/MMOFPS/Kit/tf_dropship_landing_beacon_pad.obj",
+      "sha256": "377ddb4958aa3e7b712ec0c71ee0370191dccf61332c5992d5e5a578bcb47f0e",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/tf_field_power_turbine.obj",
+      "sha256": "59bbb546d632b31db8d47c1a7f996d10f652ad9fa6c0673efad02cefd91c65ef",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/tf_phased_radar_array.obj",
+      "sha256": "49177cd09e25a929574d22e946278a6321e3b3bd461bcabbf55aee6654cd33aa",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/tf_twin_aa_turret_emplacement.obj",
+      "sha256": "5e35ae3bd37f7bb8125023d831a9b91476318942f8299f5ffcf7bbb49baf2274",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
       "path": "Assets/Models/MMOFPS/Kit/vehicle_pad.obj",
-      "sha256": "96544a14220edfdc76ddf189c6774eca5aad3d08b674e1b7719c9a6ed9300da6",
+      "sha256": "a3f9bad6749a01bd17b33813fa35926a9e04f934f05fbbdcfd8bb07481e6436e",
       "kind": "logistics-kit static mesh (OBJ)",
       "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Relay/apron.obj",
+      "sha256": "55b1e6f6ab35b4e96eb7ae28aabc60650cdc95e5749d52e638d5682c10a2731a",
+      "kind": "Dawn Relay apron mesh (OBJ + MTL)",
+      "provenanceRule": "mmofps-relay"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Relay/highline.obj",
+      "sha256": "584b35021bf87c3c5ce9754753c28b5eb04a528fecfdb9b028129afb93e6560f",
+      "kind": "Dawn Relay highline mesh (OBJ + MTL)",
+      "provenanceRule": "mmofps-relay"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Relay/meridian.obj",
+      "sha256": "02fa1e9232c2aa3e3d4b10258b56e155d4f551b69cbc52062e5f845b668b9b45",
+      "kind": "Dawn Relay meridian mesh (OBJ + MTL)",
+      "provenanceRule": "mmofps-relay"
     },
     {
       "path": "Assets/Models/MMOFPS/buildings/cap_banner_ring.obj",

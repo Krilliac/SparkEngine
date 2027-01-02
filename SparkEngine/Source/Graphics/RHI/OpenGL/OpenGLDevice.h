@@ -11,6 +11,7 @@
 #pragma once
 #include "../../../Core/Platform.h"
 
+#include "GLCommandStream.h"
 #include "../RHIDevice.h"
 #include "../RHIDeviceBase.h"
 #include "../RHIResources.h"
@@ -108,6 +109,7 @@ extern "C" void (*glXGetProcAddressARB(const GLubyte*))();
 #endif
 
 #include <array>
+#include <span>
 #include <vector>
 #include <unordered_map>
 #include <string>
@@ -132,7 +134,28 @@ namespace Spark
             // OPENGL RESOURCE IMPLEMENTATIONS
             // ============================================================================
 
-            class GLBuffer : public IRHIBuffer
+            /// Tracks live GL RHI resources so deferred command lists skip packets referencing
+            /// objects destroyed between End() and ExecuteCommandList().
+            class GLTrackedResource
+            {
+              public:
+                const std::shared_ptr<bool>& GetLifetimeToken() const noexcept { return m_lifetimeToken; }
+
+              protected:
+                ~GLTrackedResource() = default;
+                void RevokeLifetimeToken() noexcept
+                {
+                    if (m_lifetimeToken)
+                    {
+                        *m_lifetimeToken = false;
+                    }
+                }
+
+              private:
+                std::shared_ptr<bool> m_lifetimeToken = std::make_shared<bool>(true);
+            };
+
+            class GLBuffer : public IRHIBuffer, public GLTrackedResource
             {
               public:
                 GLBuffer(const RHIBufferDesc& desc, GLuint buffer);
@@ -157,7 +180,7 @@ namespace Spark
                 GLuint m_buffer;
             };
 
-            class GLTexture : public IRHITexture
+            class GLTexture : public IRHITexture, public GLTrackedResource
             {
               public:
                 GLTexture(const RHITextureDesc& desc, GLuint texture, GLuint framebuffer = 0,
@@ -225,7 +248,7 @@ namespace Spark
                 std::string m_compiledSource;
             };
 
-            class GLSampler : public IRHISampler
+            class GLSampler : public IRHISampler, public GLTrackedResource
             {
               public:
                 GLSampler(const RHISamplerDesc& desc, GLuint sampler);
@@ -249,7 +272,7 @@ namespace Spark
                 std::string m_debugName;
             };
 
-            class GLPipelineState : public IRHIPipelineState
+            class GLPipelineState : public IRHIPipelineState, public GLTrackedResource
             {
               public:
                 GLPipelineState(const RHIPipelineStateDesc& desc, GLuint program, GLuint vao);
@@ -267,15 +290,17 @@ namespace Spark
 
                 GLuint GetGLProgram() const { return m_program; }
                 GLuint GetGLVAO() const { return m_vao; }
+                using SlotStrides = std::array<uint32_t, kMaxVertexBufferSlots>;
+                const std::shared_ptr<SlotStrides>& GetSlotStrides() const { return m_slotStrides; }
 
                 /// Stride implied by the input layout for a slot; used when the buffer declares none
                 uint32_t GetSlotStride(uint32_t slot) const
                 {
-                    return slot < kMaxVertexBufferSlots ? m_slotStrides[slot] : 0;
+                    return slot < kMaxVertexBufferSlots ? (*m_slotStrides)[slot] : 0;
                 }
                 void SetSlotStrides(const std::array<uint32_t, kMaxVertexBufferSlots>& strides)
                 {
-                    m_slotStrides = strides;
+                    *m_slotStrides = strides;
                 }
 
                 void ApplyRasterizerState() const;
@@ -286,7 +311,8 @@ namespace Spark
                 RHIPipelineStateDesc m_desc;
                 GLuint m_program;
                 GLuint m_vao;
-                std::array<uint32_t, kMaxVertexBufferSlots> m_slotStrides{};
+                // The control block identifies this PSO even if GL names and heap addresses are recycled.
+                std::shared_ptr<SlotStrides> m_slotStrides = std::make_shared<SlotStrides>();
             };
 
             // ============================================================================
@@ -339,6 +365,13 @@ namespace Spark
                 GLCommandList(bool isImmediate, RHIStatistics* statistics);
                 ~GLCommandList() override;
 
+                /// Single-writer recording is CPU-only. Resources are borrowed through
+                /// submission. Arrays, viewport/scissor values and labels are copied.
+                bool IsImmediate() const { return m_isImmediate; }
+                bool IsRecording() const { return m_stream.IsRecording(); }
+                size_t GetRecordedCommandCount() const;
+                bool Replay(GLCommandList& immediateTarget) const;
+
                 void Begin() override;
                 void End() override;
                 void Reset() override;
@@ -380,9 +413,33 @@ namespace Spark
                 void SetMarker(const char* name) override;
 
               private:
+                // Mesh reloads can delete buffers between recordings. A GL name alone cannot
+                // distinguish a live buffer from a deleted name that has since been recycled.
+                struct CachedBuffer
+                {
+                    GLuint name = 0;
+                    std::weak_ptr<const bool> lifetime;
+
+                    CachedBuffer() = default;
+                    explicit CachedBuffer(const GLBuffer* buffer)
+                    {
+                        if (buffer)
+                        {
+                            name = buffer->GetGLBuffer();
+                            lifetime = buffer->GetLifetimeToken();
+                        }
+                    }
+
+                    GLuint LiveName() const
+                    {
+                        const auto token = lifetime.lock();
+                        return token && *token ? name : 0;
+                    }
+                };
+
                 struct VertexBufferBinding
                 {
-                    GLuint buffer = 0;
+                    CachedBuffer buffer;
                     uint32_t offset = 0;
                     uint32_t stride = 0; ///< From RHIBufferDesc::stride; 0 = use the pipeline layout stride
                 };
@@ -391,16 +448,21 @@ namespace Spark
                 /// re-applied whenever a pipeline (and therefore its VAO) is bound.
                 void ApplyVertexBuffer(uint32_t slot);
 
+                struct RecordedCommand;
+                template <auto Method, typename... Args> bool Defer(Args&&... args);
+
+                GLCommandStream<RecordedCommand> m_stream;
+                GLfloat m_viewportLimits[2]{};
                 bool m_isImmediate;
                 RHIStatistics* m_statistics = nullptr;
                 GLenum m_currentTopology = GL_TRIANGLES;
                 GLuint m_currentVAO = 0;
                 GLuint m_currentProgram = 0;
-                GLuint m_boundIndexBuffer = 0;
+                CachedBuffer m_boundIndexBuffer;
                 uint32_t m_indexStride = 4;
                 uint32_t m_indexOffset = 0;
                 std::array<VertexBufferBinding, kMaxVertexBufferSlots> m_vertexBuffers{};
-                IRHIPipelineState* m_lastBoundPipeline = nullptr; ///< Redundant bind elimination
+                std::weak_ptr<const GLPipelineState::SlotStrides> m_lastBoundPipeline;
                 GLuint m_compositeFBO = 0;          ///< FBO composing MRT color targets + depth for SetRenderTargets
                 uint32_t m_compositeColorCount = 0; ///< Color attachments currently set on m_compositeFBO
                 /// Depth target passed with the default framebuffer. A texture cannot attach to
@@ -444,6 +506,7 @@ namespace Spark
                 IRHICommandList* GetImmediateCommandList() override;
                 std::unique_ptr<IRHICommandList> CreateDeferredCommandList() override;
                 void ExecuteCommandList(IRHICommandList* commandList) override;
+                void ExecuteCommandLists(std::span<IRHICommandList* const> lists);
 
                 void BeginFrame() override;
                 void EndFrame() override;
@@ -463,6 +526,8 @@ namespace Spark
                 void QueryCapabilities();
 #if defined(_WIN32)
                 void DestroyWGLContext();
+#elif defined(__linux__)
+                void DestroyLinuxContext();
 #endif
                 std::string PrepareGLSLSource(const RHIShaderDesc& desc) const;
 

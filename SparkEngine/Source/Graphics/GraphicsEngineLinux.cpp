@@ -8,6 +8,7 @@
  * GraphicsEngineLinuxRenderTargets.cpp. Windows counterpart lives in
  * GraphicsEngineWindows.cpp.
  */
+#include "Core/GraphicsPresets.h"
 #include "../Core/Platform.h"
 #ifndef SPARK_PLATFORM_WINDOWS
 
@@ -70,6 +71,8 @@ GraphicsEngine::~GraphicsEngine()
 HRESULT GraphicsEngine::Initialize(Spark::NativeWindowHandle hWnd)
 {
     m_hwnd = hWnd;
+    if (hWnd && !EngineSettings::GetInstance().GetFilePath().empty())
+        Spark::GraphicsPresets::SeedStartupResources(EngineSettings::GetInstance(), m_settings);
 
     m_width = 1280;
     m_height = 720;
@@ -103,6 +106,15 @@ HRESULT GraphicsEngine::Initialize(Spark::NativeWindowHandle hWnd)
         return E_FAIL;
     }
 
+    // Vulkan surfaces can constrain the requested size. The bridge has already
+    // sized its depth buffer to the actual chain, so match all platform targets.
+    if (const auto* chain = rhi.bridge.GetSwapChain())
+    {
+        m_width = chain->GetWidth();
+        m_height = chain->GetHeight();
+        m_windowWidth = m_width;
+        m_windowHeight = m_height;
+    }
     rhi.initialized = true;
     rhi.width = m_width;
     rhi.height = m_height;
@@ -395,14 +407,25 @@ void GraphicsEngine::Shutdown()
 HRESULT GraphicsEngine::Resize(uint32_t width, uint32_t height)
 {
     if (width == 0 || height == 0)
+    {
         return E_INVALIDARG;
+    }
 
     auto& rhi = GetRHI();
     if (!rhi.initialized)
+    {
         return E_FAIL;
+    }
 
     if (!rhi.bridge.Resize(width, height))
+    {
         return E_FAIL;
+    }
+    if (const auto* chain = rhi.bridge.GetSwapChain())
+    {
+        width = chain->GetWidth();
+        height = chain->GetHeight();
+    }
 
     m_width = width;
     m_height = height;
@@ -423,13 +446,21 @@ HRESULT GraphicsEngine::Resize(uint32_t width, uint32_t height)
     // any subsequent render would use stale data.
     rhi.sceneTarget = nullptr;
     if (m_postProcessing)
+    {
         m_postProcessing->Resize(width, height);
+    }
     if (m_temporalEffects)
+    {
         m_temporalEffects->Resize(width, height);
+    }
     if (m_screenSpaceEffects)
+    {
         m_screenSpaceEffects->Resize(width, height);
+    }
     if (m_lightManager)
+    {
         m_lightManager->Resize(width, height);
+    }
 
     return S_OK;
 }

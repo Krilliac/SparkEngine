@@ -6,15 +6,16 @@
           "fields": {
             "position": "0.000000,0.000000,0.000000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "36.000000,0.100000,36.000000"
+            "scale": "52.000000,0.100000,52.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
-            "materialPath": "",
+            "materialPath": "Assets/Materials/drydock.json",
             "meshPath": "__spark_primitive_ground__.obj",
             "receiveShadows": "true",
             "visible": "true"
@@ -39,7 +40,7 @@
         {
           "fields": {
             "castShadows": "false",
-            "color": "1.000000,0.960000,0.840000",
+            "color": "1.000000,0.957000,0.843000",
             "intensity": "1.000000",
             "range": "10.000000",
             "shadowMapResolution": "1024",
@@ -67,7 +68,7 @@
         {
           "fields": {
             "farPlane": "1000.000000",
-            "fov": "60.000000",
+            "fov": "68.000000",
             "isMainCamera": "true",
             "nearPlane": "0.100000"
           },
@@ -112,17 +113,18 @@
         {
           "fields": {
             "position": "0.000000,0.000000,7.000000",
-            "rotation": "0.000000,180.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
             "scale": "2.000000,2.600000,2.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
-            "materialPath": "",
-            "meshPath": "Assets/Models/training_target.obj",
+            "materialPath": "Assets/Materials/scoring_case.json",
+            "meshPath": "Assets/Models/Breakwater/scoring_case.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -139,16 +141,17 @@
           "fields": {
             "position": "4.500000,0.000000,3.000000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "3.500000,2.400000,1.400000"
+            "scale": "3.500000,1.735000,1.400000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/cover_barrier.obj",
+            "meshPath": "Assets/Models/Breakwater/cover_barrier.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -164,17 +167,18 @@
         {
           "fields": {
             "position": "-4.500000,0.000000,3.000000",
-            "rotation": "0.000000,180.000000,0.000000",
-            "scale": "3.500000,2.400000,1.400000"
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "3.500000,1.735000,1.400000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/cover_barrier.obj",
+            "meshPath": "Assets/Models/Breakwater/cover_barrier.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -189,18 +193,19 @@
       "components": [
         {
           "fields": {
-            "position": "0.000000,0.000000,18.000000",
-            "rotation": "0.000000,0.000000,0.000000",
-            "scale": "9.000000,4.000000,1.000000"
+            "position": "0.000000,0.000000,16.000000",
+            "rotation": "0.000000,180.000000,0.000000",
+            "scale": "1.250000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.050000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_wall.obj",
+            "meshPath": "Assets/Models/Kit/fps_armory_supply_gantry.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -208,25 +213,26 @@
         }
       ],
       "id": 7,
-      "name": "North Range Wall",
+      "name": "Supply Gantry",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "0.000000,0.000000,-4.000000",
-            "rotation": "0.000000,180.000000,0.000000",
-            "scale": "8.000000,0.600000,1.000000"
+            "position": "0.000000,0.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.050000",
+            "emissive": "0.145000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_wall.obj",
+            "meshPath": "Assets/Models/Breakwater/headlands.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -234,25 +240,26 @@
         }
       ],
       "id": 8,
-      "name": "South Range Wall",
+      "name": "Coastal Headlands",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "13.000000,0.000000,7.000000",
-            "rotation": "0.000000,90.000000,0.000000",
-            "scale": "22.000000,3.200000,1.000000"
+            "position": "0.000000,0.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.050000",
-            "materialPath": "",
-            "meshPath": "Assets/Models/arena_wall.obj",
+            "emissive": "0.174000",
+            "materialPath": "Assets/Materials/strait.json",
+            "meshPath": "Assets/Models/Breakwater/harbour_sky.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -260,25 +267,26 @@
         }
       ],
       "id": 9,
-      "name": "East Range Wall",
+      "name": "Strait Sky",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "-13.000000,0.000000,7.000000",
-            "rotation": "0.000000,-90.000000,0.000000",
-            "scale": "22.000000,3.200000,1.000000"
+            "position": "0.000000,0.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.050000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_wall.obj",
+            "meshPath": "Assets/Models/Breakwater/breakwater.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -286,25 +294,26 @@
         }
       ],
       "id": 10,
-      "name": "West Range Wall",
+      "name": "Breakwater 07",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "-7.500000,0.850000,-1.000000",
-            "rotation": "0.000000,-20.000000,-8.000000",
-            "scale": "2.000000,2.000000,2.000000"
+            "position": "-5.800000,0.000000,-1.500000",
+            "rotation": "0.000000,161.000000,0.000000",
+            "scale": "1.350000,1.350000,1.350000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.080000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_rifle.obj",
+            "meshPath": "Assets/Models/Breakwater/weapon_rack.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -320,17 +329,18 @@
         {
           "fields": {
             "position": "-6.000000,0.000000,7.000000",
-            "rotation": "0.000000,180.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
             "scale": "1.700000,2.300000,1.700000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_target.obj",
+            "meshPath": "Assets/Models/Breakwater/lane_marker.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -346,17 +356,18 @@
         {
           "fields": {
             "position": "6.000000,0.000000,7.000000",
-            "rotation": "0.000000,180.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
             "scale": "1.700000,2.300000,1.700000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_target.obj",
+            "meshPath": "Assets/Models/Breakwater/lane_marker.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -372,17 +383,18 @@
         {
           "fields": {
             "position": "-6.000000,0.000000,14.000000",
-            "rotation": "0.000000,180.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
             "scale": "2.000000,2.800000,2.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.030000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_target.obj",
+            "meshPath": "Assets/Models/Breakwater/lane_marker.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -398,17 +410,18 @@
         {
           "fields": {
             "position": "6.000000,0.000000,14.000000",
-            "rotation": "0.000000,180.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
             "scale": "2.000000,2.800000,2.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.030000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_target.obj",
+            "meshPath": "Assets/Models/Breakwater/lane_marker.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -431,10 +444,11 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.020000",
             "materialPath": "",
-            "meshPath": "Assets/Models/cover_barrier.obj",
+            "meshPath": "Assets/Models/Breakwater/cover_barrier.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -457,10 +471,11 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.020000",
             "materialPath": "",
-            "meshPath": "Assets/Models/cover_barrier.obj",
+            "meshPath": "Assets/Models/Breakwater/cover_barrier.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -483,10 +498,11 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.030000",
             "materialPath": "",
-            "meshPath": "Assets/Models/cover_barrier.obj",
+            "meshPath": "Assets/Models/Breakwater/cover_barrier.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -501,18 +517,19 @@
       "components": [
         {
           "fields": {
-            "position": "-9.000000,0.000000,18.000000",
-            "rotation": "0.000000,0.000000,0.000000",
-            "scale": "9.000000,4.000000,1.000000"
+            "position": "-8.980000,0.000000,19.800000",
+            "rotation": "0.000000,180.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.050000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_wall.obj",
+            "meshPath": "Assets/Models/Kit/fps_tactical_command_bunker.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -520,25 +537,26 @@
         }
       ],
       "id": 19,
-      "name": "North Wall Left Wing",
+      "name": "Dispatch Bunker",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "9.000000,0.000000,18.000000",
-            "rotation": "0.000000,0.000000,0.000000",
-            "scale": "9.000000,4.000000,1.000000"
+            "position": "10.940000,0.000000,10.170000",
+            "rotation": "0.000000,227.000000,0.000000",
+            "scale": "1.340000,1.340000,1.340000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.050000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_wall.obj",
+            "meshPath": "Assets/Models/Breakwater/radar_terminal.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -546,7 +564,7 @@
         }
       ],
       "id": 20,
-      "name": "North Wall Right Wing",
+      "name": "Telemetry Console",
       "parent": -1
     },
     {
@@ -561,10 +579,11 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.020000",
             "materialPath": "",
-            "meshPath": "Assets/Models/cover_barrier.obj",
+            "meshPath": "Assets/Models/Breakwater/cover_barrier.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -587,10 +606,11 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.020000",
             "materialPath": "",
-            "meshPath": "Assets/Models/cover_barrier.obj",
+            "meshPath": "Assets/Models/Breakwater/cover_barrier.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -605,18 +625,19 @@
       "components": [
         {
           "fields": {
-            "position": "0.000000,0.000000,3.500000",
-            "rotation": "0.000000,180.000000,0.000000",
+            "position": "-2.200000,0.000000,3.500000",
+            "rotation": "0.000000,0.000000,0.000000",
             "scale": "1.400000,1.800000,1.400000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.020000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_target.obj",
+            "meshPath": "Assets/Models/Breakwater/lane_marker.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -631,18 +652,19 @@
       "components": [
         {
           "fields": {
-            "position": "7.500000,0.850000,-1.000000",
-            "rotation": "0.000000,20.000000,8.000000",
-            "scale": "2.000000,2.000000,2.000000"
+            "position": "5.800000,0.000000,-1.500000",
+            "rotation": "0.000000,199.000000,0.000000",
+            "scale": "1.350000,1.350000,1.350000"
           },
           "type": "Transform"
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.080000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_rifle.obj",
+            "meshPath": "Assets/Models/Breakwater/weapon_rack.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -666,7 +688,7 @@
         {
           "fields": {
             "castShadows": "false",
-            "color": "0.100000,0.750000,1.000000",
+            "color": "0.128000,0.732000,0.972000",
             "intensity": "2.000000",
             "range": "14.000000",
             "shadowMapResolution": "512",
@@ -694,7 +716,7 @@
         {
           "fields": {
             "castShadows": "false",
-            "color": "1.000000,0.300000,0.050000",
+            "color": "0.876000,0.396000,0.168000",
             "intensity": "2.000000",
             "range": "14.000000",
             "shadowMapResolution": "512",
