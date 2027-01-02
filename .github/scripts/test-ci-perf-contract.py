@@ -106,7 +106,7 @@ def workflow_errors(doc):
     required_steps = {
         "Initialize blocking analysis": ("uses", "github/codeql-action/init@cdf488f595d80d6e07e03d4674febd5ab45fa938"),
         "Produce fresh analysis results": ("uses", "github/codeql-action/analyze@cdf488f595d80d6e07e03d4674febd5ab45fa938"),
-        "Fail on analysis findings": ("run", 'python .github/scripts/check-analysis-results.py '
+        "Fail on analysis findings": ("run", 'python3 .github/scripts/check-analysis-results.py '
                                       '"${{ runner.temp }}/blocking-codeql/${{ matrix.report }}" '
                                       '--language "${{ matrix.language }}" --baseline .github/codeql-baseline.json'),
     }
