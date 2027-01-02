@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*862 test-bearing `.cpp`/`.mm` files, 11487 source-level test definitions*
+*862 test-bearing `.cpp`/`.mm` files, 11557 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1289,7 +1289,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestENG200ScriptAudioAnimationReal` | 6 |
 | `TestENG200ScriptBindingsReal` | 10 |
 | `TestENG200ScriptFaultsReal` | 7 |
-| `TestENG200ScriptHotReloadReal` | 10 |
+| `TestENG200ScriptHotReloadReal` | 11 |
 | `TestENG200ScriptRuntimeReal` | 1 |
 | `TestENG200VisualScriptRuntimeReal` | 3 |
 | `TestENG220GPUSkinningD3D11Real` | 4 |
@@ -1302,17 +1302,17 @@ extents; this does not change plane order or clip-space calculations.
 | `TestEditorCommands` | 8 |
 | `TestEditorCookPackageReal` | 6 |
 | `TestEditorCrashHandlerFilterReal` | 13 |
-| `TestEditorDocumentReal` | 5 |
+| `TestEditorDocumentReal` | 32 |
 | `TestEditorDocumentTransition` | 7 |
 | `TestEditorGizmoTransformReal` | 6 |
 | `TestEditorLayoutManager` | 20 |
 | `TestEditorPanelsRealBackends` | 13 |
 | `TestEditorPreferences` | 14 |
-| `TestEditorProjectMaterializationReal` | 7 |
+| `TestEditorProjectMaterializationReal` | 8 |
 | `TestEditorRecovery` | 18 |
 | `TestEditorStateCompatibility` | 8 |
 | `TestEditorSubsystems` | 160 |
-| `TestEditorSubsystemsReal` | 26 |
+| `TestEditorSubsystemsReal` | 54 |
 | `TestEditorUndoHierarchyReal` | 9 |
 | `TestEditorUndoWorldMatrixReal` | 2 |
 | `TestEditorUntrustedProject` | 5 |
@@ -1453,7 +1453,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestLockFreeRingAllocator` | 8 |
 | `TestLockFreeRingAllocatorReal` | 10 |
 | `TestLogger` | 20 |
-| `TestLoggerSinksReal` | 7 |
+| `TestLoggerSinksReal` | 9 |
 | `TestLootAndCrafting` | 11 |
 | `TestMMOAssetImport` | 16 |
 | `TestMMOAuthHardening` | 5 |
@@ -1477,7 +1477,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestMOD380VehiclePhysicsReal` | 5 |
 | `TestMOD390VisualScriptDiagnosticsReal` | 7 |
 | `TestMOD390VisualScriptGameplayReal` | 4 |
-| `TestMOD390VisualScriptGraphsReal` | 15 |
+| `TestMOD390VisualScriptGraphsReal` | 16 |
 | `TestMOD390VisualScriptHotReloadReal` | 5 |
 | `TestMSanCanary` | 2 |
 | `TestMacOSPlatform` | 6 |
@@ -1595,7 +1595,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestProximityTriggerSystem` | 4 |
 | `TestQuaternionStubsReal` | 14 |
 | `TestQuestSystem` | 11 |
-| `TestRHI210D3D11DeferredResolveReal` | 3 |
+| `TestRHI210D3D11DeferredResolveReal` | 4 |
 | `TestRHI210D3D11DeviceLossReal` | 5 |
 | `TestRHI210D3D11FrameGoldenReal` | 5 |
 | `TestRHI210D3D11GoldenReal` | 4 |
@@ -1608,7 +1608,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestRHI210TextureDecode` | 3 |
 | `TestRHI225D3D12FallbackReal` | 6 |
 | `TestRHI225D3D12ParityReal` | 12 |
-| `TestRHI225D3D12ValidationReal` | 5 |
+| `TestRHI225D3D12ValidationReal` | 6 |
 | `TestRHI230VulkanGoldenReal` | 4 |
 | `TestRHI230VulkanValidationReal` | 18 |
 | `TestRHI240LinuxForwardPassReal` | 4 |
@@ -1852,14 +1852,14 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave13Lighting` | 21 |
 | `TestWave13PhysicsLifetime` | 4 |
 | `TestWave13Systems` | 23 |
-| `TestWave14Launcher` | 6 |
+| `TestWave14Launcher` | 9 |
 | `TestWave14Platformer` | 5 |
 | `TestWave14PortableOBJ` | 6 |
 | `TestWave14RtsBattlefield` | 3 |
 | `TestWave14Streaming` | 8 |
 | `TestWave15Arena` | 4 |
 | `TestWave15FpsHud` | 6 |
-| `TestWave15Project` | 5 |
+| `TestWave15Project` | 7 |
 | `TestWave15SceneShading` | 2 |
 | `TestWave16Sunreach` | 4 |
 | `TestWave17Ashveil` | 8 |
@@ -1893,7 +1893,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave3GraphicsShaderPolish` | 25 |
 | `TestWave3NavMeshAndHlod` | 23 |
 | `TestWave3NetCoreMediums` | 27 |
-| `TestWave3PublicSdkSceneService` | 16 |
+| `TestWave3PublicSdkSceneService` | 19 |
 | `TestWave4GameplayModLocalization` | 27 |
 | `TestWave4PhysicsEcsTransforms` | 17 |
 | `TestWave4PublicSdkTemplatesA` | 19 |

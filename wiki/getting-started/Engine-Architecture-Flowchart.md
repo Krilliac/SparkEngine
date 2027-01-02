@@ -3,7 +3,7 @@
 > Complete visual guide to how SparkEngine works, from boot to shutdown.
 
 <!-- AUTO:flowchart_stats -->
-_Generated from 820 headers, 668 source files, 81 ECS components, 12 ECS systems, 64 editor panels, 6 RHI backends._
+_Generated from 862 headers, 679 source files, 81 ECS components, 12 ECS systems, 64 editor panels, 6 RHI backends._
 <!-- /AUTO:flowchart_stats -->
 
 ---

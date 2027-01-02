@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Showcase and starter projects
+
+- [Watch Genesis and Cinderfall](docs/TechnicalShowcase.md) with sound or [build the 11 standalone demo projects](Examples/README.md). These Windows rendering demonstrations have separate graphics requirements.
+- Choose from ten starter projects, including a cinematic flight with synchronized effects. Use the editor's Cinematic Sequencer to work with supported environment presets.
+- Genesis now runs its full route in 60 seconds, predicts upcoming terrain tiles and paces live frames immediately before presentation. Manual travel is also 20% slower.
+
+### Module compatibility
+
+- Rebuild game modules against SparkSDK ABI v17. The starter projects use public scene bindings. Keep the host, runtime and modules from the same build.
+
 ### Gameplay and editor
 
 - Play the open project with F5, including unsaved scene edits. Shift+F5 stops that game. F6 opens advanced Play Control.

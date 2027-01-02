@@ -4,6 +4,18 @@ A C++23 source-available 3D game engine with multiple graphics backends behind a
 
 Website: [sparkengine.dev](https://sparkengine.dev/)
 
+## Watch Spark Engine in motion
+
+| [Genesis · Homecoming](docs/showcase/Genesis.mp4) | [Cinderfall · Flashpoint](docs/showcase/Cinderfall.mp4) |
+| :--- | :--- |
+| [![Fly from orbit through a mountain pass to a lakeside forest](docs/showcase/Genesis.gif)](docs/showcase/Genesis.mp4) | [![A collapsing core sends a shockwave through a volcanic basin](docs/showcase/Cinderfall.gif)](docs/showcase/Cinderfall.mp4) |
+| **60 seconds** · Follow a continuous descent through clouds, a port city and a forest. [Explore the streaming demo](Examples/Genesis/) | **24 seconds** · Watch pillars shatter and falling debris kick up lava and steam. [Explore the destruction demo](Examples/Cinderfall/) |
+
+Select a preview for the full MP4 with stereo sound. Cinderfall includes a bright flash and a loud impact. Both films were captured in Spark Engine. The previews are silent excerpts.
+
+[Build the showcase projects](Examples/README.md) · [Compare the demos](docs/TechnicalShowcase.md) · [Explore the editable starters](#live-template-showcase)
+
+
 MinGW/Wine is experimental; its advisory CI lane runs only on manual
 `workflow_dispatch`. It targets CPU rendering for GPU-less servers and AI agents
 in both the engine and editor. Current runtime proof is pending; the last
@@ -227,7 +239,7 @@ Ten in-tree template projects load as `.dll`/`.so` modules at runtime. All ten t
 
 ## Quality Assurance
 
-**Tests:** 11,487 test definitions across 860 files covering core utilities, ECS, physics, AI, animation, networking, gameplay, graphics, editor, and the other engine subsystems.
+**Tests:** 11,557 test definitions across 860 files covering core utilities, ECS, physics, AI, animation, networking, gameplay, graphics, editor, and the other engine subsystems.
 
 ```bash
 ctest --test-dir build -C Release --output-on-failure --no-tests=error
@@ -395,7 +407,7 @@ SparkEngine/
 ├── SparkEditor/Source/    64 *Panel.h classes, collaboration
 ├── SparkConsole/src/      Standalone debug console
 ├── GameModules/           11 in-tree module directories
-├── Tests/                 11,487 test definitions, 860 files
+├── Tests/                 11,557 test definitions, 860 files
 ├── wiki/                  206 Markdown pages excluding _Sidebar.md (inventory only)
 └── docs/                  API reference, guides
 ```

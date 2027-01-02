@@ -535,7 +535,29 @@ Cinematics can be triggered from:
 
 ## Editor Support
 
-The SparkEditor includes a visual timeline editor for creating and editing cinematic sequences. See [SparkEditor](SparkEditor.md) for details on the Animation Timeline panel.
+If the panel is hidden, press **Ctrl+P** in SparkEditor and choose **Toggle Cinematic Sequencer**.
+For camera keys, WAV cues and recording, follow the
+[editor walkthrough](../getting-started/Editor-Walkthrough.md#cinematic-sequencer).
+For an editable aircraft sequence, choose the [Cinematic starter](../../Templates/Cinematic/README.md).
+Its flight path lives in `Source/Skyrail.h`.
+
+### Send a preset to a standalone demo
+
+1. Open a project and expand **Environment preset**. For example, copy
+   [AfterRain.sparkenv](../../Examples/NeonDivide/AfterRain.sparkenv) into the project root.
+2. Enter `AfterRain.sparkenv` in **Project file** and choose **Import**.
+   Use project-relative paths with forward slashes.
+3. Turn off **Follow shot weather**, adjust **Storm** and set **Project file** to
+   `RainTest.sparkenv`. Choose **Save or replace**.
+4. Launch the [Neon Divide player](../../Examples/NeonDivide/README.md) with the preset first.
+   From its executable directory, run `./NeonDivide.exe --preset "C:/My Project/RainTest.sparkenv"`
+   using your own project path. Restart the player to read further edits.
+
+Each [compatible player](../../Examples/README.md#edit-the-environment) reads its own subset of
+the settings. Neon Divide uses weather, wind and reflections. For [Tempest](../../Examples/Tempest/README.md),
+expand **Tempest preset**, set sea state, wind and buoyancy, then choose **Export preset**.
+Load it with `./Tempest.exe --preset "C:/My Project/Tempest.preset"` using your own file path.
+Keep preset files separate from `.sparkseq` camera takes.
 
 ## Console Commands
 

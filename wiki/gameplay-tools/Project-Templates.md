@@ -4,7 +4,7 @@
 
 Project templates are source-development starting packages for SparkEngine. Each is a standalone CMake project that consumes an **installed** SparkEngine SDK and produces one game-module shared library. They provide authored examples and `IModule` lifecycle wiring; they do not certify a complete, packaged, or production game.
 
-**Source:** `Templates/` directory
+[Browse the template packages](../../Templates/README.md)
 
 ## Overview
 
@@ -21,9 +21,12 @@ Project templates are source-development starting packages for SparkEngine. Each
 | `MultiplayerArena` | Multiplayer Arena | `MultiplayerArena` | Local split-keyboard team match with two players, scoring and respawns |
 | `Cinematic` | Cinematic | `Cinematic` | Aircraft takeoff, camera cuts, synchronized sound and landing |
 
-The launcher and editor share these ten starters. **Help → First playable scene** in the
-editor walks through selecting a prop, moving it, launching with F5 and stopping with
-Shift+F5. Try **Select Coin 1** in Platformer Kit. In Empty, open the separate
+[Compare the launcher and editor names](../Samples.md). Choose **Skyrail Express** in the
+launcher or **Cinematic** in the editor for the same aircraft sequence. The
+[standalone technical demos](../Examples.md) have a separate build and player.
+
+In the editor, **Help > First playable scene** walks through moving a prop,
+launching the game with **F5** and stopping it with **Shift+F5**. Try **Select Coin 1** in Platformer Kit. In Empty, open the separate
 `Scenes/RuntimePreview.sparkscene` for a populated example. The default authoring
 scene stays blank until you add content.
 
@@ -41,7 +44,7 @@ Each template contains a `template.json` file describing its metadata:
     "genre": "FPS",
     "gameModule": "FPSStarter",
     "defaultScene": "Scenes/Arena.sparkscene",
-    "features": ["movement", "mouselook", "weapons", "damage", "hud", "restart"]
+    "features": ["movement", "mouselook", "weapons", "damage", "hud", "restart", "mouse-capture", "authored-training-range"]
 }
 ```
 
@@ -62,7 +65,7 @@ Each package has a project file used by project/editor tooling. Module selection
     "projectFileVersion": 1,
     "name": "FPSStarter",
     "version": "0.2.0",
-    "engineVersion": "1.0.0",
+    "engineVersion": "0.9.0",
     "template": "first-person",
     "defaultScene": "Scenes/Arena.sparkscene",
     "modules": ["FPSStarter"],
@@ -100,25 +103,31 @@ Module loading configuration:
 
 ### Creating a New Project
 
-1. Install a configured engine build, then configure an unmodified package against that SDK:
+Start in the checkout root after building and installing the engine. The following
+example uses the Windows x64 Developer PowerShell and Ninja Multi-Config.
+Set `$sdk` to the installation prefix for your engine.
 
 ```powershell
-cmake --install <engine-build> --prefix <sdk> --config Release
-cmake -S Templates/FPSStarter -B build/fps-starter -DSparkEngine_DIR="<sdk>/lib/cmake/SparkEngine"
-cmake --build build/fps-starter --config Release
+$sdk = 'C:/Spark SDK'
+$build = Join-Path $PWD 'build/fps-starter'
+cmake -S Templates/FPSStarter -B "$build" -G "Ninja Multi-Config" "-DSparkEngine_DIR=$sdk/lib/cmake/SparkEngine"
+cmake --build "$build" --config Release --parallel 1
 ```
 
-2. On Windows with a multi-config generator, launch the matching configuration and pass the actual module artifact:
+Keep the generated `.sparkabi` beside the module. Run the matching host from the
+project directory so it can find the starter's scenes and assets.
 
 ```powershell
-<sdk>\bin\SparkEngine.exe -game .\build\fps-starter\Release\FPSStarter.dll
+Push-Location Templates/FPSStarter
+try {
+    & "$sdk/bin/SparkEngine.exe" -game "$build/Release/FPSStarter.dll" -require-game
+} finally {
+    Pop-Location
+}
 ```
 
-On a single-config POSIX build, the corresponding target normally has the flat library path:
-
-```bash
-<sdk>/bin/SparkEngine -game "$PWD/build/fps-starter/libFPSStarter.so"
-```
+A single-config Linux build normally places `libFPSStarter.so` directly in the
+build directory. Use the matching Linux host and the absolute module path.
 
 `-game` requires a non-empty path to an existing regular module file. If you materialize a package under a new name, use SparkEditor or rename the literal package token consistently across its directory, CMake target, source, metadata, and scene files; current templates do not use `{{PROJECT_NAME}}` placeholders.
 
@@ -188,103 +197,45 @@ private:
 
 ### EmptyProject
 
-The minimal starting point. It ships an empty authoring scene (`Scenes/Default.sparkscene`)
-plus an explicit 8-entity runtime preview (`Scenes/RuntimePreview.sparkscene`) and one HUD
-sprite, so it exercises the same scene/render lifecycle as the gameplay packages (including in
-headless hosts) without shipping gameplay; it is the one package that does not read input.
+Start in `Scenes/Default.sparkscene` for an empty editing surface. Open
+`Scenes/RuntimePreview.sparkscene` to inspect the separate preview scene.
 
-**Features:** `minimal`
+### Cinematic
 
-```cpp
-// Source/GameModule.h — just the bare IModule implementation
-bool OnLoad(Spark::IEngineContext* context) override
-{
-    m_context = context;
-    // TODO: Initialize your game systems here
-    return true;
-}
-
-void OnUpdate(float deltaTime) override
-{
-    // TODO: Update your game logic here
-    (void)deltaTime;
-}
-```
-
-Use this when starting from scratch or building a non-standard game type.
+In [Skyrail Express](../../Templates/Cinematic/README.md), select **Kestrel** in the
+Hierarchy and frame the aircraft with **F** in Scene View. The editor shows the
+opening pose. During playback, **Space** pauses the flight and **Left** or
+**Right** steps a frame. Keep the names of animated objects intact when editing.
 
 ### FPSStarter
 
-A first-person shooter template with weapon definitions, player state, health system, and respawn logic.
-
-**Features:** `weapons`, `ai-enemies`, `hud`, `health-system`
-
-Includes pre-defined types:
-
-```cpp
-struct PlayerState
-{
-    float health = 100.0f;
-    float maxHealth = 100.0f;
-    float armor = 0.0f;
-    uint32_t currentWeapon = 0;
-    uint32_t ammo = 30;
-    uint32_t reserveAmmo = 90;
-    uint32_t kills = 0;
-    uint32_t deaths = 0;
-    bool isAlive = true;
-};
-
-struct WeaponDef
-{
-    std::string name;
-    float damage = 25.0f;
-    float fireRate = 0.1f;       // Seconds between shots
-    float range = 100.0f;
-    uint32_t magazineSize = 30;
-    float reloadTime = 2.0f;
-    bool isAutomatic = true;
-};
-```
-
-Ships with four weapons pre-configured:
-
-| Weapon | Damage | Fire Rate | Range | Magazine | Auto |
-|--------|--------|-----------|-------|----------|------|
-| Pistol | 20 | 0.3s | 50 | 12 | No |
-| Assault Rifle | 25 | 0.1s | 80 | 30 | Yes |
-| Shotgun | 80 | 0.8s | 15 | 8 | No |
-| Sniper Rifle | 100 | 1.2s | 200 | 5 | No |
+The [training range](../../Templates/FPSStarter/Source/GameModule.h) starts with eight rounds
+in the magazine and 24 in reserve. A hit deals 25 damage to the 100-health target.
+Try reloading with **R** and resetting the round with **Enter**.
 
 ### RPGStarter
 
-An RPG template with movement, proximity dialogue, a relic quest, combat, reward state, and an intentionally bounded in-process save slot.
-
-**Features:** `movement`, `inventory`, `dialogue`, `quests`, `combat`, `demo-save-slot`
-
-The starter keeps its rules deterministic and self-contained. It demonstrates where a project can connect the engine's larger quest, dialogue, and persistent save services without claiming those production integrations are already present in the template.
+In the running game, **F5** saves the village quest and **F9** loads it.
+The [module](../../Templates/RPGStarter/Source/GameModule.h) keeps an in-memory snapshot
+and tries to persist it through the save service or a local file. Check the on-screen
+save status before relying on a save across sessions.
 
 ### PlatformerKit
 
-A 2D/3D platformer template with character controller, collectibles, checkpoints, and a level timer.
-
-**Features:** `character-controller`, `collectibles`, `checkpoints`, `level-timer`
-
-This package builds its own `PlatformerKit` module target; it does not inherit the in-tree `SparkGamePlatformer` target.
+Open `Scenes/Level01.sparkscene`. Use **Help > First playable scene** to move a coin,
+then try collecting it in the running game. The level also has hazards, a double jump,
+a checkpoint and a gated finish.
 
 ### MultiplayerArena
 
-A bounded local arena rules sample with lobby readiness, scoreboard, respawn, and teams. It does not open a network transport or dedicated server.
-
-**Features:** `local-simulation`, `lobby`, `scoreboard`, `respawn`, `team-system`
-
-The stable team and player IDs are suitable for a future transport adapter, but authoritative networking must be added and tested separately before treating this as a networked game.
+Two players share a keyboard on one computer. The match includes lobby readiness,
+teams, scoring, respawns and sudden-death overtime. The starter runs locally.
 
 ## Configuration
 
 ### CMakeLists.txt
 
-Templates use the installed package's `find_package(SparkEngine CONFIG REQUIRED)` and `spark_add_game_module()` helper:
+Templates use the installed package's `find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)` and `spark_add_game_module()` helper:
 
 ```cmake
 cmake_minimum_required(VERSION 3.25)
@@ -293,7 +244,7 @@ project(MyGame LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(SparkEngine CONFIG REQUIRED)
+find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
 
 file(GLOB_RECURSE GAME_SOURCES CONFIGURE_DEPENDS "Source/*.cpp" "Source/*.h")
 
@@ -303,16 +254,13 @@ target_include_directories(MyGame PRIVATE "Source")
 
 ### Prerequisites
 
-Templates require a **built and installed** copy of SparkEngine. A raw engine build tree is not the standalone SDK package:
-
-```powershell
-cmake --install <engine-build> --prefix <sdk> --config Release
-cmake -S <package> -B <package>/build -DSparkEngine_DIR="<sdk>/lib/cmake/SparkEngine"
-```
+Use the [build guide](../Build-Guide.md) and install the engine before configuring a
+standalone template. The [technical demos](../../Examples/README.md) instead link directly
+to the engine build tree.
 
 ### Module Load Order
 
-The manifest loader consumes each `modules[*].path` in array order and resolves a relative path against the manifest directory. It does not consume manifest `name` or `loadOrder`; module metadata supplies its own kind and lifecycle ordering. A process accepts one `ModuleKind::Game` module; `ModuleKind::Addon` modules (library/extension-style modules) may coexist when their own metadata allows it.
+The manifest loader consumes each `modules[*].path` in array order and resolves a relative path against the manifest directory. It does not consume manifest `name` or `loadOrder`; module metadata supplies its own kind and lifecycle ordering. A process accepts one `ModuleKind::Game` module. `ModuleKind::Addon` modules (library/extension-style modules) may coexist when their own metadata allows it.
 
 ## Creating Custom Templates
 
@@ -339,11 +287,6 @@ The manifest loader consumes each `modules[*].path` in array order and resolves 
 
 Game modules are shared libraries loaded at startup. The engine calls `CreateModule()` (exported via `SPARK_IMPLEMENT_MODULE`) to instantiate the module, then drives it through the `IModule` lifecycle.
 
-```powershell
-# The engine loads the game module and calls OnLoad -> OnUpdate/OnRender loop -> OnUnload
-<sdk>\bin\SparkEngine.exe -game <absolute-path-to-MyGame.dll>
-```
-
 ### With Game Modules
 
 Template packages and in-tree `GameModules/` directories are independent targets. A template's `gameModule` field names its own package target; it does not select or inherit a same-genre in-tree module. Use an explicit `-game` path or a manifest when choosing a module to load.
@@ -352,22 +295,17 @@ Template packages and in-tree `GameModules/` directories are independent targets
 
 Templates include `<Spark/SparkSDK.h>` which provides access to the `IModule` interface, `IEngineContext`, `ModuleInfo`, and `SPARK_SDK_VERSION`. The SDK headers are installed as part of the engine installation.
 
-**Header-surface contract (decision record for `SDK-240`, option (a)):** the supported installed-SDK
-surface for templates and game modules is `SparkSDK/Include/Spark` (ABI-stable) **plus** the engine
-headers the installer stages under `include/SparkEngine` (source-compatible per engine version:
-`Game/TemplateRuntime.h`, `Core/Reflection.h`, `Engine/ECS/Components.h`, `Graphics/GraphicsEngine.h`,
-`Graphics/WorldBasicRenderer.h`, `Input/InputManager.h`, `SceneManager/ReflectedSceneSerializer.h`,
-`Utils/LogMacros.h`). Only `SparkSDK/Include/Spark` carries the ABI promise; a module that includes
-`include/SparkEngine` headers must be rebuilt against the SDK it ships with. This matches
-`Templates/README.md`; any "public SDK surface alone" wording elsewhere means this two-part surface.
+The ten starter packages use public `<Spark/...>` headers and request
+`IEngineContext::GetTemplateSceneService()` for scene access. Rebuild the module and
+its `.sparkabi` sidecar against the SDK matching the host. See the
+[installed SDK instructions](../../Templates/README.md#sdk-requirement).
 
-**Other contract facts:** `template.json` is the source of truth and the editor registry is gated
-against it by `ProjectMaterialization_EditorRegistryMatchesEveryPackageTemplateJson`. A scene
-contract requires only the entities a module cannot run without (camera and, where present, the
-player); a missing decorative prop logs one warning instead of failing the load. `OnLoad(nullptr)`
-is construction-only -- it proves nothing about scene loading -- and
-`TemplateRuntimeScene::LastLoadResult()` (`Deterministic` / `Loaded` / `Failed`) distinguishes the
-cases for the eight packages that share it (`FPSStarter` carries its own copy).
+`template.json` describes the package. The editor checks its registry against these
+files in `ProjectMaterialization_EditorRegistryMatchesEveryPackageTemplateJson`.
+Calling `OnLoad(nullptr)` checks detached construction only. To check a real scene,
+the [installed-template smoke check](../../cmake/VerifyInstalledTemplates.cmake)
+runs a host and reads evidence of scene loading and entity ownership.
+
 `Tools/normalize_template_runtime_sheets.py` (needs Pillow) regenerates the 3x3 runtime sheets and
 `Tools/validate_template_runtime_sheets.py` is the CI validator (`SparkTemplateRuntimeSheets`).
 `spark.modules.json` may keep the `.dll` form: `LoadModulesFromManifest` retries a `.dll` path as
@@ -394,8 +332,8 @@ Game modules provide the C++ framework. AngelScript work is experimental and out
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `name` | string | Module display name |
-| `version` | string | Module version string |
+| `name` | `const char*` | Module-owned display name |
+| `version` | `const char*` | Module-owned version string |
 | `sdkVersion` | uint32_t | SDK version for compatibility checking |
 | `loadOrder` | int | Initialization priority (lower = earlier) |
 
