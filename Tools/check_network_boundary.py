@@ -196,13 +196,13 @@ RAW_SOCKET_ALLOWLIST = (
                 "connect", 1, "addr",
                 provenance=r"addr\s*->\s*sa_family\s*!=\s*AF_INET[\s\S]*endpointPolicy\.AllowsPeerAddress",
                 guard_pattern=r"if\s*\(\s*!endpointPolicy\.AllowsPeerAddress\s*\(\s*ntohl\s*\(\s*"
-                              r"ipv4Address->sin_addr\.s_addr\s*\)\s*\)\s*\)\s*return\s+false\s*;",
+                              r"ipv4Address->sin_addr\.s_addr\s*\)\s*\)\s*\)\s*\{\s*return\s+false\s*;\s*\}",
             ),
             SocketAddressRule(
                 "connect", 2, "addr",
                 provenance=r"addr\s*->\s*sa_family\s*!=\s*AF_INET[\s\S]*endpointPolicy\.AllowsPeerAddress",
                 guard_pattern=r"if\s*\(\s*!endpointPolicy\.AllowsPeerAddress\s*\(\s*ntohl\s*\(\s*"
-                              r"ipv4Address->sin_addr\.s_addr\s*\)\s*\)\s*\)\s*return\s+false\s*;",
+                              r"ipv4Address->sin_addr\.s_addr\s*\)\s*\)\s*\)\s*\{\s*return\s+false\s*;\s*\}",
             ),
         ),
     ),
@@ -429,7 +429,7 @@ RAW_SOCKET_ALLOWLIST = (
                 "sendto", 1, "reinterpret_cast<const sockaddr*>(&dest)", "dest",
                 provenance=r"inet_pton\s*\(\s*AF_INET\s*,\s*address\.c_str\s*\(\s*\)\s*,\s*&dest\.sin_addr\s*\)",
                 guard_pattern=r"if\s*\(\s*!m_endpointPolicy\.AllowsPeerAddress\s*\(\s*ntohl\s*\(\s*"
-                              r"dest\.sin_addr\.s_addr\s*\)\s*\)\s*\)\s*return\s+false\s*;",
+                              r"dest\.sin_addr\.s_addr\s*\)\s*\)\s*\)\s*\{\s*return\s+false\s*;\s*\}",
             ),
         ),
     ),

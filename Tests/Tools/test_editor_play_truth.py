@@ -16,7 +16,23 @@ def has_copy(test: unittest.TestCase, path: str, text: str) -> None:
     test.assertTrue(text in source(path), f"missing user-facing copy in {path}: {text}")
 
 
+def project_toggle_pattern(condition: str) -> str:
+    return (r"\bif\s*\(\s*" + re.escape(condition) + r"\s*\)\s*\{\s*StopProject\(\);\s*\}"
+            r"\s*else\s*\{\s*PlayProject\(\);\s*\}")
+
+
 class EditorPlayTruthTests(unittest.TestCase):
+    def test_project_toggle_rejects_changed_control_flow(self) -> None:
+        for condition in ("io.KeyShift", "playing"):
+            pattern = project_toggle_pattern(condition)
+            for branches in (
+                "{ PlayProject(); } else { StopProject(); }",
+                "{ if (ready) StopProject(); } else { PlayProject(); }",
+                "{ StopProject(); } else { PlayProject(); StopProject(); }",
+            ):
+                with self.subTest(condition=condition, branches=branches):
+                    self.assertNotRegex(f"if ({condition}) {branches}", pattern)
+
     def test_play_toolbar_discloses_preview_and_non_gameplay_counters(self) -> None:
         path = "SparkEditor/Source/Panels/PlayModeToolbarPanel.cpp"
         has_copy(self, path, "State preview only: no gameplay systems tick here.")
@@ -37,7 +53,7 @@ class EditorPlayTruthTests(unittest.TestCase):
         shortcuts = ui.split("if (ImGui::IsKeyPressed(ImGuiKey_F5, false)", 1)[1]
         f5, rest = shortcuts.split("if (ImGui::IsKeyPressed(ImGuiKey_F6)", 1)
         self.assertIn("!io.WantTextInput", f5)
-        self.assertRegex(f5, r"if \(io.KeyShift\)\s+StopProject\(\);\s+else\s+PlayProject\(\);")
+        self.assertRegex(f5, project_toggle_pattern("io.KeyShift"))
         self.assertNotIn("TogglePlayMode", f5)
         f6 = rest.split("}", 1)[0]
         self.assertIn('SetPanelVisible("PlayControl", true)', f6)
@@ -79,7 +95,7 @@ class EditorPlayTruthTests(unittest.TestCase):
             "void EditorUI::RenderToolbarSnapControls", 1)[0]
         self.assertIn('ICON_FA_STOP "##StopProject"', toolbar)
         self.assertIn('ICON_FA_PLAY "##PlayProject"', toolbar)
-        self.assertRegex(toolbar, r"if \(playing\)\s+StopProject\(\);\s+else\s+PlayProject\(\);")
+        self.assertRegex(toolbar, project_toggle_pattern("playing"))
         self.assertIn("Play current scene in SparkEngine (F5)", toolbar)
         options = toolbar.split('ImGui::Button("Options (F6)##OpenPlayControlLabel")', 1)[1]
         self.assertIn('SetPanelVisible("PlayControl", true)', options)
