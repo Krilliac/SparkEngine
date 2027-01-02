@@ -257,7 +257,8 @@ namespace Genesis
       private:
         using Page = Alpine::Page;
         using Tile = Alpine::Tile;
-        static constexpr size_t SparePages = 96, SpareBytes = 24 * 1024 * 1024;
+        // Crossing the trail origin changes 102 tile and stitch keys at once.
+        static constexpr size_t SparePages = 112, SpareBytes = 32 * 1024 * 1024;
         // Four 16 km roots, eleven split levels, at most a 4x4 band of splitting nodes per level.
         static constexpr size_t Capacity = 4 + 11 * 16 * 3;
         struct Entry

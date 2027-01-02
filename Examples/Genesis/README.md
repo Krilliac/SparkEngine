@@ -64,7 +64,7 @@ mesh archive or hardware sparse residency requirement.
 
 Interactive playback predicts the next 350 ms of the camera spline or
 extrapolates motion during exploration. Current requests take priority
-over future pages. Up to 96 extra entries share 24 MiB of mesh storage
+over future pages. Up to 112 extra entries share 32 MiB of mesh storage
 between predicted arrivals and recently visited tiles. An unexpected
 teleport can still draw coarse terrain until a page arrives.
 Offline captures wait for selected pages for reproducible seeking.

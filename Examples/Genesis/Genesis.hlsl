@@ -70,6 +70,20 @@ bool Keep(uint id,float2 uv)
     float tufts=abs(frac(4.7*x+seed*3.4+.38*y)-.5)*2;
     float silhouette=.44+.32*tufts+.18*taper;
     float extent=lerp(limit,silhouette,fade);
+    if(dist<75){
+        // Break up the perfectly straight outer edge and leave narrow gaps
+        // between successive fans. All offsets are fixed in branch space.
+        float lateral=x-.32*y;
+        float tier=8+floor(7*seed);
+        float node=lateral*tier+seed+.14*sin(42*lateral+seed*27);
+        float pick=Hash(float3(floor(node),seed,17));
+        float frond=1-abs(2*frac(node)-1);
+        float bristle=1-abs(2*frac(node*(4+floor(pick*4))+.56*y)-1);
+        float reach=(.16+.49*frond+.37*bristle)*(.68+.52*pick);
+        float outside=saturate((x+.43*y-.74)*3.85);
+        reach*=1-outside*.47;
+        extent=lerp(reach,extent,smoothstep(22,75,dist));
+    }
     return y < lerp(extent,1.01,smoothstep(360,790,dist));
 }
 float SunVisibility(float3 p,float3 n,float3 l,float dist)
@@ -218,7 +232,9 @@ void GroundDetail(float3 p, float3 d, float distanceToHit, uint m, inout float3 
         float coarse = Billow(p * float3(7, 1.4, 7)) - .5;
         float bark = Billow(p * float3(31, 3.4, 31) + coarse);
         float close = 1 - smoothstep(.007, .049, footprint);
-        float fissure = 1 - smoothstep(.016, .108, abs(bark - .51));
+        float filament = Billow(p*float3(111,14,111) + 1.2*bark) - .5;
+        float fissure = 1 - smoothstep(.016, .108, abs(bark + .19*filament - .51));
+        albedo *= 1 + .72 * filament * (1-smoothstep(.003,.016,footprint));
         float lichen = smoothstep(.59, .86, Billow(p * 3.1) + .31 * coarse);
         albedo *= 1 + coarse * .57 + close * (.12 - .56 * fissure);
         albedo = lerp(albedo, float3(.109, .124, .045), lichen * .61);
@@ -228,6 +244,22 @@ void GroundDetail(float3 p, float3 d, float distanceToHit, uint m, inout float3 
     {
         if (m == 0 && (p.y > 500 || n.y < .87))
             AlpineSurface(p, float3(0, 1, 0), footprint, albedo, n);
+        if(m==0 && p.y>260){
+            // Jagged flutes on steep exposed bedrock. Vary the bedding
+            // direction with the cliffs, then blend to scree at their feet.
+            float crag=smoothstep(260,780,p.y)*(1-smoothstep(.63,.94,n.y));
+            float3 q=p*float3(.038,.014,.038);
+            float3 warp=float3(Billow(q*.62),Billow(q*.29),Billow(q*.41+12))-.5;
+            float3 g=q+warp*1.31;
+            float groove=abs(Billow(g)-.5);
+            float split=abs(Billow(g*2.32+warp)-.5);
+            float chips=Billow(g*5.64)-.5;
+            float3 lod=1-smoothstep(float3(4,2,.73),float3(32,13,6),footprint);
+            float3 grain=float3(groove-.18,split-.18,chips)*lod;
+            albedo*=clamp(1+crag*dot(grain,float3(1.62,1.32,.86)),.39,1.8);
+            float3 relief=float3(grain.x-grain.z,grain.z+grain.y,grain.y-grain.x);
+            n=normalize(n+crag*(relief-n*dot(n,relief)));
+        }
         float4 mottle = WeatherMap(p.xz + float2(.34, -.29) * p.y, 12);
         float clumps = 1 - smoothstep(.61, 4.5, footprint);
         albedo *= 1 + clumps * (.81 * (mottle.r - .5) + .34 * (mottle.b - .6));
@@ -253,7 +285,12 @@ void GroundDetail(float3 p, float3 d, float distanceToHit, uint m, inout float3 
             // Follow Alpine::Path. Let small gravel and moss interrupt the
             // interpolated dirt edge between the actual scattered rocks.
             float2 uv = p.xz + .146 * (mottle.rg - .5);
+            float2 warp = WeatherMap(uv, .176).rg - .5;
+            uv += .046 * warp + .012 * (WeatherMap(uv, .043).rg - .5);
             float4 gravel = WeatherMap(uv, .124);
+            float fleck = Billow(p * 156) - .5;
+            float fines = 1 - smoothstep(.002, .011, footprint);
+            gravel.b = .57 * gravel.b + .27 * WeatherMap(uv.yx, .048).b + .16 * gravel.g;
             float center = p.x - .18 * sin(p.z * .54) - .1 * sin(p.z * .13);
             float edge = abs(center) + .33 * (gravel.r - .5);
             float trail = (1 - smoothstep(.48, 1.08, edge)) * (1 - smoothstep(17, 32, p.z));
@@ -263,10 +300,10 @@ void GroundDetail(float3 p, float3 d, float distanceToHit, uint m, inout float3 
             float rim = smoothstep(.57, .69, gravel.b) - smoothstep(.68, .80, gravel.b);
             float3 loam = lerp(float3(.092, .062, .039), float3(.48, .31, .164), gravel.g);
             albedo = lerp(albedo, loam, .41 * close * trail);
-            albedo *= 1 + close * (.91 * (gravel.r - .5) - .27 * rim + .18 * pebble);
+            albedo *= 1 + close * (.81 * (gravel.r - .5) - .12 * rim + .29 * pebble + .58 * fleck * fines);
             float2 grad = float2(WeatherMap(uv + float2(.009, 0), .124).b,
-                                 WeatherMap(uv + float2(0, .009), .124).b) - gravel.b;
-            bump.xz -= grad * close * (1.27 + 1.54 * pebble);
+                                 WeatherMap(uv + float2(0, .009), .124).b) - WeatherMap(uv, .124).b;
+            bump.xz -= (grad * (.49 + 1.36 * pebble) + warp * .16) * close;
         }
     }
     n = normalize(n + bump - n * dot(bump, n));
@@ -420,14 +457,17 @@ float3 Shade(float3 d,float3 pos,uint k,float2 uv,float distanceToHit)
             float crown=Noise(p*.83);
             float3 tips=lerp(float3(.64,.76,.82),float3(1.32,1.18,.84),crown);
             float structure=1+veins*detail*.94;
+            float needleScale=1-smoothstep(.005,.052,footprint);
+            float mottling=Billow(p*float3(18,32,18))-.5;
+            structure*=1+needleScale*mottling*.74;
             radiance=(radiance+backlit*.65)*tips*structure;
             radiance+=albedo*(.20+occlusion*(.21+.31*crown));
         }else{
-            float3 pigment=m==4?lerp(float3(.65,.64,.48),float3(1.37,1.22,.89),sqrt(root)):1;
+            float3 pigment=m==4?lerp(float3(.44,.43,.35),float3(1.23,1.14,.94),sqrt(root)):1;
             float ridge=1-smoothstep(.015,.16,abs(2*uv.x+uv.y-1));
             float sheen=pow(saturate(dot(reflect(d,n),l)),28)*vis;
             // Thin leaves collect diffuse sky on both sides, including in cast shadow.
-            float3 scatter=albedo*float3(.46,.61,.36)*(.67+.33*occlusion);
+            float3 scatter=albedo*float3(.35,.41,.30)*(.57+.43*occlusion);
             radiance=(radiance+backlit+scatter)*pigment*(1+detail*(veins*.49+ridge*.16));
             radiance+=float3(.21,.19,.105)*sheen*occlusion;
         }
