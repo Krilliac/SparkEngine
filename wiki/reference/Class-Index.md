@@ -1032,14 +1032,14 @@
 | `ConstantForceComponent` | struct | SparkEngine | [AdvancedPlacementComponents.h:L161](../../SparkEngine/Source/Engine/ECS/Components/AdvancedPlacementComponents.h#L161) | Applies a constant force and/or torque to a rigidbody every frame. |
 | `ConstantForceData` | struct | SparkEditor | [SceneFileTypes.h:L889](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L889) |  |
 | `Constants` | struct | Examples | [Abyss.cpp:L140](../../Examples/Abyss/Abyss.cpp#L140) |  |
-| `Constants` | struct | Examples | [Avalanche.cpp:L140](../../Examples/Avalanche/Avalanche.cpp#L140) |  |
+| `Constants` | struct | Examples | [Avalanche.cpp:L147](../../Examples/Avalanche/Avalanche.cpp#L147) |  |
 | `Constants` | struct | Examples | [EventHorizon.cpp:L137](../../Examples/EventHorizon/EventHorizon.cpp#L137) |  |
 | `Constants` | struct | Examples | [Genesis.cpp:L169](../../Examples/Genesis/Genesis.cpp#L169) |  |
 | `Constants` | struct | Examples | [Inferno.cpp:L144](../../Examples/Inferno/Inferno.cpp#L144) |  |
 | `Constants` | struct | Examples | [Ironclad.cpp:L139](../../Examples/Ironclad/Ironclad.cpp#L139) |  |
 | `Constants` | struct | Examples | [NeonDivide.cpp:L122](../../Examples/NeonDivide/NeonDivide.cpp#L122) |  |
 | `Constants` | struct | Examples | [Sanctuary.cpp:L129](../../Examples/Sanctuary/Sanctuary.cpp#L129) |  |
-| `Constants` | struct | Examples | [Tempest.cpp:L217](../../Examples/Tempest/Tempest.cpp#L217) |  |
+| `Constants` | struct | Examples | [Tempest.cpp:L229](../../Examples/Tempest/Tempest.cpp#L229) |  |
 | `Constants` | struct | Examples | [Verdant.cpp:L136](../../Examples/Verdant/Verdant.cpp#L136) |  |
 | `Constants` | struct | Tests | [TestWave3GraphicsShaderPolish.cpp:L595](../../Tests/TestWave3GraphicsShaderPolish.cpp#L595) |  |
 | `Constraint` | class | SparkEngine | [PhysicsBody.h:L32](../../SparkEngine/Source/Physics/PhysicsBody.h#L32) |  |
@@ -3258,7 +3258,7 @@
 | `MovementSystem` | class | Tests | [TestMovementSystem.cpp:L183](../../Tests/TestMovementSystem.cpp#L183) |  |
 | `MoveState` | struct | GameModules | [TFServerSim.h:L158](../../GameModules/SparkGameMMOFPS/Source/Net/TFServerSim.h#L158) |  |
 | `MovieFrame` | struct | Examples | [Abyss.cpp:L270](../../Examples/Abyss/Abyss.cpp#L270) |  |
-| `MovieFrame` | struct | Examples | [Avalanche.cpp:L297](../../Examples/Avalanche/Avalanche.cpp#L297) |  |
+| `MovieFrame` | struct | Examples | [Avalanche.cpp:L304](../../Examples/Avalanche/Avalanche.cpp#L304) |  |
 | `MovieFrame` | struct | Examples | [EventHorizon.cpp:L300](../../Examples/EventHorizon/EventHorizon.cpp#L300) |  |
 | `MovieFrame` | struct | Examples | [Genesis.cpp:L339](../../Examples/Genesis/Genesis.cpp#L339) |  |
 | `MovieFrame` | struct | Examples | [Inferno.cpp:L291](../../Examples/Inferno/Inferno.cpp#L291) |  |
@@ -4458,7 +4458,7 @@
 | `RenderCommandQueue` | class | SparkEngine | [RenderCommandRing.h:L177](../../SparkEngine/Source/Graphics/RenderCommandRing.h#L177) | Singleton render command queue with default ring size. |
 | `RenderDevice` | class | SparkEngine | [RenderDevice.h:L45](../../SparkEngine/Source/Graphics/RenderDevice.h#L45) |  |
 | `Renderer` | class | Examples | [Abyss.cpp:L486](../../Examples/Abyss/Abyss.cpp#L486) |  |
-| `Renderer` | class | Examples | [Avalanche.cpp:L461](../../Examples/Avalanche/Avalanche.cpp#L461) |  |
+| `Renderer` | class | Examples | [Avalanche.cpp:L468](../../Examples/Avalanche/Avalanche.cpp#L468) |  |
 | `Renderer` | class | Examples | [Cinderfall.cpp:L59](../../Examples/Cinderfall/Cinderfall.cpp#L59) |  |
 | `Renderer` | class | Examples | [Eleven.cpp:L189](../../Examples/Cinderfall/Eleven.cpp#L189) |  |
 | `Renderer` | class | Examples | [EventHorizon.cpp:L429](../../Examples/EventHorizon/EventHorizon.cpp#L429) |  |
@@ -4467,7 +4467,7 @@
 | `Renderer` | class | Examples | [Ironclad.cpp:L459](../../Examples/Ironclad/Ironclad.cpp#L459) |  |
 | `Renderer` | class | Examples | [NeonDivide.cpp:L304](../../Examples/NeonDivide/NeonDivide.cpp#L304) |  |
 | `Renderer` | class | Examples | [Sanctuary.cpp:L355](../../Examples/Sanctuary/Sanctuary.cpp#L355) |  |
-| `Renderer` | class | Examples | [Tempest.cpp:L320](../../Examples/Tempest/Tempest.cpp#L320) |  |
+| `Renderer` | class | Examples | [Tempest.cpp:L332](../../Examples/Tempest/Tempest.cpp#L332) |  |
 | `Renderer` | class | Examples | [Verdant.cpp:L354](../../Examples/Verdant/Verdant.cpp#L354) |  |
 | `RendererShutdownGuard` | struct | Tests | [TestGPUDrivenRendererD3D11.cpp:L73](../../Tests/TestGPUDrivenRendererD3D11.cpp#L73) |  |
 | `RenderGraph` | class | SparkEngine | [RenderGraph.h:L67](../../SparkEngine/Source/Graphics/RenderGraph.h#L67) |  |
@@ -5168,14 +5168,14 @@
 | `SessionStats` | struct | SparkEditor | [CollaborativeEditSession.h:L382](../../SparkEditor/Source/Communication/CollaborativeEditSession.h#L382) |  |
 | `SetIntCmd` | class | Tests | [TestCommandHistory.cpp:L91](../../Tests/TestCommandHistory.cpp#L91) |  |
 | `Settings` | struct | Examples | [Abyss.cpp:L19](../../Examples/Abyss/Abyss.cpp#L19) |  |
-| `Settings` | struct | Examples | [Avalanche.cpp:L19](../../Examples/Avalanche/Avalanche.cpp#L19) |  |
+| `Settings` | struct | Examples | [Avalanche.cpp:L26](../../Examples/Avalanche/Avalanche.cpp#L26) |  |
 | `Settings` | struct | Examples | [EventHorizon.cpp:L18](../../Examples/EventHorizon/EventHorizon.cpp#L18) |  |
 | `Settings` | struct | Examples | [Genesis.cpp:L24](../../Examples/Genesis/Genesis.cpp#L24) |  |
 | `Settings` | struct | Examples | [Inferno.cpp:L19](../../Examples/Inferno/Inferno.cpp#L19) |  |
 | `Settings` | struct | Examples | [Ironclad.cpp:L18](../../Examples/Ironclad/Ironclad.cpp#L18) |  |
 | `Settings` | struct | Examples | [NeonDivide.cpp:L16](../../Examples/NeonDivide/NeonDivide.cpp#L16) |  |
 | `Settings` | struct | Examples | [Sanctuary.cpp:L16](../../Examples/Sanctuary/Sanctuary.cpp#L16) |  |
-| `Settings` | struct | Examples | [Tempest.cpp:L18](../../Examples/Tempest/Tempest.cpp#L18) |  |
+| `Settings` | struct | Examples | [Tempest.cpp:L27](../../Examples/Tempest/Tempest.cpp#L27) |  |
 | `Settings` | struct | Examples | [Verdant.cpp:L17](../../Examples/Verdant/Verdant.cpp#L17) |  |
 | `Settings` | struct | SparkEngine | [AnimationCompression.h:L88](../../SparkEngine/Source/Engine/Animation/AnimationCompression.h#L88) | Compresses AnimationClip data by removing redundant keyframes and quantizing. |
 | `Settlement` | struct | GameModules | [OWSettlementSystem.h:L36](../../GameModules/SparkGameOpenWorld/Source/Settlement/OWSettlementSystem.h#L36) | A populated settlement in the world |
@@ -5361,7 +5361,7 @@
 | `SlangParameterInfo` | struct | SparkEngine | [SlangShaderInterface.h:L128](../../SparkEngine/Source/Graphics/SlangShaderInterface.h#L128) | Describes a single shader parameter binding |
 | `SlangReflectionData` | struct | SparkEngine | [SlangShaderInterface.h:L144](../../SparkEngine/Source/Graphics/SlangShaderInterface.h#L144) | Aggregated reflection data for a compiled shader |
 | `Slot` | struct | Examples | [Abyss.cpp:L310](../../Examples/Abyss/Abyss.cpp#L310) |  |
-| `Slot` | struct | Examples | [Avalanche.cpp:L336](../../Examples/Avalanche/Avalanche.cpp#L336) |  |
+| `Slot` | struct | Examples | [Avalanche.cpp:L343](../../Examples/Avalanche/Avalanche.cpp#L343) |  |
 | `Slot` | struct | Examples | [EventHorizon.cpp:L339](../../Examples/EventHorizon/EventHorizon.cpp#L339) |  |
 | `Slot` | struct | Examples | [Genesis.cpp:L379](../../Examples/Genesis/Genesis.cpp#L379) |  |
 | `Slot` | struct | Examples | [Inferno.cpp:L333](../../Examples/Inferno/Inferno.cpp#L333) |  |
@@ -5369,7 +5369,7 @@
 | `Slot` | struct | Examples | [NeonDivide.cpp:L257](../../Examples/NeonDivide/NeonDivide.cpp#L257) |  |
 | `Slot` | struct | Examples | [Sanctuary.cpp:L268](../../Examples/Sanctuary/Sanctuary.cpp#L268) |  |
 | `Slot` | struct | Examples | [Spatial.h:L322](../../Examples/Tempest/Spatial.h#L322) |  |
-| `Slot` | struct | Examples | [Tempest.cpp:L245](../../Examples/Tempest/Tempest.cpp#L245) |  |
+| `Slot` | struct | Examples | [Tempest.cpp:L257](../../Examples/Tempest/Tempest.cpp#L257) |  |
 | `Slot` | struct | Examples | [Verdant.cpp:L310](../../Examples/Verdant/Verdant.cpp#L310) |  |
 | `Slot` | struct | SparkEngine | [RHIHandlePool.h:L234](../../SparkEngine/Source/Graphics/RHI/RHIHandlePool.h#L234) |  |
 | `Slot` | struct | Templates | [GameModule.h:L59](../../Templates/Cinematic/Source/GameModule.h#L59) |  |

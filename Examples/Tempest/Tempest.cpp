@@ -1,19 +1,28 @@
 // Full-screen Spark D3D12 pass using Cinderfall's fenced queue and lossless BMP reader.
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <string_view>
+#include <vector>
 #include "../Cinderfall/CinderFrames.h"
 #include "TempestControls.h"
 #include "CheckFluid.h"
 #include "WaterPlayback.h"
 #include "CheckPressure.h"
 #include "CheckPreview.h"
-#include <chrono>
-#include <cmath>
 #include <mmsystem.h>
 
 namespace Tempest
 {
     using namespace CinderDX12;
     using Clock = std::chrono::steady_clock;
-    constexpr std::array ProofSeconds{4u, 12u, 21u, 30u, 37u, 40u, 42u, 47u};
+    constexpr std::array<unsigned, 8> ProofSeconds{4u, 12u, 21u, 30u, 37u, 40u, 42u, 47u};
 
     struct Settings : Options
     {
@@ -72,7 +81,8 @@ namespace Tempest
             return o;
         const auto mode = args[0];
         if ((mode == L"--check-audio" || mode == L"--check-fluid" || mode == L"--check-water" ||
-             mode == L"--check-pressure" || mode == L"--check-preview") && args.size() == 1)
+             mode == L"--check-pressure" || mode == L"--check-preview") &&
+            args.size() == 1)
         {
             if (configured || o.noPressure || o.oneWay || o.mute || o.surfaceOnly || o.noSpray || o.section)
                 throw std::invalid_argument("Run each check without scene overrides");
@@ -136,8 +146,10 @@ namespace Tempest
                 o.quality = read(offset + 5, 1, 4);
         }
         else
-            throw std::invalid_argument("Tempest [--no-pressure] [--one-way] [--mute] [--surface-only | --section] [--no-spray] [--controls SEA WIND BUOYANCY | --preset FILE] "
-                                        "[--check-preview | --check-pressure | --check-water | --check-audio | --check-fluid | --turn WAV | --audio WAV | "
+            throw std::invalid_argument("Tempest [--no-pressure] [--one-way] [--mute] [--surface-only | --section] "
+                                        "[--no-spray] [--controls SEA WIND BUOYANCY | --preset FILE] "
+                                        "[--check-preview | --check-pressure | --check-water | --check-audio | "
+                                        "--check-fluid | --turn WAV | --audio WAV | "
                                         "--pressure-trace CSV | --events CSV | --trace CSV | --proof DIR [QUALITY] | "
                                         "(--capture DIR | --benchmark) START COUNT FPS WIDTH HEIGHT [QUALITY]]");
         if (!o.benchmark)
@@ -162,8 +174,8 @@ namespace Tempest
             {
                 const float t = float(i) / Fluid::Hz;
                 const auto a = dynamics.Applied(t);
-                csv << t << ',' << a.heave << ',' << a.pitch << ',' << a.roll << ',' << a.cargoX << ','
-                    << a.cargoY << ',' << a.cargoZ << ',' << a.spin << '\n';
+                csv << t << ',' << a.heave << ',' << a.pitch << ',' << a.roll << ',' << a.cargoX << ',' << a.cargoY
+                    << ',' << a.cargoZ << ',' << a.spin << '\n';
             }
             csv.close();
             return;
@@ -380,21 +392,19 @@ namespace Tempest
             const auto& cam = m_scene.camera;
             const auto& dynamics = *m_scene.dynamics;
             PrepareWater(time);
-            const auto address = slot.Upload(m_spark, dynamics, time, m_scene.water.get(),
-                                             !m_options.noSpray);
+            const auto address = slot.Upload(m_spark, dynamics, time, m_scene.water.get(), !m_options.noSpray);
             const auto listener =
                 cam.active ? FreeListener(cam.x, cam.y, cam.z, cam.yaw, cam.pitch) : FilmListener(time, dynamics);
             const auto motion = dynamics.Sample(time);
-            const Constants values{
-                {time, float(m_options.width), float(m_options.height), float(m_options.quality)},
-                motion,
-                {c.sea, c.wind, c.buoyancy, float(cam.active)},
-                {cam.x, cam.y, cam.z, cam.yaw},
-                {cam.pitch, dynamics.CargoPitch(time), motion[8] < 0 ? 0.f : dynamics.ImpactSurface(),
-                 m_options.surfaceOnly ? 0.f : 1.f},
-                {listener.position[0], listener.position[1], listener.position[2], 0},
-                {listener.right[0], listener.right[1], listener.right[2], float(m_scene.section)},
-                {listener.forward[0], listener.forward[1], listener.forward[2], 0}};
+            const Constants values{{time, float(m_options.width), float(m_options.height), float(m_options.quality)},
+                                   motion,
+                                   {c.sea, c.wind, c.buoyancy, float(cam.active)},
+                                   {cam.x, cam.y, cam.z, cam.yaw},
+                                   {cam.pitch, dynamics.CargoPitch(time),
+                                    motion[8] < 0 ? 0.f : dynamics.ImpactSurface(), m_options.surfaceOnly ? 0.f : 1.f},
+                                   {listener.position[0], listener.position[1], listener.position[2], 0},
+                                   {listener.right[0], listener.right[1], listener.right[2], float(m_scene.section)},
+                                   {listener.forward[0], listener.forward[1], listener.forward[2], 0}};
             auto* list = slot.commands.Begin();
             const D3D12_VIEWPORT viewport{0, 0, values.shot[1], values.shot[2], 0, 1};
             const D3D12_RECT rect{0, 0, LONG(m_options.width), LONG(m_options.height)};
@@ -539,11 +549,12 @@ namespace Tempest
             // Finish that work before restarting audio and advancing the shot clock.
             const double elapsed = std::chrono::duration<double>(now - last).count();
             last = now;
-            const float time = editor.Tick(window, elapsed, [&](float target)
-            {
-                renderer.PrepareWater(target);
-                last = Clock::now();
-            });
+            const float time = editor.Tick(window, elapsed,
+                                           [&](float target)
+                                           {
+                                               renderer.PrepareWater(target);
+                                               last = Clock::now();
+                                           });
             renderer.Draw(time, frame++, chain->GetBackBuffer());
             if (!chain->Present(true))
                 throw std::runtime_error("Spark presentation failed");

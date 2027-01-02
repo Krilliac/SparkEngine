@@ -168,7 +168,7 @@
 | `BuildSettings` | alias | SparkEditor | [BuildPipeline.h:L25](../../SparkEditor/Source/Panels/BuildPipeline.h#L25) |  |
 | `BYTE` | alias | SparkSDK | [PlatformTypes.h:L32](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L32) |  |
 | `Bytes` | alias | SparkAssetPipelineCore | [TextureImage.cpp:L21](../../SparkAssetPipelineCore/src/TextureImage.cpp#L21) |  |
-| `Bytes` | alias | Tests | [TerrafrontContentRoot.h:L58](../../Tests/Fixtures/TerrafrontContentRoot.h#L58) |  |
+| `Bytes` | alias | Tests | [TerrafrontContentRoot.h:L63](../../Tests/Fixtures/TerrafrontContentRoot.h#L63) |  |
 | `Bytes` | alias | Tests | [TestWave3AssetCookingAndSpirv.cpp:L24](../../Tests/TestWave3AssetCookingAndSpirv.cpp#L24) |  |
 | `Bytes` | alias | Tests | [TestWave9AssetDaemonLauncher.cpp:L44](../../Tests/TestWave9AssetDaemonLauncher.cpp#L44) |  |
 | `Callback` | alias | SparkEngine | [Logger.h:L397](../../SparkEngine/Source/Utils/Logger.h#L397) | Calls a user-provided callback for each log message |
@@ -242,7 +242,7 @@
 | `ClientID` | alias | Tests | [TestServerMockClient.cpp:L34](../../Tests/TestServerMockClient.cpp#L34) |  |
 | `ClientID` | alias | Tests | [TestWorldServerRouting.cpp:L21](../../Tests/TestWorldServerRouting.cpp#L21) |  |
 | `Clock` | alias | Examples | [Abyss.cpp:L17](../../Examples/Abyss/Abyss.cpp#L17) |  |
-| `Clock` | alias | Examples | [Avalanche.cpp:L17](../../Examples/Avalanche/Avalanche.cpp#L17) |  |
+| `Clock` | alias | Examples | [Avalanche.cpp:L24](../../Examples/Avalanche/Avalanche.cpp#L24) |  |
 | `Clock` | alias | Examples | [Cinderfall.cpp:L11](../../Examples/Cinderfall/Cinderfall.cpp#L11) |  |
 | `Clock` | alias | Examples | [Eleven.cpp:L26](../../Examples/Cinderfall/Eleven.cpp#L26) |  |
 | `Clock` | alias | Examples | [EventHorizon.cpp:L16](../../Examples/EventHorizon/EventHorizon.cpp#L16) |  |
@@ -251,7 +251,7 @@
 | `Clock` | alias | Examples | [Ironclad.cpp:L16](../../Examples/Ironclad/Ironclad.cpp#L16) |  |
 | `Clock` | alias | Examples | [NeonDivide.cpp:L14](../../Examples/NeonDivide/NeonDivide.cpp#L14) |  |
 | `Clock` | alias | Examples | [Sanctuary.cpp:L14](../../Examples/Sanctuary/Sanctuary.cpp#L14) |  |
-| `Clock` | alias | Examples | [Tempest.cpp:L15](../../Examples/Tempest/Tempest.cpp#L15) |  |
+| `Clock` | alias | Examples | [Tempest.cpp:L24](../../Examples/Tempest/Tempest.cpp#L24) |  |
 | `Clock` | alias | Examples | [Audio.h:L283](../../Examples/Verdant/Audio.h#L283) |  |
 | `Clock` | alias | Examples | [Verdant.cpp:L15](../../Examples/Verdant/Verdant.cpp#L15) |  |
 | `Clock` | alias | GameModules | [FPSLog.h:L48](../../GameModules/SparkGameFPS/Source/Core/FPSLog.h#L48) |  |

@@ -18,10 +18,15 @@ namespace SparkTestFixtures
         namespace fs = std::filesystem;
         // The executable's staged tree has priority only when its discovery markers are present.
         // Keep this expectation independent of the production root finder and validate what it chose.
-        const bool packaged = fs::is_directory(staged / "Assets/Models/MMOFPS") &&
-                              fs::is_regular_file(staged / "Assets/Scenes/MMOFPS/cindral_wastes.scene") &&
-                              fs::is_regular_file(staged / "Assets/MMOFPS/Data/factions.json");
-        const auto expected = fs::canonical(packaged ? staged : source);
+        const auto hasAssets = [](const fs::path& root)
+        {
+            return fs::is_directory(root / "Assets/Models/MMOFPS") &&
+                   fs::is_regular_file(root / "Assets/Scenes/MMOFPS/cindral_wastes.scene") &&
+                   fs::is_regular_file(root / "Assets/MMOFPS/Data/factions.json");
+        };
+        const auto flat = staged.parent_path();
+        const auto expected = fs::canonical(hasAssets(staged) ? staged : (hasAssets(flat) ? flat : source));
+        const bool packaged = expected != fs::canonical(source);
         EXPECT_EQ(fs::canonical(actual), expected);
         EXPECT_EQ(fs::canonical(fs::u8path(utf8)), expected);
 

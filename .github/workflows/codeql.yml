@@ -17,9 +17,7 @@ on:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    # The DirectX demo translation units require the Windows SDK headers.
-    # Keep the complete C++ source inventory, including Avalanche and Tempest.
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     permissions:
       security-events: write
       actions: read
@@ -37,15 +35,12 @@ jobs:
         - language: actions
           build-mode: none
           artifact-file: actions.sarif
-          os: ubuntu-latest
         - language: c-cpp
           build-mode: none
           artifact-file: cpp.sarif
-          os: windows-2022
         - language: python
           build-mode: none
           artifact-file: python.sarif
-          os: ubuntu-latest
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

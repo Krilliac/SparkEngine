@@ -1,10 +1,17 @@
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <string_view>
+#include <vector>
 #include <io.h>
 #include <fcntl.h>
 #include "../Cinderfall/CinderFrames.h"
-#include <chrono>
-#include <fstream>
-#include <cmath>
-#include <format>
 #include <mmsystem.h>
 #include <DirectXMath.h>
 #include "Terrain.h"
@@ -15,7 +22,7 @@ namespace Avalanche
 {
     using namespace CinderDX12;
     using Clock = std::chrono::steady_clock;
-    constexpr std::array ProofSeconds{1u, 5u, 9u, 13u, 17u, 21u, 25u, 29u, 32u, 36u, 40u, 44u, 47u};
+    constexpr std::array<unsigned, 13> ProofSeconds{1u, 5u, 9u, 13u, 17u, 21u, 25u, 29u, 32u, 36u, 40u, 44u, 47u};
     struct Settings : Options
     {
         bool proof = false, checkScene = false, native = false;
