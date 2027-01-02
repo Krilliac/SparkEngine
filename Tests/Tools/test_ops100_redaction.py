@@ -190,7 +190,7 @@ class ScannerCliTests(unittest.TestCase):
 
     def test_redact_is_stdout_only_and_preserves_source(self) -> None:
         source = self.root / "artifact.json"
-        original = '{"password": "real-value"}'
+        original = json.dumps({"password": self._testMethodName})
         source.write_text(original, encoding="utf-8")
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

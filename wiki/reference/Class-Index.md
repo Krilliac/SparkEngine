@@ -3636,7 +3636,7 @@
 | `ParsedPrefab` | struct | SparkEditor | [PrefabTextFormat.h:L19](../../SparkEditor/Source/Prefabs/PrefabTextFormat.h#L19) |  |
 | `ParsedProperty` | struct | SparkEngine | [NetworkReplication.cpp:L389](../../SparkEngine/Source/Engine/Networking/NetworkReplication.cpp#L389) |  |
 | `ParsedRecoveryFile` | struct | SparkEditor | [EditorRecoveryFiles.h:L293](../../SparkEditor/Source/Core/EditorRecoveryFiles.h#L293) |  |
-| `ParsedSave` | struct | Templates | [GameModule.h:L872](../../Templates/RPGStarter/Source/GameModule.h#L872) |  |
+| `ParsedSave` | struct | Templates | [GameModule.h:L873](../../Templates/RPGStarter/Source/GameModule.h#L873) |  |
 | `ParsedScene` | struct | SparkEditor | [SceneImportPanel.h:L77](../../SparkEditor/Source/Panels/SceneImportPanel.h#L77) | Full parse result for one .scene file. |
 | `ParseError` | struct | SparkEngine | [VisualScriptGraphIO.cpp:L46](../../SparkEngine/Source/Engine/Scripting/VisualScriptGraphIO.cpp#L46) |  |
 | `Parser` | class | SparkSDK | [JsonUtils.h:L417](../../SparkSDK/Include/Spark/JsonUtils.h#L417) |  |
@@ -4680,8 +4680,8 @@
 | `RPGQuestSlice` | struct | Tests | [TestMOD350RPGQuestSliceReal.cpp:L108](../../Tests/TestMOD350RPGQuestSliceReal.cpp#L108) |  |
 | `RPGQuestSliceContext` | class | Tests | [TestMOD350RPGQuestSliceReal.cpp:L72](../../Tests/TestMOD350RPGQuestSliceReal.cpp#L72) |  |
 | `RPGQuestSystem` | class | GameModules | [RPGQuestSystem.h:L72](../../GameModules/SparkGameRPG/Source/Quest/RPGQuestSystem.h#L72) | Quest registry, tracking, and journal management |
-| `RPGStarterModule` | class | Templates | [GameModule.h:L62](../../Templates/RPGStarter/Source/GameModule.h#L62) |  |
-| `RPGStarterState` | struct | Templates | [GameModule.h:L49](../../Templates/RPGStarter/Source/GameModule.h#L49) |  |
+| `RPGStarterModule` | class | Templates | [GameModule.h:L63](../../Templates/RPGStarter/Source/GameModule.h#L63) |  |
+| `RPGStarterState` | struct | Templates | [GameModule.h:L50](../../Templates/RPGStarter/Source/GameModule.h#L50) |  |
 | `RPGWorldSetup` | class | GameModules | [SparkGameRPG.h:L26](../../GameModules/SparkGameRPG/Source/Core/SparkGameRPG.h#L26) |  |
 | `RPGWorldSetup` | class | GameModules | [RPGDemoSession.h:L20](../../GameModules/SparkGameRPG/Source/Gameplay/RPGDemoSession.h#L20) |  |
 | `RPGWorldSetup` | class | GameModules | [RPGWorldSetup.h:L64](../../GameModules/SparkGameRPG/Source/World/RPGWorldSetup.h#L64) | World area registry, connections, and streaming configuration |
@@ -4933,7 +4933,7 @@
 | `ScopedModuleEnvironment` | class | Tests | [TestModuleLifecycleReal.cpp:L89](../../Tests/TestModuleLifecycleReal.cpp#L89) | A SPARK_MODULE_ABI_ |
 | `ScopedModuleLogBinding` | struct | Tests | [TestPrototypeModuleKitReal.cpp:L312](../../Tests/TestPrototypeModuleKitReal.cpp#L312) |  |
 | `ScopedNativeHandle` | class | SparkCrashReporter | [CrashReporterApp.cpp:L703](../../SparkCrashReporter/src/CrashReporterApp.cpp#L703) |  |
-| `ScopedNetworkBindMode` | class | Tests | [TestNetworkManagerIntegration.cpp:L211](../../Tests/TestNetworkManagerIntegration.cpp#L211) |  |
+| `ScopedNetworkBindMode` | class | Tests | [TestNetworkManagerIntegration.cpp:L219](../../Tests/TestNetworkManagerIntegration.cpp#L219) |  |
 | `ScopedNetworkBindMode` | class | Tests | [TestSparkServerApplication.cpp:L57](../../Tests/TestSparkServerApplication.cpp#L57) |  |
 | `ScopedNetworkSecurity` | class | Tests | [NetworkTestSecurity.h:L36](../../Tests/Fixtures/NetworkTestSecurity.h#L36) | Restores the singleton's security configuration when it goes out of scope |
 | `ScopedNoGPUBackends` | class | Tests | [TestD3D11DeviceContractsReal.cpp:L47](../../Tests/TestD3D11DeviceContractsReal.cpp#L47) |  |
@@ -5090,7 +5090,7 @@
 | `SeatRef` | struct | GameModules | [TFVehicleSystemRecords.h:L141](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystemRecords.h#L141) |  |
 | `Sec100ChatRuntime` | class | Tests | [TestSEC100ChatAuditLogReal.cpp:L35](../../Tests/TestSEC100ChatAuditLogReal.cpp#L35) |  |
 | `SEC2MemberFunction` | struct | Tests | [TestSEC2GameModules.cpp:L425](../../Tests/TestSEC2GameModules.cpp#L425) |  |
-| `SEC2NetworkContext` | class | Tests | [TestSEC2GameModules.cpp:L897](../../Tests/TestSEC2GameModules.cpp#L897) |  |
+| `SEC2NetworkContext` | class | Tests | [TestSEC2GameModules.cpp:L899](../../Tests/TestSEC2GameModules.cpp#L899) |  |
 | `Sec3ScriptFixture` | struct | Tests | [TestSEC3ScriptingHardening.cpp:L301](../../Tests/TestSEC3ScriptingHardening.cpp#L301) |  |
 | `Section` | struct | Examples | [Vessel.h:L229](../../Examples/EventHorizon/Vessel.h#L229) |  |
 | `SectionData` | struct | SparkEngine | [CpuDebugger.h:L321](../../SparkEngine/Source/Utils/CpuDebugger.h#L321) |  |
@@ -5268,7 +5268,7 @@
 | `Showcase` | struct | Templates | [GameModule.h:L72](../../Templates/MMOStarter/Source/GameModule.h#L72) |  |
 | `Showcase` | struct | Templates | [GameModule.h:L100](../../Templates/MultiplayerArena/Source/GameModule.h#L100) |  |
 | `Showcase` | struct | Templates | [GameModule.h:L56](../../Templates/PlatformerKit/Source/GameModule.h#L56) |  |
-| `Showcase` | struct | Templates | [GameModule.h:L78](../../Templates/RPGStarter/Source/GameModule.h#L78) |  |
+| `Showcase` | struct | Templates | [GameModule.h:L79](../../Templates/RPGStarter/Source/GameModule.h#L79) |  |
 | `Showcase` | struct | Templates | [GameModule.h:L52](../../Templates/ThirdPersonStarter/Source/GameModule.h#L52) |  |
 | `Showcase` | struct | Templates | [GameModule.h:L53](../../Templates/TopDownStarter/Source/GameModule.h#L53) |  |
 | `ShowcaseContext` | class | Tests | [TestWave10BlenderActionWorlds.cpp:L30](../../Tests/TestWave10BlenderActionWorlds.cpp#L30) |  |
@@ -5281,7 +5281,7 @@
 | `ShowcaseProp` | struct | Templates | [GameModule.h:L60](../../Templates/MMOStarter/Source/GameModule.h#L60) |  |
 | `ShowcaseProp` | struct | Templates | [GameModule.h:L88](../../Templates/MultiplayerArena/Source/GameModule.h#L88) |  |
 | `ShowcaseProp` | struct | Templates | [GameModule.h:L44](../../Templates/PlatformerKit/Source/GameModule.h#L44) |  |
-| `ShowcaseProp` | struct | Templates | [GameModule.h:L66](../../Templates/RPGStarter/Source/GameModule.h#L66) |  |
+| `ShowcaseProp` | struct | Templates | [GameModule.h:L67](../../Templates/RPGStarter/Source/GameModule.h#L67) |  |
 | `ShowcaseProp` | struct | Templates | [GameModule.h:L40](../../Templates/ThirdPersonStarter/Source/GameModule.h#L40) |  |
 | `ShowcaseProp` | struct | Templates | [GameModule.h:L41](../../Templates/TopDownStarter/Source/GameModule.h#L41) |  |
 | `ShowcaseString` | struct | GameModules | [ShowcaseLocalization.h:L26](../../GameModules/SparkGame/Source/Core/ShowcaseLocalization.h#L26) | A status label key and the English text used when the host has no table for it |
@@ -5291,7 +5291,7 @@
 | `ShowcaseZone` | struct | Templates | [GameModule.h:L66](../../Templates/MMOStarter/Source/GameModule.h#L66) |  |
 | `ShowcaseZone` | struct | Templates | [GameModule.h:L94](../../Templates/MultiplayerArena/Source/GameModule.h#L94) |  |
 | `ShowcaseZone` | struct | Templates | [GameModule.h:L50](../../Templates/PlatformerKit/Source/GameModule.h#L50) |  |
-| `ShowcaseZone` | struct | Templates | [GameModule.h:L72](../../Templates/RPGStarter/Source/GameModule.h#L72) |  |
+| `ShowcaseZone` | struct | Templates | [GameModule.h:L73](../../Templates/RPGStarter/Source/GameModule.h#L73) |  |
 | `ShowcaseZone` | struct | Templates | [GameModule.h:L46](../../Templates/ThirdPersonStarter/Source/GameModule.h#L46) |  |
 | `ShowcaseZone` | struct | Templates | [GameModule.h:L47](../../Templates/TopDownStarter/Source/GameModule.h#L47) |  |
 | `ShutdownStage` | class | SparkEngine | [ShutdownStage.cpp:L6](../../SparkEngine/Source/Core/Lifecycle/ShutdownStage.cpp#L6) |  |

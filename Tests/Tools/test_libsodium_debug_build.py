@@ -56,7 +56,8 @@ class LibsodiumDebugBuildTests(unittest.TestCase):
                 ' "${SPARK_CONTRACT_ROOT}/SparkEngine/Source/Utils/SecureRandom.cpp")\n'
                 'target_compile_definitions(password_contract PRIVATE SPARK_HAS_LIBSODIUM=1)\n'
                 'target_include_directories(password_contract PRIVATE\n'
-                ' "${SPARK_CONTRACT_ROOT}/Tests" "${SPARK_CONTRACT_ROOT}/SparkEngine/Source")\n'
+                ' "${SPARK_CONTRACT_ROOT}/Tests" "${SPARK_CONTRACT_ROOT}/SparkEngine/Source"\n'
+                ' "${SPARK_CONTRACT_ROOT}/SparkSDK/Include")\n'
                 'target_link_libraries(password_contract PRIVATE spark_sodium)\n',
                 encoding="utf-8",
             )

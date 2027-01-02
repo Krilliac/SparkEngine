@@ -61,7 +61,8 @@ static std::vector<uint8_t> BuildChatWire(uint32_t senderID, const std::string& 
     NetBuffer payload;
     payload.WriteString(name);
     payload.WriteString(text);
-    return BuildWire(MessageType::ChatMessage, payload.GetData(), ChannelType::ReliableOrdered, 0, senderID);
+    // ClientFinished is untracked. The first chat starts both sequence spaces at one.
+    return BuildWire(MessageType::ChatMessage, payload.GetData(), ChannelType::ReliableOrdered, 1, senderID, 0.0f, 1);
 }
 
 static std::vector<uint8_t> BuildDisconnectWire(uint32_t senderID)
@@ -172,8 +173,17 @@ TEST(LiveServer_ChatRelay)
     EXPECT_EQ(static_cast<int>(nm.GetClients().size()), 2);
 
     EXPECT_TRUE(alice.SendSealed(BuildChatWire(alice.Id(), "Alice", "Hello from Alice!")));
-    const bool gotChat = bob.AwaitType(nm, MessageType::ChatMessage).has_value();
-    EXPECT_TRUE(gotChat);
+    const auto chat = bob.AwaitType(nm, MessageType::ChatMessage);
+    EXPECT_TRUE(chat.has_value());
+    if (chat)
+    {
+        NetBuffer expected;
+        expected.WriteString("Alice");
+        expected.WriteString("Hello from Alice!");
+        EXPECT_TRUE(chat->payload == expected.GetData());
+        EXPECT_TRUE(chat->channel == ChannelType::ReliableOrdered);
+        EXPECT_TRUE(chat->sequence != 0 && chat->orderedSequence != 0);
+    }
 
     nm.UnregisterHandler(MessageType::ChatMessage);
     nm.StopServer();

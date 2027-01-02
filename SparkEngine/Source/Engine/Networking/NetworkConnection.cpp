@@ -800,6 +800,7 @@ namespace Spark::Net
         if (m_outgoingQueue.size() >= kMaxQueuedMessages)
         {
             m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
+            m_stats.packetsDropped++;
             return;
         }
 
@@ -935,6 +936,7 @@ namespace Spark::Net
         if (m_outgoingQueue.size() >= kMaxQueuedMessages)
         {
             m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
+            m_stats.packetsDropped++;
             return;
         }
         if (copy.channel != ChannelType::Unreliable)
@@ -1750,7 +1752,10 @@ namespace Spark::Net
         InstabilitySimulator::GetInstance().DiscardPeerPackets(m_lifecycleEpoch, clientID);
         {
             std::lock_guard lock(m_queueMutex);
-            std::erase_if(m_incomingQueue, [clientID](const NetworkMessage& msg) { return msg.senderID == clientID; });
+            // A policy kick can remove messages here before Update reaches its dispatch fence.
+            const auto removed = std::erase_if(m_incomingQueue, [clientID](const NetworkMessage& msg)
+                                               { return msg.senderID == clientID; });
+            m_droppedIncomingMessages.fetch_add(removed, std::memory_order_relaxed);
         }
         // Each admitted client is queued for its initial sync at most once.
         const auto pendingSync = std::find(m_pendingFullSyncs.begin(), m_pendingFullSyncs.end(), clientID);

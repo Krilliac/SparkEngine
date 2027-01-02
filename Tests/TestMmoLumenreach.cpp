@@ -220,7 +220,14 @@ TEST(MmoLumenreach_StartupSpawnsRecoverBeforeTheFirstFrameAndAfterReset)
     EXPECT_LT(std::hypot(safe.x, safe.z - 7.f), 4.f);
     EXPECT_GT(std::hypot(bot.position.x + 8.78f, bot.position.z + 3.5f), 1.2f);
     EXPECT_LT(std::hypot(bot.position.x + 8.78f, bot.position.z + 3.5f), 2.f);
-    player.position = {-4.f, 0.f, 2.f};
+    // Leave the recovered spawn through gameplay. Editing its transform would replace the spawn.
+    f.input.HandleMessage(WM_KEYDOWN, 'A', 0);
+    f.input.HandleMessage(WM_KEYDOWN, 'S', 0);
+    f.game.OnUpdate(.25f);
+    f.input.HandleMessage(WM_KEYUP, 'A', 0);
+    f.input.HandleMessage(WM_KEYUP, 'S', 0);
+    EXPECT_LT(player.position.x, safe.x - .9f);
+    EXPECT_LT(player.position.z, safe.z - .9f);
     f.input.HandleMessage(WM_KEYDOWN, 'R', 0);
     f.input.Update();
     f.game.OnUpdate(1.f / 60.f);
@@ -394,21 +401,27 @@ TEST(MmoLumenreach_LanternBlocksMeleeAndCameraDrawsIn)
     f.game.OnUpdate(.05f);
     EXPECT_NEAR(f.game.GetState().botHealth, 50.f, .001f);
     f.input.HandleMessage(WM_KEYUP, Spark::TemplateKey::Space, 0);
+    // Move the authored rig together so its (4, 8, -14) boom still crosses the lantern.
     player.position = {-9.f, 0.f, -1.f};
+    camera.position = {-5.f, 8.f, -15.f};
     f.game.OnUpdate(.25f);
     // The lantern at (-8.78, -3.5) would block the unrestricted sightline.
     EXPECT_NEAR(camera.position.z, -4.76f, .02f);
     EXPECT_GT(camera.rotation.x, 50.f);
     EXPECT_NEAR(camera.position.y, 8.f, .001f);
-    player.position = {-4.f, 0.f, 2.f};
-    f.game.OnUpdate(.05f);
+    // Walk clear without resetting the camera boom through an authored spawn edit.
+    f.input.HandleMessage(WM_KEYDOWN, 'D', 0);
+    f.game.OnUpdate(.1f);
+    f.input.HandleMessage(WM_KEYUP, 'D', 0);
+    EXPECT_NEAR(player.position.x, -8.4f, .001f);
+    EXPECT_GT(camera.position.z, player.position.z - 14.f);
     EXPECT_GT(camera.rotation.x, 24.f);
     for (int i = 0; i < 4; ++i)
     {
         f.game.OnUpdate(.25f);
     }
-    EXPECT_NEAR(camera.position.x, 0.f, .001f);
-    EXPECT_NEAR(camera.position.z, -12.f, .001f);
+    EXPECT_NEAR(camera.position.x, player.position.x + 4.f, .001f);
+    EXPECT_NEAR(camera.position.z, player.position.z - 14.f, .001f);
     EXPECT_NEAR(camera.rotation.x, 24.f, .001f);
 }
 

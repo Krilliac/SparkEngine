@@ -11,15 +11,15 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 392176 |
+| **SparkEngine/Source** | 392181 |
 | **SparkEditor/Source** | 133342 |
 | **GameModules** | 221251 |
 | **External services** | 13844 |
 | **Asset pipeline** | 6965 |
-| **Tests** | 370322 |
+| **Tests** | 370432 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1172755** |
+| **Total C++ (excl. ThirdParty)** | **~1172870** |
 
 ### File Counts
 
@@ -44,7 +44,7 @@ Graphics contains 135899 lines, or 34% of `SparkEngine/Source`. This is a source
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
 | Graphics | 135899 | 34.6% |
-| Engine (all subsystems) | 110488 | 28.1% |
+| Engine (all subsystems) | 110493 | 28.1% |
 | Utils | 48420 | 12.3% |
 | Core | 40226 | 10.2% |
 | Physics | 13234 | 3.3% |
@@ -59,7 +59,7 @@ Graphics contains 135899 lines, or 34% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines |
 |-----------|------:|
-| Networking | 18618 |
+| Networking | 18623 |
 | AI | 14833 |
 | ECS | 10073 |
 | Scripting | 9037 |
@@ -111,7 +111,7 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | Test files | 860 |
-| TEST() definitions | 11557 |
+| TEST() definitions | 11558 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics
@@ -161,7 +161,7 @@ inventory is implementation evidence, not support certification.
 | `ModuleManager.cpp` | 2982 |
 | `CrashHandler.cpp` | 2919 |
 | `D3D11Device.cpp` | 2815 |
-| `NetworkConnection.cpp` | 2627 |
+| `NetworkConnection.cpp` | 2632 |
 | `VulkanDevice.cpp` | 2447 |
 | `D3D12Device.cpp` | 2362 |
 | `AngelScriptEngine.cpp` | 2201 |

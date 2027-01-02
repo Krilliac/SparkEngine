@@ -944,7 +944,7 @@ TEST(Wave7PublicSdkMmofpsWorldUi_KeybindsNativeInputAndInputManagerOverloadsWith
     {
         EXPECT_EQ(c, '\0');
     }
-    std::string secretStr = "passphrase";
+    std::string secretStr(64, 'x');
     Spark::SecureClear(secretStr);
     EXPECT_TRUE(secretStr.empty());
 }

@@ -1028,7 +1028,7 @@
 | `NOMINMAX` | macro | SparkSDK | [NativeTypes.h:L17](../../SparkSDK/Include/Spark/NativeTypes.h#L17) |  |
 | `NOMINMAX` | macro | SparkServer | [ServerHealth.cpp:L20](../../SparkServer/src/ServerHealth.cpp#L20) |  |
 | `NOMINMAX` | macro | SparkShaderCompiler | [OfflineShaderCompiler.h:L21](../../SparkShaderCompiler/src/OfflineShaderCompiler.h#L21) |  |
-| `NOMINMAX` | macro | Templates | [GameModule.h:L32](../../Templates/RPGStarter/Source/GameModule.h#L32) |  |
+| `NOMINMAX` | macro | Templates | [GameModule.h:L33](../../Templates/RPGStarter/Source/GameModule.h#L33) |  |
 | `NOMINMAX` | macro | Tests | [event_module_host.cpp:L12](../../Tests/FPSGameplayEvents/event_module_host.cpp#L12) |  |
 | `NOMINMAX` | macro | Tests | [LifecycleLoopGuards.h:L32](../../Tests/LifecycleLoopGuards.h#L32) |  |
 | `NOMINMAX` | macro | Tests | [TF120PeerProcess.h:L38](../../Tests/TF120PeerProcess.h#L38) |  |
@@ -1301,7 +1301,7 @@
 | `ShowcasePropIds` | alias | Templates | [GameModule.h:L716](../../Templates/MMOStarter/Source/GameModule.h#L716) |  |
 | `ShowcasePropIds` | alias | Templates | [GameModule.h:L731](../../Templates/MultiplayerArena/Source/GameModule.h#L731) |  |
 | `ShowcasePropIds` | alias | Templates | [GameModule.h:L614](../../Templates/PlatformerKit/Source/GameModule.h#L614) |  |
-| `ShowcasePropIds` | alias | Templates | [GameModule.h:L825](../../Templates/RPGStarter/Source/GameModule.h#L825) |  |
+| `ShowcasePropIds` | alias | Templates | [GameModule.h:L826](../../Templates/RPGStarter/Source/GameModule.h#L826) |  |
 | `ShowcasePropIds` | alias | Templates | [GameModule.h:L643](../../Templates/ThirdPersonStarter/Source/GameModule.h#L643) |  |
 | `ShowcasePropIds` | alias | Templates | [GameModule.h:L772](../../Templates/TopDownStarter/Source/GameModule.h#L772) |  |
 | `SIZE_T` | alias | SparkSDK | [PlatformTypes.h:L50](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L50) |  |
@@ -1970,7 +1970,7 @@
 | `WIN32_LEAN_AND_MEAN` | macro | SparkSDK | [ModuleDllMain.h:L35](../../SparkSDK/Include/Spark/ModuleDllMain.h#L35) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkSDK | [NativeTypes.h:L14](../../SparkSDK/Include/Spark/NativeTypes.h#L14) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkServer | [ServerHealth.cpp:L23](../../SparkServer/src/ServerHealth.cpp#L23) |  |
-| `WIN32_LEAN_AND_MEAN` | macro | Templates | [GameModule.h:L35](../../Templates/RPGStarter/Source/GameModule.h#L35) |  |
+| `WIN32_LEAN_AND_MEAN` | macro | Templates | [GameModule.h:L36](../../Templates/RPGStarter/Source/GameModule.h#L36) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | Tests | [event_module_host.cpp:L11](../../Tests/FPSGameplayEvents/event_module_host.cpp#L11) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | Tests | [LifecycleLoopGuards.h:L29](../../Tests/LifecycleLoopGuards.h#L29) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | Tests | [TestCodexServicesUpgrades.cpp:L8](../../Tests/TestCodexServicesUpgrades.cpp#L8) | Focused service boundary regressions for the isolated codex-services worktree. |

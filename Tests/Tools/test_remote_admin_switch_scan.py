@@ -30,9 +30,14 @@ SOURCE_SUFFIXES = {".cpp", ".h", ".hpp", ".inl"}
 
 # A flag literal: optional wide/UTF prefix, one or two dashes, a name.
 FLAG_LITERAL = re.compile(r'(?:\bL|\bu8|\bu|\bU)?"(-{1,2}[A-Za-z][A-Za-z0-9_.-]*)(?:[=:][^"]*)?"')
-# The key argument of a ConfigParser read: Get*/HasKey("Section", "key" ...).
+# ConfigParser reads and the server/gateway wrappers that validate typed
+# values. ReadConfigNumber accepts a section name or a section variable.
 CONFIG_KEY_READ = re.compile(
-    r'\b(?:GetString|GetInt|GetFloat|GetBool|GetDouble|HasKey)\s*\(\s*"[^"]*"\s*,\s*"([^"]+)"'
+    r'\b(?:'
+    r'(?:GetString|GetInt|GetFloat|GetBool|GetDouble|HasKey)\s*\(\s*"[^"]*"'
+    r'|ReadConfigNumber\s*\(\s*\w+\s*,\s*(?:"[^"]*"|\w+)'
+    r'|ReadStrictNetworkBool\s*\(\s*\w+'
+    r')\s*,\s*"([^"]+)"'
 )
 REMOTE_ADMIN_NAME = re.compile(r"rcon|remote.?admin|remote.?debug|admin.?(?:port|password)", re.IGNORECASE)
 
@@ -81,7 +86,7 @@ class RemoteAdminSwitchScanTests(unittest.TestCase):
         flags = {match.group(1) for match in FLAG_LITERAL.finditer(server)}
         self.assertTrue({"--bind-address", "--health-file", "--port"} <= flags, flags)
         keys = {match.group(1) for match in CONFIG_KEY_READ.finditer(server)}
-        self.assertTrue({"bind_address", "port", "health_file"} <= keys, keys)
+        self.assertTrue({"bind_address", "port", "health_file", "max_clients", "tick_rate", "lan_only"} <= keys, keys)
 
     def test_injected_switches_are_reported(self) -> None:
         injected = {
@@ -92,6 +97,9 @@ class RemoteAdminSwitchScanTests(unittest.TestCase):
             'config.GetInt("Network", "rcon_port", 27015)': "rcon_port",
             'config.HasKey("Server", "admin_password")': "admin_password",
             'cfg.GetBool( "Admin" , "RemoteAdmin" )': "RemoteAdmin",
+            'Services::ReadConfigNumber(config, "Network", "admin_port", 1, 65535, port)': "admin_port",
+            'Services::ReadConfigNumber(config, section, "rcon_port", 1, 65535, port)': "rcon_port",
+            'ReadStrictNetworkBool(config, "remote_admin", value, error)': "remote_admin",
         }
         for source, expected in injected.items():
             with self.subTest(source=source):

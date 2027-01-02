@@ -330,9 +330,11 @@ TEST(NetQueueMetrics_DepthAndPeakTrackTheQueues)
     EXPECT_EQ(stats.outgoingQueuePeak, kQueued);
 
     // A flood stops at the Unreliable cap, and the peak reports the cap rather than the attempts.
+    const auto droppedBefore = stats.packetsDropped;
     for (size_t index = 0; index < NetworkManager::kMaxQueuedMessages + 16; ++index)
         nm.SendMessage(message);
     stats = nm.GetStats();
+    EXPECT_EQ(stats.packetsDropped, droppedBefore + 16u);
     EXPECT_EQ(stats.outgoingQueueDepth, NetworkManager::kMaxQueuedMessages);
     EXPECT_EQ(stats.outgoingQueuePeak, NetworkManager::kMaxQueuedMessages);
 

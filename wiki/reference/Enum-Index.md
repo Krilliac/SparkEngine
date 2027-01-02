@@ -765,7 +765,7 @@
 | `Role` | enum | Tests | [FPSLANLoopbackPeer.cpp:L89](../../Tests/Fixtures/FPSLANLoopbackPeer.cpp#L89) |  |
 | `RoundState` | enum | GameModules | [GameModeTypes.h:L127](../../GameModules/SparkGameFPS/Source/Game/GameModeTypes.h#L127) | Round state |
 | `RouteFailure` | enum | SparkGateway | [GatewayCoordinator.h:L131](../../SparkGateway/src/GatewayCoordinator.h#L131) |  |
-| `RPGStarterQuestStage` | enum | Templates | [GameModule.h:L40](../../Templates/RPGStarter/Source/GameModule.h#L40) |  |
+| `RPGStarterQuestStage` | enum | Templates | [GameModule.h:L41](../../Templates/RPGStarter/Source/GameModule.h#L41) |  |
 | `RTEffect` | enum | SparkEngine | [RHITypes.h:L314](../../SparkEngine/Source/Graphics/RHI/RHITypes.h#L314) | RT feature flags — which effects use ray tracing |
 | `RTFeature` | enum | SparkEngine | [DXRSupport.h:L67](../../SparkEngine/Source/Graphics/RHI/DXRSupport.h#L67) |  |
 | `RTSBuildingType` | enum | GameModules | [RTSEnums.h:L52](../../GameModules/SparkGameRTS/Source/Enums/RTSEnums.h#L52) | Structure types that can be constructed |

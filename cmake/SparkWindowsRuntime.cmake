@@ -84,6 +84,9 @@ endfunction()
 function(spark_install_posix_game_sdk)
     get_target_property(_definitions SparkEngineLib INTERFACE_COMPILE_DEFINITIONS)
     if(_definitions)
+        # SDL belongs to the engine. The header-only SDK has no SDL dependency
+        # in either the build tree or the installed game-sdk component.
+        list(REMOVE_ITEM _definitions SPARK_SDL2_AVAILABLE)
         target_compile_definitions(SparkPublicSDK INTERFACE ${_definitions})
     endif()
     install(TARGETS SparkPublicSDK EXPORT SparkPublicSDKTargets

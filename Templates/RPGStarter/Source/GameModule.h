@@ -5,6 +5,7 @@
 #include <Spark/NativeGraphics.h>
 #include <Spark/ISaveService.h>
 #include <Spark/SparkSDK.h>
+#include <Spark/StringUtils.h>
 #include <Spark/TemplateSceneBindings.h>
 
 #include <algorithm>
@@ -974,14 +975,14 @@ class RPGStarterModule final : public Spark::IModule
         const auto readFloat = [&fields](const char* key, float& number)
         {
             const auto it = fields.find(key);
-            if (it == fields.end() || it->second.empty())
+            const auto value =
+                it == fields.end() ? std::nullopt : Spark::StringUtils::ParseFloatingExact<float>(it->second);
+            if (!value || !std::isfinite(*value))
             {
                 return false;
             }
-            const auto& token = it->second;
-            const char* end = token.data() + token.size();
-            const auto result = std::from_chars(token.data(), end, number);
-            return result.ec == std::errc{} && result.ptr == end && std::isfinite(number);
+            number = *value;
+            return true;
         };
 
         ParsedSave parsed{};
@@ -1556,10 +1557,9 @@ class RPGStarterModule final : public Spark::IModule
     bool ReadGameplayLayout()
     {
         Spark::TemplateTransform camera{}, hero{}, elder{}, relic{}, warden{}, prop{};
-        if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
-            !m_bindings.Read(m_cameraEntity, camera) || !IsValidPose(camera) ||
-            !ReadVisual(m_scene->FindEntity(m_session, "Ground"), prop) || !ReadVisual(m_heroEntity, hero) ||
-            !ReadVisual(m_elderEntity, elder) || !ReadVisual(m_relicEntity, relic) ||
+        if (!m_scene->HasCamera(m_session, m_cameraEntity) || !m_bindings.Read(m_cameraEntity, camera) ||
+            !IsValidPose(camera) || !ReadVisual(m_scene->FindEntity(m_session, "Ground"), prop) ||
+            !ReadVisual(m_heroEntity, hero) || !ReadVisual(m_elderEntity, elder) || !ReadVisual(m_relicEntity, relic) ||
             !ReadVisual(m_wardenEntity, warden))
         {
             return false;

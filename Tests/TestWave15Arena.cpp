@@ -233,10 +233,20 @@ TEST(Wave15Arena_PanelStopsBothAttacksButAnOpenLaneAndFreshPressScore)
     EXPECT_EQ(arena.module.GetMatchState().teamCyanScore, 0u);
     EXPECT_EQ(arena.module.GetMatchState().teamMagentaScore, 0u);
 
-    // Enter the lane with both attacks still held. A blocked hit is never queued.
-    cyan->position = {-1.5f, 0.0f, 0.0f};
-    magenta->position = {1.5f, 0.0f, 0.0f};
-    arena.Step();
+    // Restore both authored spawns, then walk into range with both attacks still held.
+    // Editing the transforms directly at melee range would also move the respawn points.
+    cyan->position = {-6.f, 0.f, 0.f};
+    magenta->position = {6.f, 0.f, 0.f};
+    arena.Key('D', true);
+    arena.Key('J', true);
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        arena.Step(.25f);
+    }
+    arena.Key('D', false);
+    arena.Key('J', false);
+    EXPECT_NEAR(cyan->position.x, -1.5f, .001f);
+    EXPECT_NEAR(magenta->position.x, 1.5f, .001f);
     EXPECT_TRUE(arena.module.GetPlayers()[0].isAlive && arena.module.GetPlayers()[1].isAlive);
     EXPECT_FALSE(tracer->visible);
 #ifdef _WIN32

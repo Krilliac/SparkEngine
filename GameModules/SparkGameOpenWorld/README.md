@@ -69,4 +69,4 @@ exist (`OpenWorldAssets_AllRegisteredAssetsExist`). `Tests/Tools/test_check_modu
 `Tests/TestMOD360OpenWorldTraversalReal.cpp` (`OpenWorldTraversal_*`, CTest
 `ModuleManifest_SparkGameOpenWorld_OpenWorldTraversal`) drives the real systems through `OWPlayerController`
 input from Emerald Meadows into Ironwood Forest: visiting Meadowbrook, harvesting, completing the Timberhold
-harvest festival and visiting Timberhold.
+harvest festival and visiting Timberhold. The traversal test executes inside SparkTests, so it is not a packaged run.

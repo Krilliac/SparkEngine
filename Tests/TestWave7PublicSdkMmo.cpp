@@ -1,7 +1,7 @@
 /**
  * @file TestWave7PublicSdkMmo.cpp
  * @brief Wave 7 Shard 2 verification suite for SparkGameMMO pure-SDK v17 migration:
- *   - Pure-SDK CMakeLists.txt and 54-file Source/ boundary (zero SparkEngine/Source or ThirdParty includes)
+ *   - Pure-SDK CMakeLists.txt and 56-file Source/ boundary (zero SparkEngine/Source or ThirdParty includes)
  *   - MMOPersistenceSystem via Spark::NativeDiagnostics::Db* bridges (cold restart monotonic IDs, S1-HIGH-12
  *     unstorable-name guard before ID allocation, FIFO async drain before sync save/delete, world guild save/load)
  *   - MMOAccountSystem via Spark::NativeDiagnostics::PasswordHash* & SecureRandomHexToken bridges
@@ -420,7 +420,7 @@ namespace
 } // namespace
 
 // =============================================================================
-// 1. Pure-SDK CMake & 54-File Source Boundary + CharacterRecord Codec
+// 1. Pure-SDK CMake & 56-File Source Boundary + CharacterRecord Codec
 // =============================================================================
 
 TEST(Wave7PublicSdkMmo_PureSdkSourceAndCmakeBoundaryHasZeroPrivateIncludes)
@@ -463,6 +463,7 @@ TEST(Wave7PublicSdkMmo_PureSdkSourceAndCmakeBoundaryHasZeroPrivateIncludes)
         ++sourceFileCount;
 
         const std::string content = ReadUtf8TextFile(entry.path());
+        ASSERT_FALSE(content.empty());
         if (content.find("SPARK_LOG_") != std::string::npos || content.find("SimpleConsole") != std::string::npos)
         {
             ++forbiddenTokenViolations;
@@ -497,7 +498,10 @@ TEST(Wave7PublicSdkMmo_PureSdkSourceAndCmakeBoundaryHasZeroPrivateIncludes)
         }
     }
 
-    EXPECT_EQ(sourceFileCount, static_cast<size_t>(54));
+    // MMOWorldSetup includes both world-art headers in the public SDK build.
+    EXPECT_TRUE(fs::is_regular_file(sourceDir / "World" / "MMOLandmarks.h"));
+    EXPECT_TRUE(fs::is_regular_file(sourceDir / "World" / "Shardhaven.h"));
+    EXPECT_EQ(sourceFileCount, static_cast<size_t>(56));
     EXPECT_EQ(privateIncludeViolations, static_cast<size_t>(0));
     EXPECT_EQ(forbiddenTokenViolations, static_cast<size_t>(0));
 

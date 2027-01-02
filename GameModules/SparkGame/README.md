@@ -1,7 +1,7 @@
 # SparkGame
 
-SparkGame is the base showcase module. It demonstrates how a game module reaches engine subsystems through
-`Spark::IEngineContext` and includes an optional calibration puzzle.
+SparkGame is the base showcase module. For release purposes, it is not a game. Its optional calibration
+puzzle demonstrates how a module reaches engine subsystems through `Spark::IEngineContext`.
 
 **Release classification:** experimental showcase, outside the stable-v1 release profile
 (`tools/module-evidence/manifest.json`). Completing and repositioning it is tracked under MOD-300.

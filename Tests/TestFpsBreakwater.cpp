@@ -255,8 +255,14 @@ TEST(FpsBreakwater_GroundedWalkAndJumpReturnToGantryDeck)
     }
     EXPECT_TRUE(arena.game.IsGrounded());
     EXPECT_NEAR(player.position.y, 1.16f, .001f);
-    player.position.z = 18.5f;
-    arena.game.OnUpdate(.05f);
+    // A direct transform edit sets a new spawn. Walk past the deck edge in simulation.
+    arena.input.HandleMessage(WM_KEYDOWN, 'W', 0);
+    for (int frame = 0; frame < 12 && arena.game.IsGrounded(); ++frame)
+    {
+        arena.game.OnUpdate(.05f);
+    }
+    arena.input.HandleMessage(WM_KEYUP, 'W', 0);
+    EXPECT_GT(player.position.z, 17.8f);
     EXPECT_FALSE(arena.game.IsGrounded());
     arena.game.OnUpdate(.2f);
     EXPECT_NEAR(player.position.y, 1.f, .001f);

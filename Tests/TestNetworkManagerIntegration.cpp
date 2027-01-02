@@ -100,6 +100,14 @@ namespace Spark::Net
         }
 
 #ifdef ENABLE_NETWORKING
+        static void DrainOutgoingWithoutAck(NetworkManager& manager)
+        {
+            std::lock_guard<std::recursive_mutex> apiLock(manager.m_apiMutex);
+            std::lock_guard<std::mutex> queueLock(manager.m_queueMutex);
+            while (!manager.m_outgoingQueue.empty())
+                manager.m_outgoingQueue.pop();
+        }
+
         static bool DeserializeMessageForTest(const NetworkManager& manager, const std::vector<uint8_t>& data,
                                               NetworkMessage& message)
         {
@@ -382,6 +390,39 @@ namespace
         return packet;
     }
 } // namespace
+
+TEST(NetworkManager_ReliableCountLimitSurvivesOutgoingQueueDrain)
+{
+    auto& nm = NetworkManager::GetInstance();
+    nm.Shutdown();
+    ASSERT_TRUE(nm.Initialize());
+
+    // Empty payloads isolate the per-peer message count from the byte budget.
+    NetworkMessage message;
+    message.type = MessageType::UserDefined;
+    message.channel = ChannelType::Reliable;
+    constexpr size_t kLimit = 4096;
+    EXPECT_EQ(MAX_UNACKED_RELIABLE_MESSAGES, kLimit);
+    for (size_t i = 0; i < kLimit; ++i)
+        nm.SendMessage(message);
+
+    EXPECT_EQ(NetworkManagerClientIdTestAccess::PendingOutgoingMessages(nm), kLimit);
+    EXPECT_EQ(NetworkManagerClientIdTestAccess::PendingClientReliableMessages(nm), kLimit);
+    // The queue currently has the same cap. Free its slots without acknowledging
+    // any messages so only the reliable reservation limit can reject this send.
+    NetworkManagerClientIdTestAccess::DrainOutgoingWithoutAck(nm);
+    const auto before = nm.GetStats();
+    EXPECT_EQ(before.outgoingQueueDepth, size_t{0});
+    EXPECT_EQ(before.packetsDropped, 0u);
+    EXPECT_EQ(NetworkManagerClientIdTestAccess::PendingClientReliableMessages(nm), kLimit);
+
+    nm.SendMessage(message);
+    const auto after = nm.GetStats();
+    EXPECT_EQ(after.outgoingQueueDepth, size_t{0});
+    EXPECT_EQ(NetworkManagerClientIdTestAccess::PendingClientReliableMessages(nm), kLimit);
+    EXPECT_EQ(after.packetsDropped, before.packetsDropped + 1u);
+    nm.Shutdown();
+}
 
 TEST(NetworkManager_DeserializeMessage_RejectsTrailingWireBytes)
 {

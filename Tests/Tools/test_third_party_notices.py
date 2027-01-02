@@ -1064,6 +1064,16 @@ class LicenseInventoryPackageTests(unittest.TestCase):
         for entry in entries:
             self.assertEqual(entry.problem, "", f"{entry.name}: {entry.problem}")
             self.assertTrue(entry.files, f"{entry.name} has no 'Files:' line")
+        # The private decoder contributes tables even to binary-only installs.
+        header = "SparkEngine/Source/Graphics/TextureBC7Decoder.h"
+        decoder = [entry for entry in entries if "TextureBC7Decoder.h" in entry.files]
+        self.assertEqual([entry.notice_files for entry in decoder], [[header]])
+        source = (REPO_ROOT / header).read_text("utf-8")
+        license_text = source[source.index("MIT License\n"):source.index("\n */")].replace("\n * ", "\n")
+        self.assertIn("Copyright (c) 2022 Sergii Kudlai", license_text)
+        self.assertTrue(license_text.endswith("SOFTWARE."))
+        self.assertEqual(out.read_text("utf-8").count(f"----- {header} -----\n\n{license_text}\n\n"), 1)
+        self.assertNotIn("kBC7Partitions", out.read_text("utf-8"))
         # The real notice covers mapped payload and every editor font the editor
         # installs (GOV-400 D8): each font is named on a 'Files:' line of an entry
         # that reproduces its license text.

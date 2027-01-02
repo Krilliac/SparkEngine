@@ -122,7 +122,7 @@ TEST(CodexDaybreakSec_ReliableCountCeilingInNetworkManager)
         network.SendMessage(message);
     const auto stats = network.GetStats();
     EXPECT_EQ(stats.outgoingQueueDepth, MAX_UNACKED_RELIABLE_MESSAGES);
-    EXPECT_TRUE(stats.packetsDropped >= 1);
+    EXPECT_EQ(stats.packetsDropped, 1u);
     network.Shutdown();
 }
 
@@ -141,7 +141,7 @@ TEST(CodexDaybreakSec_ReliableByteCeilingInNetworkManager)
         network.SendMessage(message);
     const auto stats = network.GetStats();
     EXPECT_EQ(stats.outgoingQueueDepth, admitted);
-    EXPECT_TRUE(stats.packetsDropped >= 1);
+    EXPECT_EQ(stats.packetsDropped, 1u);
     network.Shutdown();
 }
 #endif

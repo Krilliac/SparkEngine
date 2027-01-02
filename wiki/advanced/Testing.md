@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*862 test-bearing `.cpp`/`.mm` files, 11557 source-level test definitions*
+*862 test-bearing `.cpp`/`.mm` files, 11558 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1531,7 +1531,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestNetworkInterpolation` | 12 |
 | `TestNetworkMMOIntegration` | 11 |
 | `TestNetworkManagerEdgeCases` | 37 |
-| `TestNetworkManagerIntegration` | 39 |
+| `TestNetworkManagerIntegration` | 40 |
 | `TestNetworkManagerOrchestration` | 27 |
 | `TestNetworkManagerReal` | 24 |
 | `TestNetworkReplicationIntegration` | 13 |

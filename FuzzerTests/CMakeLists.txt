@@ -948,6 +948,7 @@ add_executable(SparkFuzzReflectedScene
     FuzzReflectedScene.cpp
     FuzzReflectedSceneProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneSerializer.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/EntityEventBus.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneValidation.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Core/ComponentReflection.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
@@ -959,6 +960,7 @@ add_executable(SparkFuzzReflectedScene
 set_source_files_properties(
     FuzzReflectedSceneProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneSerializer.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/EntityEventBus.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneValidation.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Core/ComponentReflection.cpp"
     PROPERTIES COMPILE_OPTIONS "-stdlib=libc++"
@@ -3511,6 +3513,7 @@ add_executable(SparkFuzzEditorRecovery
     FuzzEditorRecoveryProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEditor/Source/Core/EditorRecovery.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneSerializer.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/EntityEventBus.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneValidation.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Core/ComponentReflection.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
@@ -3519,6 +3522,7 @@ set_source_files_properties(
     FuzzEditorRecoveryProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEditor/Source/Core/EditorRecovery.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneSerializer.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/EntityEventBus.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/SceneManager/ReflectedSceneValidation.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Core/ComponentReflection.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"

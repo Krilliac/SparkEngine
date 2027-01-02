@@ -2144,7 +2144,7 @@ if(SPARK_EDITOR_DEPS_OK AND (ENABLE_EDITOR OR ENABLE_LAUNCHER OR ENABLE_INSTALLE
     include("${CMAKE_SOURCE_DIR}/cmake/BuildImGui.cmake")
 endif()
 add_subdirectory(SparkUI)
-
+set(_SPARK_STARTER_TARGETS "")
 if(ENABLE_EDITOR AND EXISTS "${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt" AND SPARK_EDITOR_DEPS_OK)
     message(STATUS "Adding SparkEditor to build...")
     add_subdirectory(SparkEditor)
@@ -2170,8 +2170,8 @@ if(ENABLE_EDITOR AND EXISTS "${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt" AND
                         LIBRARY_OUTPUT_DIRECTORY_${_upper} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY_${_upper}}/Starters")
                 endforeach()
                 add_dependencies(SparkEditor ${_target})
-                install(TARGETS ${_target}
-                    RUNTIME DESTINATION bin/Starters COMPONENT runtime
+                list(APPEND _SPARK_STARTER_TARGETS ${_target})
+                install(TARGETS ${_target} RUNTIME DESTINATION bin/Starters COMPONENT runtime
                     LIBRARY DESTINATION bin/Starters COMPONENT runtime)
                 install(FILES "$<TARGET_FILE:${_target}>.sparkabi" DESTINATION bin/Starters COMPONENT runtime)
             endforeach()
@@ -3456,7 +3456,7 @@ set(SPARK_SHIPPED_IMAGE_TARGETS
     SparkEngine SparkRuntime SparkEditor SparkConsole SparkServer SparkGateway SparkCrashReporter
     SparkShaderCompiler SparkDaemon SparkCollabServer SparkOrchestrator SparkCooker
     SparkWorker SparkAutomation SparkLauncher SparkBuild SparkInstaller SDL2
-    ${_SPARK_GAME_MODULE_NAMES}
+    ${_SPARK_GAME_MODULE_NAMES} ${_SPARK_STARTER_TARGETS}
 )
 
 # BLD-100: scan every configured shipped MSVC image against its matching PDB.
