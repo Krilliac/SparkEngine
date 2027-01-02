@@ -134,28 +134,18 @@ namespace Spark
                 {
                     continue;
                 }
-                switch (f.type)
+                // Use the same supported field types as strict recovery and deserialization.
+                if (!IsRoundTrippableField(f))
                 {
-                case FieldType::Bool:
-                case FieldType::Int:
-                case FieldType::Float:
-                case FieldType::Double:
-                case FieldType::String:
-                case FieldType::Vector2:
-                case FieldType::Vector3:
-                case FieldType::Vector4:
-                case FieldType::Enum:
-                    fields[f.fieldName] = GetFieldAsString(comp, f);
-                    if (report.unreadable && !report.unreadable->has_value() && !FieldValueIsReadable(comp, f))
-                    {
-                        *report.unreadable = UnreadableField{report.entity, *report.entityName, typeName, f.fieldName,
-                                                             fields[f.fieldName].get<std::string>()};
-                    }
-                    break;
-                default:
                     SPARK_LOG_WARN(Spark::LogCategory::Core, "[ReflectedScene] skip unsupported field %s.%s (type %d)",
-                                   typeName.c_str(), f.fieldName.c_str(), (int)f.type);
-                    break;
+                                   typeName.c_str(), f.fieldName.c_str(), static_cast<int>(f.type));
+                    continue;
+                }
+                fields[f.fieldName] = GetFieldAsString(comp, f);
+                if (report.unreadable && !report.unreadable->has_value() && !FieldValueIsReadable(comp, f))
+                {
+                    *report.unreadable = UnreadableField{report.entity, *report.entityName, typeName, f.fieldName,
+                                                         fields[f.fieldName].get<std::string>()};
                 }
             }
             return fields;

@@ -26,6 +26,8 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace MMO
 {
@@ -1331,8 +1333,14 @@ namespace MMO
             written.emplace(kGuildFamily, std::to_string(guild.id));
             for (const GuildMember& member : guild.members)
             {
-                tx.Append(Sid(MMOStmtId::SaveGuildMember),
-                          {MakeInt(guild.id), MakeInt(member.playerId), MakeString(EncodeGuildMemberRecord(member))});
+                // Construct the bindings in place so each encoded member moves into the
+                // transaction without a copy through an initializer list of variants.
+                std::vector<Spark::NativeDbValue> params;
+                params.reserve(3);
+                params.emplace_back(static_cast<int64_t>(guild.id));
+                params.emplace_back(static_cast<int64_t>(member.playerId));
+                params.emplace_back(EncodeGuildMemberRecord(member));
+                tx.Append(Sid(MMOStmtId::SaveGuildMember), std::move(params));
                 written.emplace(kGuildMemberFamily, std::format("{}_{}", guild.id, member.playerId));
             }
         }

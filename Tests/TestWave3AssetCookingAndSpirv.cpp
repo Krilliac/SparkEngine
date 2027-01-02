@@ -501,7 +501,8 @@ TEST(Wave3AssetCook_OfflineCliBatchOverride)
     const bool hasSpirvDxc = !Offline::FindCompiler("dxc", "SPARK_DXC_PATH", true).empty();
 #ifdef _WIN32
     const std::string backend = hasSpirvDxc ? "vulkan" : "d3d11";
-    const std::string expectedExt = hasSpirvDxc ? "wrong.spv" : "wrong.dxbc";
+    // The CLI writes Direct3D bytecode to a .cso file. Verify the DXBC header below.
+    const std::string expectedExt = hasSpirvDxc ? "wrong.spv" : "wrong.cso";
     const uint32_t expectedMagic = hasSpirvDxc ? 0x07230203u : 0x43425844u;
     if (exe.empty())
     {

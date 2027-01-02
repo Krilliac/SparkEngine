@@ -100,6 +100,10 @@ class GameplayShowcase
     /** @brief Return a status summary of all showcase subsystems */
     std::string GetStatus() const;
 
+    /// Ensure the four original kit props exist in the owned world. Headless hosts opt in
+    /// explicitly and never create the Meridian stage or camera. Call on the game thread.
+    bool SpawnExhibit();
+
     /**
      * @brief Switch the host localization to a loaded language (showcase_language)
      * @return Status string; names the loaded languages when @p languageCode is not one of them
@@ -199,7 +203,6 @@ class GameplayShowcase
     void SetupTimeOfDay();
     void RegisterCustomSerializer();
     void StartShowcaseCoroutine();
-    void SpawnExhibit();
     void EnsureStageCamera();
     void SpawnCoroutineTarget();
     void DamageCoroutineTarget();

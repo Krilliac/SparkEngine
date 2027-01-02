@@ -264,6 +264,18 @@ class DocumentedCommandInventoryTests(unittest.TestCase):
             checker.execute_selected("ctest", Path("build"), None, ["-L", "unit"], 7, timeout_seconds=4321)
         self.assertEqual(run.call_args[1]["timeout"], 4321)
 
+    def test_non_utf8_output_keeps_the_failure_and_diagnostics(self) -> None:
+        run = subprocess.run
+
+        def fail_with_raw_byte(argv, **kwargs):
+            return run([sys.executable, "-c", "import os,sys; os.write(1, b'unit-case: ' + bytes([255])); sys.exit(8)"],
+                       **kwargs)
+
+        with patch.object(checker.subprocess, "run", side_effect=fail_with_raw_byte):
+            with self.assertRaisesRegex(RuntimeError, "ctest exited 8") as raised:
+                checker.execute_selected("ctest", Path("build"), None, ["-L", "unit"], 7)
+        self.assertIn(r"unit-case: \xff", str(raised.exception))
+
     def test_execute_timeout_reports_the_tests_ctest_completed(self) -> None:
         progress = "1/3 Test #7: SlowOne ....   Passed  600.01 sec\n"
         timeout = subprocess.TimeoutExpired(["ctest"], checker.CTEST_EXECUTION_TIMEOUT_SECONDS, output=progress)

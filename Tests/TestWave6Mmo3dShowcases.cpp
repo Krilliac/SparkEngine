@@ -11,6 +11,7 @@
  */
 
 #include "TestFramework.h"
+#include "Fixtures/TerrafrontContentRoot.h"
 
 #include "Engine/ECS/Components.h"
 #include "Engine/ECS/Components/CoreComponents.h"
@@ -257,7 +258,7 @@ TEST(Wave6Mmo3d_TfContentRootResolvesRealCindralAndSanctuaryScenesFromForeignCwd
 
     const auto resolvedRoot = Terrafront::ResolveModuleContentRoot(fs::current_path(), simulatedBinDir);
     ASSERT_TRUE(resolvedRoot.has_value());
-    EXPECT_EQ(fs::weakly_canonical(resolvedRoot->nativePath), fs::weakly_canonical(repoRoot));
+    SparkTestFixtures::CheckTerrafrontRoot(repoRoot, simulatedBinDir, resolvedRoot->nativePath, resolvedRoot->utf8Path);
 
     const fs::path cindralFile =
         Terrafront::ResolveContentFilesystemPath(resolvedRoot->utf8Path, "Assets/Scenes/MMOFPS/cindral_wastes.scene");
@@ -371,8 +372,9 @@ TEST(Wave6Mmo3d_TfIncompleteCwdFallsThroughAndDataTablesLoadFromForeignCwd)
     EXPECT_FALSE(fs::exists("Assets/MMOFPS/Data/suits.json"));
 
     Terrafront::TFGameContext tfCtx{};
-    ASSERT_TRUE(Terrafront::EnsureContextContentRoot(tfCtx, repoRoot / "build" / "bin" / "Release"));
-    EXPECT_EQ(fs::weakly_canonical(tfCtx.contentRoot), fs::weakly_canonical(repoRoot));
+    const fs::path simulatedBinDir = repoRoot / "build" / "bin" / "Release";
+    ASSERT_TRUE(Terrafront::EnsureContextContentRoot(tfCtx, simulatedBinDir));
+    SparkTestFixtures::CheckTerrafrontRoot(repoRoot, simulatedBinDir, tfCtx.contentRoot, tfCtx.contentRootUtf8);
 
     // Exercise the shared TFDataTables JSON loader & world parsers from the foreign incomplete CWD.
     const auto continentSel =

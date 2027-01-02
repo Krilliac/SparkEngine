@@ -197,7 +197,6 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             mip = {};
         }
         m_prefilterTarget = {};
-        m_constantBuffer.Reset();
         m_linearClampSampler.Reset();
         m_initialized = false;
         m_mipCount = 0;
@@ -334,7 +333,14 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             }
             mip.srv = srv;
 
-            return true;
+            // Keep the prefilter threshold independent of later passes even when
+            // software rendering defers execution until readback.
+            D3D11_BUFFER_DESC cbDesc{};
+            cbDesc.ByteWidth = sizeof(BloomCB);
+            cbDesc.Usage = D3D11_USAGE_DYNAMIC;
+            cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            cbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            return SUCCEEDED(m_device->CreateBuffer(&cbDesc, nullptr, mip.constants.GetAddressOf()));
         };
 
         // Prefilter at half resolution (clamped to >= 1x1)
@@ -361,20 +367,10 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             }
         }
 
-        // Constant buffer
-        D3D11_BUFFER_DESC cbDesc = {};
-        cbDesc.ByteWidth = sizeof(BloomCB);
-        cbDesc.Usage = D3D11_USAGE_DYNAMIC;
-        cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        cbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-        if (FAILED(m_device->CreateBuffer(&cbDesc, nullptr, &m_constantBuffer)))
-        {
-            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "BloomEffect: Failed to create constant buffer");
-            return false;
-        }
-
         // Linear clamp sampler
         D3D11_SAMPLER_DESC sampDesc = {};
+        sampDesc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        sampDesc.MaxAnisotropy = 1;
         sampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         sampDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
         sampDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -388,10 +384,10 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         return true;
     }
 
-    bool BloomEffect::WriteConstants(const BloomCB& constants)
+    bool BloomEffect::WriteConstants(MipLevel& target, const BloomCB& constants)
     {
         D3D11_MAPPED_SUBRESOURCE mapped{};
-        if (FAILED(m_context->Map(m_constantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+        if (FAILED(m_context->Map(target.constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
         {
             return false;
         }
@@ -399,8 +395,11 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         {
             memcpy(mapped.pData, &constants, sizeof(constants));
         }
-        m_context->Unmap(m_constantBuffer.Get(), 0);
-        return mapped.pData != nullptr;
+        m_context->Unmap(target.constants.Get(), 0);
+        if (!mapped.pData)
+            return false;
+        m_context->PSSetConstantBuffers(0, 1, target.constants.GetAddressOf());
+        return true;
     }
 
     bool BloomEffect::PrefilterPass(ID3D11ShaderResourceView* input)
@@ -414,7 +413,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
                         m_settings.intensity};
         cb.params = {m_settings.clampMax, 0.0f, m_settings.anamorphicRatio, 0.0f};
 
-        if (!WriteConstants(cb))
+        if (!WriteConstants(m_prefilterTarget, cb))
         {
             return false;
         }
@@ -430,8 +429,6 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         m_context->VSSetShader(m_fullscreenVS.Get(), nullptr, 0);
         m_context->PSSetShader(m_prefilterPS.Get(), nullptr, 0);
         m_context->PSSetShaderResources(0, 1, &input);
-        ID3D11Buffer* cbs[] = {m_constantBuffer.Get()};
-        m_context->PSSetConstantBuffers(0, 1, cbs);
         ID3D11SamplerState* samplers[] = {m_linearClampSampler.Get()};
         m_context->PSSetSamplers(0, 1, samplers);
         m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -448,7 +445,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         cb.texelSize = {1.0f / src.width, 1.0f / src.height, m_settings.scatter, m_settings.intensity};
         cb.params = {m_settings.clampMax, static_cast<float>(srcMip), 0.0f, 0.0f};
 
-        if (!WriteConstants(cb))
+        if (!WriteConstants(dst, cb))
         {
             return false;
         }
@@ -478,7 +475,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         BloomCB cb = {};
         cb.texelSize = {1.0f / src.width, 1.0f / src.height, m_settings.scatter, m_settings.intensity};
 
-        if (!WriteConstants(cb))
+        if (!WriteConstants(dst, cb))
         {
             return false;
         }

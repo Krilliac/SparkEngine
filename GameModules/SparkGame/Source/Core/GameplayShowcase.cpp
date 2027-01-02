@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
 #include <string_view>
 
 #ifdef SPARK_HAS_IMGUI
@@ -72,7 +73,10 @@ bool GameplayShowcase::Initialize(Spark::IEngineContext* context)
     SpawnEntity("Player");
     SpawnEntity("Enemy_Alpha");
     SpawnEntity("Enemy_Bravo");
-    SpawnExhibit();
+    if (!m_context->IsHeadless())
+    {
+        SpawnExhibit();
+    }
 
     // Kick off the coroutine demo (spawn → wait → damage → wait → heal)
     StartShowcaseCoroutine();
@@ -841,16 +845,12 @@ std::string GameplayShowcase::RestartCoroutineDemo()
 // Exhibit — Blender-authored Engine Showcase kit
 // =============================================================================
 
-void GameplayShowcase::SpawnExhibit()
+bool GameplayShowcase::SpawnExhibit()
 {
-    if (!m_context || m_context->IsHeadless())
-    {
-        return;
-    }
     auto* world = GetOwnedWorld();
     if (!world)
     {
-        return;
+        return false;
     }
 
     // The original four exhibits keep their inspector IDs and saved outcome count.
@@ -1004,19 +1004,34 @@ void GameplayShowcase::SpawnExhibit()
                                                          prop.material ? prop.material : "", rgba, prop.emission, true,
                                                          !prop.material);
     };
-    for (const ExhibitProp& prop : exhibit)
+    if (m_exhibitEntities.empty())
     {
-        place(prop, "showcase.exhibit", m_exhibitEntities);
+        for (const ExhibitProp& prop : exhibit)
+        {
+            place(prop, "showcase.exhibit", m_exhibitEntities);
+        }
+        Spark::ModuleLog::Info(m_context, "[Showcase] Placed {} exhibit props from Assets/Models/Showcase/Kit",
+                               m_exhibitEntities.size());
     }
-    for (const ExhibitProp& prop : propStage)
+    if (!m_context->IsHeadless() && m_stageEntities.empty())
     {
-        place(prop, "showcase.stage", m_stageEntities);
+        for (const ExhibitProp& prop : propStage)
+        {
+            place(prop, "showcase.stage", m_stageEntities);
+        }
+        BindMeridian();
+        EnsureStageCamera();
     }
-    BindMeridian();
-    EnsureStageCamera();
 
-    Spark::ModuleLog::Info(m_context, "[Showcase] Placed {} exhibit props from Assets/Models/Showcase/Kit",
-                           m_exhibitEntities.size());
+    // A repeated request must neither duplicate a kit nor claim a recycled ID.
+    const auto owner = reinterpret_cast<uintptr_t>(this);
+    return m_exhibitEntities.size() == std::size(exhibit) &&
+           std::all_of(m_exhibitEntities.begin(), m_exhibitEntities.end(),
+                       [world, owner](uint32_t id)
+                       {
+                           return Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, id, owner) &&
+                                  Spark::NativeDiagnostics::WorldHasMesh(*world, id);
+                       });
 }
 
 void GameplayShowcase::EnsureStageCamera()

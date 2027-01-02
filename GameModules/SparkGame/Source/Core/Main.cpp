@@ -245,6 +245,18 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         "Show gameplay showcase status");
 
     registerCommand(
+        "showcase_exhibit",
+        [this](const std::vector<std::string>& args) -> std::string
+        {
+            if (!args.empty())
+            {
+                return "Usage: showcase_exhibit";
+            }
+            return m_showcase && m_showcase->SpawnExhibit() ? "Exhibit props placed" : "Exhibit unavailable";
+        },
+        "Place the four original exhibit props once, including on a headless host");
+
+    registerCommand(
         "showcase_outcome",
         [this](const std::vector<std::string>&) -> std::string
         {

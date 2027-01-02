@@ -44,8 +44,12 @@ namespace
         {
             static std::atomic<unsigned int> sequence{0};
             const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-            m_path = fs::temp_directory_path() / ("spark-prefab-persistence-" + std::string(tag) + "-" +
-                                                  std::to_string(stamp) + "-" + std::to_string(sequence++));
+            // Windows TEMP can contain an 8.3 alias (RUNNER~1). The editor pins a canonical
+            // project directory and verifies its exact handle path. Resolve only the existing
+            // scratch parent, leaving every project and prefab component under test untouched.
+            m_path =
+                fs::canonical(fs::temp_directory_path()) / ("spark-prefab-persistence-" + std::string(tag) + "-" +
+                                                            std::to_string(stamp) + "-" + std::to_string(sequence++));
             fs::create_directories(m_path);
         }
         ~PrefabScratch()

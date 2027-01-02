@@ -1861,22 +1861,25 @@ add_executable(SparkFuzzVisualScriptGraph
     FuzzVisualScriptGraph.cpp
     FuzzVisualScriptGraphProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptGraphIO.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptCodegen.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptGraphWriter.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptNodePalette.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
 )
 # Same split as SparkFuzzJsonUtils: the libFuzzer driver and the harness use
-# libstdc++; the production decoder, writer, palette, logger and adapter use
+# libstdc++; the production decoder, codegen, writer, palette, logger and adapter use
 # libc++ and meet the driver only at the C ABI in FuzzVisualScriptGraphProduction.h.
 set_source_files_properties(
     FuzzVisualScriptGraphProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptGraphIO.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptCodegen.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptGraphWriter.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/Scripting/VisualScriptNodePalette.cpp"
     "${SPARK_FUZZ_PRODUCTION_LOGGER}"
     PROPERTIES COMPILE_OPTIONS "-stdlib=libc++"
 )
 target_include_directories(SparkFuzzVisualScriptGraph PRIVATE
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkSDK/Include"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source"
 )
 target_compile_features(SparkFuzzVisualScriptGraph PRIVATE cxx_std_23)

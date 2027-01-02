@@ -15,6 +15,7 @@
  */
 
 #include "TestFramework.h"
+#include "Fixtures/TerrafrontContentRoot.h"
 
 #include "Engine/ECS/Components.h"
 #include "Input/InputManager.h"
@@ -439,8 +440,9 @@ TEST(Wave7PublicSdkMmofpsWorldUi_EnsureContextContentRootPopulatesAndPreservesEx
     ScopedWave7CurrentPath cwdGuard(foreign.path);
 
     Terrafront::TFGameContext ctx{};
-    ASSERT_TRUE(Terrafront::EnsureContextContentRoot(ctx, repoRoot / "build" / "bin" / "Release"));
-    EXPECT_EQ(fs::weakly_canonical(ctx.contentRoot), fs::weakly_canonical(repoRoot));
+    const fs::path simulatedBinDir = repoRoot / "build" / "bin" / "Release";
+    ASSERT_TRUE(Terrafront::EnsureContextContentRoot(ctx, simulatedBinDir));
+    SparkTestFixtures::CheckTerrafrontRoot(repoRoot, simulatedBinDir, ctx.contentRoot, ctx.contentRootUtf8);
     EXPECT_FALSE(ctx.contentRootUtf8.empty());
 
     const fs::path firstNative = ctx.contentRoot;

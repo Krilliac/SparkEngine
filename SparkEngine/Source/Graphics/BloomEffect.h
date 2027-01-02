@@ -141,7 +141,8 @@ namespace Spark::Graphics
             XMFLOAT4 texelSize;       // x=1/width, y=1/height, z=scatter, w=intensity
             XMFLOAT4 params;          // x=clampMax, y=currentMip, z=anamorphicRatio, w=unused
         };
-        bool WriteConstants(const BloomCB& constants);
+        struct MipLevel;
+        bool WriteConstants(MipLevel& target, const BloomCB& constants);
 
         BloomSettings m_settings;
 
@@ -157,6 +158,7 @@ namespace Spark::Graphics
         // Mip chain textures (downsample then upsample reuses these)
         struct MipLevel
         {
+            ComPtr<ID3D11Buffer> constants;
             ComPtr<ID3D11Texture2D> texture;
             ComPtr<ID3D11RenderTargetView> rtv;
             ComPtr<ID3D11ShaderResourceView> srv;
@@ -178,7 +180,6 @@ namespace Spark::Graphics
         ComPtr<ID3D11PixelShader> m_upsamplePS;
 
         // GPU resources
-        ComPtr<ID3D11Buffer> m_constantBuffer;
         ComPtr<ID3D11SamplerState> m_linearClampSampler;
 
         float m_lastGpuTimeMs = 0.0f;

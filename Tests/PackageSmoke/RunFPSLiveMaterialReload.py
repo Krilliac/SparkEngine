@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 
@@ -39,10 +40,16 @@ def main() -> int:
         raise RuntimeError("center-building material has no unique concrete baseline")
     replacement = original.replace(old_albedo, b"Textures/wood_diffuse.png", 1)
 
+    # Startup spawns AI patrols. Game::LoadScene clears them when replacing the
+    # arena, so compare two post-load views, each a second after the same command.
+    # The original material must render before its file is touched.
     script = work_root / "live-reload.exec"
     script.write_text(
+        "t0 scene_load level1.scene\n"
+        "t1 game_status\n"
         "t1 gfx_screenshot live-before.png\n"
         "t5 scene_load level1.scene\n"
+        "t6 game_status\n"
         "t6 gfx_screenshot live-after.png\n",
         encoding="utf-8",
     )
@@ -89,14 +96,27 @@ def main() -> int:
     if exit_code != 0 or not complete_png(after):
         raise RuntimeError(f"engine failed live material reload run: exit={exit_code}, after={after.exists()}")
     audit = (work_root / "exec_audit.log").read_text(encoding="utf-8", errors="replace")
-    for marker in (
-        "| ok  | gfx_screenshot live-before.png",
-        "| ok  | scene_load level1.scene",
-        "Scene reloaded successfully: level1.scene",
-        "| ok  | gfx_screenshot live-after.png",
-    ):
-        if marker not in audit:
-            raise RuntimeError(f"installed live-reload audit missed {marker!r}")
+    # Check each command's own audit block. A successful baseline reload must
+    # never be mistaken for a successful second reload after the material edit.
+    blocks = re.split(r"(?m)(?=^frame \d+ t=)", audit)
+    blocks = [block for block in blocks if block.strip()]
+    if len(blocks) != 6:
+        raise RuntimeError(f"expected six live-reload audit blocks, got {len(blocks)}")
+    views = []
+    for offset, label in ((0, "before"), (3, "after")):
+        load, status, capture = blocks[offset:offset + 3]
+        for block, command in ((load, "scene_load level1.scene"), (status, "game_status"),
+                               (capture, f"gfx_screenshot live-{label}.png")):
+            if not block.splitlines()[0].endswith(f"| ok  | {command}"):
+                raise RuntimeError(f"installed live-reload audit missed {command!r} ({label})")
+        if "Scene reloaded successfully: level1.scene" not in load:
+            raise RuntimeError(f"installed scene reload failed ({label})")
+        view = re.search(r"Camera/Player XZ: [^\n]+", status)
+        if not view or not re.search(r"Enemies alive: 0\b", status):
+            raise RuntimeError(f"missing camera or unexpected enemies in material control ({label})")
+        views.append(view.group())
+    if views[0] != views[1]:
+        raise RuntimeError(f"camera/player moved between material captures: {views}")
     print(f"Installed same-process scene_load completed; before={before}; after={after}")
     return 0
 

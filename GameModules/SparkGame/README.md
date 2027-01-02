@@ -63,7 +63,11 @@ python3 tools/blender/validate_kit.py Art/Blender/SparkGame/provenance.json
 path the source names is recorded in `asset-references.json`; the string tables are repository-authored.
 
 Console commands: `showcase_status`, `showcase_outcome`, `showcase_weather`, `showcase_save`, `showcase_load`,
-`showcase_spawn`, and `showcase_language`.
+`showcase_spawn`, `showcase_exhibit`, and `showcase_language`.
+
+Headless sessions start with gameplay actors only. Use `showcase_exhibit` to place the four original kit
+props in the world without the Meridian court or camera. Repeating the command keeps the same props.
+The `showcase_outcome` query leaves the world unchanged.
 
 `showcase_outcome` prints the showcase's result as one line: `SPARK_SHOWCASE_OUTCOME stage=<coroutine stage>
 target_hp=<n> damage_events=<n> kill_events=<n> weather_changes=<n> weather=<name> hour=<h> exhibit=<placed>/<resolved>
@@ -112,7 +116,8 @@ directory, in an empty environment with its own HOME/XDG roots, through
 NullRHI lifecycle, `Language set to fr`, a French status (`Langue: fr`) whose spawned count is exactly one higher,
 and no output naming the source or build tree. The installed tree carries `Assets/Localization`, which the build's
 post-build copy and the runtime install both include; the showcase loads it relative to the working directory.
-Phases `runA` and `runB` are two more processes that print `showcase_outcome` at 7 s: each must report a complete
+Phases `runA` and `runB` each request `showcase_exhibit` at 1 s and print `showcase_outcome` at 7 s.
+Each fresh process must report a complete
 coroutine sequence (`target_hp=100 damage_events=1`) and `exhibit=4/4` from the installed meshes, and runB's line must
 equal runA's apart from `hour`, which follows wall-clock-paced frames. The headless package host registers no
 `WeatherSystem` or `TimeOfDaySystem`, so those runs report `weather=n/a hour=n/a`. The packaged run does not check what

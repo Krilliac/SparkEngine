@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*862 test-bearing `.cpp`/`.mm` files, 11558 source-level test definitions*
+*862 test-bearing `.cpp`/`.mm` files, 11559 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1717,7 +1717,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestShadowAtlas` | 7 |
 | `TestShadowPassReal` | 11 |
 | `TestSharedRuntimeRegistry` | 0 |
-| `TestShowcaseMeridian` | 10 |
+| `TestShowcaseMeridian` | 11 |
 | `TestSkyAtmosphere` | 5 |
 | `TestSoftwareRendering` | 5 |
 | `TestSparkBuildConfig` | 9 |

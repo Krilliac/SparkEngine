@@ -11,21 +11,21 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 392195 |
+| **SparkEngine/Source** | 392183 |
 | **SparkEditor/Source** | 133342 |
-| **GameModules** | 221257 |
+| **GameModules** | 221295 |
 | **External services** | 13845 |
 | **Asset pipeline** | 6965 |
-| **Tests** | 370436 |
+| **Tests** | 370551 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1172895** |
+| **Total C++ (excl. ThirdParty)** | **~1173036** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1531 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1532 |
 | Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2190 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
@@ -35,7 +35,7 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 ### Largest Top-Level Source Section
 
-Graphics contains 135899 lines, or 34% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
+Graphics contains 135897 lines, or 34% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
 
 ## SparkEngine/Source Breakdown
 
@@ -43,14 +43,14 @@ Graphics contains 135899 lines, or 34% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 135899 | 34.6% |
+| Graphics | 135897 | 34.6% |
 | Engine (all subsystems) | 110505 | 28.1% |
 | Utils | 48422 | 12.3% |
 | Core | 40226 | 10.2% |
 | Physics | 13234 | 3.3% |
 | Audio | 7506 | 1.9% |
 | Input | 4227 | 1.0% |
-| SceneManager | 4088 | 1.0% |
+| SceneManager | 4078 | 1.0% |
 | Enums | 1025 | 0.2% |
 | Game | 3054 | 0.7% |
 | Camera | 754 | 0.1% |
@@ -111,7 +111,7 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | Test files | 860 |
-| TEST() definitions | 11558 |
+| TEST() definitions | 11559 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics

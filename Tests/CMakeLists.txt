@@ -2961,7 +2961,7 @@ if(WIN32 AND SPARK_ENGINE_IMGUI_FOR_MODULES)
         SparkGame SparkGameARPG SparkGameFPS SparkGameMMO SparkGameOpenWorld
         SparkGamePlatformer SparkGameRPG SparkGameRTS SparkGameRacing)
     set(_spark_ui_markers
-        "Gameplay Showcase" "ARPG Combat System" "Start / Restart Survival" "MMO Chat"
+        "Spark Engine Showcase HUD" "ARPG Combat System" "Start / Restart Survival" "MMO Chat"
         "Open World Player" "Platformer Player" "RPG Combat System" "RTS Match System" "Racing Track")
     # The FPS developer panel follows FPSConsolePolicy.h: plain Shipping
     # (MinSizeRel without ENABLE_DEVCOMMANDS_IN_SHIPPING) must NOT carry it.

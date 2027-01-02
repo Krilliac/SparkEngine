@@ -291,7 +291,10 @@ def execute_selected(ctest: str, build_dir: Path, config: str | None, selection:
         environment.pop(variable, None)
     environment["SPARK_TEST_LIMIT"] = str(test_limit)
     try:
-        completed = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_seconds,
+        # CTest can echo arbitrary fixture bytes on failure. Preserve the exit
+        # code and show escaped bytes instead of losing the failed test names.
+        completed = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+                                   errors="backslashreplace", timeout=timeout_seconds,
                                    check=False, env=environment)
     except subprocess.TimeoutExpired as error:
         # Keep CTest's per-test completion lines: without them a timed-out

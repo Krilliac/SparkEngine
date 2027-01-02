@@ -785,6 +785,7 @@ TEST(ModuleABI_SparkGameShutdownReleasesHostRegistryCallbacksBeforeUnload)
     ASSERT_FALSE(console.HasCommand("showcase_save"));
     ASSERT_FALSE(console.HasCommand("showcase_load"));
     ASSERT_FALSE(console.HasCommand("showcase_spawn"));
+    ASSERT_FALSE(console.HasCommand("showcase_exhibit"));
     console.RegisterCommand(hostSentinel, [](const std::vector<std::string>&) { return std::string("host"); });
     consoleState.sentinelRegistered = true;
     ASSERT_TRUE(console.HasCommand(hostSentinel));
@@ -834,6 +835,7 @@ TEST(ModuleABI_SparkGameShutdownReleasesHostRegistryCallbacksBeforeUnload)
     EXPECT_TRUE(console.HasCommand("showcase_save"));
     EXPECT_TRUE(console.HasCommand("showcase_load"));
     EXPECT_TRUE(console.HasCommand("showcase_spawn"));
+    EXPECT_TRUE(console.HasCommand("showcase_exhibit"));
 
     manager.ShutdownAllAfterPreflight();
     EXPECT_FALSE(serializers.HasSerializer("TagComponent"));
@@ -843,6 +845,7 @@ TEST(ModuleABI_SparkGameShutdownReleasesHostRegistryCallbacksBeforeUnload)
     EXPECT_FALSE(console.HasCommand("showcase_save"));
     EXPECT_FALSE(console.HasCommand("showcase_load"));
     EXPECT_FALSE(console.HasCommand("showcase_spawn"));
+    EXPECT_FALSE(console.HasCommand("showcase_exhibit"));
     EXPECT_TRUE(console.HasCommand(hostSentinel));
 
     manager.UnloadAll();

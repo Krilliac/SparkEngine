@@ -275,7 +275,10 @@ class AutomationContractTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         report = json.loads(completed.stdout)
         self.assertEqual(json.loads(report["capturedLogTail"]), arguments)
-        self.assertEqual(Path(report["capturedLogPath"]), working / "\u8a18\u9332.log")
+        # Windows TEMP may use an 8.3 alias. The CLI canonicalizes the existing parent.
+        expected_log = working.resolve(strict=True) / "\u8a18\u9332.log"
+        self.assertEqual(Path(report["capturedLogPath"]), expected_log)
+        self.assertEqual(json.loads(expected_log.read_text(encoding="utf-8")), arguments)
         self.assertTrue((working / "\u7d50\u679c.json").exists())
         ET.parse(working / "\u7d50\u679c.xml")
 

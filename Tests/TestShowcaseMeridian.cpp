@@ -402,6 +402,46 @@ TEST(ShowcaseMeridian_HeadlessRemainsAnActorOnlyShowcase)
     EXPECT_EQ(f.world.GetEntityCount(), size_t{0});
 }
 
+TEST(ShowcaseMeridian_HeadlessExhibitRequiresAnExplicitRequestAndOwnsOnlyTheKit)
+{
+    MeridianCourt f;
+    f.context.headless = true;
+    ASSERT_TRUE(f.gallery.Initialize(&f.context));
+    EXPECT_EQ(f.gallery.GetOutcome().exhibitPlaced, 0u);
+    EXPECT_EQ(f.world.GetEntityCount(), size_t{3});
+    ASSERT_TRUE(f.gallery.SpawnExhibit());
+    ASSERT_TRUE(f.gallery.SpawnExhibit());
+    const auto outcome = f.gallery.GetOutcome();
+    EXPECT_EQ(outcome.exhibitPlaced, 4u);
+    EXPECT_EQ(outcome.spawnedCount, 3u);
+    EXPECT_EQ(outcome.stageTracked, 0u);
+    EXPECT_FALSE(outcome.stageCameraOwned);
+    EXPECT_TRUE(CourtDiagnostics::WorldGetCameraEntities(f.world).empty());
+    EXPECT_FALSE(f.gallery.ReadCalibration().has_value());
+    EXPECT_EQ(f.world.GetEntityCount(), size_t{7});
+
+    const auto exhibits = CourtDiagnostics::WorldFindEntitiesByTag(f.world, "showcase.exhibit");
+    ASSERT_EQ(exhibits.size(), size_t{4});
+    std::set<std::string> paths;
+    for (const auto id : exhibits)
+    {
+        EXPECT_TRUE(CourtDiagnostics::WorldIsOwnedByNonce(f.world, id, reinterpret_cast<uintptr_t>(&f.gallery)));
+        const auto path = CourtDiagnostics::WorldGetMeshPath(f.world, id);
+        EXPECT_TRUE(path.starts_with("Assets/Models/Showcase/Kit/"));
+        EXPECT_TRUE(fs::is_regular_file(fs::path(SPARK_TEST_SOURCE_DIR) / path));
+        paths.insert(path);
+    }
+    EXPECT_EQ(paths.size(), size_t{4});
+
+    CourtDiagnostics::WorldDestroyEntity(f.world, exhibits.front());
+    const auto foreign = f.world.CreateEntity("Foreign");
+    EXPECT_FALSE(f.gallery.SpawnExhibit());
+    f.gallery.Shutdown();
+    EXPECT_EQ(f.world.GetEntityCount(), size_t{1});
+    EXPECT_TRUE(CourtDiagnostics::WorldIsEntityValid(f.world, static_cast<uint32_t>(foreign)));
+    EXPECT_FALSE(f.gallery.SpawnExhibit());
+}
+
 #ifdef SPARK_TEST_HAS_IMGUI
 TEST(ShowcaseMeridian_ProductionHudButtonsDriveTheLinkedDials)
 {
