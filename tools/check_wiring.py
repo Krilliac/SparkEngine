@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Static Initialize coverage for engine/editor production sources.
 
-Default: require a production translation-unit reference (including a method
-definition, as in the original check) or an inline definition. Reject any new
-or stale entry in the inventory of missing caller/factory sites. --strict
-fails even on inherited findings. Neither mode proves runtime reachability
-or which preprocessor branches are active.
+Keep origin/Working's production implementation-file reference check and
+recognize inline definitions. Independently preserve the eight startup
+files' coverage at e27ab1443 and reject any new or stale caller gaps.
+--strict also fails on inherited gaps. This lexical check cannot establish
+runtime reachability or which preprocessor branches are active.
 """
 
 from __future__ import annotations
@@ -22,6 +22,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools"))
 from validate_test_warnings import strip_comments_and_literals
 
 
+STARTUP_FILES = (
+    "SparkEngine/Source/Core/SparkEngine.cpp",
+    "SparkEngine/Source/Core/EngineContext.h",
+    "SparkEngine/Source/Core/EngineContext.cpp",
+    "SparkEditor/Source/Core/EditorApplication.h",
+    "SparkEditor/Source/Core/EditorApplication.cpp",
+    "SparkEditor/Source/Core/EditorUI.h",
+    "SparkEditor/Source/Core/EditorUI.cpp",
+    "SparkEditor/Source/Core/EditorPanelFactory.cpp",
+)
+
 # Consume the complete declaration so default arguments (= 0, = {}) cannot
 # be mistaken for a pure virtual method or a scope boundary.
 SCOPES = re.compile(
@@ -37,7 +48,7 @@ DIRECT = re.compile(r"\b((?:\w+::)*\w+)\s*::\s*(?:(?:GetInstance|Instance|Get)\s
 FACTORY = re.compile(r"\b(?:make_unique|make_shared|RegisterSystem)\s*<\s*((?:\w+::)*\w+)\s*>\s*\(")
 INSTANCE = re.compile(r"\b(\w+)\s*(?:\.|->)\s*Initialize\s*\(")
 BINDING = re.compile(r"\b((?:\w+::)*\w+)[\s*&]+(\w+)\s*[,;=(){}]")
-ALIAS = re.compile(r"\b(\w+)\s*=\s*((?:\w+::)*\w+)::(?:GetInstance|Instance|Get)\s*\(")
+ALIAS = re.compile(r"\b(\w+)\s*=\s*&?\s*((?:\w+::)*\w+)::(?:GetInstance|Instance|Get)\s*\(")
 
 
 def declarations(code: str):
@@ -102,6 +113,10 @@ def scan(files):
         else:
             references.update(re.findall(r"\b[A-Za-z_]\w*\b", code))
             independent.update(callers(code))
+    return owners, references, matching_owners(owners, independent)
+
+
+def matching_owners(owners, identifiers):
     # An unqualified use cannot disambiguate Spark::GamePackager from
     # Spark::Build::GamePackager. Require qualified evidence for collisions.
     counts = Counter(short_name(name) for name, _ in owners)
@@ -111,28 +126,59 @@ def scan(files):
         if counts[parts[-1]] == 1:
             # Nested code can omit enclosing namespaces, but a different
             # explicit qualifier is not evidence for this class.
-            if any("::".join(parts[i:]) in independent for i in range(len(parts))):
+            if any("::".join(parts[i:]) in identifiers for i in range(len(parts))):
                 called.add(name)
-        elif len(parts) > 1 and name in independent:
+        elif len(parts) > 1 and name in identifiers:
             called.add(name)
-    return owners, references, called
+    return called
 
 
-def load_inventory(root: Path) -> set[str]:
+def startup_references(owners, files):
+    """Keep the original eight-file check independent of unrelated factories.
+
+    A few legacy hits were only comments, includes or UI labels. Preserve
+    that weaker lexical floor separately, never as proof of a code reference.
+    """
+    tokens = set()
+    identifiers = set()
+    for path in STARTUP_FILES:
+        source = files[path]
+        tokens.update(re.findall(r"\b\w+\b", source))
+        code = NON_CODE.sub(" ", strip_comments_and_literals(source))
+        for qualified in re.findall(r"\b\w+(?:::\w+)*\b", code):
+            parts = qualified.split("::")
+            identifiers.update("::".join(parts[:i]) for i in range(1, len(parts) + 1))
+
+    matched = matching_owners(owners, identifiers)
+    code_refs = {f"{path}:{name}" for name, path in owners if name in matched}
+    lexical = {f"{path}:{name}" for name, path in owners if short_name(name) in tokens}
+    return code_refs, lexical - code_refs
+
+
+def load_inventory(root: Path):
     data = json.loads((root / "tools/wiring-callers.json").read_text(encoding="utf-8"))
-    base = data.get("base") if isinstance(data, dict) else None
-    if not isinstance(base, str) or not re.fullmatch(r"[a-f0-9]{40}", base):
-        raise ValueError("missing or malformed baseline commit")
-    gaps = data.get("missing_callers")
-    if not isinstance(gaps, list) or not all(isinstance(gap, str) for gap in gaps) or gaps != sorted(set(gaps)):
-        raise ValueError("missing_callers must be a sorted, unique list of owner keys")
-    return set(gaps)
+    for key in ("base", "startup_base"):
+        commit = data.get(key) if isinstance(data, dict) else None
+        if not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit):
+            raise ValueError(f"missing or malformed {key} commit")
+    result = {}
+    for key in ("missing_callers", "startup_references", "startup_token_only"):
+        ids = data.get(key)
+        if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids) or ids != sorted(set(ids)):
+            raise ValueError(f"{key} must be a sorted, unique list of owner keys")
+        result[key] = set(ids)
+    if result["startup_references"] & result["startup_token_only"]:
+        raise ValueError("duplicate startup reference categories")
+    return result
 
 
 def check(root: Path, strict: bool = False) -> int:
     try:
-        inherited = load_inventory(root)
+        inventory = load_inventory(root)
+        inherited = inventory["missing_callers"]
         owners, references, independent = scan(sources(root))
+        files = {p: (root / p).read_text(encoding="utf-8-sig") for p in STARTUP_FILES}
+        startup, token_only = startup_references(owners, files)
     except (OSError, ValueError) as exc:
         print(f"[WIRING] Source or inventory check failed: {exc}", file=sys.stderr)
         return 2
@@ -140,6 +186,14 @@ def check(root: Path, strict: bool = False) -> int:
         print("[WIRING] No systems or production source tokens found", file=sys.stderr)
         return 2
 
+    lost = inventory["startup_references"] - startup
+    lost_tokens = inventory["startup_token_only"] - (startup | token_only)
+    for key in sorted(lost):
+        print(f"[WIRING] ERROR: lost startup code reference to {key}")
+    for key in sorted(lost_tokens):
+        print(f"[WIRING] ERROR: lost legacy startup token for {key}")
+    print(f"[WIRING] {len(STARTUP_FILES)} startup files, {len(startup)} code references, "
+          f"{len(token_only)} token-only findings, {len(lost | lost_tokens)} lost")
     missing = 0
     gaps = set()
     for (name, path), inline in sorted(owners.items()):
@@ -156,7 +210,7 @@ def check(root: Path, strict: bool = False) -> int:
     print(f"[WIRING] Checked {len(owners)} systems, {missing} missing production references, "
           f"{len(gaps)} without separate call/factory evidence "
           f"({len(gaps - inherited)} new, {len(inherited - gaps)} stale)")
-    return int(bool(missing or gaps != inherited or (strict and gaps)))
+    return int(bool(lost or lost_tokens or missing or gaps != inherited or (strict and gaps)))
 
 
 if __name__ == "__main__":

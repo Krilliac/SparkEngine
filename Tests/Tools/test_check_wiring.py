@@ -24,6 +24,8 @@ class CheckWiring(unittest.TestCase):
         self.set_inventory([])
         self.engine.mkdir(parents=True)
         self.editor.mkdir(parents=True)
+        for file in wiring.STARTUP_FILES:
+            self.write(self.root, file, "// startup source")
         self.write(self.editor, "Panel.h", "struct Panel { bool Initialize() { return true; } };")
         self.write(self.editor, "Factory.cpp", "void open() { auto p = std::make_shared<Panel>(); }")
         self.write(self.engine, "Clock.h", """
@@ -37,8 +39,14 @@ class CheckWiring(unittest.TestCase):
         """)
         self.write(self.engine, "Clock.cpp", "bool Spark::Clock::Initialize(float) { return true; }")
 
-    def set_inventory(self, gaps):
-        self.write(self.root, "tools/wiring-callers.json", json.dumps({"base": "a" * 40, "missing_callers": gaps}))
+    def set_inventory(self, gaps, startup=None, tokens=None):
+        self.write(self.root, "tools/wiring-callers.json", json.dumps({
+            "base": "a" * 40,
+            "startup_base": "b" * 40,
+            "missing_callers": gaps,
+            "startup_references": startup or [],
+            "startup_token_only": tokens or [],
+        }))
 
     def write(self, folder, name, text):
         path = folder / name
@@ -69,6 +77,44 @@ class CheckWiring(unittest.TestCase):
         self.write(self.engine, "Startup.h",
                    "inline void Boot() { auto& t = Spark::Clock::GetInstance(); t.Initialize(); }")
         self.assertIn("2 systems", self.check(0, strict=True))
+
+    def test_address_of_singleton_then_pointer_initialize(self):
+        self.write(self.editor, "Core/EditorUI.cpp",
+                   "m_crashHandler = &Spark::Clock::GetInstance(); m_crashHandler->Initialize(path);")
+        self.set_inventory([], startup=["SparkEngine/Source/Clock.h:Spark::Clock"])
+        self.assertIn("0 lost", self.check(0, strict=True))
+
+        self.write(self.editor, "Core/EditorUI.cpp", "m_crashHandler = &Spark::Clock::GetInstance();")
+        self.assertIn("1 new", self.check(1))
+
+    def test_startup_loss_is_not_hidden_by_an_unrelated_factory(self):
+        self.set_inventory([], startup=["SparkEngine/Source/Clock.h:Spark::Clock"])
+        self.write(self.engine, "Factory.cpp", "auto clock = std::make_unique<Spark::Clock>();")
+        self.write(self.engine, "Core/EngineContext.h", "Spark::Clock* clock;")
+        self.assertIn("0 lost", self.check(0))
+        for replacement in ("// Clock", '#include "Clock.h"', 'auto label = "Clock";',
+                            "Foreign::Clock* clock;", "class Clock;", "struct OtherClock {};"):
+            with self.subTest(replacement=replacement):
+                self.write(self.engine, "Core/EngineContext.h", replacement)
+                self.assertIn("lost startup code reference", self.check(1))
+
+    def test_missing_startup_file_fails_closed(self):
+        self.write(self.engine, "Startup.cpp", "Spark::Clock t; t.Initialize();")
+        self.assertEqual(len(wiring.STARTUP_FILES), 8)
+        for path in wiring.STARTUP_FILES:
+            original = self.root / path
+            moved = original.with_suffix(".missing")
+            original.rename(moved)
+            self.check(2)
+            moved.rename(original)
+
+    def test_legacy_token_floor_is_independent_of_caller_inventory(self):
+        key = "SparkEngine/Source/Clock.h:Spark::Clock"
+        self.set_inventory([key], tokens=[key])
+        self.write(self.engine, "Core/SparkEngine.cpp", '#include "Clock.h"')
+        self.assertIn("1 token-only", self.check(0))
+        self.write(self.engine, "Core/SparkEngine.cpp", "int unrelated;")
+        self.assertIn("lost legacy startup token", self.check(1))
 
     def test_inline_implementation_alone_is_not_wiring(self):
         self.write(self.editor, "Factory.cpp", "int unrelated;")
