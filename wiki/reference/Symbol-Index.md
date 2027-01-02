@@ -33823,31 +33823,31 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `ModSystem` | class | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.h:L80` | Discovers, loads, and manages game modifications. |
 | `ModSystem` | struct | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp:L266` |  |
 | `ModSystem` | class | SparkSDK | `SparkSDK/Include/Spark/IEngineContext.h:L104` |  |
-| `ModSystem::AreDependenciesMet` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L571` |  |
+| `ModSystem::AreDependenciesMet` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L553` |  |
 | `ModSystem::Console_GetStatus` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemIO.cpp:L287` |  |
 | `ModSystem::Console_ListMods` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemIO.cpp:L305` |  |
-| `ModSystem::DisableMod` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L499` |  |
+| `ModSystem::DisableMod` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp:L581` |  |
 | `ModSystem::EnableMod` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L482` |  |
-| `ModSystem::GetAllMods` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L517` |  |
-| `ModSystem::GetEnabledMods` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L528` |  |
-| `ModSystem::GetModInfo` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L541` |  |
-| `ModSystem::GetModState` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L547` |  |
-| `ModSystem::IsModActive` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L553` |  |
+| `ModSystem::GetAllMods` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L499` |  |
+| `ModSystem::GetEnabledMods` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L510` |  |
+| `ModSystem::GetModInfo` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L523` |  |
+| `ModSystem::GetModState` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L529` |  |
+| `ModSystem::IsModActive` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L535` |  |
 | `ModSystem::LoadConfig` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemIO.cpp:L138` |  |
 | `ModSystem::LoadEnabledMods` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp:L408` |  |
 | `ModSystem::LoadMod` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp:L524` |  |
 | `ModSystem::MountModResources` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp:L299` |  |
-| `ModSystem::OnModLoaded` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L620` |  |
-| `ModSystem::OnModUnloaded` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L625` |  |
+| `ModSystem::OnModLoaded` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L602` |  |
+| `ModSystem::OnModUnloaded` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L607` |  |
 | `ModSystem::ParseModJson` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemIO.cpp:L198` |  |
 | `ModSystem::SaveConfig` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemIO.cpp:L106` |  |
 | `ModSystem::ScanForMods` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L404` |  |
-| `ModSystem::SetLoadOrder` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L559` |  |
-| `ModSystem::SetManifestOpenProbeForTesting` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L630` |  |
+| `ModSystem::SetLoadOrder` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L541` |  |
+| `ModSystem::SetManifestOpenProbeForTesting` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L612` |  |
 | `ModSystem::SetVirtualFileSystem` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp:L281` |  |
 | `ModSystem::Shutdown` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp:L290` |  |
 | `ModSystem::UnloadAll` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp:L507` |  |
-| `ModSystem::UnloadMod` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp:L581` |  |
+| `ModSystem::UnloadMod` | method | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystemLifecycle.cpp:L599` |  |
 | `module` | function | SparkEngine | `SparkEngine/Source/Core/EngineSdkDiagnostics.cpp:L212` |  |
 | `module` | function | Tests | `Tests/FPSGameplayEvents/event_module.cpp:L81` |  |
 | `module` | function | Tests | `Tests/TestModuleHotReload.cpp:L139` |  |
@@ -64124,7 +64124,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `VelocityConstraint2D` | struct | SparkEngine | `SparkEngine/Source/Engine/2D/Physics2D.h:L133` |  |
 | `VerifierProbe` | struct | Tests | `Tests/TestMMOAuthHardening.cpp:L28` |  |
 | `Verify` | function | SparkEditor | `SparkEditor/Source/Panels/StandaloneExport.cpp:L363` |  |
-| `verify` | function | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L617` |  |
+| `verify` | function | SparkEngine | `SparkEngine/Source/Engine/Modding/ModSystem.cpp:L599` |  |
 | `VERIFY` | macro | SparkEngine | `SparkEngine/Source/Utils/Assert.h:L328` | Like ASSERT but active in ALL builds (debug and release) |
 | `Verify` | function | SparkEngine | `SparkEngine/Source/Utils/PasswordHash.cpp:L198` |  |
 | `VERIFY_HR` | macro | SparkEngine | `SparkEngine/Source/Utils/Assert.h:L344` | HRESULT check active in ALL builds |

@@ -578,6 +578,24 @@ namespace Spark
         return true;
     }
 
+    void ModSystem::DisableMod(const std::string& modId)
+    {
+        auto it = m_mods.find(modId);
+        if (it != m_mods.end())
+        {
+            SPARK_LOG_INFO(Spark::LogCategory::Game, "DisableMod '%s'", modId.c_str());
+            it->second.enabled = false;
+            if (it->second.loaded)
+            {
+                UnloadMod(modId);
+            }
+            else
+            {
+                m_modStates[modId] = ModState::Disabled;
+            }
+        }
+    }
+
     void ModSystem::UnloadMod(const std::string& modId)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Game);

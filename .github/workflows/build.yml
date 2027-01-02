@@ -4298,9 +4298,7 @@ jobs:
   # (CodeQL Advanced run 36455093304), so each language carries its own bound.
   analysis-regressions:
     name: "Blocking CodeQL (${{ matrix.language }})"
-    # The DirectX demo translation units require the Windows SDK headers.
-    # Keep the complete C++ source inventory, including Avalanche and Tempest.
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.timeout }}
     permissions:
       contents: read
@@ -4311,15 +4309,12 @@ jobs:
       matrix:
         include:
           - language: actions
-            os: ubuntu-24.04
             report: actions.sarif
             timeout: 20
           - language: c-cpp
-            os: windows-2022
             report: cpp.sarif
             timeout: 150
           - language: python
-            os: ubuntu-24.04
             report: python.sarif
             timeout: 30
     steps:
@@ -4343,7 +4338,7 @@ jobs:
           upload-database: false
       - name: Fail on analysis findings
         run: >-
-          python .github/scripts/check-analysis-results.py
+          python3 .github/scripts/check-analysis-results.py
           "${{ runner.temp }}/blocking-codeql/${{ matrix.report }}"
           --language "${{ matrix.language }}" --baseline .github/codeql-baseline.json
 

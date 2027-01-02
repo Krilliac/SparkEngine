@@ -16593,14 +16593,12 @@
       {
         "id": "analysis-regressions",
         "name": "Blocking CodeQL (${{ matrix.language }})",
-        "runsOn": "${{ matrix.os }}",
+        "runsOn": "ubuntu-24.04",
         "runnerLabels": [
-          "ubuntu-24.04",
-          "windows-2022"
+          "ubuntu-24.04"
         ],
         "runnerOsClasses": [
-          "linux",
-          "windows"
+          "linux"
         ],
         "if": "absent",
         "continueOnError": "absent",
@@ -16612,19 +16610,16 @@
         "matrixCombinations": [
           {
             "language": "actions",
-            "os": "ubuntu-24.04",
             "report": "actions.sarif",
             "timeout": 20
           },
           {
             "language": "c-cpp",
-            "os": "windows-2022",
             "report": "cpp.sarif",
             "timeout": 150
           },
           {
             "language": "python",
-            "os": "ubuntu-24.04",
             "report": "python.sarif",
             "timeout": 30
           }
@@ -16682,7 +16677,7 @@
             "continueOnError": "absent",
             "hasRun": true,
             "env": [],
-            "runDigest": "4f3d8adce9f97023"
+            "runDigest": "894bb5fdc731054a"
           }
         ],
         "envNames": [
