@@ -36,7 +36,9 @@ namespace Spark::Graphics
     // Bloom Settings
     // =========================================================================
 
-    struct BloomSettings
+    // The post-processing pipeline has a separate BloomSettings layout. These
+    // types must have distinct names even when included in different translation units.
+    struct BloomEffectSettings
     {
         bool enabled = false;
         float intensity = 1.0f;       ///< Final bloom intensity multiplier
@@ -62,7 +64,7 @@ namespace Spark::Graphics
         /// Pure parameter preparation, shared by CPU validation and the GPU prefilter.
         std::array<float, 4> ThresholdParameters() const
         {
-            BloomSettings safe = *this;
+            BloomEffectSettings safe = *this;
             safe.Sanitize();
             const float knee = safe.threshold * safe.softKnee;
             // A very small knee acts as a hard threshold.
@@ -120,8 +122,8 @@ namespace Spark::Graphics
          */
         ID3D11ShaderResourceView* Execute(ID3D11ShaderResourceView* inputSRV);
 
-        BloomSettings& GetSettings() { return m_settings; }
-        const BloomSettings& GetSettings() const { return m_settings; }
+        BloomEffectSettings& GetSettings() { return m_settings; }
+        const BloomEffectSettings& GetSettings() const { return m_settings; }
 
         float GetLastGpuTimeMs() const { return m_lastGpuTimeMs; }
 
@@ -144,7 +146,7 @@ namespace Spark::Graphics
         struct MipLevel;
         bool WriteConstants(MipLevel& target, const BloomCB& constants);
 
-        BloomSettings m_settings;
+        BloomEffectSettings m_settings;
 
         // Device references
         ID3D11Device* m_device = nullptr;

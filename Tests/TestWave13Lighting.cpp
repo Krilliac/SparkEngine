@@ -4,6 +4,7 @@
 #include "Graphics/BloomEffect.h"
 #include "Graphics/DDGIProbeSystem.h"
 #include "Graphics/MeshShaderPipeline.h"
+#include "Graphics/PostProcessingTypes.h"
 #include "Graphics/ShaderVariantSystem.h"
 #include "Graphics/RHI/NullRHIDevice.h"
 #include "Graphics/RHI/Vulkan/VulkanDevice.h"
@@ -12,10 +13,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <numeric>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace
@@ -557,7 +560,15 @@ namespace
 
     TEST(Wave13Lighting_BloomTinyKneeUsesConsistentHardThreshold)
     {
-        BloomSettings settings;
+        // Keep both headers in this translation unit to catch duplicate settings definitions.
+        static_assert(!std::is_same_v<BloomEffectSettings, BloomSettings>);
+        BloomEffectSettings settings;
+        EXPECT_EQ(settings.clampMax, 65472.0f);
+        EXPECT_EQ(settings.scatter, 0.7f);
+        EXPECT_EQ(settings.maxIterations, 6);
+        const BloomSettings pipelineSettings;
+        EXPECT_EQ(pipelineSettings.iterations, 5);
+        EXPECT_TRUE(pipelineSettings.highQuality);
         settings.threshold = 0.000001f;
         settings.softKnee = 0.5f;
         const auto hard = settings.ThresholdParameters();
@@ -596,6 +607,8 @@ namespace
 
         BloomEffect bloom;
         auto& settings = bloom.GetSettings();
+        EXPECT_EQ(settings.clampMax, 65472.0f);
+        EXPECT_EQ(settings.scatter, 0.7f);
         settings.enabled = true;
         settings.threshold = 1.0f;
         settings.softKnee = 0;
@@ -607,28 +620,38 @@ namespace
         auto* result = bloom.Execute(srv.Get());
         ASSERT_TRUE(result && result != first.Get());
 
-        ComPtr<ID3D11Resource> output;
-        ComPtr<ID3D11Texture2D> texture, staging;
-        result->GetResource(output.GetAddressOf());
-        ASSERT_TRUE(SUCCEEDED(output.As(&texture)));
-        texture->GetDesc(&desc);
-        ASSERT_EQ(desc.Width, width / 4);
-        ASSERT_EQ(desc.Height, height / 4);
-        ASSERT_TRUE(desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
-        desc.BindFlags = 0;
-        desc.Usage = D3D11_USAGE_STAGING;
-        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        ASSERT_TRUE(SUCCEEDED(device->CreateTexture2D(&desc, nullptr, staging.GetAddressOf())));
-        context->CopyResource(staging.Get(), texture.Get());
-        D3D11_MAPPED_SUBRESOURCE mapped{};
-        ASSERT_TRUE(SUCCEEDED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)));
-        std::array<uint16_t, 4> texel{};
-        std::memcpy(texel.data(), mapped.pData, sizeof(texel));
-        context->Unmap(staging.Get(), 0);
-        // A constant RGB of four minus a hard threshold of one gives three in every channel.
-        EXPECT_EQ(texel[0], 0x4200u);
-        EXPECT_EQ(texel[1], 0x4200u);
-        EXPECT_EQ(texel[2], 0x4200u);
+        // Submit both chains before the first readback so mapping cannot serialize the rebuild.
+        const auto checkLight = [&](ID3D11ShaderResourceView* view, int levels)
+        {
+            ComPtr<ID3D11Resource> output;
+            ComPtr<ID3D11Texture2D> texture, staging;
+            view->GetResource(output.GetAddressOf());
+            ASSERT_TRUE(SUCCEEDED(output.As(&texture)));
+            D3D11_TEXTURE2D_DESC outputDesc{};
+            texture->GetDesc(&outputDesc);
+            ASSERT_EQ(outputDesc.Width, width / 4);
+            ASSERT_EQ(outputDesc.Height, height / 4);
+            ASSERT_TRUE(outputDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
+            outputDesc.BindFlags = 0;
+            outputDesc.Usage = D3D11_USAGE_STAGING;
+            outputDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            ASSERT_TRUE(SUCCEEDED(device->CreateTexture2D(&outputDesc, nullptr, staging.GetAddressOf())));
+            context->CopyResource(staging.Get(), texture.Get());
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            ASSERT_TRUE(SUCCEEDED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)));
+            std::array<uint16_t, 4> texel{};
+            std::memcpy(texel.data(), mapped.pData, sizeof(texel));
+            context->Unmap(staging.Get(), 0);
+            // A constant RGB of four minus a hard threshold of one gives three in every channel.
+            if (texel[0] != 0x4200u || texel[1] != 0x4200u || texel[2] != 0x4200u || texel[3] != 0x3C00u)
+                std::cerr << "Unexpected WARP bloom output for " << levels << " level(s)\n";
+            EXPECT_EQ(texel[0], 0x4200u);
+            EXPECT_EQ(texel[1], 0x4200u);
+            EXPECT_EQ(texel[2], 0x4200u);
+            EXPECT_EQ(texel[3], 0x3C00u);
+        };
+        checkLight(result, 3);
+        checkLight(first.Get(), 1);
         bloom.Resize(0, 0);
         EXPECT_TRUE(bloom.Execute(srv.Get()) == nullptr);
         bloom.Resize(width, height);

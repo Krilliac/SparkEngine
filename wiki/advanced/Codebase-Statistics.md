@@ -11,15 +11,15 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 392235 |
+| **SparkEngine/Source** | 392237 |
 | **SparkEditor/Source** | 133342 |
 | **GameModules** | 221379 |
 | **External services** | 13845 |
 | **Asset pipeline** | 6965 |
-| **Tests** | 370755 |
+| **Tests** | 370778 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1173376** |
+| **Total C++ (excl. ThirdParty)** | **~1173401** |
 
 ### File Counts
 
@@ -35,7 +35,7 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 ### Largest Top-Level Source Section
 
-Graphics contains 135920 lines, or 34% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
+Graphics contains 135922 lines, or 34% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
 
 ## SparkEngine/Source Breakdown
 
@@ -43,7 +43,7 @@ Graphics contains 135920 lines, or 34% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 135920 | 34.6% |
+| Graphics | 135922 | 34.6% |
 | Engine (all subsystems) | 110505 | 28.1% |
 | Utils | 48422 | 12.3% |
 | Core | 40226 | 10.2% |

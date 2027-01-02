@@ -723,7 +723,7 @@ TEST(Wave10RenderingShaders_BloomMipExtents)
 
 TEST(Wave10RenderingShaders_BloomHardAndSoftKnee)
 {
-    BloomSettings settings;
+    BloomEffectSettings settings;
     settings.threshold = 2;
     settings.softKnee = -0.5f;
     const auto hard = settings.ThresholdParameters();

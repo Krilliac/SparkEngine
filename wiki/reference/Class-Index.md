@@ -515,11 +515,11 @@
 | `BlobDraw` | struct | GameModules | [TFBlobShadows.h:L87](../../GameModules/SparkGameMMOFPS/Source/Game/TFBlobShadows.h#L87) |  |
 | `BlockingTaskContext` | struct | Tests | [TestPluginABI.cpp:L145](../../Tests/TestPluginABI.cpp#L145) |  |
 | `BlockoutPrimitive` | struct | SparkEditor | [PrototypingSystem.h:L52](../../SparkEditor/Source/Prototyping/PrototypingSystem.h#L52) | A placed blockout primitive for level gray-boxing |
-| `BloomCB` | struct | SparkEngine | [BloomEffect.h:L138](../../SparkEngine/Source/Graphics/BloomEffect.h#L138) |  |
+| `BloomCB` | struct | SparkEngine | [BloomEffect.h:L140](../../SparkEngine/Source/Graphics/BloomEffect.h#L140) |  |
 | `BloomConstants` | struct | Tests | [TestRHI230VulkanGoldenReal.cpp:L331](../../Tests/TestRHI230VulkanGoldenReal.cpp#L331) |  |
 | `BloomConstants` | struct | Tests | [TestRHI240OpenGLGoldenReal.cpp:L390](../../Tests/TestRHI240OpenGLGoldenReal.cpp#L390) |  |
-| `BloomEffect` | class | SparkEngine | [BloomEffect.h:L85](../../SparkEngine/Source/Graphics/BloomEffect.h#L85) | Multi-pass HDR bloom using progressive Gaussian downsample/upsample |
-| `BloomSettings` | struct | SparkEngine | [BloomEffect.h:L39](../../SparkEngine/Source/Graphics/BloomEffect.h#L39) |  |
+| `BloomEffect` | class | SparkEngine | [BloomEffect.h:L87](../../SparkEngine/Source/Graphics/BloomEffect.h#L87) | Multi-pass HDR bloom using progressive Gaussian downsample/upsample |
+| `BloomEffectSettings` | struct | SparkEngine | [BloomEffect.h:L41](../../SparkEngine/Source/Graphics/BloomEffect.h#L41) |  |
 | `BloomSettings` | struct | SparkEngine | [PostProcessingTypes.h:L216](../../SparkEngine/Source/Graphics/PostProcessingTypes.h#L216) | Bloom effect settings (threshold-based HDR extraction + blur + composite) |
 | `BloomSettings` | struct | Tests | [TestPostProcessingPipeline.cpp:L77](../../Tests/TestPostProcessingPipeline.cpp#L77) |  |
 | `BloomVolumeComponent` | struct | SparkEngine | [VolumeSystem.h:L142](../../SparkEngine/Source/Graphics/VolumeSystem.h#L142) | Bloom volume parameters |
@@ -3103,8 +3103,8 @@
 | `MiniaudioState` | struct | SparkEngine | [PlatformAudioStubs.h:L22](../../SparkEngine/Source/Core/PlatformAudioStubs.h#L22) |  |
 | `MinimapBlip` | struct | GameModules | [HUDSystem.h:L117](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L117) | Minimap blip entry |
 | `MinimapEntry` | struct | GameModules | [RacingHUDSystem.h:L58](../../GameModules/SparkGameRacing/Source/HUD/RacingHUDSystem.h#L58) | Entry in the minimap/standings display |
-| `MipLevel` | struct | SparkEngine | [BloomEffect.h:L144](../../SparkEngine/Source/Graphics/BloomEffect.h#L144) |  |
-| `MipLevel` | struct | SparkEngine | [BloomEffect.h:L159](../../SparkEngine/Source/Graphics/BloomEffect.h#L159) |  |
+| `MipLevel` | struct | SparkEngine | [BloomEffect.h:L146](../../SparkEngine/Source/Graphics/BloomEffect.h#L146) |  |
+| `MipLevel` | struct | SparkEngine | [BloomEffect.h:L161](../../SparkEngine/Source/Graphics/BloomEffect.h#L161) |  |
 | `MipLevel` | struct | SparkEngine | [GPUOcclusionCulling.h:L49](../../SparkEngine/Source/Graphics/GPUOcclusionCulling.h#L49) |  |
 | `MipLevel` | struct | SparkEngine | [VoxelConeTracing.h:L293](../../SparkEngine/Source/Graphics/VoxelConeTracing.h#L293) |  |
 | `Mirror` | struct | GameModules | [TFOutfitSystem.h:L137](../../GameModules/SparkGameMMOFPS/Source/Game/TFOutfitSystem.h#L137) |  |
@@ -4106,7 +4106,7 @@
 | `ProbeConsoleScope` | struct | Tests | [TestPrototypeModuleKitReal.cpp:L157](../../Tests/TestPrototypeModuleKitReal.cpp#L157) |  |
 | `ProbeContext` | class | Tests | [module_logging_context.h:L27](../../Tests/PackageSmoke/FPSProgression/module_logging_context.h#L27) |  |
 | `ProbeData` | struct | SparkEngine | [ProbeSystem.h:L44](../../SparkEngine/Source/Graphics/HybridRT/ProbeSystem.h#L44) | GPU probe data layout (matches HLSL ProbeData struct) |
-| `ProbeDevice` | struct | Tests | [TestWave13Lighting.cpp:L31](../../Tests/TestWave13Lighting.cpp#L31) |  |
+| `ProbeDevice` | struct | Tests | [TestWave13Lighting.cpp:L34](../../Tests/TestWave13Lighting.cpp#L34) |  |
 | `ProbeGPUData` | struct | SparkEngine | [LightProbeSystem.h:L128](../../SparkEngine/Source/Graphics/LightProbeSystem.h#L128) | GPU constant buffer layout for uploading probe SH data |
 | `ProbeGrid` | struct | SparkEngine | [LightProbeSystem.h:L57](../../SparkEngine/Source/Graphics/LightProbeSystem.h#L57) | Grid definition for auto-placement |
 | `ProbeGridConfig` | struct | SparkEngine | [ProbeSystem.h:L52](../../SparkEngine/Source/Graphics/HybridRT/ProbeSystem.h#L52) | Probe grid configuration |

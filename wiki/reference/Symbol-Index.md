@@ -3637,10 +3637,10 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `BlockoutPrimitive` | struct | SparkEditor | `SparkEditor/Source/Prototyping/PrototypingSystem.h:L52` | A placed blockout primitive for level gray-boxing |
 | `BlockoutShape` | enum | SparkEditor | `SparkEditor/Source/Prototyping/PrototypingSystem.h:L22` | Prototype primitive shapes for quick level blocking |
 | `blockPixels` | function | SparkEngine | `SparkEngine/Source/Graphics/Neural/NeuralTextureCompressor.cpp:L296` |  |
-| `BloomCB` | struct | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L138` |  |
+| `BloomCB` | struct | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L140` |  |
 | `BloomConstants` | struct | Tests | `Tests/TestRHI230VulkanGoldenReal.cpp:L331` |  |
 | `BloomConstants` | struct | Tests | `Tests/TestRHI240OpenGLGoldenReal.cpp:L390` |  |
-| `BloomEffect` | class | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L85` | Multi-pass HDR bloom using progressive Gaussian downsample/upsample |
+| `BloomEffect` | class | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L87` | Multi-pass HDR bloom using progressive Gaussian downsample/upsample |
 | `BloomEffect::CompileShaders` | method | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.cpp:L239` |  |
 | `BloomEffect::CreateResources` | method | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.cpp:L287` |  |
 | `BloomEffect::DownsamplePass` | method | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.cpp:L439` |  |
@@ -3652,11 +3652,11 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `BloomEffect::Shutdown` | method | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.cpp:L205` |  |
 | `BloomEffect::UpsamplePass` | method | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.cpp:L468` |  |
 | `BloomEffect::WriteConstants` | method | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.cpp:L387` |  |
+| `BloomEffectSettings` | struct | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L41` |  |
 | `BloomFlatReference` | function | Tests | `Tests/TestRHI210D3D11PassGoldenReal.cpp:L180` |  |
 | `BloomInput` | function | Tests | `Tests/TestRHI225D3D12ParityReal.cpp:L615` |  |
 | `BloomReference` | function | Tests | `Tests/TestRHI230VulkanGoldenReal.cpp:L341` |  |
 | `BloomReference` | function | Tests | `Tests/TestRHI240OpenGLGoldenReal.cpp:L400` |  |
-| `BloomSettings` | struct | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L39` |  |
 | `BloomSettings` | struct | SparkEngine | `SparkEngine/Source/Graphics/PostProcessingTypes.h:L216` | Bloom effect settings (threshold-based HDR extraction + blur + composite) |
 | `BloomSettings` | struct | Tests | `Tests/TestPostProcessingPipeline.cpp:L77` |  |
 | `BloomVolumeComponent` | struct | SparkEngine | `SparkEngine/Source/Graphics/VolumeSystem.h:L142` | Bloom volume parameters |
@@ -6843,7 +6843,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `CompileShaderFromFile` | function | SparkEngine | `SparkEngine/Source/Graphics/GraphicsEngine.h:L1353` |  |
 | `CompileShaderFromFile` | function | SparkEngine | `SparkEngine/Source/Graphics/Shader.h:L534` | Static shader compilation utility (legacy support) |
 | `CompileShaderFromFileAdvanced` | function | SparkEngine | `SparkEngine/Source/Graphics/Shader.h:L568` | Compile shader from file with advanced options |
-| `CompileShaders` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L130` |  |
+| `CompileShaders` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L132` |  |
 | `CompileShaders` | function | SparkEngine | `SparkEngine/Source/Graphics/MSDFTextRenderer.h:L189` | Measure text dimensions without rendering |
 | `CompileShaders` | function | SparkEngine | `SparkEngine/Source/Graphics/TonemapColorGrading.h:L117` | Get the current adapted exposure value |
 | `CompileSingleNode` | function | Tests | `Tests/TestCoverageScripting.cpp:L69` |  |
@@ -7044,7 +7044,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `ComputeLoss` | function | SparkEngine | `SparkEngine/Source/Graphics/Neural/CpuNeuralTraining.cpp:L74` |  |
 | `ComputeLoss` | function | SparkEngine | `SparkEngine/Source/Graphics/Neural/CpuNeuralTraining.cpp:L539` |  |
 | `ComputeLoss` | function | SparkEngine | `SparkEngine/Source/Graphics/Neural/CpuNeuralTraining.h:L217` | Evaluate a loss + its output-gradient for one (predicted, target) pair. |
-| `ComputeMipCount` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L91` |  |
+| `ComputeMipCount` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L93` |  |
 | `ComputeModuleSha256` | function | SparkEngine | `SparkEngine/Source/Core/ModuleSidecar.cpp:L171` |  |
 | `ComputeNormalCone` | function | SparkEngine | `SparkEngine/Source/Graphics/MeshClusterSystem.h:L405` | Compute normal cone enclosing all triangle normals |
 | `ComputeNormalCone` | function | SparkEngine | `SparkEngine/Source/Graphics/MeshShaderPipeline.h:L142` | Build normal cone for backface culling |
@@ -8693,7 +8693,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `CreateBuffer` | function | SparkEngine | `SparkEngine/Source/Graphics/RHI/Vulkan/VulkanDevice.h:L531` |  |
 | `CreateBuffer` | function | Tests | `Tests/TestNullRHIDevice.cpp:L36` |  |
 | `CreateBuffer` | function | Tests | `Tests/TestTransientBufferAllocatorPhaseX.cpp:L87` |  |
-| `CreateBuffer` | function | Tests | `Tests/TestWave13Lighting.cpp:L40` |  |
+| `CreateBuffer` | function | Tests | `Tests/TestWave13Lighting.cpp:L43` |  |
 | `CreateBuffers` | function | SparkEngine | `SparkEngine/Source/Graphics/MSDFTextRenderer.h:L190` | Measure text dimensions without rendering |
 | `CreateBuffers` | function | SparkEngine | `SparkEngine/Source/Graphics/MeshLinux.cpp:L162` |  |
 | `CreateBuffers` | function | SparkEngine | `SparkEngine/Source/Graphics/MeshLinux.cpp:L172` |  |
@@ -9056,7 +9056,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `CreateReservedPrimitive` | function | SparkEngine | `SparkEngine/Source/Graphics/WorldBasicRenderer.cpp:L255` |  |
 | `CreateResource` | function | SparkEngine | `SparkEngine/Source/Graphics/RenderGraph.h:L587` | Create a transient texture resource. Called by RenderGraphBuilder. |
 | `CreateResource` | function | SparkEngine | `SparkEngine/Source/Graphics/RenderGraph.h:L604` | Create a transient buffer resource. Called by RenderGraphBuilder. |
-| `CreateResources` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L129` |  |
+| `CreateResources` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L131` |  |
 | `CreateResources` | function | SparkEngine | `SparkEngine/Source/Graphics/TonemapColorGrading.h:L118` | Get the current adapted exposure value |
 | `CreateReverseGravityZone` | function | GameModules | `GameModules/SparkGameFPS/Source/Game/GravitySystem.h:L192` | Create a reverse gravity zone |
 | `CreateRHIPipelineIfReady` | function | SparkEngine | `SparkEngine/Source/Graphics/Shader.h:L656` |  |
@@ -11518,7 +11518,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `DownloadFileContents` | function | SparkBuild | `SparkBuild/src/Downloader.cpp:L443` |  |
 | `DownloadProgressCallback` | alias | SparkBuild | `SparkBuild/src/Downloader.h:L18` |  |
 | `Downsample` | function | SparkAssetPipelineCore | `SparkAssetPipelineCore/src/TextureCookProcessor.cpp:L164` |  |
-| `DownsamplePass` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L134` |  |
+| `DownsamplePass` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L136` |  |
 | `DpiScale` | function | SparkUI | `SparkUI/Include/SparkUI/Runtime.h:L68` | DPI part of the effective scale. |
 | `DpiScale` | function | SparkUI | `SparkUI/Source/Runtime.cpp:L216` |  |
 | `DpsTier` | function | SparkEditor | `SparkEditor/Source/Panels/WeaponEditorPanel.cpp:L24` |  |
@@ -13628,7 +13628,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `Execute` | function | SparkEngine | `SparkEngine/Source/Engine/Loading/LoadingScreen.h:L143` | Execute all queued tasks synchronously. |
 | `Execute` | function | SparkEngine | `SparkEngine/Source/Engine/Persistence/AsyncDatabase.h:L126` |  |
 | `Execute` | function | SparkEngine | `SparkEngine/Source/Engine/Persistence/AsyncDatabase.h:L190` |  |
-| `Execute` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L121` | Execute bloom on the input HDR texture |
+| `Execute` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L123` | Execute bloom on the input HDR texture |
 | `Execute` | function | SparkEngine | `SparkEngine/Source/Graphics/DenoiserInterface.h:L105` |  |
 | `Execute` | function | SparkEngine | `SparkEngine/Source/Graphics/DenoiserInterface.h:L159` |  |
 | `Execute` | function | SparkEngine | `SparkEngine/Source/Graphics/HybridRT/HybridRTManager.h:L93` | Main per-frame entry point — call after LightingPass, before post-process |
@@ -15535,7 +15535,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `first` | function | Tests | `Tests/TestGatewayAreaControl.cpp:L1191` |  |
 | `first` | function | Tests | `Tests/TestServiceTopologyController.cpp:L206` |  |
 | `first` | function | Tests | `Tests/TestSparkPak.cpp:L693` |  |
-| `first` | function | Tests | `Tests/TestWave13Lighting.cpp:L604` |  |
+| `first` | function | Tests | `Tests/TestWave13Lighting.cpp:L617` |  |
 | `first` | function | Tests | `Tests/TestWave2PhysicsUtilsConsole.cpp:L154` |  |
 | `first` | function | Tests | `Tests/TestWave3NetCoreMediums.cpp:L85` |  |
 | `first` | function | Tests | `Tests/TestWave3NetCoreMediums.cpp:L98` |  |
@@ -19878,7 +19878,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `GetLastFrame` | function | SparkEngine | `SparkEngine/Source/Utils/GPUStallProfiler.h:L134` | Get the most recent frame's timeline. |
 | `GetLastFrame` | function | Tests | `Tests/TestGPUPerfCounters.cpp:L42` |  |
 | `GetLastFrameStats` | function | SparkEngine | `SparkEngine/Source/Engine/AI/AIBudgetLimiterCore.h:L174` | Get statistics from the most recently completed frame. |
-| `GetLastGpuTimeMs` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L126` |  |
+| `GetLastGpuTimeMs` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L128` |  |
 | `GetLastGpuTimeMs` | function | SparkEngine | `SparkEngine/Source/Graphics/TonemapColorGrading.h:L114` | Get the current adapted exposure value |
 | `GetLastHotReloadReport` | function | SparkEngine | `SparkEngine/Source/Engine/Scripting/AngelScriptEngine.h:L655` | Report of the last HotReloadModule() call (empty before the first). |
 | `GetLastLoadError` | function | SparkEngine | `SparkEngine/Source/Core/ModuleManager.h:L430` | Detailed reason from the most recent load operation. |
@@ -21539,8 +21539,8 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `GetSettings` | function | SparkEngine | `SparkEngine/Source/Graphics/AdaptiveProbeVolumes.h:L248` | Access settings |
 | `GetSettings` | function | SparkEngine | `SparkEngine/Source/Graphics/BilateralUpsample.h:L224` |  |
 | `GetSettings` | function | SparkEngine | `SparkEngine/Source/Graphics/BilateralUpsample.h:L225` |  |
-| `GetSettings` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L123` | Execute bloom on the input HDR texture |
-| `GetSettings` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L124` | Execute bloom on the input HDR texture |
+| `GetSettings` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L125` | Execute bloom on the input HDR texture |
+| `GetSettings` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L126` | Execute bloom on the input HDR texture |
 | `GetSettings` | function | SparkEngine | `SparkEngine/Source/Graphics/DDGIProbeSystem.h:L181` | Access the settings |
 | `GetSettings` | function | SparkEngine | `SparkEngine/Source/Graphics/FroxelVolumetricFog.h:L180` | Get current settings |
 | `GetSettings` | function | SparkEngine | `SparkEngine/Source/Graphics/GPUDrivenRenderer.h:L148` | Get/set culling settings |
@@ -25345,7 +25345,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `indices` | function | GameModules | `GameModules/SparkGameRacing/Source/Race/RacingRaceManager.cpp:L438` |  |
 | `indices` | function | Tests | `Tests/TestMain.cpp:L1141` |  |
 | `indices` | function | Tests | `Tests/TestWave11BlenderActionLandmarks.cpp:L258` |  |
-| `indices` | function | Tests | `Tests/TestWave13Lighting.cpp:L455` |  |
+| `indices` | function | Tests | `Tests/TestWave13Lighting.cpp:L458` |  |
 | `indices` | function | Tests | `Tests/TestWave3GraphicsShaderPolish.cpp:L555` |  |
 | `InDungeon` | function | GameModules | `GameModules/SparkGameMMO/Source/Dungeon/MMODungeonSystem.h:L96` | Per-player dungeon state |
 | `inet_pton` | function | Tests | `Tests/TestReliableChannel.cpp:L473` |  |
@@ -25797,7 +25797,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `Initialize` | function | SparkEngine | `SparkEngine/Source/Graphics/AdaptiveProbeVolumes.h:L165` | Initialize the system |
 | `Initialize` | function | SparkEngine | `SparkEngine/Source/Graphics/AssetPipeline.h:L416` | Initialize the asset pipeline |
 | `Initialize` | function | SparkEngine | `SparkEngine/Source/Graphics/AsyncComputeScheduler.h:L131` | Initialize the scheduler. Call once at engine startup. |
-| `Initialize` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L112` |  |
+| `Initialize` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L114` |  |
 | `Initialize` | function | SparkEngine | `SparkEngine/Source/Graphics/CachedShadowAtlas.h:L99` | Initialize with separate dynamic and cached atlas sizes |
 | `Initialize` | function | SparkEngine | `SparkEngine/Source/Graphics/ClipmapTerrain.h:L77` | Initialize the clipmap level stack. |
 | `Initialize` | function | SparkEngine | `SparkEngine/Source/Graphics/ClusteredLightCulling.h:L98` | Initialize the culling system with the given configuration. |
@@ -33206,8 +33206,8 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `minPos` | function | SparkSDK | `SparkSDK/Include/Spark/TemplateHud.h:L110` |  |
 | `minPos` | function | Templates | `Templates/FPSStarter/Source/GameModule.h:L1384` |  |
 | `mipData` | function | SparkEngine | `SparkEngine/Source/Graphics/LightingSystemInternalWindowsIBL.cpp:L146` |  |
-| `MipLevel` | struct | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L144` |  |
-| `MipLevel` | struct | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L159` |  |
+| `MipLevel` | struct | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L146` |  |
+| `MipLevel` | struct | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L161` |  |
 | `MipLevel` | struct | SparkEngine | `SparkEngine/Source/Graphics/GPUOcclusionCulling.h:L49` |  |
 | `MipLevel` | struct | SparkEngine | `SparkEngine/Source/Graphics/VoxelConeTracing.h:L293` |  |
 | `mipSizes` | function | SparkEngine | `SparkEngine/Source/Graphics/TextureCompressor.cpp:L456` |  |
@@ -38915,7 +38915,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `pixels` | function | Tests | `Tests/TestTextureCompressor.cpp:L221` |  |
 | `pixels` | function | Tests | `Tests/TestTextureCompressor.cpp:L252` |  |
 | `Pixels` | function | Tests | `Tests/TestWave11PbrAudioAndTemplates.cpp:L59` |  |
-| `pixels` | function | Tests | `Tests/TestWave13Lighting.cpp:L590` |  |
+| `pixels` | function | Tests | `Tests/TestWave13Lighting.cpp:L601` |  |
 | `pixels` | function | Tests | `Tests/TestWave18FpsViews.cpp:L246` |  |
 | `pixels` | function | Tests | `Tests/TestWave20Launcher.cpp:L95` |  |
 | `PixelsDiffer` | function | Tests | `Tests/TestRHI210D3D11DeviceLossReal.cpp:L47` |  |
@@ -39705,7 +39705,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `PositionLayout` | function | Tests | `Tests/TestRHI225D3D12ParityReal.cpp:L651` |  |
 | `Positions` | function | Tests | `Tests/TestENG220GPUSkinningD3D11Real.cpp:L130` |  |
 | `positions` | function | Tests | `Tests/TestWave10RenderingAndShaders.cpp:L613` |  |
-| `positions` | function | Tests | `Tests/TestWave13Lighting.cpp:L395` |  |
+| `positions` | function | Tests | `Tests/TestWave13Lighting.cpp:L398` |  |
 | `PositionSnapshot` | struct | Tests | `Tests/TestNetworkReplicationIntegration.cpp:L288` |  |
 | `PositionToCell` | function | SparkEngine | `SparkEngine/Source/Engine/HLOD/HLODSystem.h:L490` | Get the current cell size |
 | `PositionX` | function | Tests | `Tests/TestEDT210InspectorEditCommitReal.cpp:L117` |  |
@@ -39878,7 +39878,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `PrefabScratch` | class | Tests | `Tests/TestPrefabPersistence.cpp:L40` |  |
 | `PrefabScratch` | function | Tests | `Tests/TestPrefabPersistence.cpp:L43` |  |
 | `PrefabTextFormat::Parse` | method | SparkEditor | `SparkEditor/Source/Prefabs/PrefabAsset.cpp:L88` |  |
-| `PrefilterPass` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L133` |  |
+| `PrefilterPass` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L135` |  |
 | `prefix` | function | SparkEditor | `SparkEditor/Source/Panels/ConsolePanel.cpp:L493` |  |
 | `prefix` | function | Tests | `Tests/harden/Test_persistence_SaveSystem.cpp:L1057` |  |
 | `PrefixAssets` | function | SparkEditor | `SparkEditor/Source/Panels/BasicMaterialEditorDrawing.cpp:L49` | Material texture paths are relative to Assets/ unless already prefixed |
@@ -40097,7 +40097,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `ProbeContext` | class | Tests | `Tests/PackageSmoke/FPSProgression/module_logging_context.h:L27` |  |
 | `ProbeContext` | function | Tests | `Tests/PackageSmoke/FPSProgression/module_logging_context.h:L30` |  |
 | `ProbeData` | struct | SparkEngine | `SparkEngine/Source/Graphics/HybridRT/ProbeSystem.h:L44` | GPU probe data layout (matches HLSL ProbeData struct) |
-| `ProbeDevice` | struct | Tests | `Tests/TestWave13Lighting.cpp:L31` |  |
+| `ProbeDevice` | struct | Tests | `Tests/TestWave13Lighting.cpp:L34` |  |
 | `ProbeExit` | enum | Tests | `Tests/Fixtures/CrashArtifactSandboxProbe.cpp:L39` |  |
 | `ProbeFrame` | function | Tests | `Tests/RHI210D3D11GoldenSupport.h:L887` | Compares every interior or background pixel with the CPU reference. |
 | `ProbeFreeUdpPort` | function | Tests | `Tests/TestExecScript.cpp:L387` |  |
@@ -41725,7 +41725,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `Read` | function | Tests | `Tests/TestWave11BlenderActionLandmarks.cpp:L135` |  |
 | `Read` | function | Tests | `Tests/TestWave11PbrAudioAndTemplates.cpp:L35` |  |
 | `Read` | function | Tests | `Tests/TestWave12BlenderActionPolish.cpp:L109` |  |
-| `Read` | function | Tests | `Tests/TestWave13Lighting.cpp:L60` |  |
+| `Read` | function | Tests | `Tests/TestWave13Lighting.cpp:L63` |  |
 | `Read` | function | Tests | `Tests/TestWave15SceneShading.cpp:L222` |  |
 | `Read` | function | Tests | `Tests/TestWave2SdkAndPackager.cpp:L97` |  |
 | `Read` | function | Tests | `Tests/TestWave3AssetCookingAndSpirv.cpp:L53` |  |
@@ -43493,7 +43493,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `ReleaseSource` | function | Tests | `Tests/TestAudioEngine.cpp:L147` |  |
 | `ReleaseStandaloneLock` | function | SparkEditor | `SparkEditor/Source/Communication/CollaborativeEditSession.h:L414` |  |
 | `ReleaseTarget` | function | SparkEngine | `SparkEngine/Source/Graphics/UICompositor.h:L222` |  |
-| `ReleaseTargets` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L131` |  |
+| `ReleaseTargets` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L133` |  |
 | `ReleaseTile` | function | SparkEngine | `SparkEngine/Source/Graphics/ShadowAtlas.h:L89` | Explicitly release a tile for a light |
 | `ReleaseTransientResources` | function | SparkEngine | `SparkEngine/Source/Graphics/RenderGraph.h:L1357` | Release physical GPU resources for transient resources. |
 | `ReleaseWallBody` | function | GameModules | `GameModules/SparkGameMMOFPS/Source/Game/TFDeployableSystem.h:L203` |  |
@@ -45429,7 +45429,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `Resize` | function | SparkEngine | `SparkEngine/Source/Engine/UI/UIDirtyTracking.h:L147` |  |
 | `Resize` | function | SparkEngine | `SparkEngine/Source/Engine/UI/UISystem.h:L404` | Resize the canvas. |
 | `Resize` | function | SparkEngine | `SparkEngine/Source/Game/TemplateRuntime.h:L219` |  |
-| `Resize` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L114` |  |
+| `Resize` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L116` |  |
 | `Resize` | function | SparkEngine | `SparkEngine/Source/Graphics/GraphicsEngine.h:L234` | Resize the rendering surface |
 | `Resize` | function | SparkEngine | `SparkEngine/Source/Graphics/HybridRT/HybridRTManager.h:L89` | Resize intermediate RT textures |
 | `Resize` | function | SparkEngine | `SparkEngine/Source/Graphics/HybridRT/RTCompositor.h:L58` |  |
@@ -47437,7 +47437,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `SaneEditorDockScale` | function | SparkEditor | `SparkEditor/Source/Core/EditorDockLayout.h:L56` |  |
 | `SaneFactor` | function | SparkEditor | `SparkEditor/Source/Core/EditorTheme.cpp:L183` |  |
 | `SaneFactor` | function | SparkUI | `SparkUI/Source/Runtime.cpp:L77` |  |
-| `Sanitize` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L51` |  |
+| `Sanitize` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L53` |  |
 | `Sanitize` | function | SparkEngine | `SparkEngine/Source/Graphics/GTAOEffect.h:L63` |  |
 | `Sanitize` | function | SparkEngine | `SparkEngine/Source/Graphics/SSAOTemporal.h:L46` |  |
 | `SanitizeDeltaTime` | function | GameModules | `GameModules/SparkGameVisualScript/Source/Core/VisualScriptDemoRuntime.h:L178` |  |
@@ -52220,7 +52220,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `Shutdown` | function | SparkEngine | `SparkEngine/Source/Graphics/AdaptiveProbeVolumes.h:L168` | Shutdown and release all data |
 | `Shutdown` | function | SparkEngine | `SparkEngine/Source/Graphics/AssetPipeline.h:L421` | Shutdown the asset pipeline |
 | `Shutdown` | function | SparkEngine | `SparkEngine/Source/Graphics/AsyncComputeScheduler.h:L134` | Tear down the scheduler and release resources. |
-| `Shutdown` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L113` |  |
+| `Shutdown` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L115` |  |
 | `Shutdown` | function | SparkEngine | `SparkEngine/Source/Graphics/CachedShadowAtlas.h:L113` |  |
 | `Shutdown` | function | SparkEngine | `SparkEngine/Source/Graphics/ClipmapTerrain.h:L131` | Release all resources |
 | `Shutdown` | function | SparkEngine | `SparkEngine/Source/Graphics/ClusteredLightCulling.h:L144` | Release all resources. |
@@ -60934,7 +60934,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `ThreatInfo` | struct | SparkEngine | `SparkEngine/Source/Engine/AI/GroupAI.h:L103` | Information about a known threat shared across the group. |
 | `ThreatInfo` | struct | Tests | `Tests/TestGroupAI.cpp:L31` |  |
 | `Three` | alias | Tests | `Tests/TestTypeTraits.cpp:L89` |  |
-| `ThresholdParameters` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L63` |  |
+| `ThresholdParameters` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L65` |  |
 | `ThrowAfterPreparingLiveStorage` | function | Tests | `Tests/harden/Test_persistence_SaveSystem.cpp:L507` |  |
 | `ThrowAfterWait` | function | Tests | `Tests/TestWave3NetCoreMediums.cpp:L370` |  |
 | `ThrowerRec` | struct | GameModules | `GameModules/SparkGameMMOFPS/Source/Game/TFGrenadeSystem.h:L164` |  |
@@ -61699,7 +61699,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `TriangleCount` | function | Tests | `Tests/RHI210D3D11GoldenSupport.h:L240` |  |
 | `TriangleMesh` | struct | Tests | `Tests/RHI210D3D11GoldenSupport.h:L232` |  |
 | `TriangleMeshDesc` | struct | SparkEngine | `SparkEngine/Source/Graphics/HybridRT/HybridRTManager.h:L114` |  |
-| `triangles` | function | Tests | `Tests/TestWave13Lighting.cpp:L392` |  |
+| `triangles` | function | Tests | `Tests/TestWave13Lighting.cpp:L395` |  |
 | `TriangleScene` | struct | Tests | `Tests/TestRHI225D3D12ValidationReal.cpp:L146` |  |
 | `TriangleScene` | function | Tests | `Tests/TestRHI225D3D12ValidationReal.cpp:L156` |  |
 | `Triangulate` | function | SparkEngine | `SparkEngine/Source/Engine/AI/NavMeshObstacles.cpp:L468` |  |
@@ -62404,7 +62404,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `unitDist` | function | SparkEngine | `SparkEngine/Source/Engine/AI/NavMesh.cpp:L645` |  |
 | `UnitFloat` | function | SparkEngine | `SparkEngine/Source/Utils/RandomEngine.h:L154` | Generate a random float in [0, 1] suitable for unit ranges. |
 | `UnitGain` | function | SparkEngine | `SparkEngine/Source/Audio/AudioEngine.cpp:L21` |  |
-| `UnitGrid` | function | Tests | `Tests/TestWave13Lighting.cpp:L74` |  |
+| `UnitGrid` | function | Tests | `Tests/TestWave13Lighting.cpp:L77` |  |
 | `UnitQuatInverse` | function | SparkEngine | `SparkEngine/Source/Engine/Animation/AnimationSystem.cpp:L332` |  |
 | `UnitStateLabel` | function | GameModules | `GameModules/SparkGameRTS/Source/Demo/RTSDemoPresentation.cpp:L154` |  |
 | `UnitTemplate` | struct | GameModules | `GameModules/SparkGameRTS/Source/Unit/RTSUnitSystem.h:L34` | Static template defining a unit type's base stats |
@@ -63122,7 +63122,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `UpdateBuffer` | function | SparkEngine | `SparkEngine/Source/Graphics/RHI/RHIDevice.h:L170` |  |
 | `UpdateBuffer` | function | SparkEngine | `SparkEngine/Source/Graphics/RHI/Vulkan/VulkanDevice.h:L542` |  |
 | `UpdateBuffer` | function | Tests | `Tests/TestTransientBufferAllocatorPhaseX.cpp:L129` |  |
-| `UpdateBuffer` | function | Tests | `Tests/TestWave13Lighting.cpp:L54` |  |
+| `UpdateBuffer` | function | Tests | `Tests/TestWave13Lighting.cpp:L57` |  |
 | `UpdateCallback` | alias | SparkEngine | `SparkEngine/Source/Engine/Tween/TweenSystem.h:L89` | A single tween operation that interpolates a value over time. |
 | `UpdateCamera` | function | GameModules | `GameModules/SparkGameFPS/Source/Game/Game.h:L642` | Update the camera based on input and game state |
 | `UpdateCamera` | function | SparkEditor | `SparkEditor/Source/Panels/SceneViewPanel.h:L178` |  |
@@ -63424,7 +63424,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `UploadCapture` | function | SparkLauncher | `SparkLauncher/src/LauncherBackendWindows.cpp:L75` |  |
 | `UploadCellBuffer` | function | SparkEngine | `SparkEngine/Source/Graphics/FoliageImpostorBaker.h:L333` |  |
 | `UploadClusterGrid` | function | SparkEngine | `SparkEngine/Source/Graphics/GPUClusterCulling.h:L99` | Upload cluster AABBs (call once or when projection changes) |
-| `UploadedBricks` | function | Tests | `Tests/TestWave13Lighting.cpp:L71` |  |
+| `UploadedBricks` | function | Tests | `Tests/TestWave13Lighting.cpp:L74` |  |
 | `UploadGridToGPU` | function | SparkEngine | `SparkEngine/Source/Graphics/FroxelVolumetricFog.h:L205` | Upload the integrated grid data to the 3D GPU texture |
 | `UploadProbeDataToGPU` | function | SparkEngine | `SparkEngine/Source/Graphics/DDGIProbeSystem.h:L203` | Upload current probe SH data to the GPU structured buffer |
 | `UploadToGPU` | function | SparkEngine | `SparkEngine/Source/Graphics/ClusteredLightCulling.h:L153` | Upload CPU-computed cluster data to the GPU buffers after Update() |
@@ -63436,7 +63436,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `upper` | function | SparkEngine | `SparkEngine/Source/Engine/Scripting/VisualScriptGraphIO.cpp:L578` |  |
 | `upperSha` | function | SparkInstaller | `SparkInstaller/tests/PortableGitCacheTests.cpp:L210` |  |
 | `Upsample` | function | SparkEngine | `SparkEngine/Source/Graphics/BilateralUpsample.h:L70` |  |
-| `UpsamplePass` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L135` |  |
+| `UpsamplePass` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L137` |  |
 | `UpsampleRGB` | function | SparkEngine | `SparkEngine/Source/Graphics/BilateralUpsample.h:L150` | Upsample multi-channel data (e.g., RGB volumetric fog) |
 | `UpscaleCPU` | function | SparkEngine | `SparkEngine/Source/Graphics/Neural/NeuralPostProcessing.h:L143` | Upscale an image using neural SR (CPU path). |
 | `UpscalePatch` | function | SparkEngine | `SparkEngine/Source/Graphics/Neural/NeuralPostProcessing.h:L150` | Process a single patch through the SR MLP. |
@@ -65963,7 +65963,7 @@ Open declarations by kind in [Function Index](Function-Index.md), [Class and Str
 | `WriteCompanion` | function | Tests | `Tests/TestEditorLayoutManager.cpp:L624` |  |
 | `WriteConfigFixture` | function | Tests | `Tests/TestSparkBuildConfig.cpp:L21` |  |
 | `WriteConnectCfg` | function | SparkEditor | `SparkEditor/Source/Panels/PlayControlPanel.h:L107` |  |
-| `WriteConstants` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L145` |  |
+| `WriteConstants` | function | SparkEngine | `SparkEngine/Source/Graphics/BloomEffect.h:L147` |  |
 | `WriteCrashManifest` | function | SparkEngine | `SparkEngine/Source/Utils/CrashHandler.cpp:L735` |  |
 | `WriteCreatePacket` | function | SparkEngine | `SparkEngine/Source/Engine/Networking/EntityReplicator.h:L126` | Write full state for an entity (used when it first enters an observer's view). |
 | `WriteDedicatedBotsCfg` | function | SparkEditor | `SparkEditor/Source/Panels/PlayControlPanel.h:L106` |  |
