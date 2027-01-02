@@ -260,6 +260,12 @@ path.write_text(
 )
 PY
         ;;
+    raw-peer-report)
+        write_clean "Running 11240 tests...
+=== Results ===
+Tests:      1 passed, 0 failed, 1 total
+Assertions: 2 passed, 0 failed"
+        ;;
     duplicate-seed)
         write_clean "Shuffle seed: 999"
         ;;
@@ -430,13 +436,31 @@ XML
 <testsuites tests="2" failures="0" errors="0" skipped="0"><testsuite name="SparkEngine" tests="2" failures="0" errors="0" skipped="0"><testcase name="Contract_One"><skipped><nested/></skipped></testcase><testcase name="Contract_Two"/></testsuite></testsuites>
 XML
         ;;
-    too-many-junit)
-        write_clean
-        "$TEST_PYTHON" - "$junit" <<'PY'
+    full-junit|too-many-junit)
+        # Match every count across console, report and JUnit so only the bound
+        # can reject a consistent report one case over the ceiling.
+        count=11240
+        if [[ "$FAKE_MODE" == "too-many-junit" ]]; then
+            count=16385
+        fi
+        "$TEST_PYTHON" - "$junit" "$report" "$count" <<'PY'
 import sys
+from pathlib import Path
+
+count = int(sys.argv[3])
+output = (
+    f"=== SparkEngine Test Suite ===\nRunning {count} tests...\nShuffle seed: 123\n"
+    + "".join(f"[   OK   ] Case_{i}\n" for i in range(count))
+    + f"=== Results ===\nTests:      {count} passed, 0 failed, {count} total\n"
+    + f"Assertions: {count} passed, 0 failed\nDuration:   1ms\n"
+)
+payload = output.encode("utf-8")
+sys.stdout.buffer.write(payload)
+Path(sys.argv[2]).write_bytes(payload)
 with open(sys.argv[1], "w", encoding="utf-8") as stream:
-    stream.write('<testsuites tests="10001" failures="0" errors="0" skipped="0"><testsuite name="SparkEngine" tests="10001" failures="0" errors="0" skipped="0">')
-    for index in range(10001):
+    totals = f'tests="{count}" failures="0" errors="0" skipped="0"'
+    stream.write(f'<testsuites {totals}><testsuite name="SparkEngine" {totals}>')
+    for index in range(count):
         stream.write(f'<testcase name="Case_{index}"/>')
     stream.write('</testsuite></testsuites>')
 PY
@@ -807,7 +831,7 @@ run_case() {
         --run-attempt 1 \
         --job "build-linux-$sanitizer" \
         --expected-selector all \
-        --minimum-tests 1 \
+        --minimum-tests "${4:-1}" \
         --timeout-seconds "$timeout_value" \
         --runtime-env "$runtime_env" \
         -- "${command[@]}" >/dev/null 2>&1
@@ -944,7 +968,17 @@ for mode in utf16-markup-junit utf16-entity-junit; do
             "BOM-less UTF-16LE entity payload reaches the DTD/entity rejection"
     fi
 done
-for mode in junit-errors duplicate-junit-identity empty-junit-identity ambiguous-junit-outcome deep-junit too-many-junit; do
+run_case full-junit tsan 10 11240
+expect_status 0 "$CASE_STATUS" "the full TSan inventory reconciles at its exact minimum"
+expect_contains "$CASE_DIR/metadata.json" '"tests": 11240' "the entire TSan inventory was counted"
+run_case too-many-junit
+expect_status 70 "$CASE_STATUS" "consistent evidence over the bounded inventory is rejected"
+expect_contains "$CASE_DIR/metadata.json" "JUnit exceeds the 16384 testcase ceiling" \
+    "the XML case count is bounded independently of text totals"
+run_case raw-peer-report
+expect_status 70 "$CASE_STATUS" "a second raw suite cannot supply parent evidence"
+expect_contains "$CASE_DIR/metadata.json" "missing unique terminal Results marker" "duplicate results are explicit"
+for mode in junit-errors duplicate-junit-identity empty-junit-identity ambiguous-junit-outcome deep-junit; do
     run_case "$mode"
     expect_status 70 "$CASE_STATUS" "$mode strict JUnit evidence is rejected"
 done
