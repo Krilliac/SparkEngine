@@ -330,11 +330,46 @@ float LocalSky(float3 pos,float3 n,float depth,uint m)
     return 1-weight*.285*occlusion;
 }
 
+// q.y runs outwards from the roundabout at either end of the boulevard.
+// A two-lane loop around the cottages rejoins an existing grid street.
+// Project the entire junction onto the terrain so the verge never floats.
+void Approach(float2 q,float radius,float pixel,float wear,inout float3 albedo)
+{
+    float width=lerp(20.5,9,smoothstep(-140,-42,q.y));
+    float radial=length(q);
+    float circle=abs(radial-28)-7;
+    float approach=max(abs(q.x)-width,q.y+28);
+    float arc=abs(length(float2(q.x+radius,max(q.y,0)))-radius);
+    if(q.x>-radius) arc=max(arc,28-q.y);
+    float link=length(q-float2(clamp(q.x,-2*radius,-28),0));
+    float local=min(arc,link)-4.1;
+    float run=min(min(circle,approach),local);
+    float blend=1-smoothstep(2,6,pixel);
+    float ring=1-smoothstep(16-pixel,16+pixel,radial);
+    float3 lawn=lerp(float3(.037,.079,.019),float3(.115,.18,.056),wear);
+    albedo=lerp(albedo,lawn,ring*blend);
+    if(run>3+pixel) return;
+
+    float3 asphalt=lerp(float3(.036,.042,.05),float3(.074,.078,.075),smoothstep(-10,36,q.y));
+    asphalt*=.82+.35*wear;
+    float median=1-smoothstep(2-pixel,2+pixel,abs(q.x));
+    float dash=1-smoothstep(2.5-pixel,2.5+pixel,abs(frac(q.y/10)*10-5));
+    float dividing=abs(abs(q.x)-width*(11./20.5));
+    float stripe=(1-smoothstep(.095,.095+pixel,dividing))*dash*smoothstep(10,16,width);
+    float rim=1-smoothstep(.09,.09+pixel,abs(run+.46));
+    asphalt+=float3(.84,.64,.29)*(stripe+.73*rim)*saturate(.18/pixel);
+    asphalt=lerp(asphalt,lawn,median*(1-smoothstep(-65,-36,q.y)));
+    float verge=1-smoothstep(1.7-pixel,1.7+pixel,run);
+    float lane=1-smoothstep(-pixel,pixel,run);
+    albedo=lerp(albedo,float3(.32,.29,.225)*(.77+.42*wear),verge*blend);
+    albedo=lerp(albedo,asphalt,lane*blend);
+}
+
 // The downtown street centres run between 59 m building lots. Filter
 // markings individually so distant intersections remain stable on approach.
 void StreetDetail(float3 p,float depth,inout float3 albedo)
 {
-    if(p.z < -4040 || p.z > -975 || p.x < -1480 || p.x > 1120 || p.y<15 || p.y>65)return;
+    if(p.z < -4260 || p.z > -780 || p.x < -1650 || p.x > 1290 || p.y<7 || p.y>76)return;
     float pixel=clamp(depth*TanHalf/Resolution.y,.035,6);
     float2 block=(p.xz-3)/59;
     float2 road=abs(frac(block)-.5)*59;
@@ -347,15 +382,23 @@ void StreetDetail(float3 p,float depth,inout float3 albedo)
     float stripe=(1-smoothstep(.085,.085+pixel,across))*saturate(.14/pixel);
     float zebra=(1-smoothstep(.8,1.3,abs(along-6.7)))*smoothstep(.23,.34,abs(frac(across)-.5));
     asphalt+=float3(.68,.48,.23)*stripe*intersections+.48*zebra*(1-smoothstep(.12,.55,pixel));
-    float lot=Hash(float3(floor(block+.5),.77));
-    float3 plaza=lerp(albedo,float3(.046,.094,.035),.74*smoothstep(.71,.93,lot));
+    float lot=.5+.5*GroveNoise(floor(block+.5));
+    float3 plaza=lot<.18?float3(.046,.094,.035)*(.66+.71*wear):albedo;
     float3 sidewalk=lerp(plaza,float3(.23,.225,.21)*(.79+.38*wear),kerb);
-    float border=min(min(p.x+1480,1120-p.x),min(p.z+4040,-975-p.z));
-    float edge=smoothstep(0,370,border);
+    float edge=smoothstep(0,285,CityEdge(p.xz));
+    edge*=smoothstep(8,19,p.y)*(1-smoothstep(55,71,p.y));
+    float side=p.z>-2500?1:-1;
+    float2 q=float2(side*p.x,abs(p.z+2500)-1490);
+    float radius=side>0?160.75:222.75;
+    // Stop the grid at the cross street below the loop, clear of the island.
+    if(q.x>-2*radius-35 && q.x<55)
+        edge*=1-smoothstep(-91,-48,q.y);
     float2 curb=frac(p.xz/1.85);
     float grout=1-smoothstep(.01,.035,min(curb.x,curb.y));
     sidewalk*=1-.17*grout*(1-smoothstep(.12,.54,pixel));
     albedo=lerp(albedo,lerp(sidewalk,asphalt,lane),edge*(1-smoothstep(2,6,pixel)));
+    if(q.y>=-320 && q.x>-2*radius-45 && q.x<45)
+        Approach(q,radius,pixel,wear,albedo);
 }
 
 float3 PortSurface(float3 pos,float3 p,float3 d,float3 n,float3 l,uint m,
@@ -466,7 +509,9 @@ float3 Shade(float3 d,float3 pos,uint k,float2 uv,float distanceToHit)
     float3 p=pos+Eye;
     float3 normal=a.n*w.x+b.n*w.y+c.n*w.z;
     float3 n=normal*rsqrt(max(dot(normal,normal),1e-12));
-    if(dot(n,d)>0)n=-n;
+    // The heightfield has a single exterior. At a grazing hit its interpolated
+    // normal can point past the horizon even on a front-facing triangle.
+    if(m!=0 && dot(n,d)>0)n=-n;
     float3 l=normalize(Sun);
     bool foliage=m>=3 && m<=5;
     float3 surfaceNormal=n;

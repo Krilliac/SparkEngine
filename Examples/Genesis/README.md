@@ -1,9 +1,12 @@
 # Genesis | Homecoming
 
-SparkEngine demo 10. A continuous 48-second descent from 600 km altitude
+SparkEngine demo 10. A continuous 60-second descent from 600 km altitude
 to a coastal trail. The camera banks toward the planet, crosses the
 cloud layer, threads a mountain pass, skims a port and lands beside
-a grove. At 40 seconds the last 13 metres continue on foot.
+a grove. At 50 seconds the last 13 metres continue on foot.
+
+The tour and manual movement use 80% of the original travel speed. Walking
+is 1.32 m/s before the Shift multiplier. Wind and water run in real time.
 
 ## Viewing and controls
 
@@ -22,7 +25,7 @@ package includes an SDR film for machines without hardware ray tracing.
 | T, B | Toggle the city and forest |
 | R, Esc | Restart or exit |
 
-The soundtrack stays on the 48-second timeline while exploring.
+The soundtrack stays on the 60-second timeline while exploring.
 Live playback targets 60 Hz using a per-viewer waitable timer with VSync.
 Use --uncapped to disable the timer and VSync. Display settings and scene
 cost can still limit the rate. Capture uses the requested frame times.
@@ -106,28 +109,33 @@ the soundtrack beside the executable. Use separate empty image directories.
 ./Genesis.exe --check-scene
 ./Genesis.exe --proof DIR
 ./Genesis.exe --no-forest --proof OTHERDIR
-./Genesis.exe --capture NEWDIR 2100 1 60 1920 1080
-./Genesis.exe --benchmark 2100 120 60 1920 1080
+./Genesis.exe --capture NEWDIR 2640 1 60 1920 1080
+./Genesis.exe --benchmark 2640 120 60 1920 1080
 ./Genesis.exe --live-profile new.csv 600
 ./Genesis.exe --live-profile paced.csv
 ./Genesis.exe --legacy-pacing --live-profile previous-timing.csv
-./Genesis.exe --stream-baseline 0 2880 60 1280 720
-./Genesis.exe --stream-benchmark 0 2880 60 1280 720
+./Genesis.exe --stream-baseline 0 3600 60 1280 720
+./Genesis.exe --stream-benchmark 0 3600 60 1280 720
+# Original speed control, same route and frame budget per second
+./Genesis.exe --reference-speed --stream-benchmark 0 2880 60 1280 720
 ~~~
 
-The last two commands run the same paced, single-sample tour without
+The two 3600-frame commands run the same paced, single-sample tour without
 presentation or readback. The baseline requests only current tiles.
 The benchmark enables prediction. Compare the number of frames with
 nonzero fallback, total fallback page draws, culling and frame intervals.
 Both modes start cold and record one stream row per frame. Neither waits
 for missing pages. A captured film waits, so it cannot establish live
-streaming performance.
+streaming performance. The 2880-frame command keeps prediction on and
+uses the original 48-second route timing. Compare fallback rates per
+frame against the 3600-frame predictive run to isolate travel speed.
 
-Omit the count from --live-profile to measure a whole 48-second flight.
+Omit the count from --live-profile to measure a whole 60-second flight.
 The optional --legacy-pacing switch keeps VSync and disables the timer
 for comparison on the same build. The first CSV row records time from
 startup to the first Present return. Later rows measure intervals
-between application Present returns, including any wait. These numbers
+between application Present returns, including the wait just before Present.
+Submission and Present durations each exclude that wait. These numbers
 do not measure monitor scanout. Use fresh output paths for each run.
 
 Capture, --pipe and benchmark take start frame, frame count, fps, width

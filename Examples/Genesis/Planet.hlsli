@@ -173,14 +173,22 @@ float GroveNoise(float2 p)
     return lerp(row.x, row.y, f.y);
 }
 
+// Same signed margin as Alpine::CityEdge, in metres.
+float CityEdge(float2 p)
+{
+    float2 margin = float2(1300, 1532.5) - abs(p + float2(180, 2507.5));
+    float edge = min(min(margin.x, margin.y), .7071 * (margin.x + margin.y - 510));
+    if (edge < -250) return edge;
+    return edge + 165 * GroveNoise(p / float2(256, 206));
+}
+
 void SubalpineForest(float3 p, float footprint, inout float3 base, float3 n)
 {
     if ((Flags & 2u) != 0 || p.y <= 3 || p.y >= 1150 || n.y <= .52)
         return;
     // Keep the harbour and the close trail clear. Fade in by world distance
     // independently of the resolution used for live playback or capture.
-    float port = max(abs(p.x) - 1550, max(-4100 - p.z, p.z + 930));
-    float reach = smoothstep(95, 480, length(p - Eye)) * smoothstep(0, 105, port);
+    float reach = smoothstep(95, 480, length(p - Eye)) * smoothstep(0, 130, -CityEdge(p.xz));
     if (reach <= 0)
         return;
 

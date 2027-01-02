@@ -61,21 +61,25 @@ namespace Genesis::Alpine
         const float sea = Shore(x, z);
         if (uplift <= 0)
             return sea;
-        // Warped ridges with sharp crests and smaller scree channels down their flanks.
-        float u = x + 320 * fold, v = z + 370 * Noise((x + 220) / 730, (z - 550) / 1100);
-        float mass = 0, gain = 1, period = 2640;
-        for (int octave = 0; octave < 7; ++octave)
+        // Stagger the heights of neighbouring massifs. Broaden the folds into
+        // shoulders before adding spurs, so one grid sample cannot form a spire.
+        const float range = Noise((x + .31f * z) / 3850, (z - .31f * x) / 2950);
+        float u = x + 185 * fold, v = z + 230 * Noise((x + 220) / 930, (z - 550) / 1280);
+        float mass = 0, gain = 1, period = 2730;
+        for (int octave = 0; octave < 5; ++octave)
         {
             const float bend = Noise(u / period, v / period);
-            const float ridge = 1.07f - std::sqrt(bend * bend + .025f);
+            const float ridge = 1.25f - 1.18f * std::sqrt(bend * bend + .082f);
             mass += gain * ridge * ridge;
-            gain *= .445f;
-            period *= .48f;
+            // Leave sub-grid scree to AlpineSurface. Using the same spectrum at
+            // every LOD keeps absolute edge heights identical during streaming.
+            gain *= octave < 2 ? .41f : .31f;
+            period *= .53f;
             const float next = .8f * u - .6f * v;
             v = .6f * u + .8f * v;
             u = next;
         }
-        float rock = 215 + 1390 * mass;
+        float rock = 215 + (1450 + 265 * range) * mass;
         const float saddle = Ramp(4050, 7300, -z) * Ramp(1350, 110, std::abs(x));
         rock = std::lerp(rock, 1330 + 160 * mass, saddle);
         return std::lerp(sea + uplift * rock, -80.f, Ramp(11300, 15000, border + 440 * fold));
@@ -107,10 +111,35 @@ namespace Genesis::Alpine
     {
         return std::abs(x - .18f * std::sin(z * .54f) - .1f * std::sin(z * .13f)) + .12f * Noise(x * 3, z * 2);
     }
-    // Match the fade of the street markings in StreetDetail.
+    // Match CityEdge in Planet.hlsli. Let whole neighbourhoods run out
+    // into the woods instead of clearing a rectangle around the port.
     inline float CityEdge(float x, float z)
     {
-        return std::min({x + 1480, 1120 - x, z + 4040, -975 - z});
+        const float u = 1300 - std::abs(x + 180), v = 1532.5f - std::abs(z + 2507.5f);
+        const float edge = std::min({u, v, .7071f * (u + v - 510)});
+        return edge < -250 ? edge : edge + 165 * Noise(x / 256, z / 206);
+    }
+
+    // The two approaches turn back to meet streets at x=-321.5 and
+    // x=445.5. Keep the arc, house setbacks and junctions clear of trees.
+    inline float LoopRadius(float side) { return side > 0 ? 160.75f : 222.75f; }
+    inline bool PortClearing(float x, float z)
+    {
+        if (x < -1740 || x > 1380 || z > -740 || z < -4300)
+            return false;
+        const float side = z > -2500 ? 1.f : -1.f;
+        const float u = side * x, v = std::abs(z + 2500) - 1490;
+        const float r = LoopRadius(side);
+        if ((std::abs(u) < 30 && v < 0) || (u >= -2 * r - 12 && u <= 42 && std::abs(v) < 42) ||
+            (std::abs(u + 2 * r) < 10 && v > -320 && v < 0))
+            return true;
+        if (v >= 0 && std::abs(std::sqrt((u + r) * (u + r) + v * v) - r) < 37)
+            return true;
+        if (CityEdge(x, z) < -70)
+            return false;
+        // The same empty lots become pocket parks in StreetDetail.
+        const int i = int(std::round((x - 3) / 59)), j = int(std::round((z - 3) / 59));
+        return Sample(Cell(i, j)) >= .18f || std::abs(x - 3 - i * 59) > 17 || std::abs(z - 3 - j * 59) > 17;
     }
     inline uint32_t Earth(float x, float h, float z, float slope)
     {
@@ -124,8 +153,12 @@ namespace Genesis::Alpine
             tint = Blend(tint, 0xe0ecf4, Ramp(1200, 1540, h + 105 * speckle) * Ramp(.23f, .68f, slope));
         }
         tint = Blend(tint, 0xc1ab83, Ramp(3, .4f, h));
-        if (h > 15 && h < 65 && CityEdge(x, z) > 0)
-            tint = Blend(tint, Blend(0x696762, 0x918b81, .5f + .5f * speckle), Ramp(0, 370, CityEdge(x, z)));
+        if (h > 15 && h < 65)
+        {
+            const float edge = CityEdge(x, z);
+            if (edge > 0)
+                tint = Blend(tint, Blend(0x696762, 0x918b81, .5f + .5f * speckle), Ramp(0, 370, edge));
+        }
         if (std::abs(x) < 40 && std::abs(z) < 85)
         {
             tint =
@@ -613,13 +646,15 @@ namespace Genesis::Alpine
             if (lod > 7 || x > 0 || x + width <= 0)
                 return;
             const auto asphalt = Paint(6, 0x353a41), stripe = Paint(6, 0xf7d88c), steel = Paint(9, 0x85776a);
-            for (int i = 0; i < 58; ++i)
+            // Only the level centre carries raised kerbs, lamps and cars.
+            // Beyond it StreetDetail follows the rendered terrain triangles.
+            for (int i = 2; i < 56; ++i)
             {
                 const float b = -3925 + 50.f * i;
                 if (!Owns(0, b))
                     continue;
                 const V p = {float(-x), 32.16f, b - z};
-                mesh.Box(p, {48, .24f, 50}, asphalt);
+                mesh.Box(p - Y * .08f, {48, .40f, 50}, asphalt);
                 mesh.Box(p + Y * .19f, {4, .45f, 50}, Paint(6, 0x82914c));
                 for (float side : {-1.f, 1.f})
                 {
@@ -654,25 +689,59 @@ namespace Genesis::Alpine
                 }
             }
         }
+        void Village(const Model& mesh, float side)
+        {
+            const float r = LoopRadius(side), center = -2500 + side * 1490;
+            if (z > center + r + 40 || z + width < center - r - 40 || x > 500 || x + width < -400)
+                return;
+            const int lots = side > 0 ? 16 : 22;
+            for (int i = 2; i < lots - 1; ++i)
+                for (int row : {-1, 1})
+                {
+                    const auto seed = Cell(i * int(side), row) ^ 0xc51079u;
+                    if (Sample(seed) < .24f)
+                        continue;
+                    const float phase = (i + .36f + .28f * Sample(seed + 1)) * (.5f * Tau / lots);
+                    const V radial = Radial(phase) * side;
+                    const float setback = r + row * (18 + 7 * Sample(seed + 2));
+                    const float a = -side * r + radial.x * setback, b = center + radial.z * setback;
+                    if (!Owns(a, b))
+                        continue;
+                    const float h = Root(a, b);
+                    if (h < 12 || h > 68)
+                        continue;
+                    const Frame lot{{a - x, h, b - z}, Cross(Y, radial), Y, radial};
+                    const auto plaster = Paint(6, Blend(0x8e7564, 0xefe4ca, Sample(seed + 3)));
+                    LowRise({mesh.out, lot}, {}, 12 + 6 * Sample(seed + 4), 10 + 4 * Sample(seed + 5),
+                            5 + 4 * Sample(seed + 6), plaster, seed);
+                    ++buildings;
+                }
+        }
+
         void Port(const Model& mesh)
         {
-            if (lod > 9 || x > 1300 || x + width < -1700 || z > -900 || z + width < -4200)
+            if (lod > 9 || x > 1300 || x + width < -1700 || z > -780 || z + width < -4260)
                 return;
             Boulevard(mesh);
+            Village(mesh, 1);
+            Village(mesh, -1);
             const int stride = 59;
             for (int i = -25; i <= 17; ++i)
                 for (int j = -68; j <= -17; ++j)
                 {
                     const uint32_t seed = Cell(i, j);
                     const float a = float(i * stride) + 6 * Sample(seed), b = float(j * stride) + 6 * Sample(seed + 1);
-                    if (!Owns(a, b) || i == 0 || j % 9 == 0 || i % 8 == 0)
+                    if (!Owns(a, b) || i == 0 || Sample(seed) < .18f)
+                        continue;
+                    const float side = b > -2500 ? 1.f : -1.f;
+                    if (std::abs(b + 2500) > 1445 && a * side > -2 * LoopRadius(side) - 32 && a * side < 75)
                         continue;
                     const float h = Root(a, b);
                     if (h < 13 || h > 65)
                         continue;
                     // Vary the fringe by neighbourhood, independent of page size.
-                    const float district = Ramp(0, 370, CityEdge(a, b) + 120 * Noise(a / 256, b / 206));
-                    if (Sample(seed + 22) < std::lerp(.94f, .17f, district))
+                    const float district = Ramp(0, 420, CityEdge(a, b));
+                    if (district == 0 || Sample(seed + 22) < std::lerp(.9f, .21f, district))
                         continue;
                     const float core = std::max(Hill(a + 390, b + 2220, 730, 865), Hill(a - 382, b + 1850, 475, 590));
                     const float floors = Sample(seed + 5);
@@ -718,8 +787,7 @@ namespace Genesis::Alpine
                     const uint32_t seed = Cell(u / 8, v / 8) ^ 0x24a691u;
                     const float a = u + .88f + 6.24f * Sample(seed + 2);
                     const float b = v + .88f + 6.24f * Sample(seed + 3);
-                    if (std::abs(a) < 5.7f || (b > 0 && b < 52 && std::abs(a) < 11) ||
-                        (std::abs(a) < 1550 && b < -930 && b > -4100))
+                    if (std::abs(a) < 5.7f || (b > 0 && b < 52 && std::abs(a) < 11) || PortClearing(a, b))
                         continue;
                     const float y = Root(a, b);
                     if (y < 3 || y > 1150)
@@ -753,7 +821,7 @@ namespace Genesis::Alpine
                         const float y = Root(a, b);
                         const float patch = Noise(a * .065f + 7, b * .065f + 4);
                         const float threshold = std::abs(b) < 30 && std::abs(a) < 18 ? .55f : .91f - .18f * patch;
-                        if (y > .6f && Path(a, b) > 1.72f && Sample(seed + 18) > threshold)
+                        if (y > .6f && Path(a, b) > 1.72f && Sample(seed + 18) > threshold && !PortClearing(a, b))
                         {
                             const float size = Sample(seed + 19);
                             const float radius = .25f + 1.05f * size * size;
@@ -773,7 +841,7 @@ namespace Genesis::Alpine
                     [&](float a, float b, uint32_t seed)
                     {
                         const float h = Root(a, b);
-                        if (h < 1.6f || h > 1150 || (b < -940 && b > -4100 && std::abs(a) < 1500))
+                        if (h < 1.6f || h > 1150 || PortClearing(a, b))
                             return;
                         const float patch = Noise(a * .44f, b * .52f);
                         const int clumps = lod == 0 ? 7 : 1;

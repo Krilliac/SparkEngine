@@ -7,7 +7,9 @@ from scipy.signal import butter, sosfilt
 
 R = 48000
 rng = np.random.default_rng(1066)
-clock = np.arange(48*R)/R
+RATE = .8
+clock = np.arange(60*R)/R
+route = clock*RATE
 mix = np.zeros((len(clock), 2))
 cues = []
 def noise(n, lo, hi):
@@ -34,21 +36,21 @@ def local(seconds):
     return np.arange(round(R*seconds))/R
 
 # Interior cabin and thrust through the hull, followed by turbulent flow.
-power = np.interp(clock,[0,3,6,10,15,23,32,37,39.8,40.7,48],
+power = np.interp(route,[0,3,6,10,15,23,32,37,39.8,40.7,48],
                   [.19,.23,.82,.48,.91,.57,.5,.42,.82,0,0])
 rpm = 49+power*47+.86*np.sin(clock*2.62)
 phase = np.cumsum(rpm)*(2*np.pi/R)
 drive = (.064*np.sin(phase)+.031*np.sin(phase*2.034)+.014*np.sin(phase*11.9)+
          .103*noise(len(clock),26,157))*power
 mix += drive[:,None]
-air=ramp(clock,7,14)*(1-ramp(clock,32,40))
-coast=ramp(clock,26,33)
+air=ramp(route,7,14)*(1-ramp(route,32,40))
+coast=ramp(route,26,33)
 for i in range(2):
-    drift = np.interp(clock,np.arange(0,49,.44),rng.uniform(.38,1.22,len(np.arange(0,49,.44))))
+    drift = np.interp(clock,np.arange(0,61,.44),rng.uniform(.38,1.22,len(np.arange(0,61,.44))))
     mix[:,i] += noise(len(clock),138,1360)*(.006+.038*air+.015*coast)*drift
     mix[:,i] += noise(len(clock),48,240)*(.008+.033*air+.015*coast)*drift
     mix[:,i] += noise(len(clock),2000,7600)*(.005*air+.007*coast)*drift
-    mix[:,i] += noise(len(clock),75,720)*ramp(clock,37,42)*(.026+.017*np.sin(clock*1.38-.27*i))
+    mix[:,i] += noise(len(clock),75,720)*ramp(route,37,42)*(.026+.017*np.sin(clock*1.38-.27*i))
 for j,at in enumerate([1.22,4.14,7.3,11.9,15.8,22.35,36.8,38.42,39.32,40.0]):
     t=local(1.65)
     hit=at==40
@@ -58,10 +60,12 @@ for j,at in enumerate([1.22,4.14,7.3,11.9,15.8,22.35,36.8,38.42,39.32,40.0]):
         clang+=1.4*noise(len(t),33,100)*np.exp(-6*t)
     else:
         clang+=.31*np.sin(2*np.pi*(280+92*t)*t)*ramp(t,.015,.17)*np.exp(-3*t)
-    place(at,clang*(.29 if hit else .085),(-1)**j*.47,"touchdown" if hit else "servo%d"%j)
+    place(at/RATE,clang*(.29 if hit else .085),(-1)**j*.47,"touchdown" if hit else "servo%d"%j)
 
 # Moving pressure fronts and near-field pass-bys, varying delay, angle and pitch.
 def flyby(at, x, v, height, volume, name, frequency):
+    at /= RATE
+    v *= RATE
     t=local(4)-2
     dist=np.sqrt(x*x+(v*t)**2+height*height)
     pan=x/dist
@@ -81,7 +85,7 @@ flyby(28.2,37,122,18,.13,"crossing",122)
 flyby(34.8,-6,42,11,.14,"pine",64)
 t=local(3.4)
 horn=(np.sin(2*np.pi*121*t)+.56*np.sin(2*np.pi*181.8*t)+.21*np.sin(2*np.pi*242.4*t))
-place(27.12,horn*.059*ramp(t,0,.28)*(1-ramp(t,1.7,3.3)),.56,"harbour",.42)
+place(27.12/RATE,horn*.059*ramp(t,0,.28)*(1-ramp(t,1.7,3.3)),.56,"harbour",.42)
 
 # Gravel, soft soil and brushed foliage. Alternating steps follow the camera bob.
 for i in range(15):
@@ -91,7 +95,7 @@ for i in range(15):
     foot+=noise(len(t),800,5500)*.049*np.exp(-13*np.abs(t-.109))
     for j in range(12):
         foot+=noise(len(t),925,4100)*.031*np.exp(-418*np.abs(t-rng.uniform(.02,.2)))
-    place(at,foot,(-1)**i*.28,"step%02d"%i,.05)
+    place(at/RATE,foot,(-1)**i*.28,"step%02d"%i,.05)
 
 for j,at in enumerate([33.85,35.64,38.77,41.74,43.81,46.42]):
     pan=(-1)**j*.75
@@ -99,10 +103,10 @@ for j,at in enumerate([33.85,35.64,38.77,41.74,43.81,46.42]):
         t=local(.24)
         pitch=2490+280*np.sin(j)+260*k+1040*np.sin(21*t+j*.8)
         chirp=np.sin(2*np.pi*np.cumsum(pitch)/R)*np.sin(np.pi*t/.24)**3
-        place(at+.168*k,chirp*(.014+.006*j),pan,'bird%d'%j if k==0 else None,.29)
+        place(at/RATE+.168*k,chirp*(.014+.006*j),pan,'bird%d'%j if k==0 else None,.29)
 
 mix = np.tanh(1.92*mix)*.79
-mix *= (np.clip(clock*20,0,1)*np.clip((48-clock)*2,0,1))[:,None]
+mix *= (np.clip(clock*20,0,1)*np.clip((60-clock)*2,0,1))[:,None]
 dest=Path(sys.argv[1])
 dest.mkdir(exist_ok=True,parents=True)
 with wave.open(str(dest/"Genesis.wav"),"wb") as w:

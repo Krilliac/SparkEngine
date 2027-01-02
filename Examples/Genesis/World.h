@@ -134,7 +134,19 @@ namespace Genesis::Alpine
                 {
                     auto& v = grid[j][i];
                     v.p = {i * step, h[j + 1][i + 1], j * step};
-                    v.n = Unit({h[j + 1][i] - h[j + 1][i + 2], 2 * step, h[j][i + 1] - h[j + 2][i + 1]});
+                    float dx = h[j + 1][i] - h[j + 1][i + 2];
+                    float dz = h[j][i + 1] - h[j + 2][i + 1];
+                    if (key.lod >= 8 && v.p.y > 400)
+                    {
+                        // A Sobel stencil uses the existing halo on both sides of
+                        // a page. Keep the central difference at the waterline.
+                        const float weight = .5f * Ramp(400, 960, v.p.y);
+                        const float ac = h[j][i] - h[j + 2][i + 2];
+                        const float bd = h[j + 2][i] - h[j][i + 2];
+                        dx = std::lerp(dx, .5f * (ac + bd), weight);
+                        dz = std::lerp(dz, .5f * (ac - bd), weight);
+                    }
+                    v.n = Unit({dx, 2 * step, dz});
                     v.material = 0;
                     v.tint = Earth(key.x + v.p.x, v.p.y, key.z + v.p.z, v.n.y);
                 }

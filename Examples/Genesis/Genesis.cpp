@@ -16,7 +16,11 @@ namespace Genesis
 {
     using namespace CinderDX12;
     using Clock = std::chrono::steady_clock;
-    constexpr std::array ProofSeconds{1u, 5u, 9u, 13u, 17u, 21u, 25u, 27u, 32u, 35u, 41u, 45u, 47u};
+    // Camera keys use authored seconds. Simulation, input deltas and sound use wall time.
+    constexpr float TravelRate = .8f;
+    constexpr UINT FlightSeconds = 60;
+    static_assert(FlightSeconds * TravelRate == 48.f);
+    constexpr std::array ProofSeconds{1u, 6u, 11u, 16u, 21u, 26u, 31u, 34u, 40u, 44u, 51u, 56u, 59u};
     struct Settings : Options
     {
         bool proof = false, checkScene = false, native = false;
@@ -25,6 +29,8 @@ namespace Genesis
         float turbulence = 1, exposure = 1, weather = .35f;
         bool pipe = false, streamBenchmark = false, baseline = false;
         bool uncapped = false, legacyPacing = false;
+        bool referenceSpeed = false;
+        UINT Duration() const { return referenceSpeed ? 48u : FlightSeconds; }
         bool Profiling() const { return !profile.empty(); }
         UINT Frame(UINT i) const { return proof ? ProofSeconds.at(i) * fps : start + i; }
     };
@@ -54,6 +60,8 @@ namespace Genesis
                 o.native = true;
             else if (arg == L"--uncapped")
                 o.uncapped = true;
+            else if (arg == L"--reference-speed")
+                o.referenceSpeed = true;
             else if (arg == L"--legacy-pacing")
                 o.legacyPacing = true;
             else if (arg == L"--no-city")
@@ -79,6 +87,8 @@ namespace Genesis
             else
                 args.push_back(arg);
         }
+        if (o.referenceSpeed && (args.empty() || args[0] != L"--stream-benchmark"))
+            throw std::invalid_argument("--reference-speed requires --stream-benchmark");
         if (o.legacyPacing && (o.uncapped || args.empty() || args[0] != L"--live-profile"))
             throw std::invalid_argument("--legacy-pacing requires --live-profile without --uncapped");
         if (args.empty())
@@ -134,8 +144,8 @@ namespace Genesis
                  (args.size() == offset + 5 || args.size() == offset + 6))
         {
             o.fps = read(offset + 2, 1, 240);
-            o.start = read(offset, 0, 48 * o.fps - 1);
-            o.count = read(offset + 1, 1, 48 * o.fps - o.start);
+            o.start = read(offset, 0, o.Duration() * o.fps - 1);
+            o.count = read(offset + 1, 1, o.Duration() * o.fps - o.start);
             o.width = read(offset + 3, 1, 8192);
             o.height = read(offset + 4, 1, 8192);
             if (args.size() == offset + 6)
@@ -186,6 +196,8 @@ namespace Genesis
     {
         Constants c{};
         c.time = t;
+        if (!settings.referenceSpeed)
+            t *= TravelRate;
         c.width = width;
         c.height = height;
         c.aspect = width / height;
@@ -453,13 +465,23 @@ namespace Genesis
         World world;
         if (!world.Check())
             throw std::runtime_error("Tile streaming self-check failed");
+        Settings original;
+        original.referenceSpeed = true;
+        for (UINT sec = 0; sec <= original.Duration(); ++sec)
+        {
+            const auto before = Camera(float(sec), 1920, 1080, original);
+            const auto after = Camera(1.25f * sec, 1920, 1080, {});
+            if (before.x != after.x || before.y != after.y || before.z != after.z ||
+                before.roll != after.roll || before.forward.y != after.forward.y || after.time != 1.25f * sec)
+                throw std::runtime_error("Flight retiming changed path or simulation clock");
+        }
         double minGap = 1e9, maxGap = 0, prevZ = -1e6;
         int changes = 0;
-        for (int i = 0; i < 2880; ++i)
+        for (int i = 0; i < 3600; ++i)
         {
             auto c = Camera(float(i) / 60.f, 1920, 1080, {});
             double gap = c.y - std::max(0., double(Ground(c.x, c.z)));
-            if (!std::isfinite(gap + c.forward.z + c.z) || gap < 1.60 || c.z <= prevZ || (i >= 2400 && gap > 1.76))
+            if (!std::isfinite(gap + c.forward.z + c.z) || gap < 1.60 || c.z <= prevZ || (i >= 3000 && gap > 1.76))
                 throw std::runtime_error("Bad descent at frame " + std::to_string(i));
             if (i && std::floor(prevZ / 256) != std::floor(c.z / 256))
                 ++changes;
@@ -469,7 +491,7 @@ namespace Genesis
         }
         if (maxGap < 500000 || changes < 100 || prevZ < 12.8)
             throw std::runtime_error("Incomplete flight");
-        std::cout << std::format("Flight 2880 samples clearance {:.3f}..{:.2f} m, {} sector changes, walk {:.2f} m\n",
+        std::cout << std::format("Flight 3600 samples clearance {:.3f}..{:.2f} m, {} sector changes, walk {:.2f} m\n",
                                  minGap, maxGap, changes, prevZ);
         Mesh a;
         // The same shared root corner must reconstruct in world coordinates
@@ -498,7 +520,7 @@ namespace Genesis
             throw std::runtime_error("Lost sub-millimetre translation");
         std::cout << std::format("8192 m anchor 0.1 mm translation residual {:.3e} m\n", residual);
         double low = 1e9, high = 0;
-        for (int f = 2400; f < 2880; f += 10)
+        for (int f = 3000; f < 3600; f += 10)
         {
             auto c = Camera(f / 60.f, 1920, 1080, {});
             world.Build(a, c.x, c.y, c.z, c.time, 7, true);
@@ -508,10 +530,10 @@ namespace Genesis
             low = std::min(low, gap);
             high = std::max(high, gap);
         }
-        std::cout << std::format("48 rendered trail samples {:.3f}..{:.3f} m\n", low, high);
+        std::cout << std::format("60 rendered trail samples {:.3f}..{:.3f} m\n", low, high);
         size_t peak = 0;
         unsigned trees = 0, buildings = 0, flowers = 0;
-        for (int i = 0; i < 48; ++i)
+        for (int i = 0; i < 60; ++i)
         {
             auto c = Camera(float(i), 1920, 1080, {});
             a.clear();
@@ -524,7 +546,7 @@ namespace Genesis
             trees = std::max(trees, unsigned(st.trees));
             buildings = std::max(buildings, unsigned(st.buildings));
             flowers = std::max(flowers, unsigned(st.flowers));
-            if (i == 20 || i == 26 || i == 35 || i == 44)
+            if (i == 25 || i == 33 || i == 44 || i == 55)
                 std::cout << std::format("t={} pages={} resident={} LOD={}-{} generated={} evicted={} vertices={}\n", i,
                                          st.pages, st.resident, st.minLod, st.maxLod, st.generated, st.evicted,
                                          a.size());
@@ -532,7 +554,7 @@ namespace Genesis
         if (!trees || !buildings || !flowers)
             throw std::runtime_error("Missing habitat");
         std::cout << std::format("Peak trees={} buildings={} flowers={}\n", trees, buildings, flowers);
-        std::cout << std::format("Genesis scene check passed (48 samples, {} peak triangles)\n", peak / 3);
+        std::cout << std::format("Genesis scene check passed (60 samples, {} peak triangles)\n", peak / 3);
     }
 #include "Scene.h"
 #include "Images.h"
@@ -723,7 +745,7 @@ namespace Genesis
                 const double dt = lead / 60.;
                 if (!velocity)
                 {
-                    const auto future = Camera(float(std::fmod(c.time + dt, 48.)), c.width, c.height, m_options);
+                    const auto future = Camera(float(std::fmod(c.time + dt, double(m_options.Duration()))), c.width, c.height, m_options);
                     m_trace.world.Predict(future.x, future.y, future.z);
                 }
                 else
@@ -970,7 +992,7 @@ namespace Genesis
                         freeCam = !freeCam;
                         walking = false;
                         const auto shot =
-                            Camera(float(std::fmod(std::chrono::duration<double>(Clock::now() - start).count(), 48.)),
+                            Camera(float(std::fmod(std::chrono::duration<double>(Clock::now() - start).count(), double(FlightSeconds))),
                                    float(opts.width), float(opts.height), opts);
                         position = shot.eye;
                         bank = shot.roll;
@@ -996,14 +1018,14 @@ namespace Genesis
                 renderer.Finish();
                 ConfigureHDR(dxgi, opts.hdr);
             }
-            const auto now = pacer.Wait();
+            const auto now = Clock::now();
             const double elapsed = std::chrono::duration<double>(now - start).count();
-            if (wholeFlight && elapsed >= 48.)
+            if (wholeFlight && elapsed >= FlightSeconds)
             {
                 completed = true;
                 break;
             }
-            const float time = float(std::fmod(elapsed, 48.));
+            const float time = float(std::fmod(elapsed, double(FlightSeconds)));
             auto custom = Camera(time, float(opts.width), float(opts.height), opts);
             float dt = std::min(.05f, std::chrono::duration<float>(now - last).count());
             last = now;
@@ -1023,7 +1045,7 @@ namespace Genesis
                 auto v = XMVectorAdd(XMVectorScale(f, held('W') - held('S')), XMVectorScale(r, held('D') - held('A')));
                 v = XMVectorAdd(v, XMVectorScale(XMVector3Cross(f, r), held('E') - held('Q')));
                 const auto oldPosition = position;
-                const float speed = walking ? 1.65f : std::max(6.f, position.y * .67f);
+                const float speed = TravelRate * (walking ? 1.65f : std::max(6.f, position.y * .67f));
                 XMStoreFloat3(&position, XMVectorAdd(XMLoadFloat3(&position),
                                                      XMVectorScale(v, dt * speed * (1 + 3 * held(VK_SHIFT)))));
                 position.x = std::clamp(position.x, -160000.f, 160000.f);
@@ -1048,7 +1070,10 @@ namespace Genesis
             }
             const auto submit = Clock::now();
             renderer.Draw(time, frame++, chain->GetBackBuffer(), &custom, freeCam ? &velocity : nullptr, walking);
-            const auto present = Clock::now();
+            const auto submitted = Clock::now();
+            // Pace Present after submission so variable forest assembly costs consume
+            // idle time while the GPU runs. Only interval_ms includes the timer wait.
+            const auto present = pacer.Wait();
             if (!chain->Present(desc.vsync))
                 throw std::runtime_error("Spark presentation failed");
             if (profiling)
@@ -1058,7 +1083,7 @@ namespace Genesis
                 Check(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info), "VRAM usage");
                 auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
                 profile << std::format("{},{:.5f},{:.5f},{:.5f},{},{}\n", frame, ms(end - previous),
-                                       ms(present - submit), ms(end - present), info.CurrentUsage, info.Budget);
+                                       ms(submitted - submit), ms(end - present), info.CurrentUsage, info.Budget);
                 previous = end;
                 if (frame == opts.profileCount)
                 {
