@@ -10,9 +10,10 @@
 #include "../Templates/ThirdPersonStarter/Source/GameModule.h"
 #include "../Templates/TopDownStarter/Source/GameModule.h"
 
+#include <Spark/StringUtils.h>
+
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -222,8 +223,10 @@ namespace
                     input.remove_prefix(1);
                     digits();
                 }
-                const auto parsed = std::from_chars(start, input.data(), result.number);
-                require(parsed.ec == std::errc{} && parsed.ptr == input.data() && std::isfinite(result.number));
+                const auto parsed =
+                    Spark::StringUtils::ParseFloatingExact<double>(std::string_view(start, input.data()));
+                require(parsed && std::isfinite(*parsed));
+                result.number = *parsed;
                 result.kind = '#';
             }
             skip();

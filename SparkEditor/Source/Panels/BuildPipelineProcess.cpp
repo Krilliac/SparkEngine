@@ -10,9 +10,10 @@
 
 #include "BuildPipeline.h"
 
+#include <Spark/StringUtils.h>
+
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <limits>
@@ -532,30 +533,20 @@ namespace SparkEditor
         std::smatch match;
         if (std::regex_search(line, match, progressPct))
         {
-            const std::string text = match[1].str();
-            float percent = 0.0f;
-            const auto parsed = std::from_chars(text.data(), text.data() + text.size(), percent);
-            if (parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && std::isfinite(percent))
+            const auto percent = Spark::StringUtils::ParseFloatingExact<float>(match[1].str());
+            if (percent && std::isfinite(*percent))
             {
-                const float pct = std::clamp(percent, 0.0f, 100.0f) / 100.0f;
+                const float pct = std::clamp(*percent, 0.0f, 100.0f) / 100.0f;
                 m_progress.store(m_cooking.load() ? 0.10f + pct * 0.85f : 0.15f + pct * 0.80f);
             }
         }
         else if (std::regex_search(line, match, progressFrac))
         {
-            const std::string currentText = match[1].str();
-            const std::string totalText = match[2].str();
-            float current = 0.0f;
-            float total = 0.0f;
-            const auto parsedCurrent =
-                std::from_chars(currentText.data(), currentText.data() + currentText.size(), current);
-            const auto parsedTotal = std::from_chars(totalText.data(), totalText.data() + totalText.size(), total);
-            if (parsedCurrent.ec == std::errc{} && parsedTotal.ec == std::errc{} &&
-                parsedCurrent.ptr == currentText.data() + currentText.size() &&
-                parsedTotal.ptr == totalText.data() + totalText.size() && std::isfinite(current) &&
-                std::isfinite(total) && total > 0.0f)
+            const auto current = Spark::StringUtils::ParseFloatingExact<float>(match[1].str());
+            const auto total = Spark::StringUtils::ParseFloatingExact<float>(match[2].str());
+            if (current && total && std::isfinite(*current) && std::isfinite(*total) && *total > 0.0f)
             {
-                const float pct = std::clamp(current / total, 0.0f, 1.0f);
+                const float pct = std::clamp(*current / *total, 0.0f, 1.0f);
                 m_progress.store(m_cooking.load() ? 0.10f + pct * 0.85f : 0.15f + pct * 0.80f);
 
                 std::lock_guard lk(m_statusMutex);

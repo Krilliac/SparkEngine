@@ -9,9 +9,10 @@
 #include "Utils/JsonUtils.h"
 #include "Utils/SaveFileDurability.h"
 
+#include <Spark/StringUtils.h>
+
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <optional>
 #include <string_view>
@@ -93,16 +94,14 @@ namespace SparkLauncher
                 {
                     text.remove_prefix(1);
                 }
-                if (text.empty())
+                const auto token = text.substr(0, text.find_first_of(" ,"));
+                const auto parsed = Spark::StringUtils::ParseFloatingExact<float>(token);
+                if (!parsed || !std::isfinite(*parsed))
                 {
                     return false;
                 }
-                const auto parsed = std::from_chars(text.data(), text.data() + text.size(), position[i]);
-                if (parsed.ec != std::errc{} || !std::isfinite(position[i]))
-                {
-                    return false;
-                }
-                text.remove_prefix(static_cast<std::size_t>(parsed.ptr - text.data()));
+                position[i] = *parsed;
+                text.remove_prefix(token.size());
                 while (text.starts_with(' '))
                 {
                     text.remove_prefix(1);

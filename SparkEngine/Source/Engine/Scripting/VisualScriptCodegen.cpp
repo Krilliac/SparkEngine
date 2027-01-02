@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <Spark/StringUtils.h>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -266,10 +267,8 @@ namespace Spark::Scripting::Detail
             {
                 numeric.remove_suffix(1);
             }
-            float value = 0.0f;
-            const auto converted = std::from_chars(numeric.data(), numeric.data() + numeric.size(), value);
-            if (converted.ec != std::errc{} || converted.ptr != numeric.data() + numeric.size() ||
-                !std::isfinite(value))
+            const auto value = Spark::StringUtils::ParseFloatingExact<float>(numeric);
+            if (!value || !std::isfinite(*value))
             {
                 return false;
             }

@@ -16,6 +16,7 @@
 #include <cctype>
 #include <string_view>
 #include <unordered_set>
+#include <Spark/StringUtils.h>
 #include <charconv>
 #include <fstream>
 #include <optional>
@@ -824,15 +825,11 @@ namespace Spark::Data
             {
                 return {"", p + 4};
             }
-            double number = 0;
-            const auto parsed = std::from_chars(s.data() + p, s.data() + s.size(), number);
-            if (parsed.ec != std::errc{} || !std::isfinite(number))
-            {
-                return {"", p};
-            }
-            const auto end = static_cast<size_t>(parsed.ptr - s.data());
+            const auto delimiter = s.find_first_not_of("-+0123456789.eE", p);
+            const auto end = delimiter == std::string::npos ? s.size() : delimiter;
             auto text = s.substr(p, end - p);
-            if (!IsCanonicalJsonNumber(text))
+            const auto number = Spark::StringUtils::ParseFloatingExact<double>(text);
+            if (!number || !std::isfinite(*number) || !IsCanonicalJsonNumber(text))
             {
                 return {"", p};
             }

@@ -1083,7 +1083,7 @@
 | `CookLogEntry` | struct | SparkEditor | [DedicatedServerPanel.h:L194](../../SparkEditor/Source/Panels/DedicatedServerPanel.h#L194) |  |
 | `CookOptions` | struct | SparkAssetPipelineCore | [AssetCooker.h:L49](../../SparkAssetPipelineCore/include/SparkAssetPipelineCore/AssetCooker.h#L49) |  |
 | `CookOutputLock` | class | SparkAssetPipelineCore | [AssetCooker.cpp:L854](../../SparkAssetPipelineCore/src/AssetCooker.cpp#L854) |  |
-| `CookPackageScenario` | class | Tests | [TestEditorCookPackageReal.cpp:L131](../../Tests/TestEditorCookPackageReal.cpp#L131) |  |
+| `CookPackageScenario` | class | Tests | [TestEditorCookPackageReal.cpp:L133](../../Tests/TestEditorCookPackageReal.cpp#L133) |  |
 | `CookRecord` | struct | SparkAssetPipelineCore | [AssetCooker.h:L88](../../SparkAssetPipelineCore/include/SparkAssetPipelineCore/AssetCooker.h#L88) |  |
 | `CookRequest` | struct | SparkAssetPipelineCore | [AssetCooker.h:L100](../../SparkAssetPipelineCore/include/SparkAssetPipelineCore/AssetCooker.h#L100) |  |
 | `CookResult` | struct | SparkAssetPipelineCore | [AssetCooker.h:L110](../../SparkAssetPipelineCore/include/SparkAssetPipelineCore/AssetCooker.h#L110) |  |
@@ -1233,11 +1233,11 @@
 | `DamageZoneSystem` | class | GameModules | [GameMechanics.h:L109](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L109) | Damage zone and environmental hazard system |
 | `Datablock` | struct | SparkEngine | [DatablockRegistry.h:L63](../../SparkEngine/Source/Engine/Networking/DatablockRegistry.h#L63) | An immutable set of named properties describing a game object template. |
 | `DatablockRegistry` | class | SparkEngine | [DatablockRegistry.h:L137](../../SparkEngine/Source/Engine/Networking/DatablockRegistry.h#L137) | Central registry for immutable datablock definitions. |
-| `DataColumn` | struct | SparkEngine | [DataTableSystem.h:L44](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L44) | Describes a named column with type info and a default value. |
+| `DataColumn` | struct | SparkEngine | [DataTableSystem.h:L45](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L45) | Describes a named column with type info and a default value. |
 | `Datagram` | struct | Tests | [TestNetTransportSecurity.cpp:L231](../../Tests/TestNetTransportSecurity.cpp#L231) |  |
-| `DataRow` | class | SparkEngine | [DataTableSystem.h:L52](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L52) | A single row of values keyed by column name. Stored as strings, converted on access. |
-| `DataTable` | class | SparkEngine | [DataTableSystem.h:L150](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L150) | A structured, queryable table of rows and typed columns. |
-| `DataTableRegistry` | class | SparkEngine | [DataTableSystem.h:L987](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L987) | Singleton manager for named DataTable instances with file loading and hot-reload. |
+| `DataRow` | class | SparkEngine | [DataTableSystem.h:L53](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L53) | A single row of values keyed by column name. Stored as strings, converted on access. |
+| `DataTable` | class | SparkEngine | [DataTableSystem.h:L151](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L151) | A structured, queryable table of rows and typed columns. |
+| `DataTableRegistry` | class | SparkEngine | [DataTableSystem.h:L984](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L984) | Singleton manager for named DataTable instances with file loading and hot-reload. |
 | `DaybreakChatRuntime` | class | Tests | [TestCodexDaybreakSecFixes.cpp:L45](../../Tests/TestCodexDaybreakSecFixes.cpp#L45) |  |
 | `DayNightCycle` | class | Tests | [TestDayNightCycle.cpp:L40](../../Tests/TestDayNightCycle.cpp#L40) |  |
 | `DDGIGridConfigCB` | struct | SparkEngine | [DDGIProbeSystem.cpp:L412](../../SparkEngine/Source/Graphics/DDGIProbeSystem.cpp#L412) |  |
@@ -1636,7 +1636,7 @@
 | `Entry` | struct | Tests | [TestSparkPak.cpp:L148](../../Tests/TestSparkPak.cpp#L148) |  |
 | `EntryView` | struct | GameModules | [TFSocialSystem.h:L51](../../GameModules/SparkGameMMOFPS/Source/Game/TFSocialSystem.h#L51) |  |
 | `EnvironmentLighting` | struct | SparkEngine | [LightingSystem.h:L194](../../SparkEngine/Source/Graphics/LightingSystem.h#L194) | Environment lighting settings |
-| `EnvironmentPreset` | struct | SparkEngine | [EnvironmentPreset.h:L24](../../SparkEngine/Source/Engine/Cinematic/EnvironmentPreset.h#L24) |  |
+| `EnvironmentPreset` | struct | SparkEngine | [EnvironmentPreset.h:L25](../../SparkEngine/Source/Engine/Cinematic/EnvironmentPreset.h#L25) |  |
 | `EnvironmentSettings` | struct | SparkEditor | [SceneFileTypes.h:L1087](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L1087) | Environment and scene settings |
 | `EpicPlatform` | class | SparkEngine | [OnlineServices.h:L544](../../SparkEngine/Source/Engine/OnlineServices/OnlineServices.h#L544) |  |
 | `EQSGenerator` | class | SparkEngine | [EnvironmentQuery.h:L67](../../SparkEngine/Source/Engine/AI/EnvironmentQuery.h#L67) | Base class for EQS generators that produce candidate positions. |
@@ -2279,7 +2279,7 @@
 | `HostFootprint` | struct | Tests | [TestLIFE200ModuleReloadLoopReal.cpp:L184](../../Tests/TestLIFE200ModuleReloadLoopReal.cpp#L184) |  |
 | `HostRegistryScope` | struct | Tests | [TestLIFE200ModuleReloadLoopReal.cpp:L145](../../Tests/TestLIFE200ModuleReloadLoopReal.cpp#L145) |  |
 | `HostRegistryScope` | struct | Tests | [TestWave9ShippedGamesPolish.cpp:L178](../../Tests/TestWave9ShippedGamesPolish.cpp#L178) |  |
-| `HostRun` | struct | Tests | [TestEditorCookPackageReal.cpp:L124](../../Tests/TestEditorCookPackageReal.cpp#L124) |  |
+| `HostRun` | struct | Tests | [TestEditorCookPackageReal.cpp:L126](../../Tests/TestEditorCookPackageReal.cpp#L126) |  |
 | `HostSceneLoadReport` | struct | SparkEngine | [HostScenePreview.h:L32](../../SparkEngine/Source/Core/HostScenePreview.h#L32) | Outcome of LoadHostScene. |
 | `HotReloadFixture` | struct | Tests | [TestENG200ScriptHotReloadReal.cpp:L46](../../Tests/TestENG200ScriptHotReloadReal.cpp#L46) |  |
 | `HotReloadFixture` | struct | Tests | [TestMOD390VisualScriptHotReloadReal.cpp:L130](../../Tests/TestMOD390VisualScriptHotReloadReal.cpp#L130) |  |
@@ -2675,7 +2675,7 @@
 | `JournalMutation` | struct | SparkDaemon | [OrchestrationJournal.h:L24](../../SparkDaemon/src/OrchestrationJournal.h#L24) |  |
 | `JournalProbe` | struct | Tests | [TestWave5CoreDaemonReplayEcs.cpp:L429](../../Tests/TestWave5CoreDaemonReplayEcs.cpp#L429) |  |
 | `JournalProcess` | struct | SparkDaemon | [OrchestrationJournal.h:L16](../../SparkDaemon/src/OrchestrationJournal.h#L16) |  |
-| `Json` | struct | Tests | [TestWave10ProceduralAssetsAndTemplates.cpp:L137](../../Tests/TestWave10ProceduralAssetsAndTemplates.cpp#L137) |  |
+| `Json` | struct | Tests | [TestWave10ProceduralAssetsAndTemplates.cpp:L138](../../Tests/TestWave10ProceduralAssetsAndTemplates.cpp#L138) |  |
 | `JsonLimits` | struct | SparkSDK | [JsonUtils.h:L69](../../SparkSDK/Include/Spark/JsonUtils.h#L69) |  |
 | `JSONMember` | struct | SparkEditor | [SceneJSONReader.cpp:L110](../../SparkEditor/Source/SceneSystem/SceneJSONReader.cpp#L110) |  |
 | `JSONMember` | struct | SparkEditor | [SceneJSONReader.cpp:L219](../../SparkEditor/Source/SceneSystem/SceneJSONReader.cpp#L219) |  |

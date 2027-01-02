@@ -4,6 +4,8 @@
  */
 #pragma once
 
+#include <Spark/StringUtils.h>
+
 #include <charconv>
 #include <cmath>
 #include <string>
@@ -20,20 +22,25 @@ namespace SparkEditor
         {
             return false;
         }
-        T parsed{};
-        const auto result = std::from_chars(text.data(), text.data() + text.size(), parsed);
-        if (result.ec != std::errc{} || result.ptr != text.data() + text.size())
-        {
-            return false;
-        }
         if constexpr (std::is_floating_point_v<T>)
         {
-            if (!std::isfinite(parsed))
+            const auto parsed = Spark::StringUtils::ParseFloatingExact<T>(text);
+            if (!parsed || !std::isfinite(*parsed))
             {
                 return false;
             }
+            value = *parsed;
         }
-        value = parsed;
+        else
+        {
+            T parsed{};
+            const auto result = std::from_chars(text.data(), text.data() + text.size(), parsed);
+            if (result.ec != std::errc{} || result.ptr != text.data() + text.size())
+            {
+                return false;
+            }
+            value = parsed;
+        }
         return true;
     }
 

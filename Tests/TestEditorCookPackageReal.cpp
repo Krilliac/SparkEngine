@@ -49,8 +49,9 @@
 #include "SceneManager/ReflectedSceneSerializer.h"
 #include "Utils/Process.h"
 
+#include <Spark/StringUtils.h>
+
 #include <algorithm>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -61,6 +62,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <vector>
@@ -546,13 +548,12 @@ TEST(EditorFPSLineage_AuthoredSceneLoadedByInstalledFPS)
     const char* begin = run.output.data() + cameraAt + cameraPrefix.size();
     const char* end = std::find(begin, run.output.data() + run.output.size(), ' ');
     ASSERT_NE(end, run.output.data() + run.output.size());
-    float fov = 0;
-    const auto parsed = std::from_chars(begin, end, fov);
-    EXPECT_TRUE(parsed.ec == std::errc{} && parsed.ptr == end && end != begin);
-    EXPECT_TRUE(std::isfinite(fov));
+    const auto fov = Spark::StringUtils::ParseFloatingExact<float>(std::string_view(begin, end));
+    ASSERT_TRUE(fov.has_value());
+    EXPECT_TRUE(std::isfinite(*fov));
     // Match the runtime proof's 1e-6 relative tolerance after the camera's
     // float degrees/radians round trip. The authored document stays exact.
-    EXPECT_NEAR(fov, 70.0f, 7e-5f);
+    EXPECT_NEAR(*fov, 70.0f, 7e-5f);
     EXPECT_STR_CONTAINS(run.output, "SPARK_FPS_STARTUP_PLAYER position=7,11,-13\n");
     // The installed wrapper additionally validates the full WARP/FPS lifecycle and
     // committed authored scene state from the preserved runtime.log.

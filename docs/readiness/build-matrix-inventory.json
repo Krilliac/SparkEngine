@@ -4797,7 +4797,7 @@
       "target": "SparkShaderCompiler",
       "kind": "executable",
       "file": "SparkShaderCompiler/CMakeLists.txt",
-      "line": 73,
+      "line": 74,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -9519,7 +9519,7 @@
       "declarations": [
         {
           "file": "SparkShaderCompiler/CMakeLists.txt",
-          "line": 73,
+          "line": 74,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],

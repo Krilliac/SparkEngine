@@ -173,7 +173,7 @@
 | `CollisionShapeType` | enum | Tests | [TestPhysicsComponents.cpp:L56](../../Tests/TestPhysicsComponents.cpp#L56) |  |
 | `Color` | enum | Tests | [TestTypeTraits.cpp:L22](../../Tests/TestTypeTraits.cpp#L22) |  |
 | `ColorblindMode` | enum | SparkEngine | [AccessibilitySystem.h:L44](../../SparkEngine/Source/Engine/Accessibility/AccessibilitySystem.h#L44) | Colorblind simulation/correction mode. |
-| `ColumnType` | enum | SparkEngine | [DataTableSystem.h:L34](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L34) | Supported column value types. |
+| `ColumnType` | enum | SparkEngine | [DataTableSystem.h:L35](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L35) | Supported column value types. |
 | `CombatAction` | enum | GameModules | [RPGEnums.h:L128](../../GameModules/SparkGameRPG/Source/Enums/RPGEnums.h#L128) | Actions available during combat |
 | `CombatIntensity` | enum | SparkSDK | [IMusicService.h:L37](../../SparkSDK/Include/Spark/IMusicService.h#L37) |  |
 | `CombineOp` | enum | SparkEngine | [FastNoise2SIMD.h:L597](../../SparkEngine/Source/Graphics/FastNoise2SIMD.h#L597) | Operation used by CombinerNode to merge two child noise outputs |
@@ -212,7 +212,7 @@
 | `CrashReportDelivery` | enum | SparkEngine | [CrashHandler.cpp:L504](../../SparkEngine/Source/Utils/CrashHandler.cpp#L504) |  |
 | `CrosshairStyle` | enum | GameModules | [HUDSystem.h:L47](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L47) | Crosshair style options |
 | `CSGOperation` | enum | SparkEngine | [CSGSystem.h:L80](../../SparkEngine/Source/Engine/LevelDesign/CSGSystem.h#L80) | Boolean operation types |
-| `Cue` | enum | Tests | [TestWave10ProceduralAssetsAndTemplates.cpp:L73](../../Tests/TestWave10ProceduralAssetsAndTemplates.cpp#L73) |  |
+| `Cue` | enum | Tests | [TestWave10ProceduralAssetsAndTemplates.cpp:L74](../../Tests/TestWave10ProceduralAssetsAndTemplates.cpp#L74) |  |
 | `CullMode` | enum | SparkEditor | [RenderingEnums.h:L84](../../SparkEditor/Source/Enums/RenderingEnums.h#L84) | Cull modes |
 | `CullMode` | enum | SparkEditor | [MaterialEditorPanel.h:L115](../../SparkEditor/Source/Panels/MaterialEditorPanel.h#L115) |  |
 | `CullMode` | enum | SparkEngine | [MaterialSystem.h:L70](../../SparkEngine/Source/Graphics/MaterialSystem.h#L70) | Material cull modes |

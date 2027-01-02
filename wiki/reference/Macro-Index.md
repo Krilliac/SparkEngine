@@ -1939,7 +1939,7 @@
 | `WIN32_LEAN_AND_MEAN` | macro | SparkDaemon | [main.cpp:L43](../../SparkDaemon/src/main.cpp#L43) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEditor | [EditorAppearanceWindow.cpp:L30](../../SparkEditor/Source/Core/EditorAppearanceWindow.cpp#L30) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEditor | [BuildPipeline.cpp:L26](../../SparkEditor/Source/Panels/BuildPipeline.cpp#L26) |  |
-| `WIN32_LEAN_AND_MEAN` | macro | SparkEditor | [BuildPipelineProcess.cpp:L26](../../SparkEditor/Source/Panels/BuildPipelineProcess.cpp#L26) |  |
+| `WIN32_LEAN_AND_MEAN` | macro | SparkEditor | [BuildPipelineProcess.cpp:L27](../../SparkEditor/Source/Panels/BuildPipelineProcess.cpp#L27) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEditor | [RegionMapDataSource.cpp:L23](../../SparkEditor/Source/Panels/RegionMapDataSource.cpp#L23) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEngine | [DynamicPluginHost.cpp:L31](../../SparkEngine/Source/Core/DynamicPluginHost.cpp#L31) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEngine | [GameImGuiLayer.h:L36](../../SparkEngine/Source/Core/GameImGuiLayer.h#L36) |  |

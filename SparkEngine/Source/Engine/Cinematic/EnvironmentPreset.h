@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace Spark::Cinematic
@@ -77,9 +78,21 @@ namespace Spark::Cinematic
             {
                 if (!field(name))
                     return false;
-                const auto end = token.data() + token.size();
-                const auto result = std::from_chars(token.data(), end, value);
-                return result.ec == std::errc{} && result.ptr == end;
+                if constexpr (std::is_floating_point_v<std::remove_reference_t<decltype(value)>>)
+                {
+                    // Standalone demo builds also use this header without the SDK.
+                    if (token.empty() || token.front() == '+')
+                        return false;
+                    std::istringstream numberInput(token);
+                    numberInput.imbue(std::locale::classic());
+                    return (numberInput >> std::noskipws >> value) && numberInput.eof();
+                }
+                else
+                {
+                    const auto end = token.data() + token.size();
+                    const auto result = std::from_chars(token.data(), end, value);
+                    return result.ec == std::errc{} && result.ptr == end;
+                }
             };
             const auto flag = [&](std::string_view name, bool& value)
             {
