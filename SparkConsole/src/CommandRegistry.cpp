@@ -90,7 +90,7 @@ std::vector<std::string> CommandRegistry::GetCompletions(const std::string& pref
     for (const auto& [name, info] : m_commands)
     {
         (void)info;
-        if (name.rfind(prefix, 0) == 0)
+        if (name.starts_with(prefix))
         {
             matches.push_back(name);
         }

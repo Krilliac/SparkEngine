@@ -67,7 +67,9 @@ namespace ARPG
         {
             long long parsed = 0;
             if (!(snapshot >> parsed) || parsed < 0 || static_cast<unsigned long long>(parsed) > maxCount)
+            {
                 return false;
+            }
             count = static_cast<size_t>(parsed);
             return true;
         }
@@ -76,22 +78,30 @@ namespace ARPG
         {
             size_t learnedCount = 0;
             if (!ParseCount(snapshot, skills.GetTotalSkillCount(), learnedCount))
+            {
                 return false;
+            }
             result.learnedSkills.resize(learnedCount);
             for (uint32_t& skillId : result.learnedSkills)
             {
                 if (!(snapshot >> skillId))
+                {
                     return false;
+                }
             }
 
             size_t cooldownCount = 0;
             if (!ParseCount(snapshot, learnedCount, cooldownCount))
+            {
                 return false;
+            }
             result.cooldowns.resize(cooldownCount);
             for (SkillCooldownState& cooldown : result.cooldowns)
             {
                 if (!(snapshot >> cooldown.skillId >> cooldown.remainingCooldown))
+                {
                     return false;
+                }
             }
 
             // The primary skill is always one of the learned skills.
@@ -110,7 +120,9 @@ namespace ARPG
                 slot >= static_cast<int>(ARPGItemSlot::Count) || rarity < 0 ||
                 rarity >= static_cast<int>(ARPGItemRarity::Count) ||
                 !ParseCount(snapshot, MaxPersistedItemAffixes, affixCount))
+            {
                 return false;
+            }
 
             item.slot = static_cast<ARPGItemSlot>(slot);
             item.rarity = static_cast<ARPGItemRarity>(rarity);
@@ -121,7 +133,9 @@ namespace ARPG
                       affix.maxValue >> affix.rolledValue) ||
                     affix.name.size() > MaxPersistedLootTextLength ||
                     affix.statType.size() > MaxPersistedLootTextLength)
+                {
                     return false;
+                }
             }
             return loot.IsRestorableItem(item);
         }
@@ -130,17 +144,23 @@ namespace ARPG
         {
             size_t itemCount = 0;
             if (!ParseCount(snapshot, ARPGDemoEncounter::MaxCarriedLoot, itemCount))
+            {
                 return false;
+            }
             result.loot.resize(itemCount);
             for (size_t i = 0; i < itemCount; ++i)
             {
                 if (!ParseItem(snapshot, loot, result.loot[i]))
+                {
                     return false;
+                }
                 // Item IDs identify carried loot, so two carried items may never share one.
                 for (size_t j = 0; j < i; ++j)
                 {
                     if (result.loot[j].itemId == result.loot[i].itemId)
+                    {
                         return false;
+                    }
                 }
             }
             return true;
@@ -163,7 +183,9 @@ namespace ARPG
                 rank >= static_cast<int>(ARPGMonsterRank::Count) || damageType < 0 ||
                 damageType >= static_cast<int>(ARPGDamageType::Count) || affixCount < 0 ||
                 affixCount > static_cast<int>(ChampionAffix::Count))
+            {
                 return false;
+            }
 
             target.rank = static_cast<ARPGMonsterRank>(rank);
             target.damageType = static_cast<ARPGDamageType>(damageType);
@@ -172,7 +194,9 @@ namespace ARPG
             {
                 int affix = 0;
                 if (!(snapshot >> affix) || affix < 0 || affix >= static_cast<int>(ChampionAffix::Count))
+                {
                     return false;
+                }
                 target.affixes.push_back(static_cast<ChampionAffix>(affix));
             }
             return ARPGMonsterSystem::IsRestorableMonster(target);
@@ -182,7 +206,9 @@ namespace ARPG
                                    const ARPGLootSystem* loot, ARPGDemoSnapshot& result)
         {
             if (!skills || !loot)
+            {
                 return false;
+            }
 
             std::istringstream snapshot(serializedState);
             std::string magic;
@@ -191,7 +217,9 @@ namespace ARPG
             int runComplete = 0;
             int hasTarget = 0;
             if (!(snapshot >> magic >> version) || magic != "ARPGDEMO" || version != SnapshotVersion)
+            {
                 return false;
+            }
 
             if (!(snapshot >> result.floor >> result.killsOnFloor >> result.totalKills >> heroClass >> result.level >>
                   result.experience >> result.xpToNextLevel >> result.strength >> result.dexterity >>
@@ -209,7 +237,9 @@ namespace ARPG
                 result.health < 0.0f || result.health > result.maxHealth || result.mana < 0.0f ||
                 result.mana > result.maxMana || (runComplete != 0 && runComplete != 1) ||
                 (hasTarget != 0 && hasTarget != 1))
+            {
                 return false;
+            }
 
             result.runComplete = runComplete == 1;
             result.hasTarget = hasTarget == 1;
@@ -217,26 +247,38 @@ namespace ARPG
             // A live run always has exactly one target; a completed run has none and sits on the goal floor
             // with the boss recorded as the floor's single kill.
             if (result.runComplete == result.hasTarget)
+            {
                 return false;
+            }
             if (result.runComplete && (result.floor != ARPGDemoEncounter::RunGoalFloor || result.killsOnFloor != 1))
+            {
                 return false;
+            }
             if (!result.runComplete && IsBossFloor(result.floor) && result.killsOnFloor != 0)
+            {
                 return false;
+            }
 
             if (result.hasTarget)
             {
                 if (!ParseTarget(snapshot, result.target))
+                {
                     return false;
+                }
                 // The encounter spawns exactly one Boss on the boss floor and Normal monsters elsewhere.
                 const ARPGMonsterRank expectedRank =
                     IsBossFloor(result.floor) ? ARPGMonsterRank::Boss : ARPGMonsterRank::Normal;
                 if (result.target.rank != expectedRank)
+                {
                     return false;
+                }
             }
 
             result.heroClass = static_cast<ARPGHeroClass>(heroClass);
             if (!ParseSkillState(snapshot, *skills, result) || !ParseLoot(snapshot, *loot, result))
+            {
                 return false;
+            }
 
             snapshot >> std::ws;
             return snapshot.eof();
@@ -247,7 +289,9 @@ namespace ARPG
                                        ARPGDungeonSystem* dungeon, ARPGSkillSystem* skills, ARPGMonsterSystem* monsters)
     {
         if (!heroes || !combat || !loot || !dungeon || !skills || !monsters)
+        {
             return false;
+        }
 
         m_heroes = heroes;
         m_combat = combat;
@@ -290,7 +334,9 @@ namespace ARPG
     void ARPGDemoEncounter::Update()
     {
         if (!m_monsters || !m_dungeon || m_state.runComplete)
+        {
             return;
+        }
 
         const MonsterData* target = GetTarget();
         if (!target)
@@ -301,13 +347,17 @@ namespace ARPG
         }
 
         if (target->health <= 0.0f)
+        {
             HandleDefeat(target->xpReward, target->rank);
+        }
     }
 
     void ARPGDemoEncounter::Restart()
     {
         if (!m_dungeon || !m_monsters)
+        {
             return;
+        }
 
         m_monsters->ClearActiveMonsters();
         m_dungeon->SetDungeonTier(ARPGDungeonTier::Normal);
@@ -334,7 +384,9 @@ namespace ARPG
     {
         const HeroData* hero = GetHero();
         if (!hero)
+        {
             return false;
+        }
         return ResolveAttack(15.0f + hero->strength, ARPGDamageType::Physical, false);
     }
 
@@ -348,16 +400,22 @@ namespace ARPG
         HeroData* hero = m_heroes ? m_heroes->GetHero(m_state.heroId) : nullptr;
         const SkillData* skill = m_skills ? m_skills->GetSkill(skillId) : nullptr;
         if (!hero || !skill || !GetTarget() || hero->mana < skill->manaCost)
+        {
             return false;
+        }
         // Auto-learn unlocked class skills when cast from the HUD hotbar
         const auto learned = m_skills->GetLearnedSkills(hero->heroId);
         if (std::ranges::find(learned, skillId) == learned.end())
         {
             if (!m_skills->LearnSkill(hero->heroId, skillId))
+            {
                 return false;
+            }
         }
         if (!m_skills->UseSkill(hero->heroId, skill->skillId))
+        {
             return false;
+        }
 
         hero->mana -= skill->manaCost;
         return ResolveAttack(std::max(1.0f, skill->baseDamage), skill->damageType, true);
@@ -367,7 +425,9 @@ namespace ARPG
     {
         HeroData* hero = m_heroes ? m_heroes->GetHero(m_state.heroId) : nullptr;
         if (!hero || hero->freeAttributePoints <= 0)
+        {
             return false;
+        }
         const int before = hero->freeAttributePoints;
         m_heroes->AllocateAttribute(m_state.heroId, attribute);
         return hero->freeAttributePoints < before;
@@ -376,11 +436,15 @@ namespace ARPG
     bool ARPGDemoEncounter::SwitchHeroClass(ARPGHeroClass heroClass)
     {
         if (!m_heroes || !m_skills || heroClass >= ARPGHeroClass::Count)
+        {
             return false;
+        }
         static constexpr const char* HeroNames[] = {"Astra", "Lyra", "Morath", "Valen", "Kassia", "Shade"};
         const uint32_t newHeroId = m_heroes->CreateHero(HeroNames[static_cast<size_t>(heroClass)], heroClass);
         if (newHeroId == 0)
+        {
             return false;
+        }
         m_state.heroId = newHeroId;
         m_state.primarySkillId = 0;
         const HeroData* hero = GetHero();
@@ -393,7 +457,9 @@ namespace ARPG
                 for (const SkillData* sk : available)
                 {
                     if (sk)
+                    {
                         m_skills->LearnSkill(hero->heroId, sk->skillId);
+                    }
                 }
             }
         }
@@ -415,7 +481,9 @@ namespace ARPG
     {
         const MonsterData* target = GetTarget();
         if (!target || !m_combat || !std::isfinite(damage) || damage <= 0.0f)
+        {
             return false;
+        }
 
         DamageInstance attack;
         attack.sourceId = m_state.heroId;
@@ -428,19 +496,25 @@ namespace ARPG
         const float xpReward = target->xpReward;
         const ARPGMonsterRank rank = target->rank;
         if (!m_monsters->DamageMonster(target->monsterId, result.finalDamage))
+        {
             return false;
+        }
 
         m_state.lastDamage = result.finalDamage;
         m_state.lastAttackWasSkill = isSkill;
         if (const MonsterData* damaged = GetTarget(); damaged && damaged->health <= 0.0f)
+        {
             HandleDefeat(xpReward, rank);
+        }
         return true;
     }
 
     void ARPGDemoEncounter::HandleDefeat(float xpReward, ARPGMonsterRank rank)
     {
         if (m_heroes)
+        {
             m_heroes->GainExperience(m_state.heroId, static_cast<uint32_t>(std::max(1.0f, xpReward)));
+        }
         if (m_loot)
         {
             // Loot quality follows the defeated monster's rank, so a boss kill rolls on the Boss table.
@@ -450,7 +524,9 @@ namespace ARPG
             m_state.lastDropRarity = drop.rarity;
             m_state.lastDropItemId = drop.itemId;
             if (m_state.collectedLoot.size() < MaxCarriedLoot)
+            {
                 m_state.collectedLoot.push_back(drop);
+            }
         }
 
         ++m_state.killsOnFloor;
@@ -477,13 +553,17 @@ namespace ARPG
     void ARPGDemoEncounter::SpawnNextTarget()
     {
         if (!m_monsters || !m_dungeon)
+        {
             return;
+        }
 
         const DungeonLevel* floor = m_dungeon->GetCurrentFloor();
         const int monsterLevel = floor ? std::max(1, floor->monsterLevel) : 1;
         MonsterData target;
         if (floor && floor->hasBoss)
+        {
             target = m_monsters->SpawnBoss(monsterLevel);
+        }
         else
         {
             static constexpr const char* Names[] = {"Skeleton", "Fallen Demon", "Zombie"};
@@ -506,14 +586,20 @@ namespace ARPG
         status << "Floor: " << (m_dungeon ? m_dungeon->GetCurrentFloorNumber() : 0)
                << " | Kills: " << m_state.totalKills << " (" << m_state.killsOnFloor << "/" << GetFloorGoal() << ")\n";
         if (hero)
+        {
             status << "Hero: " << hero->name << " Lv" << hero->level << " HP " << hero->health << "/" << hero->maxHealth
                    << " MP " << hero->mana << "/" << hero->maxMana << "\n";
+        }
         status << "Loot carried: " << m_state.collectedLoot.size() << "/" << MaxCarriedLoot << "\n";
         if (m_state.runComplete)
+        {
             status << "Dungeon cleared: boss defeated on floor " << RunGoalFloor << " (press R to run again)\n";
+        }
         else if (target)
+        {
             status << "Target: " << target->name << " [" << GetMonsterRankName(target->rank) << "] Lv" << target->level
                    << " HP " << target->health << "/" << target->maxHealth << "\n";
+        }
         status << "Controls: Space basic attack, Q primary skill, R restart encounter";
         return status.str();
     }
@@ -523,7 +609,9 @@ namespace ARPG
         const HeroData* hero = GetHero();
         const MonsterData* target = GetTarget();
         if (!hero || !m_dungeon || !m_skills || (!target && !m_state.runComplete))
+        {
             return {};
+        }
 
         std::ostringstream snapshot;
         snapshot << std::setprecision(std::numeric_limits<float>::max_digits10) << "ARPGDEMO " << SnapshotVersion << ' '
@@ -541,17 +629,23 @@ namespace ARPG
                      << ' ' << static_cast<int>(target->damageType) << ' ' << target->moveSpeed << ' '
                      << target->xpReward << ' ' << target->lootChance << ' ' << target->affixes.size();
             for (const ChampionAffix affix : target->affixes)
+            {
                 snapshot << ' ' << static_cast<int>(affix);
+            }
         }
 
         const std::vector<uint32_t> learnedSkills = m_skills->GetLearnedSkills(hero->heroId);
         snapshot << ' ' << learnedSkills.size();
         for (const uint32_t skillId : learnedSkills)
+        {
             snapshot << ' ' << skillId;
+        }
         const std::vector<SkillCooldownState> cooldowns = m_skills->GetCooldowns(hero->heroId);
         snapshot << ' ' << cooldowns.size();
         for (const SkillCooldownState& cooldown : cooldowns)
+        {
             snapshot << ' ' << cooldown.skillId << ' ' << cooldown.remainingCooldown;
+        }
 
         snapshot << ' ' << m_state.collectedLoot.size();
         for (const ItemData& item : m_state.collectedLoot)
@@ -560,8 +654,10 @@ namespace ARPG
                      << static_cast<int>(item.rarity) << ' ' << item.itemLevel << ' ' << item.baseDamage << ' '
                      << item.baseArmor << ' ' << item.affixes.size();
             for (const AffixData& affix : item.affixes)
+            {
                 snapshot << ' ' << std::quoted(affix.name) << ' ' << std::quoted(affix.statType) << ' '
                          << affix.minValue << ' ' << affix.maxValue << ' ' << affix.rolledValue;
+            }
         }
         return snapshot.str();
     }
@@ -576,20 +672,28 @@ namespace ARPG
     bool ARPGDemoEncounter::RestoreState(const std::string& serializedState)
     {
         if (!m_heroes || !m_dungeon || !m_monsters || !m_skills || !m_loot)
+        {
             return false;
+        }
 
         // Validate everything before touching live state so a rejected snapshot leaves the run untouched.
         ARPGDemoSnapshot snapshot;
         if (!ParseARPGDemoSnapshot(serializedState, m_skills, m_loot, snapshot))
+        {
             return false;
+        }
         HeroData* hero = m_heroes->GetHero(m_state.heroId);
         if (!hero)
+        {
             return false;
+        }
 
         m_monsters->ClearActiveMonsters();
         m_dungeon->SetDungeonTier(ARPGDungeonTier::Normal);
         for (int currentFloor = 0; currentFloor < snapshot.floor; ++currentFloor)
+        {
             m_dungeon->DescendToNextFloor();
+        }
 
         m_state.killsOnFloor = snapshot.killsOnFloor;
         m_state.totalKills = snapshot.totalKills;
@@ -623,10 +727,14 @@ namespace ARPG
         // Restored items keep their IDs; new drops must be numbered after every carried item.
         m_state.collectedLoot = std::move(snapshot.loot);
         for (const ItemData& item : m_state.collectedLoot)
+        {
             m_loot->ReserveItemId(item.itemId);
+        }
 
         if (snapshot.runComplete)
+        {
             return true;
+        }
 
         // Re-register the saved instance verbatim; re-rolling SpawnBoss would change the boss's name and affixes.
         m_state.targetMonsterId = m_monsters->RestoreMonster(snapshot.target);

@@ -206,7 +206,7 @@ namespace Spark::AssetPipeline
             {
                 return {};
             }
-            const auto normalizedChild = child.lexically_normal();
+            auto normalizedChild = child.lexically_normal();
             auto normalizedParent = parent.lexically_normal();
             if (!normalizedParent.has_filename() && normalizedParent != normalizedParent.root_path())
             {
@@ -312,7 +312,7 @@ namespace Spark::AssetPipeline
         // C++20 path constructors consume char8_t input directly as UTF-8.
         std::filesystem::path PathFromUtf8(std::string_view text)
         {
-            return std::filesystem::path(std::u8string(text.begin(), text.end()));
+            return {std::u8string(text.begin(), text.end())};
         }
 
 #if defined(_WIN32)
@@ -1598,7 +1598,7 @@ namespace Spark::AssetPipeline
             {
                 if (snapshot)
                 {
-                    if (count > 256u * 1024 * 1024 - snapshot->size())
+                    if (count > 256ULL * 1024 * 1024 - snapshot->size())
                     {
                         error = "asset exceeds 256 MiB processing limit";
                         return false;
@@ -1709,7 +1709,9 @@ namespace Spark::AssetPipeline
                     break;
                 }
                 if (!consume(static_cast<size_t>(got)))
+                {
                     return false;
+                }
             }
             struct stat after = {};
             if (::fstat(input.Get(), &after) != 0 || after.st_dev != before.st_dev || after.st_ino != before.st_ino ||

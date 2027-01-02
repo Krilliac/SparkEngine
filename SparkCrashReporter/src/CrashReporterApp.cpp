@@ -864,12 +864,16 @@ namespace SparkCrashReporter
             // A native drive prefix is allowed only as part of a local absolute
             // path; UNC/device namespaces and alternate data streams are refused.
             if (artifactPath.starts_with("\\\\") || artifactPath.starts_with("//"))
+            {
                 return false;
+            }
             const fs::path candidate = PathFromUtf8(artifactPath);
             for (const auto& component : candidate.relative_path())
             {
                 if (!IsSafeArtifactLeaf(PathToUtf8(component)))
+                {
                     return false;
+                }
             }
             if (candidate.is_absolute())
             {
@@ -894,7 +898,9 @@ namespace SparkCrashReporter
                           ArtifactIdentity& identity, std::uint64_t* size = nullptr, bool requestDelete = false)
         {
             if (!IsSafeArtifactLeaf(PathToUtf8(name)))
+            {
                 return false;
+            }
 #ifdef _WIN32
             const DWORD access = GENERIC_READ | (requestDelete ? DELETE : 0);
             const DWORD sharing = FILE_SHARE_READ | (requestDelete ? FILE_SHARE_DELETE : 0);
@@ -1399,7 +1405,9 @@ namespace SparkCrashReporter
              {&m.enginePID, &m.timestamp, &m.dumpFile, &m.logFile, &m.screenshotFile, &m.zipFile, &m.crashTitle})
         {
             if (value->size() > kMaxJsonStringBytes)
+            {
                 return false;
+            }
         }
         const std::filesystem::path manifestPath = PathFromUtf8(path);
         PinnedDirectory root;
@@ -1794,11 +1802,13 @@ namespace SparkCrashReporter
 
     int SymbolicateCrashFile(const std::string& path)
     {
-        constexpr size_t maximumLogBytes = 8 * 1024 * 1024;
+        constexpr size_t maximumLogBytes = 8ULL * 1024 * 1024;
         std::string log;
         const auto inputPath = PathFromUtf8(path);
         if (inputPath.empty())
+        {
             return 2;
+        }
         if (inputPath.extension() == ".json")
         {
             CrashManifest manifest;
@@ -1837,7 +1847,9 @@ namespace SparkCrashReporter
         }
         std::cout << "Recorded symbols and module-relative offsets (no external symbol lookup):\n";
         for (size_t index = 0; index < frames.size(); ++index)
+        {
             std::cout << index << " " << TerminalSafe(RedactDiagnosticText(frames[index])) << '\n';
+        }
         std::cout << "Stack signature: " << signature << '\n';
         return 0;
     }
@@ -1885,7 +1897,9 @@ namespace SparkCrashReporter
         std::cerr << "Crash log bytes read safely: " << crashLog.size() << "\n";
         const std::string stackSignature = ComputeStackSignature(crashLog);
         if (!stackSignature.empty())
+        {
             std::cerr << "Stack signature: " << stackSignature << '\n';
+        }
         if (!manifest.dumpFile.empty())
         {
             std::cerr << "Dump file: " << TerminalSafe(RedactDiagnosticText(manifest.dumpFile)) << "\n";
@@ -1921,8 +1935,8 @@ namespace SparkCrashReporter
                 }
                 catch (...)
                 {
-                    // Delivery state is already persisted. A failed UI backend
-                    // must not discard the remaining stderr notification.
+                    // Delivery state is already persisted. Keep the fallback notification below.
+                    std::fputs("Could not display the crash report outcome in the UI.\n", stderr);
                 }
             }
             std::cerr << message << '\n';

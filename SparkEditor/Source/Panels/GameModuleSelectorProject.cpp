@@ -35,17 +35,23 @@ namespace SparkEditor
         auto scanDirectories = LaunchContext::ModuleDiscoveryDirectories(editorDirectory, root);
         // A standalone starter can also ship the game beside spark.modules.json.
         if (!root.empty() && !LaunchContext::SamePath(root, editorDirectory))
+        {
             scanDirectories.push_back(LaunchContext::CanonicalPath(root));
+        }
         const auto starters = editorDirectory / "Starters";
         if (!root.empty() && LaunchContext::IsPathWithin(starters, editorDirectory))
+        {
             scanDirectories.push_back(starters);
+        }
         const auto candidates = LaunchContext::DiscoverUniqueModules(
             scanDirectories,
             [&](const std::filesystem::path& directory)
             {
                 const bool editor = LaunchContext::SamePath(directory, editorDirectory);
                 if (!editor && directory != starters && !LaunchContext::IsPathWithin(directory, root))
+                {
                     return std::vector<std::string>{};
+                }
                 const auto mode = editor && !LaunchContext::SamePath(root, editorDirectory)
                                       ? ModuleManager::DiscoveryMode::ConservativeNameHints
                                       : ModuleManager::DiscoveryMode::CompatibleSidecars;
@@ -108,7 +114,9 @@ namespace SparkEditor
         const bool hadChoice = m_explicitSelection && m_scannedProject == ProjectManager::GetActiveProjectPath();
         RefreshModuleList();
         if (m_explicitSelection)
+        {
             return true;
+        }
 
         m_launchSelection = -1;
         m_launchSelectionPath.clear();
@@ -121,7 +129,9 @@ namespace SparkEditor
         std::vector<std::filesystem::path> paths;
         paths.reserve(m_modules.size());
         for (const ModuleEntry& module : m_modules)
+        {
             paths.push_back(LaunchContext::PathFromUtf8(module.path));
+        }
         std::filesystem::path starter;
         std::string_view target;
         if (project.hasTemplateIdentity && project.modules.size() == 1)
@@ -136,7 +146,9 @@ namespace SparkEditor
         const auto selected =
             ProjectPlay::SelectModule(LaunchContext::PathFromUtf8(m_scannedProject), paths, error, target, starter);
         if (!selected)
+        {
             return false;
+        }
         m_launchSelection = static_cast<int>(*selected);
         m_launchSelectionPath = m_modules[*selected].path;
         return true;

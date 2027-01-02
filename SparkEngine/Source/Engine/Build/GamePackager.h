@@ -222,9 +222,13 @@ namespace Spark::Build
                 {
                     const std::string filename = FileUtils::GetFilename(extra);
                     if (!config.includeEditor && IsEditorName(filename))
+                    {
                         continue;
+                    }
                     if (!config.includeDevConsole && IsDevConsoleName(filename))
+                    {
                         continue;
+                    }
 
                     ManifestEntry entry;
                     entry.sourcePath = extra;
@@ -300,7 +304,9 @@ namespace Spark::Build
                 for (size_t i = 0; i < copyFailures.size(); ++i)
                 {
                     if (i > 0)
+                    {
                         result.errorMessage += "; ";
+                    }
                     result.errorMessage += copyFailures[i];
                 }
                 SPARK_LOG_ERROR(Spark::LogCategory::Core, "GamePackager: %s", result.errorMessage.c_str());
@@ -315,9 +321,13 @@ namespace Spark::Build
             for (const auto& entry : manifest)
             {
                 if (entry.relativePath.starts_with("Assets/"))
+                {
                     ++assetCount;
+                }
                 else if (entry.isExecutable || entry.relativePath.starts_with("Modules/"))
+                {
                     ++binaryCount;
+                }
             }
             std::vector<std::string> manifestErrors;
             WriteBuildManifest(outDir, config.projectName, config.platform,
@@ -371,20 +381,32 @@ namespace Spark::Build
             std::error_code ec;
 
             if (config.projectName.empty())
+            {
                 errors.push_back("Project name is empty");
+            }
             else if (config.projectName.find_first_of("/\\") != std::string::npos || config.projectName == "." ||
                      config.projectName == "..")
+            {
                 errors.push_back("Project name must be a single safe path component");
+            }
             if (config.executablePath.empty())
+            {
                 errors.push_back("Executable path is empty");
+            }
             else if (!std::filesystem::exists(FileUtils::PathFromUtf8(config.executablePath), ec))
+            {
                 errors.push_back("Executable not found: " + config.executablePath);
+            }
             if (!config.moduleDirectory.empty() &&
                 !std::filesystem::exists(FileUtils::PathFromUtf8(config.moduleDirectory), ec))
+            {
                 errors.push_back("Module directory not found: " + config.moduleDirectory);
+            }
             if (!config.assetDirectory.empty() &&
                 !std::filesystem::exists(FileUtils::PathFromUtf8(config.assetDirectory), ec))
+            {
                 errors.push_back("Asset directory not found: " + config.assetDirectory);
+            }
 
             return errors;
         }
@@ -427,7 +449,9 @@ namespace Spark::Build
         std::string Console_GetStatus() const
         {
             if (!m_initialized)
+            {
                 return "[GamePackager] Not initialized";
+            }
 
             std::string status = "[GamePackager] Packages built: " + std::to_string(m_packageCount);
             if (m_lastResult.success)
@@ -607,23 +631,35 @@ namespace Spark::Build
             for (const auto& entry : std::filesystem::directory_iterator(moduleDirectory, ec))
             {
                 if (!entry.is_regular_file(ec))
+                {
                     continue;
+                }
                 if (entry.path().extension() != ext)
+                {
                     continue;
+                }
 
                 const std::optional<std::string> sourcePath = ToManifestPath(entry.path(), result);
                 const std::optional<std::string> stem = FileUtils::TryPathToUtf8(entry.path().stem());
                 const std::optional<std::string> filename = FileUtils::TryPathToUtf8(entry.path().filename());
                 if (!sourcePath || !stem || !filename)
+                {
                     continue;
+                }
 
                 // Never stage SparkRuntime.dll inside Modules/; it lives beside the executable.
                 if (*filename == "SparkRuntime.dll")
+                {
                     continue;
+                }
                 if (!config.includeEditor && IsEditorName(*filename))
+                {
                     continue;
+                }
                 if (!config.includeDevConsole && IsDevConsoleName(*filename))
+                {
                     continue;
+                }
 
                 std::string normalizedStem = *stem;
                 if (config.platform != PackagePlatform::WindowsX64 && normalizedStem.size() > 3 &&
@@ -701,7 +737,9 @@ namespace Spark::Build
                               std::vector<ManifestEntry>& manifest, PackageResult& result) const
         {
             if (sourceDir.empty())
+            {
                 return;
+            }
 
             std::error_code ec;
             const std::filesystem::path sourceRoot = FileUtils::PathFromUtf8(sourceDir);
@@ -714,7 +752,9 @@ namespace Spark::Build
             for (const auto& entry : std::filesystem::recursive_directory_iterator(sourceRoot, ec))
             {
                 if (!entry.is_regular_file(ec))
+                {
                     continue;
+                }
 
                 auto relPath = std::filesystem::relative(entry.path(), sourceRoot, ec);
                 const std::optional<std::string> sourcePath = ToManifestPath(entry.path(), result);
@@ -732,7 +772,7 @@ namespace Spark::Build
 
                 ManifestEntry me;
                 me.sourcePath = *sourcePath;
-                me.relativePath = destPrefix + "/" + normalizedRel;
+                me.relativePath = std::string(destPrefix).append("/").append(normalizedRel);
                 me.sizeBytes = std::filesystem::file_size(entry.path(), ec);
                 manifest.push_back(std::move(me));
             }
@@ -758,7 +798,9 @@ namespace Spark::Build
                                               for (const auto& pattern : patterns)
                                               {
                                                   if (entry.relativePath.find(pattern) != std::string::npos)
+                                                  {
                                                       return true;
+                                                  }
                                               }
                                               return false;
                                           }),
@@ -768,11 +810,17 @@ namespace Spark::Build
         static std::string FormatSize(uint64_t bytes)
         {
             if (bytes < 1024)
+            {
                 return std::to_string(bytes) + " B";
+            }
             if (bytes < uint64_t{1024} * 1024)
+            {
                 return std::to_string(bytes / 1024) + " KB";
+            }
             if (bytes < 1024ULL * 1024 * 1024)
+            {
                 return std::to_string(bytes / (uint64_t{1024} * 1024)) + " MB";
+            }
             return std::to_string(bytes / (1024ULL * 1024 * 1024)) + " GB";
         }
 

@@ -99,7 +99,7 @@ namespace SparkLauncher
         // Folder selection and recents must agree on what constitutes a readable manifest.
         bool ReadProjectManifest(const std::filesystem::path& file, Spark::Json::Value& document)
         {
-            constexpr std::size_t kMaxProjectBytes = 4U * 1024U * 1024U;
+            constexpr std::size_t kMaxProjectBytes = 4ULL * 1024U * 1024U;
             const auto bytes = ReadBoundedRegularFile(file, kMaxProjectBytes);
             const Spark::Json::JsonLimits limits{kMaxProjectBytes, 32, 65536, true};
             return bytes && Spark::Json::ParseBounded(WithoutBom(*bytes), limits, &document) && document.IsObject() &&

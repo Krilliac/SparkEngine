@@ -303,8 +303,8 @@ namespace Spark::AI
             {
                 return 0;
             }
-            constexpr double kMinCell = static_cast<double>(std::numeric_limits<int32_t>::min() + 1);
-            constexpr double kMaxCell = static_cast<double>(std::numeric_limits<int32_t>::max() - 1);
+            constexpr auto kMinCell = static_cast<double>(std::numeric_limits<int32_t>::min() + 1);
+            constexpr auto kMaxCell = static_cast<double>(std::numeric_limits<int32_t>::max() - 1);
             return static_cast<int32_t>(std::clamp(scaled, kMinCell, kMaxCell));
         };
 
@@ -344,7 +344,9 @@ namespace Spark::AI
                     {
                         auto it = cellReps.find(CellKey{cx + dx, cy + dy, cz + dz, farX, farY, farZ});
                         if (it == cellReps.end())
+                        {
                             continue;
+                        }
                         for (uint32_t repId : it->second)
                         {
                             const XMFLOAT3& rp = repPositions[repId];
@@ -388,17 +390,23 @@ namespace Spark::AI
         {
             const auto& idx = navMesh.triangles[t].indices;
             if (idx[0] >= vertexCount || idx[1] >= vertexCount || idx[2] >= vertexCount)
+            {
                 continue;
+            }
             const uint32_t c[3] = {canonicalVertex[idx[0]], canonicalVertex[idx[1]], canonicalVertex[idx[2]]};
             if (c[0] == UINT32_MAX || c[1] == UINT32_MAX || c[2] == UINT32_MAX)
+            {
                 continue;
+            }
 
             for (int e = 0; e < 3; ++e)
             {
                 const uint32_t a = c[e];
                 const uint32_t b = c[(e + 1) % 3];
                 if (a == b)
+                {
                     continue;
+                }
                 const uint32_t lo = (a < b) ? a : b;
                 const uint32_t hi = (a < b) ? b : a;
                 const uint64_t key = (static_cast<uint64_t>(lo) << 32) | static_cast<uint64_t>(hi);

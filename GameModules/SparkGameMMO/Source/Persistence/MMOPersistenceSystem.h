@@ -280,10 +280,10 @@ namespace MMO
         /// an unstorable name or a non-finite location or stat.
         std::optional<Transaction> BuildCharacterSave(const CharacterSaveData& data);
         /// Text after @p keyPrefix of every key @p listStmt lists; nullopt on a store error.
-        std::optional<std::vector<std::string>> ListKeySuffixes(MMOStmtId listStmt, Params params,
+        std::optional<std::vector<std::string>> ListKeySuffixes(MMOStmtId listStmt, const Params& params,
                                                                 const std::string& keyPrefix);
         /// The stored value @p getStmt returns, or nullopt when the key is absent.
-        std::optional<std::string> GetValue(MMOStmtId getStmt, Params params);
+        std::optional<std::string> GetValue(MMOStmtId getStmt, const Params& params);
         KeySet ScanCharacterKeys(uint32_t charId);
         Transaction BuildWorldSave(const WorldSaveData& data);
         KeySet ScanGuildKeys();

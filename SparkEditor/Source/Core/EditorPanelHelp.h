@@ -104,7 +104,9 @@ namespace SparkEditor
             for (const auto& topic : topics)
             {
                 if (topic.key == key)
+                {
                     return topic;
+                }
             }
             return fallback;
         }
@@ -120,7 +122,9 @@ namespace SparkEditor
                                 OpenGuide&& openFirstPlay)
     {
         if (!open)
+        {
             return;
+        }
 
         namespace Ui = Spark::Ui;
         const auto& topic = PanelHelp::FindTopic(lastFocusedPanel);
@@ -147,9 +151,13 @@ namespace SparkEditor
         {
             open = false;
             if (navigate)
+            {
                 openPanel(topic.nextPanel);
+            }
             else
+            {
                 openFirstPlay();
+            }
         }
     }
 } // namespace SparkEditor

@@ -169,12 +169,12 @@ namespace Spark::Graphics::Detail
         unsigned indices[16]{};
         for (unsigned texel = 0; texel < 16; ++texel)
         {
-            const unsigned anchor = unsigned((layout >> (32 + texel)) & 1u);
+            const auto anchor = unsigned((layout >> (32 + texel)) & 1u);
             indices[texel] = readBits(primaryBits - anchor);
         }
         for (unsigned texel = 0; texel < 16; ++texel)
         {
-            const unsigned subset = unsigned((layout >> (2 * texel)) & 3u);
+            const auto subset = unsigned((layout >> (2 * texel)) & 3u);
             const unsigned primaryWeight = primaryWeights[indices[texel]];
             const unsigned secondaryWeight =
                 secondaryBits ? secondaryWeights[readBits(secondaryBits - unsigned(texel == 0))] : primaryWeight;
@@ -182,9 +182,10 @@ namespace Spark::Graphics::Detail
             {
                 const bool useSecondary = secondaryBits && ((channel == 3) != (indexSelection != 0));
                 const unsigned weight = useSecondary ? secondaryWeight : primaryWeight;
-                pixels[texel * 4 + channel] = static_cast<uint8_t>(((64 - weight) * endpoints[subset * 2][channel] +
-                                                                    weight * endpoints[subset * 2 + 1][channel] + 32) >>
-                                                                   6);
+                pixels[texel * 4 + channel] =
+                    static_cast<uint8_t>(((64 - weight) * endpoints[static_cast<size_t>(subset) * 2][channel] +
+                                          weight * endpoints[subset * 2 + 1][channel] + 32) >>
+                                         6);
             }
             if (rotation > 0)
             {

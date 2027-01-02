@@ -48,7 +48,9 @@ namespace Terrafront
         {
             const auto resolved = ResolveContentAssetPath(root, declaredPath);
             if (!resolved)
+            {
                 return nullptr;
+            }
             const auto u8 = resolved->nativePath.u8string();
             return ngfx.GetOrLoadTextureSRV(std::string(reinterpret_cast<const char*>(u8.data()), u8.size()));
         }
@@ -72,10 +74,14 @@ namespace Terrafront
     void TFWorldSetup::RenderWorld()
     {
         if (!m_initialized || !m_ctx || !m_ctx->engine)
+        {
             return;
+        }
         GraphicsEngine* gfx = m_ctx->engine->GetGraphics();
         if (!gfx)
+        {
             return;
+        }
 
         const Spark::NativeGraphics ngfx(*gfx);
 
@@ -132,7 +138,9 @@ namespace Terrafront
                     }
                     if (!Spark::NativeDiagnostics::WorldHasTransform(*world, entity) ||
                         !Spark::NativeDiagnostics::WorldIsActive(*world, entity))
+                    {
                         continue;
+                    }
 
                     std::string meshPath;
                     std::string materialPath;
@@ -143,11 +151,15 @@ namespace Terrafront
                     if (!Spark::NativeDiagnostics::WorldGetMeshProperties(*world, entity, meshPath, materialPath,
                                                                           rawTint, emissive, visible, castShadows) ||
                         !visible)
+                    {
                         continue;
+                    }
 
                     Mesh* mesh = GetOrLoadEcsMesh(meshPath);
                     if (!mesh || mesh->GetVertexCount() == 0 || mesh->GetIndexCount() == 0)
+                    {
                         continue;
+                    }
 
                     const Spark::NativeBasicMaterialView mat =
                         materialPath.empty() ? Spark::NativeBasicMaterialView{}
@@ -160,7 +172,9 @@ namespace Terrafront
 
                     float rowMajor[16]{};
                     if (!Spark::NativeDiagnostics::WorldGetWorldMatrix(*world, entity, rowMajor))
+                    {
                         continue;
+                    }
                     DirectX::XMFLOAT4X4 worldF{};
                     std::memcpy(&worldF, rowMajor, sizeof(rowMajor));
                     const DirectX::XMMATRIX worldM = DirectX::XMLoadFloat4x4(&worldF);
@@ -227,14 +241,18 @@ namespace Terrafront
             if (m_ctx->regions)
             {
                 if (TFRegionDecor* decor = m_ctx->regions->Decor())
+                {
                     decor->RenderInstanced(gfx, view, proj);
+                }
             }
 
             // 3) First-person viewmodel — arms + equipped weapon with sway/walk
             //    bob/recoil (Game/TFViewModel.h; supersedes the old static draw —
             //    keeping both double-draws the gun).
             if (m_ctx->HasLocalPlayer() && m_ctx->weapons)
+            {
                 TFViewModel::Get().Render(*m_ctx, gfx, view, proj);
+            }
 
             // 4) Shot effects: bright unlit muzzle flash + tracer per recent shot.
             //    Drawn as stretched unit cubes; the over-1.0 color clamps bright
@@ -310,34 +328,46 @@ namespace Terrafront
             //     camera-distance culled, height-above-ground faded). Drawn before
             //     the additive ground/impact puffs so the shadow reads under them.
             if (m_ctx->HasLocalPlayer())
+            {
                 TFBlobShadows::Get().UpdateAndRender(*m_ctx, gfx, view, proj);
+            }
 
             // 5) Hover dust: client-side flipbook ground puffs under fast-moving
             //    vehicles (Game/TFGroundFx.h; camera-facing additive quads, cap 64).
             if (m_ctx->HasLocalPlayer())
+            {
                 TFGroundFx::Get().UpdateAndRender(*m_ctx, gfx, view, proj);
+            }
 
             // 5b) Bullet-impact bursts: pooled flipbook quads at local/remote
             //     shot impact points (Game/TFImpactFx.h; cap 48, ~0.15 s).
             if (m_ctx->HasLocalPlayer())
+            {
                 TFImpactFx::Get().UpdateAndRender(*m_ctx, gfx, view, proj);
+            }
 
             // 5b2) Vehicle damage FX (W13 vehicle-damage-states lane): hull-hp
             //      smoke/spark/fire billboards + a critical-tier pitched-down
             //      engine cue on damaged hulls (Game/TFVehicleFx.h; reads
             //      TFVehicleInfo.hp via the existing ForEachVehicle enumerator).
             if (m_ctx->HasLocalPlayer())
+            {
                 TFVehicleFx::Get().UpdateAndRender(*m_ctx, gfx, view, proj);
+            }
 
             // 5c) Grenades (W10): replicated grenade bodies + boom flipbook
             //     (Game/TFGrenadeSystem.h; restores blend/depth/texture state).
             if (m_ctx->HasLocalPlayer() && m_ctx->grenades)
+            {
                 m_ctx->grenades->RenderClientFx(gfx, view, proj);
+            }
 
             // 5d) Pings (W11): squad-scoped tactical ping diamonds
             //     (Game/TFPingSystem.h; restores blend/depth/texture state).
             if (m_ctx->HasLocalPlayer() && m_ctx->pings)
+            {
                 m_ctx->pings->RenderClientFx(gfx, view, proj);
+            }
 
             // 6) Transparent surfaces (shield-wall energy planes + any queued
             //    alpha FX) — sorted back-to-front and drawn AFTER all opaque
@@ -349,17 +379,23 @@ namespace Terrafront
             //    tint, drawn last so the wash covers transparents too
             //    (World/TFWeatherFx.h; cap 120, restores blend/depth/texture).
             if (m_ctx->HasLocalPlayer())
+            {
                 TFWeatherFx::Get().Render(*m_ctx, gfx, view, proj);
+            }
         }
         catch (const std::exception& e)
         {
             if (ShouldLogRenderExceptionNow())
+            {
                 Spark::ModuleLog::Error("[TF] RenderWorld exception: {}", e.what());
+            }
         }
         catch (...)
         {
             if (ShouldLogRenderExceptionNow())
+            {
                 Spark::ModuleLog::Error("[TF] RenderWorld: unknown exception");
+            }
         }
         ngfx.EndFrame();
     }

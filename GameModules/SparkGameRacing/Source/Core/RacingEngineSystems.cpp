@@ -36,7 +36,9 @@ namespace Racing
                                          RacingAIDriver* aiDriver, RacingCameraSystem* cameraSystem)
     {
         if (!context)
+        {
             return false;
+        }
 
         m_context = context;
         m_vehicleSystem = vehicleSystem;
@@ -67,25 +69,35 @@ namespace Racing
     void RacingEngineSystems::Update([[maybe_unused]] float deltaTime)
     {
         if (!m_initialized)
+        {
             return;
+        }
 
         // Weather affects track grip each frame
         if (auto* scenes = m_context->GetTemplateSceneService())
         {
             const auto weather = scenes->GetCurrentWeatherName();
             if (weather == "Storm" || weather == "storm")
+            {
                 m_trackGripMultiplier = 0.5f;
+            }
             else if (weather == "Rain" || weather == "rain")
+            {
                 m_trackGripMultiplier = 0.7f;
+            }
             else
+            {
                 m_trackGripMultiplier = 1.0f;
+            }
         }
     }
 
     void RacingEngineSystems::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
 
         // RAII handles auto-unsubscribe, but clear explicitly for clarity
         m_eventHandles.clear();
@@ -115,7 +127,9 @@ namespace Racing
     {
         auto* music = Spark::NativeDiagnostics::ResolveMusicService(m_context);
         if (!music)
+        {
             return;
+        }
 
         // Menu and race music
         auto registerTrack = [&](const char* name, const char* path, float bpm, bool loop)
@@ -157,16 +171,20 @@ namespace Racing
     {
         auto* bus = m_context->GetEventBus();
         if (!bus)
+        {
             return;
+        }
 
         // React to vehicle collisions (wall impacts, vehicle crashes)
         m_eventHandles.push_back(bus->Subscribe<Spark::CollisionEvent>(
             [context = m_context](const Spark::CollisionEvent& e)
             {
                 if (e.impactForce > 500.0f)
+                {
                     Spark::ModuleLog::Info(context, "{}",
                                            "[Racing] Heavy collision: force=" +
                                                std::to_string(static_cast<int>(e.impactForce)));
+                }
             }));
 
         // React to quality preset changes (adjust visual effects)
@@ -186,7 +204,9 @@ namespace Racing
         // Hosts without scene configuration (including legacy save contexts) own their save directory.
         auto* scenes = m_context->GetTemplateSceneService();
         if (!scenes || !Spark::NativeDiagnostics::ResolveSaveService(m_context))
+        {
             return;
+        }
 
         if (!scenes->ConfigureSaveSystem("Saves/Racing", 3))
         {
@@ -200,19 +220,29 @@ namespace Racing
     std::string RacingEngineSystems::SaveRaceData(const std::string& slotName)
     {
         if (!IsValidSlotName(slotName))
+        {
             return "Invalid slot name: use 1-64 letters, digits, '_' or '-'";
+        }
         if (!m_context)
+        {
             return "Engine systems not initialized";
+        }
 
         auto* save = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         if (!save)
+        {
             return "Save system not available";
+        }
 
         auto* world = m_context->GetWorld();
         if (!world)
+        {
             return "World not available";
+        }
         if (!m_vehicleSystem || !m_trackSystem || !m_raceManager || !m_aiDriver)
+        {
             return "Racing gameplay state not available";
+        }
 
         Spark::SaveMetadata meta;
         meta.saveName = "Racing - " + slotName;
@@ -224,7 +254,9 @@ namespace Racing
         std::string snapshotError;
         const std::string encoded = RacingPersistence::Serialize(snapshot, snapshotError);
         if (encoded.empty())
+        {
             return "Failed to snapshot racing state: " + snapshotError;
+        }
         const std::unordered_map<std::string, std::string> customState = {
             {std::string(RacingPersistence::StateKey), encoded}};
 
@@ -234,11 +266,17 @@ namespace Racing
         const bool cars = m_vehicleSystem->m_visualWorld == world;
         const bool camera = m_cameraSystem && m_cameraSystem->m_cameraWorld == world;
         if (kit)
+        {
             m_trackSystem->RemoveTrackKit();
+        }
         if (cars)
+        {
             m_vehicleSystem->DestroyAllVehicleVisuals();
+        }
         if (camera)
+        {
             m_cameraSystem->DestroyWorldCameraEntity();
+        }
 
         bool saved = false;
         try
@@ -251,39 +289,59 @@ namespace Racing
             saved = false;
         }
         if (kit)
+        {
             m_trackSystem->PlaceTrackKit();
+        }
         if (cars)
         {
             size_t gridIndex = 0;
             for (const auto& car : m_vehicleSystem->GetVehicles())
+            {
                 m_vehicleSystem->CreateVehicleVisual(car, gridIndex++);
+            }
         }
         if (camera)
+        {
             m_cameraSystem->SyncWorldCameraEntity();
+        }
         if (!saved)
+        {
             return "Failed to save race data to slot: " + slotName;
+        }
         return "Race data saved to slot: " + slotName;
     }
 
     std::string RacingEngineSystems::LoadRaceData(const std::string& slotName)
     {
         if (!IsValidSlotName(slotName))
+        {
             return "Invalid slot name: use 1-64 letters, digits, '_' or '-'";
+        }
         if (!m_context)
+        {
             return "Engine systems not initialized";
+        }
 
         auto* save = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         if (!save)
+        {
             return "Save system not available";
+        }
 
         auto* world = m_context->GetWorld();
         if (!world)
+        {
             return "World not available";
+        }
         if (!m_vehicleSystem || !m_trackSystem || !m_raceManager || !m_aiDriver)
+        {
             return "Racing gameplay state not available";
+        }
 
         if (!save->SaveExists(slotName))
+        {
             return "No save found for slot: " + slotName;
+        }
 
         // Decode and validate the racing state before the SaveSystem commits the ECS world, so a slot with no,
         // damaged, or tampered racing state (or one saved on a track this build does not have) leaves both the
@@ -299,7 +357,9 @@ namespace Racing
                 return false;
             }
             if (!RacingPersistence::Deserialize(encoded->second, snapshot, error))
+            {
                 return false;
+            }
             if (snapshot.trackId > m_trackSystem->GetTrackCount())
             {
                 error = "saved track is unavailable";
@@ -312,14 +372,20 @@ namespace Racing
         if (!save->Load(slotName, *world, customState, decodeRaceState))
         {
             if (error.empty())
+            {
                 return "Failed to load race data from slot: " + slotName;
+            }
             return "Invalid racing state in slot '" + slotName + "': " + error;
         }
         // The host replaced the registry in place. Old numeric IDs may now belong to unrelated saved entities.
         if (m_trackSystem->m_kitWorld == world)
+        {
             m_trackSystem->m_kitWorld = nullptr;
+        }
         if (m_vehicleSystem->m_visualWorld == world)
+        {
             m_vehicleSystem->m_visualWorld = nullptr;
+        }
         if (m_cameraSystem && m_cameraSystem->m_cameraWorld == world)
         {
             m_cameraSystem->m_cameraWorld = nullptr;
@@ -347,7 +413,9 @@ namespace Racing
     {
         auto* replay = m_context ? m_context->GetReplayService() : nullptr;
         if (!replay)
+        {
             return;
+        }
 
         // Record all vehicles at 20fps for smooth playback
         replay->SetRecordInterval(1.0f / 20.0f);
@@ -360,7 +428,9 @@ namespace Racing
     {
         auto* replay = m_context ? m_context->GetReplayService() : nullptr;
         if (!replay)
+        {
             return "Replay system not available";
+        }
 
         if (action == "record")
         {
@@ -371,9 +441,13 @@ namespace Racing
         {
             replay->StopRecording();
             if (auto* scenes = m_context->GetTemplateSceneService())
+            {
                 scenes->StopReplayPlayback();
+            }
             else
+            {
                 return "Recording stopped; playback control unavailable";
+            }
             return "Recording/playback stopped";
         }
         if (action == "play")
@@ -388,28 +462,40 @@ namespace Racing
     std::string RacingEngineSystems::ToggleGhost(const std::string& trackName)
     {
         if (!IsValidSlotName(trackName))
+        {
             return "Invalid track name: use 1-64 letters, digits, '_' or '-'";
+        }
 
         if (!m_context)
+        {
             return "Replay system not available";
+        }
 
         auto* replay = m_context ? m_context->GetReplayService() : nullptr;
         if (!replay)
+        {
             return "Replay system not available";
+        }
 
         // Resolve and confine the ghost file strictly under Saves/Racing.
         std::error_code ec;
         const std::filesystem::path ghostDir = std::filesystem::weakly_canonical("Saves/Racing", ec);
         if (ec)
+        {
             return "Invalid ghost directory";
+        }
 
         const std::string fileName = "ghost_" + trackName + ".replay";
         const std::filesystem::path ghostPath = std::filesystem::weakly_canonical(ghostDir / fileName, ec);
         if (ec || ghostPath.parent_path() != ghostDir || ghostPath.filename() != fileName)
+        {
             return "Invalid track name: path escapes Saves/Racing";
+        }
 
         if (replay->LoadFromFile(ghostPath.string()))
+        {
             return "Ghost loaded for track: " + trackName;
+        }
 
         return "No ghost data found for track: " + trackName;
     }
@@ -422,11 +508,15 @@ namespace Racing
     {
         auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
         if (!weather)
+        {
             return;
+        }
 
         // Default: dry conditions, full grip
         if (!weather->SetWeather(Spark::WeatherPreset::Clear, 1.0f, 0.0f))
+        {
             return;
+        }
 
         Spark::ModuleLog::Info(m_context, "[Racing] Weather: clear skies, full grip");
     }
@@ -435,17 +525,27 @@ namespace Racing
     {
         auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
         if (!weather)
+        {
             return "Weather system not available";
+        }
 
         bool accepted = false;
         if (weatherName == "clear")
+        {
             accepted = weather->SetWeather(Spark::WeatherPreset::Clear, 1.0f, 3.0f);
+        }
         else if (weatherName == "rain")
+        {
             accepted = weather->SetWeather(Spark::WeatherPreset::Rain, 0.7f, 5.0f);
+        }
         else if (weatherName == "storm")
+        {
             accepted = weather->SetWeather(Spark::WeatherPreset::Storm, 1.0f, 8.0f);
+        }
         else
+        {
             return "Unknown weather. Options: clear, rain, storm";
+        }
 
         return accepted ? "Weather set to: " + weatherName : "Weather system not available";
     }
@@ -458,7 +558,9 @@ namespace Racing
     {
         auto* destruction = m_context->GetDestructionService();
         if (!destruction)
+        {
             return;
+        }
 
         // Trackside barrier: splits into top rail and posts
         Spark::FracturePattern barrierPattern;

@@ -35,7 +35,9 @@ namespace Terrafront
     std::filesystem::path TFRegionSystem::SavePath() const
     {
         if (!m_ctx || !m_ctx->data || !m_ctx->data->IsLoaded())
+        {
             return {};
+        }
         return SavePaths::ContinentFile("terrafront_territory", m_ctx->data->GetContinent().key);
     }
 
@@ -75,7 +77,9 @@ namespace Terrafront
             for (const std::filesystem::path& candidate : candidates)
             {
                 if (candidate.empty() || candidate == path || candidate == source)
+                {
                     continue;
+                }
                 Value legacyRoot;
                 std::string legacyDetail;
                 const ReadStatus legacyStatus =
@@ -89,8 +93,10 @@ namespace Terrafront
                     break;
                 }
                 if (legacyStatus != ReadStatus::Missing && legacyStatus != ReadStatus::WrongContinent)
+                {
                     Spark::ModuleLog::Warn("[TF] legacy territory save {} was not migrated ({}); original preserved",
                                            SavePaths::Utf8ForLog(candidate), legacyDetail);
+                }
             }
         }
 
@@ -167,7 +173,9 @@ namespace Terrafront
     {
         if (!m_ctx || !m_ctx->IsAuthority() || m_state.empty() || m_persistBlocked || !m_ctx->data ||
             !m_ctx->data->IsLoaded())
+        {
             return false;
+        }
 
         using Spark::Json::Value;
         Value root = Value::MakeObject();
@@ -178,7 +186,9 @@ namespace Terrafront
         root["regionCount"] = Value(static_cast<int>(m_state.size()));
         Value owners = Value::MakeArray();
         for (const RegionState& st : m_state)
+        {
             owners.PushBack(Value(static_cast<int>(st.owner)));
+        }
         root["owners"] = owners;
         Value dom = Value::MakeObject();
         dom["active"] = Value(m_domActive);
@@ -230,9 +240,13 @@ namespace Terrafront
         {
             const auto id = info.id;
             if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
+            {
                 continue;
+            }
             if (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(id))
+            {
                 continue;
+            }
             m_knownClients.insert(id);
             SendFullStateTo(id);
             Spark::ModuleLog::Info("[TF] regions: client {} joined — {} region states sent", id, m_state.size());
@@ -243,22 +257,30 @@ namespace Terrafront
             const bool stillPresent =
                 std::any_of(clients.begin(), clients.end(), [&](const auto& c) { return c.id == *it; });
             if (!stillPresent || (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
+            {
                 it = m_knownClients.erase(it);
+            }
             else
+            {
                 ++it;
+            }
         }
     }
 
     void TFRegionSystem::SendFullStateTo(PlayerId target)
     {
         for (size_t i = 0; i < m_state.size(); ++i)
+        {
             SendRegionState(target, i, /*reliable*/ true);
+        }
     }
 
     void TFRegionSystem::SendRegionState(PlayerId target, size_t idx, bool reliable)
     {
         if (!ServerNetActive() || idx >= m_state.size())
+        {
             return;
+        }
         const RegionState& st = m_state[idx];
 
         TF_RegionState msg{};
@@ -268,14 +290,18 @@ namespace Terrafront
         msg.captureProgress = st.progress;
         msg.capturingFaction = static_cast<uint8_t>(st.capturing);
         for (uint32_t k = 0; k < kMaxCapturePoints; ++k)
+        {
             msg.pointOwners[k] = static_cast<uint8_t>(st.owner); // W2: region-level model
+        }
         SendNet(target, static_cast<uint16_t>(TFMsg::RegionState), &msg, sizeof(msg), reliable);
     }
 
     void TFRegionSystem::SendCaptureTick(size_t idx)
     {
         if (!ServerNetActive() || idx >= m_state.size())
+        {
             return;
+        }
         const RegionState& st = m_state[idx];
 
         TF_CaptureTick msg{};
@@ -291,13 +317,17 @@ namespace Terrafront
     {
         auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
+        {
             return;
+        }
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = reliable ? Spark::Net::ChannelType::Reliable : Spark::Net::ChannelType::Unreliable;
         msg.payload.resize(size);
         if (size > 0 && payload)
+        {
             std::memcpy(msg.payload.data(), payload, size);
+        }
         if (target == kInvalidPlayer)
         {
             if (m_ctx && m_ctx->serverSim)
@@ -306,7 +336,9 @@ namespace Terrafront
                 {
                     if (info.state == Spark::Net::ConnectionState::Connected &&
                         m_ctx->serverSim->IsEnteredWorld(info.id))
+                    {
                         Spark::Net::NativeNetwork::InstanceSendToClient(nm, info.id, msg);
+                    }
                 }
                 return;
             }
@@ -386,9 +418,13 @@ namespace Terrafront
         // Mirror-side notifications so UI systems (map/HUD) can react without
         // touching the wire themselves.
         if (m_events && st.owner != oldOwner)
+        {
             m_events->Fire(EvRegionCaptured{msg.regionId, st.owner, oldOwner});
+        }
         if (m_events && st.contested != oldContested)
+        {
             m_events->Fire(EvRegionContested{msg.regionId, st.contested});
+        }
     }
 
     void TFRegionSystem::OnNetCaptureTick(const void* data, size_t size)
@@ -416,7 +452,9 @@ namespace Terrafront
         ++m_tickRx;
 
         if (m_events && st.contested != oldContested)
+        {
             m_events->Fire(EvRegionContested{msg.regionId, st.contested});
+        }
     }
 
 #endif // ENABLE_NETWORKING

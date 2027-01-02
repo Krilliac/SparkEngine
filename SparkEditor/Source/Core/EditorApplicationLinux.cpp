@@ -199,7 +199,9 @@ namespace SparkEditor
             }
 
             if (!m_isRunning)
+            {
                 break;
+            }
 
             // Update editor
             Update(deltaTime);
@@ -230,12 +232,16 @@ namespace SparkEditor
                 std::unique_ptr<char, decltype(&SDL_free)> path(event.drop.file, SDL_free);
                 if (event.type == SDL_DROPFILE && path && m_ui &&
                     (!event.drop.windowID || event.drop.windowID == SDL_GetWindowID(m_window)))
+                {
                     m_ui->QueueDroppedAsset(std::filesystem::path(path.get()));
+                }
                 break;
             }
             case SDL_QUIT:
                 if (OnShutdownRequested())
+                {
                     return false;
+                }
                 break;
 
             case SDL_WINDOWEVENT:
@@ -299,7 +305,9 @@ namespace SparkEditor
     void EditorApplication::OnWindowResize(int width, int height)
     {
         if (width <= 0 || height <= 0)
+        {
             return;
+        }
 
         m_windowWidth = width;
         m_windowHeight = height;
@@ -347,7 +355,9 @@ namespace SparkEditor
             // Persist to disk before Shutdown() tears the manager down; the
             // in-memory "__autosave__" entry alone never survives the process.
             if (!EditorWindowManager::GetInstance().SaveCurrentLayoutToFile(WindowLayoutFilePath()))
+            {
                 console.LogWarning("Window layout could not be written to disk");
+            }
             EditorWindowManager::GetInstance().Shutdown();
             m_windowManagerInitialized = false;
             console.LogSuccess("Window manager shutdown complete");

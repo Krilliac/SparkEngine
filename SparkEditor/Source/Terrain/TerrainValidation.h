@@ -21,8 +21,8 @@ namespace SparkEditor
         {
             return false;
         }
-        const size_t w = static_cast<size_t>(width);
-        const size_t h = static_cast<size_t>(height);
+        const auto w = static_cast<size_t>(width);
+        const auto h = static_cast<size_t>(height);
         const size_t maximum = (std::numeric_limits<size_t>::max)() / sizeof(float);
         if (w > maximum / h || w > static_cast<size_t>((std::numeric_limits<int>::max)()) / h)
         {

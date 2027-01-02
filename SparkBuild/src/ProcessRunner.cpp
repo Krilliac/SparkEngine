@@ -53,9 +53,13 @@ namespace SparkBuild
                     if (quote != '\'' && i + 1 < command.size() &&
                         (command[i + 1] == '"' || command[i + 1] == '\\' ||
                          (quote == 0 && std::isspace(static_cast<unsigned char>(command[i + 1])))))
+                    {
                         current.push_back(command[++i]);
+                    }
                     else
+                    {
                         current.push_back(c);
+                    }
 #endif
                     continue;
                 }
@@ -76,11 +80,17 @@ namespace SparkBuild
                     }
 #endif
                     if (quote == 0)
+                    {
                         quote = c;
+                    }
                     else if (quote == c)
+                    {
                         quote = 0;
+                    }
                     else
+                    {
                         current.push_back(c);
+                    }
                     continue;
                 }
 
@@ -100,7 +110,9 @@ namespace SparkBuild
             }
 
             if (quote != 0 || command.find('\0') != std::string::npos)
+            {
                 return {};
+            }
             if (tokenStarted)
             {
                 args.push_back(current);
@@ -117,7 +129,9 @@ namespace SparkBuild
         {
             resolved.clear();
             if (args[0].empty())
+            {
                 return false;
+            }
             if (!PathSecurity::IsBareProgramName(args[0]))
             {
 #ifdef SPARK_PLATFORM_WINDOWS
@@ -274,7 +288,9 @@ namespace SparkBuild
     {
         std::vector<std::string> args = SplitCommandLine(command);
         if (args.empty())
+        {
             return false;
+        }
         const std::string program = args.front();
         args.erase(args.begin());
         return RunAsyncArgs(program, args, workingDir, std::move(onOutput), std::move(onComplete));
@@ -285,19 +301,25 @@ namespace SparkBuild
                                      CompletionCallback onComplete)
     {
         if (program.empty() || program.find('\0') != std::string::npos || workingDir.find('\0') != std::string::npos)
+        {
             return false;
+        }
         std::vector<std::string> args;
         args.reserve(arguments.size() + 1);
         args.push_back(program);
         for (const std::string& argument : arguments)
         {
             if (argument.find('\0') != std::string::npos)
+            {
                 return false;
+            }
             args.push_back(argument);
         }
         std::string resolvedProgram;
         if (!ResolveProgram(args, resolvedProgram))
+        {
             return false;
+        }
         std::lock_guard<std::mutex> lock(m_threadMutex);
         if (m_shuttingDown.load() || m_running.load())
         {
@@ -653,7 +675,9 @@ namespace SparkBuild
     {
         output.clear();
         if (workingDir.find('\0') != std::string::npos)
+        {
             return -1;
+        }
         std::vector<std::string> args = SplitCommandLine(command);
         std::string resolvedProgram;
         if (args.empty() || !ResolveProgram(args, resolvedProgram))
@@ -777,7 +801,9 @@ namespace SparkBuild
             std::vector<char*> argv;
             argv.reserve(args.size() + 1);
             for (std::string& argument : args)
+            {
                 argv.push_back(argument.data());
+            }
             argv.push_back(nullptr);
             execv(args.front().c_str(), argv.data());
             _exit(127);
@@ -855,7 +881,9 @@ namespace SparkBuild
         {
             ssize_t n = read(fd, buf, sizeof(buf) - 1);
             if (n < 0 && errno == EINTR)
+            {
                 continue;
+            }
             if (n <= 0)
             {
                 break;

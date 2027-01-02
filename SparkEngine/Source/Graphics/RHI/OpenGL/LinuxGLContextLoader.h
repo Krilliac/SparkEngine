@@ -79,7 +79,7 @@ namespace Spark::RHI::OpenGL
       public:
         // Use the platform declarations for the signatures without referencing
         // the functions at link time. An incomplete table is never called.
-#define SPARK_GL_CONTEXT_PROC(name) decltype(&::name) name = Resolve<decltype(&::name)>(#name)
+#define SPARK_GL_CONTEXT_PROC(name) decltype (&::name)(name) = Resolve<decltype(&::name)>(#name)
 #ifdef SPARK_EGL_SUPPORT
         SPARK_GL_CONTEXT_PROC(eglGetCurrentContext);
         SPARK_GL_CONTEXT_PROC(eglGetCurrentDisplay);

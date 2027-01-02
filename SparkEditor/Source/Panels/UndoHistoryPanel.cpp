@@ -63,7 +63,9 @@ namespace SparkEditor
         const bool locked = m_undoRedoManager &&
                             (m_undoRedoManager->IsTransientSessionActive() || m_undoRedoManager->IsTransactionActive());
         if (locked)
+        {
             Spark::Ui::Banner(Spark::Ui::Status::Info, "Finish the current play session or edit to use history.");
+        }
         if (ImGui::BeginTabBar("##HistoryPages"))
         {
             if (ImGui::BeginTabItem(ICON_FA_HISTORY " Commands"))
@@ -78,9 +80,13 @@ namespace SparkEditor
             if (ImGui::BeginTabItem(ICON_FA_BOOKMARK " Checkpoints"))
             {
                 if (!m_checkpoints->Bound() || m_undoRedoManager != &UndoRedoManager::GetInstance())
+                {
                     Spark::Ui::EmptyState(ICON_FA_BOOKMARK, "Open a scene to use checkpoints.");
+                }
                 else if (!locked)
+                {
                     RenderCheckpoints();
+                }
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
@@ -112,7 +118,9 @@ namespace SparkEditor
             m_checkpointName[0] = '\0';
         }
         if (!points.Error().empty())
+        {
             Ui::Banner(Ui::Status::Error, points.Error().c_str());
+        }
         if (!points.Count())
         {
             Ui::EmptyState(ICON_FA_BOOKMARK, "No checkpoints yet", "Name this scene state before making edits.");
@@ -131,12 +139,16 @@ namespace SparkEditor
                     points.Compare(i);
                 }
                 if (i == m_selectedCheckpoint)
+                {
                     ImGui::SetItemDefaultFocus();
+                }
             }
             ImGui::EndCombo();
         }
         if (Ui::SecondaryButton("Compare"))
+        {
             points.Compare(m_selectedCheckpoint);
+        }
         ImGui::SameLine();
         constexpr const char* restorePopup = "##RestoreCheckpoint";
         constexpr const char* removePopup = "##RemoveCheckpoint";
@@ -144,11 +156,15 @@ namespace SparkEditor
         {
             Ui::ScopedDisabled disabled(!ready, "Compare a changed scene before restoring.");
             if (Ui::SecondaryButton("Restore"))
+            {
                 ImGui::OpenPopup(restorePopup);
+            }
         }
         ImGui::SameLine();
         if (Ui::IconButton("Remove", ICON_FA_TRASH, "Remove this checkpoint"))
+        {
             ImGui::OpenPopup(removePopup);
+        }
         if (Ui::ConfirmDestructive(restorePopup, "Restore checkpoint?",
                                    "Replace the current scene and selection. You can undo the restore. "
                                    "Any existing redo steps will be discarded.",
@@ -314,7 +330,9 @@ namespace SparkEditor
                 std::string label = ICON_FA_REDO " " + (*it)->GetDescription() + " (redo)";
                 ImGui::PushID(static_cast<int>(index++));
                 if (ImGui::Selectable(label.c_str(), false))
+                {
                     destination = index;
+                }
                 ImGui::PopID();
             }
         }
@@ -327,7 +345,9 @@ namespace SparkEditor
 
         // Replaying commands can replace the registry and invalidate stack iterators.
         if (destination != currentIndex)
+        {
             m_undoRedoManager->UndoToIndex(destination);
+        }
     }
 
 } // namespace SparkEditor

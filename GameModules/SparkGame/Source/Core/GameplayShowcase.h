@@ -192,7 +192,7 @@ class GameplayShowcase
   private:
     bool HasForeignShowcaseEntities() const;
     void BindMeridian();
-    void WriteCalibration(const ShowcaseMeridian::Calibration& calibration);
+    void WriteCalibration(const ShowcaseMeridian::Calibration& state);
     void RenderCalibration();
     void SyncMeridianSky(bool visible);
     ShowcaseMeridian::Bindings m_meridian;

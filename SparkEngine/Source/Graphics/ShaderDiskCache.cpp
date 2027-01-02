@@ -167,7 +167,7 @@ namespace Spark::Graphics
             return std::nullopt;
         }
         ifs.seekg(0, std::ios::end);
-        if (ifs.tellg() != static_cast<std::streamoff>(sizeof(header) + header.length))
+        if (ifs.tellg() != static_cast<std::streamoff>(sizeof(header)) + static_cast<std::streamoff>(header.length))
         {
             return std::nullopt;
         }

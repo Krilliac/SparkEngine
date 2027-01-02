@@ -22,7 +22,7 @@ namespace Spark::Animation
     /**
  * @brief Specifies how an animation layer's result is combined with lower layers.
  */
-    enum class BlendMode
+    enum class BlendMode : int
     {
         Override, ///< Fully replace lower layers — no blending, just replacement.
         Additive, ///< Add the delta from bind pose on top of lower layers.

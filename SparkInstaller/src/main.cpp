@@ -101,7 +101,7 @@ int main(int argc, char* argv[])
     {
         const std::string& arg = arguments[i];
         if ((arg == "--dest" || arg == "--ref" || arg == "--repo") &&
-            (i + 1 >= argc || arguments[i + 1].empty() || arguments[i + 1].rfind("--", 0) == 0 ||
+            (i + 1 >= argc || arguments[i + 1].empty() || arguments[i + 1].starts_with("--") ||
              arguments[i + 1] == "-h" || !SparkInstaller::IsValidUtf8(arguments[i + 1])))
         {
             std::cerr << "error: " << arg << " requires a nonempty UTF-8 value\n";

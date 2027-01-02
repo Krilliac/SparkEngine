@@ -548,7 +548,9 @@ namespace Spark::Scripting
             stream.read(buffer, static_cast<std::streamsize>(request));
             const auto count = static_cast<size_t>(stream.gcount());
             if (count > kMaxFileBytes - text.size())
+            {
                 return std::unexpected(name + ": larger than " + std::to_string(kMaxFileBytes) + " bytes");
+            }
             text.append(buffer, count);
         }
         if (stream.bad() || !stream.eof())

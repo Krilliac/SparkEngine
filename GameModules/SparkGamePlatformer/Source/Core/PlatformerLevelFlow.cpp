@@ -335,7 +335,7 @@ namespace Platformer
                  0);
         for (int island = 0; island < 5; ++island)
         {
-            const float step = static_cast<float>(island);
+            const auto step = static_cast<float>(island);
             const float x = spawn.x + 40 + step * 10;
             const float y = spawn.y + 5 + step * 1.2f;
             const float z = spawn.z + 44 + static_cast<float>(island % 2) * 4.5f;

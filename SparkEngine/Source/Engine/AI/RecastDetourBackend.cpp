@@ -96,7 +96,7 @@ namespace Spark::AI
         const double mergeRegionArea = static_cast<double>(settings.regionMergeSize) * settings.regionMergeSize;
         const double gridWidth = (static_cast<double>(bmax[0]) - bmin[0]) / settings.cellSize + 0.5;
         const double gridHeight = (static_cast<double>(bmax[2]) - bmin[2]) / settings.cellSize + 0.5;
-        constexpr double kMaxRasterCells = static_cast<double>((std::numeric_limits<int>::max)());
+        constexpr auto kMaxRasterCells = static_cast<double>((std::numeric_limits<int>::max)());
         if (!fitsInt(walkableHeight) || !fitsInt(walkableClimb) || !fitsInt(walkableRadius) ||
             !fitsInt(maxEdgeLength) || !fitsInt(minRegionArea) || !fitsInt(mergeRegionArea) || !fitsInt(gridWidth) ||
             !fitsInt(gridHeight) || gridWidth * gridHeight > kMaxRasterCells ||
@@ -271,7 +271,7 @@ namespace Spark::AI
                     return nullptr;
                 }
 
-                uint32_t baseIdx = static_cast<uint32_t>(navMesh->vertices.size());
+                auto baseIdx = static_cast<uint32_t>(navMesh->vertices.size());
 
                 for (int k = 0; k < 3; ++k)
                 {

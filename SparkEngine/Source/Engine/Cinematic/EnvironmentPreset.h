@@ -44,7 +44,9 @@ namespace Spark::Cinematic
         [[nodiscard]] bool Save(const std::filesystem::path& path) const
         {
             if (!IsValid())
+            {
                 return false;
+            }
             std::ostringstream out;
             out.imbue(std::locale::classic());
             out << std::setprecision(std::numeric_limits<float>::max_digits10) << "SparkEnvironment 1\n"
@@ -60,15 +62,21 @@ namespace Spark::Cinematic
         {
             std::error_code ec;
             if (!std::filesystem::is_regular_file(path, ec))
+            {
                 return false;
+            }
             const auto size = std::filesystem::file_size(path, ec);
             if (ec || size == 0 || size > 4096)
+            {
                 return false;
+            }
             std::ifstream file(path, std::ios::binary);
             std::string bytes(static_cast<std::size_t>(size), '\0');
             if (!file.read(bytes.data(), static_cast<std::streamsize>(size)) ||
                 file.peek() != std::char_traits<char>::eof() || file.bad())
+            {
                 return false;
+            }
 
             std::istringstream input(std::move(bytes));
             input.imbue(std::locale::classic());
@@ -77,12 +85,16 @@ namespace Spark::Cinematic
             const auto number = [&](std::string_view name, auto& value)
             {
                 if (!field(name))
+                {
                     return false;
+                }
                 if constexpr (std::is_floating_point_v<std::remove_reference_t<decltype(value)>>)
                 {
                     // Standalone demo builds also use this header without the SDK.
                     if (token.empty() || token.front() == '+')
+                    {
                         return false;
+                    }
                     std::istringstream numberInput(token);
                     numberInput.imbue(std::locale::classic());
                     return (numberInput >> std::noskipws >> value) && numberInput.eof();
@@ -97,7 +109,9 @@ namespace Spark::Cinematic
             const auto flag = [&](std::string_view name, bool& value)
             {
                 if (!field(name) || (token != "0" && token != "1"))
+                {
                     return false;
+                }
                 value = token == "1";
                 return true;
             };
@@ -107,7 +121,9 @@ namespace Spark::Cinematic
                 !flag("clusters", next.clusters) || !flag("tour", next.tour) ||
                 !flag("reflections", next.reflections) || !flag("puddles", next.puddles) || !(input >> std::ws).eof() ||
                 !next.IsValid())
+            {
                 return false;
+            }
             *this = next;
             return true;
         }

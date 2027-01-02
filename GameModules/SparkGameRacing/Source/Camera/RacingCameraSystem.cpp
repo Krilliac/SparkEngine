@@ -3,6 +3,7 @@
  * @brief Multiple camera modes with smooth transitions
  */
 
+#include <numbers>
 #include "RacingCameraSystem.h"
 #include <Spark/NativeDiagnostics.h>
 #include <Spark/ITemplateSceneService.h>
@@ -220,7 +221,7 @@ namespace Racing
     void RacingCameraSystem::UpdateOrbit(float dt)
     {
         const auto& cfg = m_configs[static_cast<size_t>(CameraMode::Orbit)];
-        constexpr float degToRad = 3.14159265f / 180.0f;
+        constexpr float degToRad = std::numbers::pi_v<float> / 180.0f;
 
         float yawRad = m_orbitYaw * degToRad;
         float pitchRad = m_orbitPitch * degToRad;
@@ -310,7 +311,7 @@ namespace Racing
         case CameraMode::Orbit:
         {
             const auto& cfg = m_configs[static_cast<size_t>(CameraMode::Orbit)];
-            constexpr float degToRad = 3.14159265f / 180.0f;
+            constexpr float degToRad = std::numbers::pi_v<float> / 180.0f;
             const float yawRad = m_orbitYaw * degToRad;
             const float pitchRad = m_orbitPitch * degToRad;
             m_state.posX = m_state.targetX + std::cos(pitchRad) * std::sin(yawRad) * cfg.distance;

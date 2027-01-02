@@ -74,7 +74,9 @@ namespace Spark::Build
         {
             std::optional<std::string> utf8 = FileUtils::TryPathToUtf8(path);
             if (utf8)
+            {
                 std::replace(utf8->begin(), utf8->end(), '\\', '/');
+            }
             return utf8;
         }
 
@@ -91,7 +93,9 @@ namespace Spark::Build
 #else
             const char* raw = std::getenv(name);
             if (!raw)
+            {
                 return std::nullopt;
+            }
             return std::string(raw);
 #endif
         }
@@ -105,7 +109,9 @@ namespace Spark::Build
                 const char* end = begin + raw->size();
                 const auto [ptr, ec] = std::from_chars(begin, end, parsed);
                 if (ec == std::errc{} && ptr == end && parsed >= 0)
+                {
                     return parsed;
+                }
             }
             return static_cast<int64_t>(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
         }
@@ -134,11 +140,15 @@ namespace Spark::Build
         {
             std::error_code ec;
             if (!fs::is_directory(directory, ec))
+            {
                 return false;
+            }
             for (const auto& entry : fs::directory_iterator(directory, ec))
             {
                 if (entry.is_regular_file(ec) && IsLegacyBinary(entry.path(), platform, debugBuild))
+                {
                     return true;
+                }
             }
             return false;
         }
@@ -158,14 +168,18 @@ namespace Spark::Build
             for (const auto& candidate : candidates)
             {
                 if (DirectoryHasLegacyBinaries(candidate, platform, debugBuild))
+                {
                     return candidate;
+                }
             }
 
             std::error_code ec;
             for (const auto& candidate : candidates)
             {
                 if (fs::is_directory(candidate, ec))
+                {
                     return candidate;
+                }
             }
             return std::nullopt;
         }
@@ -185,7 +199,9 @@ namespace Spark::Build
             for (const auto& entry : fs::recursive_directory_iterator(root, ec))
             {
                 if (!entry.is_regular_file(ec))
+                {
                     continue;
+                }
                 const fs::path relative = fs::relative(entry.path(), root, ec);
                 std::optional<std::string> relativeUtf8 = ec ? std::nullopt : TryGenericUtf8(relative);
                 if (!relativeUtf8)
@@ -195,7 +211,9 @@ namespace Spark::Build
                     continue;
                 }
                 if (excludeManifest && *relativeUtf8 == "manifest.txt")
+                {
                     continue;
+                }
                 outFiles.push_back(
                     {entry.path(), std::move(*relativeUtf8), static_cast<uint64_t>(entry.file_size(ec))});
             }
@@ -213,7 +231,9 @@ namespace Spark::Build
     {
         std::vector<ScannedFile> files;
         if (!ScanSortedFiles(outputRoot, /*excludeManifest=*/true, files, errors))
+        {
             return false;
+        }
 
         const fs::path manifestPath = outputRoot / "manifest.txt";
 #ifdef _WIN32
@@ -383,9 +403,13 @@ namespace Spark::Build
             m_lastResult.totalSizeBytes = static_cast<uint64_t>(legacy.totalSizeMB * 1024.0 * 1024.0);
             m_lastResult.warnings = legacy.warnings;
             if (!legacy.errors.empty())
+            {
                 m_lastResult.errorMessage = legacy.errors.front();
+            }
             if (countPackage)
+            {
                 ++m_packageCount;
+            }
             return legacy;
         };
         if (!m_initialized)
@@ -395,13 +419,21 @@ namespace Spark::Build
         }
 
         if (config.outputDirectory.empty())
+        {
             result.errors.emplace_back("Output directory must not be empty");
+        }
         if (config.projectName.empty())
+        {
             result.errors.emplace_back("Project name must not be empty");
+        }
         if (config.projectName.find_first_of("/\\:*?\"<>|") != std::string::npos)
+        {
             result.errors.emplace_back("Project name contains invalid filesystem characters");
+        }
         if (!result.errors.empty())
+        {
             return publish(result, false);
+        }
 
         const auto configName = config.debugBuild ? "Debug" : "Release";
         const fs::path outputRoot =
@@ -443,7 +475,9 @@ namespace Spark::Build
             for (const auto& entry : fs::recursive_directory_iterator(assetsSource, ec))
             {
                 if (!entry.is_regular_file(ec))
+                {
                     continue;
+                }
                 const fs::path relativePath = fs::relative(entry.path(), assetsSource, ec);
                 if (ec || relativePath.empty())
                 {
@@ -459,7 +493,9 @@ namespace Spark::Build
                 }
                 const std::string& relative = *relativeUtf8;
                 if (!config.includeEditor && IsEditorRelativePath(relative))
+                {
                     continue;
+                }
 
                 const fs::path destination = assetsDestination / relativePath;
                 fs::create_directories(destination.parent_path(), ec);
@@ -485,7 +521,9 @@ namespace Spark::Build
         for (const auto& entry : fs::directory_iterator(binSource, ec))
         {
             if (!entry.is_regular_file(ec) || !IsLegacyBinary(entry.path(), config.platform, config.debugBuild))
+            {
                 continue;
+            }
 
             const std::optional<std::string> filenameUtf8 = FileUtils::TryPathToUtf8(entry.path().filename());
             if (!filenameUtf8)
@@ -495,7 +533,9 @@ namespace Spark::Build
             }
             const std::string& filename = *filenameUtf8;
             if (!config.includeEditor && IsEditorName(filename))
+            {
                 continue;
+            }
 
             const fs::path destBinary = binDestination / entry.path().filename();
             fs::copy_file(entry.path(), destBinary, fs::copy_options::overwrite_existing, ec);
@@ -514,7 +554,9 @@ namespace Spark::Build
             }
 
             if (IsCountedLegacyBinary(entry.path(), config.platform))
+            {
                 ++result.dllCount;
+            }
             ++result.filesCopied;
 
             // Copy companion <Module>.sparkabi sidecar alongside module libraries.
@@ -565,7 +607,9 @@ namespace Spark::Build
             for (const auto& entry : fs::directory_iterator(binDestination, ec))
             {
                 if (!entry.is_regular_file(ec) || entry.path().extension() != ".pdb")
+                {
                     continue;
+                }
                 fs::remove(entry.path(), ec);
                 if (ec)
                 {
@@ -604,7 +648,9 @@ namespace Spark::Build
                 for (const auto& entry : fs::recursive_directory_iterator(assetsDestination, ec))
                 {
                     if (entry.is_regular_file(ec))
+                    {
                         ++fileCount;
+                    }
                 }
                 if (fileCount == 0)
                 {
@@ -631,7 +677,9 @@ namespace Spark::Build
         for (const auto& entry : fs::recursive_directory_iterator(outputRoot, ec))
         {
             if (entry.is_regular_file(ec))
+            {
                 totalBytes += entry.file_size(ec);
+            }
         }
         result.outputPath = outputRootUtf8.value_or(std::string{});
         result.totalSizeMB = static_cast<float>(totalBytes) / (1024.0f * 1024.0f);

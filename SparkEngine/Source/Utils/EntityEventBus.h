@@ -87,7 +87,9 @@ namespace Spark
             if (m_unsubscribeFn && m_id != 0)
             {
                 if (m_alive.lock())
+                {
                     m_unsubscribeFn(m_id);
+                }
                 m_unsubscribeFn = nullptr;
                 m_id = 0;
             }
@@ -181,7 +183,9 @@ namespace Spark
         {
             auto ch = FindChannel<E>();
             if (!ch)
+            {
                 return;
+            }
 
             // Snapshot handlers for this entity under lock
             std::vector<std::function<void(const E&)>> snapshot;
@@ -189,14 +193,20 @@ namespace Spark
                 std::lock_guard<std::mutex> lock(ch->mutex);
                 auto it = ch->entityHandlers.find(entityId);
                 if (it == ch->entityHandlers.end())
+                {
                     return;
+                }
                 snapshot.reserve(it->second.size());
                 for (auto& entry : it->second)
+                {
                     snapshot.push_back(entry.handler);
+                }
             }
 
             for (auto& handler : snapshot)
+            {
                 handler(event);
+            }
         }
 
         /**
@@ -211,7 +221,9 @@ namespace Spark
         {
             auto ch = FindChannel<E>();
             if (!ch)
+            {
                 return;
+            }
 
             // Snapshot all handlers across all entities
             std::vector<std::function<void(const E&)>> snapshot;
@@ -220,12 +232,16 @@ namespace Spark
                 for (auto& [entityId, entries] : ch->entityHandlers)
                 {
                     for (auto& entry : entries)
+                    {
                         snapshot.push_back(entry.handler);
+                    }
                 }
             }
 
             for (auto& handler : snapshot)
+            {
                 handler(event);
+            }
         }
 
         /**
@@ -256,7 +272,9 @@ namespace Spark
         {
             auto ch = FindChannel<E>();
             if (!ch)
+            {
                 return 0;
+            }
             std::lock_guard<std::mutex> lock(ch->mutex);
             return ch->entityHandlers.size();
         }
@@ -266,11 +284,15 @@ namespace Spark
         {
             auto ch = FindChannel<E>();
             if (!ch)
+            {
                 return 0;
+            }
             std::lock_guard<std::mutex> lock(ch->mutex);
             auto it = ch->entityHandlers.find(entityId);
             if (it == ch->entityHandlers.end())
+            {
                 return 0;
+            }
             return it->second.size();
         }
 
@@ -321,7 +343,9 @@ namespace Spark
             std::lock_guard<std::mutex> lock(m_channelsMutex);
             auto it = m_channels.find(key);
             if (it == m_channels.end())
+            {
                 return nullptr;
+            }
             return std::static_pointer_cast<ChannelOf<E>>(it->second);
         }
 
@@ -329,17 +353,23 @@ namespace Spark
         {
             auto ch = FindChannel<E>();
             if (!ch)
+            {
                 return;
+            }
             std::lock_guard<std::mutex> lock(ch->mutex);
             auto it = ch->entityHandlers.find(entityId);
             if (it == ch->entityHandlers.end())
+            {
                 return;
+            }
             auto& entries = it->second;
             entries.erase(
                 std::remove_if(entries.begin(), entries.end(), [subId](const auto& e) { return e.id == subId; }),
                 entries.end());
             if (entries.empty())
+            {
                 ch->entityHandlers.erase(it);
+            }
         }
 
         mutable std::mutex m_channelsMutex;

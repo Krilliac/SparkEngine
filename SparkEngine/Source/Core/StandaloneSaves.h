@@ -14,7 +14,9 @@ namespace Spark::Standalone
         namespace fs = std::filesystem;
         auto& saves = SaveSystem::GetInstance();
         if (!launch.packaged)
+        {
             return saves.Initialize(UserPaths::ResolveSaveDirectory());
+        }
 
         // Never migrate shared legacy saves or fall back to the package's working directory.
         saves.SetSaveDirectory({});
@@ -27,13 +29,17 @@ namespace Spark::Standalone
             std::error_code error;
             if (SaveFileDurability::PathContainsLinkOrReparseEscape(directory) ||
                 !fs::create_directory(directory, error))
+            {
                 return false;
+            }
         }
         else
         {
             const auto base = UserPaths::GetUserDataDir();
             if (!base.is_absolute() || !ValidGameId(launch.saveId))
+            {
                 return false;
+            }
             directory = base / "Games" / launch.saveId / "Saves";
         }
 
@@ -41,7 +47,9 @@ namespace Spark::Standalone
         const auto utf8 = directory.generic_u8string();
         launch.savesReady = saves.Initialize({reinterpret_cast<const char*>(utf8.data()), utf8.size()});
         if (!launch.savesReady)
+        {
             saves.SetSaveDirectory({});
+        }
         return launch.savesReady;
     }
 } // namespace Spark::Standalone

@@ -52,7 +52,7 @@ namespace Terrafront
             if (want == kDefaultContinent)
                 return {"cindral_wastes", "regions.json", false};
 
-            const ContinentSelection resolved = ResolveContinentSelectionForRoot(contentRoot, want);
+            ContinentSelection resolved = ResolveContinentSelectionForRoot(contentRoot, want);
             if (resolved.matchedCustom)
             {
                 Spark::ModuleLog::Info("[TF] TF_CONTINENT={} -> {}", resolved.key.c_str(),

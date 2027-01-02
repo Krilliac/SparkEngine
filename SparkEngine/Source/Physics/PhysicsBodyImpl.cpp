@@ -45,11 +45,11 @@ namespace
     {
         XMFLOAT4X4 stored{};
         XMStoreFloat4x4(&stored, m);
-        for (int r = 0; r < 4; ++r)
+        for (const auto& row : stored.m)
         {
-            for (int c = 0; c < 4; ++c)
+            for (float value : row)
             {
-                if (!std::isfinite(stored.m[r][c]))
+                if (!std::isfinite(value))
                 {
                     return false;
                 }
@@ -97,10 +97,10 @@ static XMFLOAT3 QuatToEulerRadians(const JPH::Quat& qInput) noexcept
     {
         const float ry = std::copysign(JPH::JPH_PI * 0.5f, sinPitchY);
         const float rx = std::atan2(2.0f * (w * x - y * z), 1.0f - 2.0f * (x * x + z * z));
-        return XMFLOAT3(rx, ry, 0.0f);
+        return {rx, ry, 0.0f};
     }
     const JPH::Vec3 euler = q.GetEulerAngles();
-    return XMFLOAT3(euler.GetX(), euler.GetY(), euler.GetZ());
+    return {euler.GetX(), euler.GetY(), euler.GetZ()};
 }
 
 // ============================================================================
@@ -131,7 +131,7 @@ XMFLOAT3 PhysicsBody::GetPosition() const
         return m_desc.position;
 
     JPH::RVec3 pos = bi->GetPosition(JPH::BodyID(m_joltBodyID));
-    return XMFLOAT3(static_cast<float>(pos.GetX()), static_cast<float>(pos.GetY()), static_cast<float>(pos.GetZ()));
+    return {static_cast<float>(pos.GetX()), static_cast<float>(pos.GetY()), static_cast<float>(pos.GetZ())};
 }
 
 void PhysicsBody::SetPosition(const XMFLOAT3& position)
@@ -208,9 +208,22 @@ XMMATRIX PhysicsBody::GetTransform() const
     JPH::Vec4 col2 = transform.GetColumn4(2);
     JPH::Vec3 translation = transform.GetTranslation();
 
-    return XMMATRIX(col0.GetX(), col0.GetY(), col0.GetZ(), 0.0f, col1.GetX(), col1.GetY(), col1.GetZ(), 0.0f,
-                    col2.GetX(), col2.GetY(), col2.GetZ(), 0.0f, static_cast<float>(translation.GetX()),
-                    static_cast<float>(translation.GetY()), static_cast<float>(translation.GetZ()), 1.0f);
+    return {col0.GetX(),
+            col0.GetY(),
+            col0.GetZ(),
+            0.0f,
+            col1.GetX(),
+            col1.GetY(),
+            col1.GetZ(),
+            0.0f,
+            col2.GetX(),
+            col2.GetY(),
+            col2.GetZ(),
+            0.0f,
+            static_cast<float>(translation.GetX()),
+            static_cast<float>(translation.GetY()),
+            static_cast<float>(translation.GetZ()),
+            1.0f};
 }
 
 void PhysicsBody::SetTransform(const XMMATRIX& transform)
@@ -353,7 +366,7 @@ XMFLOAT3 PhysicsBody::GetLinearVelocity() const
         return m_desc.linearVelocity;
 
     JPH::Vec3 vel = bi->GetLinearVelocity(JPH::BodyID(m_joltBodyID));
-    return XMFLOAT3(vel.GetX(), vel.GetY(), vel.GetZ());
+    return {vel.GetX(), vel.GetY(), vel.GetZ()};
 }
 
 void PhysicsBody::SetLinearVelocity(const XMFLOAT3& velocity)
@@ -381,7 +394,7 @@ XMFLOAT3 PhysicsBody::GetAngularVelocity() const
     }
 
     JPH::Vec3 vel = bi->GetAngularVelocity(JPH::BodyID(m_joltBodyID));
-    return XMFLOAT3(vel.GetX(), vel.GetY(), vel.GetZ());
+    return {vel.GetX(), vel.GetY(), vel.GetZ()};
 }
 
 void PhysicsBody::SetAngularVelocity(const XMFLOAT3& velocity)

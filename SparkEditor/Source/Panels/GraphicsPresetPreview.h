@@ -23,9 +23,14 @@ namespace SparkEditor
         /// @return True only when Apply changed the configured quality settings.
         bool Draw(EngineSettings& settings)
         {
-            using namespace Spark::GraphicsPresets;
+            using Spark::GraphicsPresets::ApplyPreset;
+            using Spark::GraphicsPresets::Custom;
+            using Spark::GraphicsPresets::DetectPreset;
+            using Spark::GraphicsPresets::Tiers;
             if (!Spark::Ui::SectionHeader("Graphics quality"))
+            {
                 return false;
+            }
             const int detected = DetectPreset(settings);
             const int current = settings.Rendering().qualityPreset == detected ? detected : Custom;
             if (m_preview < 0)
@@ -50,7 +55,9 @@ namespace SparkEditor
                     ImGui::PushID(i);
                     ImGui::RadioButton(Tiers[i].name, &m_preview, i);
                     if (DrawIllustration(i, i == m_preview))
+                    {
                         m_preview = i;
+                    }
                     ImGui::PopID();
                 }
                 ImGui::EndTable();
@@ -67,7 +74,9 @@ namespace SparkEditor
             {
                 Spark::Ui::ScopedDisabled disabled(applied, "Already configured");
                 if (Spark::Ui::PrimaryButton(action.data()))
+                {
                     changed = ApplyPreset(settings, m_preview);
+                }
             }
 
             ImGui::PushTextWrapPos();
@@ -92,7 +101,8 @@ namespace SparkEditor
 
         void DrawHardware()
         {
-            using namespace Spark::GraphicsPresets;
+            using Spark::GraphicsPresets::GiB;
+            using Spark::GraphicsPresets::Tiers;
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("Hardware estimate");
             ImGui::SameLine();
@@ -101,9 +111,13 @@ namespace SparkEditor
                                   "Dedicated VRAM guide\nLow under 4 GiB\nMedium from 4 GiB\nHigh from 8 GiB\n"
                                   "Ultra from 12 GiB\n\nThis does not measure performance.");
             if (ImGui::GetContentRegionAvail().x >= Spark::Ui::Em(18))
+            {
                 ImGui::SameLine();
+            }
             if (Spark::Ui::SecondaryButton("Rescan"))
+            {
                 Refresh();
+            }
 
             ImGui::PushTextWrapPos();
             if (m_adapters.empty())
@@ -126,20 +140,26 @@ namespace SparkEditor
                     {
                         ImGui::PushID(static_cast<int>(i));
                         if (ImGui::Selectable(m_adapters[i].name.c_str(), i == m_adapter))
+                        {
                             m_adapter = i;
+                        }
                         ImGui::PopID();
                     }
                     ImGui::EndCombo();
                 }
             }
 
-            const int suggested = Suggested();
-            if (suggested < 0)
+            const auto dedicatedBytes = m_adapters[m_adapter].dedicatedBytes;
+            const int suggested = Spark::GraphicsPresets::RecommendPreset(dedicatedBytes);
+            if (!dedicatedBytes || suggested < 0)
+            {
                 Spark::Ui::SecondaryText("Dedicated VRAM unknown. Choose a preset manually.");
+            }
             else
+            {
                 Spark::Ui::TextRole(Spark::Ui::Role::AccentText, "%.2f GiB dedicated VRAM  /  Recommended %s",
-                                    static_cast<double>(*m_adapters[m_adapter].dedicatedBytes) / GiB,
-                                    Tiers[suggested].name);
+                                    static_cast<double>(*dedicatedBytes) / GiB, Tiers[suggested].name);
+            }
             ImGui::PopTextWrapPos();
         }
 
@@ -147,14 +167,19 @@ namespace SparkEditor
         // the texture cap. Draw a cast shadow only when the tier requests one.
         static bool DrawIllustration(int index, bool selected)
         {
-            using namespace Spark::Ui;
+            using Spark::Ui::Col;
+            using Spark::Ui::Em;
+            using Spark::Ui::Px;
+            using Spark::Ui::Role;
             const auto& tier = Spark::GraphicsPresets::Tiers[index];
             const ImVec2 pos = ImGui::GetCursorScreenPos();
             const float width = std::max(Em(1), ImGui::GetContentRegionAvail().x);
             const float height = Em(3.3f);
             const bool clicked = ImGui::InvisibleButton("##swatch", ImVec2(width, height));
             if (!ImGui::IsItemVisible())
+            {
                 return clicked;
+            }
 
             ImDrawList* draw = ImGui::GetWindowDrawList();
             const auto pt = [&](float x, float y) { return ImVec2(pos.x + width * x, pos.y + height * y); };
@@ -164,8 +189,10 @@ namespace SparkEditor
             draw->AddTriangleFilled(pt(0.38f, 0.72f), pt(0.68f, 0.36f), pt(1, 0.72f), Col(Role::Graph3, 0.7f));
             draw->AddRectFilled(pt(0, 0.71f), pt(1, 1), Col(Role::SurfaceHover));
             if (tier.shadows)
+            {
                 draw->AddQuadFilled(pt(0.07f, 0.88f), pt(0.41f, 0.73f), pt(0.62f, 0.76f), pt(0.27f, 0.93f),
                                     Col(Role::SurfaceSunken));
+            }
             draw->AddQuadFilled(pt(0.38f, 0.30f), pt(0.51f, 0.16f), pt(0.64f, 0.30f), pt(0.51f, 0.44f),
                                 Col(Role::Graph2));
             draw->AddQuadFilled(pt(0.38f, 0.30f), pt(0.51f, 0.44f), pt(0.51f, 0.90f), pt(0.38f, 0.76f),
@@ -190,9 +217,12 @@ namespace SparkEditor
 
         static void DrawComparison(const EngineSettings& settings, int current, int preview)
         {
-            using namespace Spark::GraphicsPresets;
+            using Spark::GraphicsPresets::Custom;
+            using Spark::GraphicsPresets::Tiers;
             if (!ImGui::BeginTable("##qualityComparison", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+            {
                 return;
+            }
 
             const auto& g = settings.Graphics();
             const auto& r = settings.Rendering();

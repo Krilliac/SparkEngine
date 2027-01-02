@@ -26,6 +26,7 @@
 #include <SDL2/SDL.h>
 #endif
 #include <algorithm>
+#include <cstdio>
 #include <array>
 #include <cassert>
 #include <cctype>
@@ -1445,7 +1446,14 @@ namespace Spark
 
             GLDevice::~GLDevice()
             {
-                Shutdown();
+                try
+                {
+                    Shutdown();
+                }
+                catch (...)
+                {
+                    std::fputs("OpenGL device teardown failed during destruction.\n", stderr);
+                }
             }
 
             bool GLDevice::Initialize(const RHIDeviceDesc& desc)
@@ -1972,7 +1980,6 @@ namespace Spark
 
             void GLDevice::Shutdown()
             {
-                SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
                 // Idempotent: GraphicsEngine calls Shutdown explicitly, and the destructor
                 // calls it again. Without this guard we log "GLDevice::Shutdown" twice and
                 // risk re-closing the GLX display on ownership paths.
@@ -1981,7 +1988,16 @@ namespace Spark
                     return;
                 }
                 m_shutdownCalled = true;
-                SPARK_LOG_INFO(Spark::LogCategory::Graphics, "GLDevice::Shutdown");
+                // A diagnostic sink must not strand resources behind the idempotence guard.
+                try
+                {
+                    SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
+                    SPARK_LOG_INFO(Spark::LogCategory::Graphics, "GLDevice::Shutdown");
+                }
+                catch (...)
+                {
+                    std::fputs("OpenGL shutdown logging failed.\n", stderr);
+                }
                 // Phase Z Theme 3B: release transient allocator buffers before
                 // the GL context becomes invalid.
                 m_transientBuffers.Shutdown(this);

@@ -86,7 +86,7 @@
 | `ALenum` | alias | SparkEngine | [OpenALAudioEngine.cpp:L32](../../SparkEngine/Source/Audio/OpenALAudioEngine.cpp#L32) |  |
 | `ALfloat` | alias | SparkEngine | [OpenALAudioEngine.cpp:L34](../../SparkEngine/Source/Audio/OpenALAudioEngine.cpp#L34) |  |
 | `ALint` | alias | SparkEngine | [OpenALAudioEngine.cpp:L33](../../SparkEngine/Source/Audio/OpenALAudioEngine.cpp#L33) |  |
-| `AllowedTiles` | alias | SparkEngine | [ProceduralGenerator.h:L487](../../SparkEngine/Source/Engine/Procedural/ProceduralGenerator.h#L487) |  |
+| `AllowedTiles` | alias | SparkEngine | [ProceduralGenerator.h:L539](../../SparkEngine/Source/Engine/Procedural/ProceduralGenerator.h#L539) |  |
 | `ALsizei` | alias | SparkEngine | [OpenALAudioEngine.cpp:L35](../../SparkEngine/Source/Audio/OpenALAudioEngine.cpp#L35) |  |
 | `ALuint` | alias | SparkEngine | [OpenALAudioEngine.cpp:L31](../../SparkEngine/Source/Audio/OpenALAudioEngine.cpp#L31) |  |
 | `AnimationHandle` | alias | SparkEngine | [OpaqueHandle.h:L109](../../SparkEngine/Source/Utils/OpaqueHandle.h#L109) | Handle to an AnimationInstance managed by the AnimationUpdateSystem. |
@@ -183,7 +183,7 @@
 | `CellId` | alias | SparkEngine | [PortalCulling.h:L51](../../SparkEngine/Source/Graphics/PortalCulling.h#L51) | Unique identifier for a cell in the portal graph. |
 | `CellId` | alias | Tests | [TestPortalCulling.cpp:L17](../../Tests/TestPortalCulling.cpp#L17) |  |
 | `CellVisitor` | alias | SparkEngine | [SpatialGrid.h:L92](../../SparkEngine/Source/Engine/World/SpatialGrid.h#L92) |  |
-| `CGLGetCurrentContextFn` | alias | SparkEngine | [OpenGLDevice.cpp:L1885](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp#L1885) |  |
+| `CGLGetCurrentContextFn` | alias | SparkEngine | [OpenGLDevice.cpp:L1893](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp#L1893) |  |
 | `cgltf_accessor_index` | macro | SparkAssetPipelineCore | [MeshOptimizeProcessor.cpp:L41](../../SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp#L41) |  |
 | `cgltf_accessor_read_float` | macro | SparkAssetPipelineCore | [MeshOptimizeProcessor.cpp:L30](../../SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp#L30) |  |
 | `cgltf_accessor_read_index` | macro | SparkAssetPipelineCore | [MeshOptimizeProcessor.cpp:L32](../../SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp#L32) |  |
@@ -223,7 +223,7 @@
 | `cgltf_texture_index` | macro | SparkAssetPipelineCore | [MeshOptimizeProcessor.cpp:L45](../../SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp#L45) |  |
 | `cgltf_validate` | macro | SparkAssetPipelineCore | [MeshOptimizeProcessor.cpp:L24](../../SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp#L24) |  |
 | `Change` | alias | Tests | [TestWave2EditorAndLauncher.cpp:L124](../../Tests/TestWave2EditorAndLauncher.cpp#L124) |  |
-| `ChangeCallback` | alias | SparkEngine | [ConsoleVariable.h:L253](../../SparkEngine/Source/Utils/ConsoleVariable.h#L253) |  |
+| `ChangeCallback` | alias | SparkEngine | [ConsoleVariable.h:L257](../../SparkEngine/Source/Utils/ConsoleVariable.h#L257) |  |
 | `ChangeCallback` | alias | Tests | [TestConsoleVariables.cpp:L74](../../Tests/TestConsoleVariables.cpp#L74) |  |
 | `ChannelMap` | alias | SparkSDK | [EventBus.h:L571](../../SparkSDK/Include/Spark/EventBus.h#L571) |  |
 | `ChannelMap` | alias | SparkSDK | [EventBus.h:L579](../../SparkSDK/Include/Spark/EventBus.h#L579) |  |
@@ -231,8 +231,8 @@
 | `Char` | alias | SparkShaderCompiler | [BatchOutputPath.h:L21](../../SparkShaderCompiler/src/BatchOutputPath.h#L21) |  |
 | `CharacterLoadCallback` | alias | GameModules | [MMOPersistenceSystem.h:L100](../../GameModules/SparkGameMMO/Source/Persistence/MMOPersistenceSystem.h#L100) | Callback for async load completion |
 | `Chat` | alias | Tests | [TestWave3GamesAndEditorPolish.cpp:L439](../../Tests/TestWave3GamesAndEditorPolish.cpp#L439) |  |
-| `Child` | alias | SparkEngine | [AISystem.cpp:L1347](../../SparkEngine/Source/Engine/AI/AISystem.cpp#L1347) |  |
-| `Children` | alias | SparkEngine | [AISystem.cpp:L1346](../../SparkEngine/Source/Engine/AI/AISystem.cpp#L1346) |  |
+| `Child` | alias | SparkEngine | [AISystem.cpp:L1348](../../SparkEngine/Source/Engine/AI/AISystem.cpp#L1348) |  |
+| `Children` | alias | SparkEngine | [AISystem.cpp:L1347](../../SparkEngine/Source/Engine/AI/AISystem.cpp#L1347) |  |
 | `ClientAuthCallback` | alias | GameModules | [MMOLoginUI.h:L50](../../GameModules/SparkGameMMO/Source/UI/MMOLoginUI.h#L50) | Client-side authentication route invoked instead of local MMOAccountSystem when connected as a client |
 | `ClientHello` | alias | SparkEngine | [SecureHandshake.h:L79](../../SparkEngine/Source/Engine/Networking/SecureHandshake.h#L79) |  |
 | `ClientID` | alias | SparkSDK | [NetworkClientId.h:L11](../../SparkSDK/Include/Spark/NetworkClientId.h#L11) | Shared client identifier types and generated-ID reservation policy. |
@@ -260,10 +260,10 @@
 | `clock` | alias | GameModules | [TFVehicleFx.cpp:L77](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleFx.cpp#L77) |  |
 | `clock` | alias | GameModules | [TFViewModelRender.cpp:L80](../../GameModules/SparkGameMMOFPS/Source/Game/TFViewModelRender.cpp#L80) |  |
 | `clock` | alias | GameModules | [TFWeatherFxRender.cpp:L57](../../GameModules/SparkGameMMOFPS/Source/World/TFWeatherFxRender.cpp#L57) |  |
-| `clock` | alias | GameModules | [TFWorldSetupRender.cpp:L58](../../GameModules/SparkGameMMOFPS/Source/World/TFWorldSetupRender.cpp#L58) |  |
-| `Clock` | alias | SparkEditor | [GameViewCapture.cpp:L242](../../SparkEditor/Source/Panels/GameViewCapture.cpp#L242) |  |
+| `clock` | alias | GameModules | [TFWorldSetupRender.cpp:L60](../../GameModules/SparkGameMMOFPS/Source/World/TFWorldSetupRender.cpp#L60) |  |
+| `Clock` | alias | SparkEditor | [GameViewCapture.cpp:L274](../../SparkEditor/Source/Panels/GameViewCapture.cpp#L274) |  |
 | `Clock` | alias | SparkEngine | [PlayModeManager.h:L572](../../SparkEngine/Source/Engine/Editor/PlayModeManager.h#L572) |  |
-| `Clock` | alias | SparkEngine | [PlayPacing.h:L60](../../SparkEngine/Source/Game/PlayPacing.h#L60) |  |
+| `Clock` | alias | SparkEngine | [PlayPacing.h:L72](../../SparkEngine/Source/Game/PlayPacing.h#L72) |  |
 | `Clock` | alias | SparkEngine | [PlayScriptBindings.h:L26](../../SparkEngine/Source/Game/PlayScriptBindings.h#L26) |  |
 | `Clock` | alias | SparkEngine | [PlayScriptWatch.h:L20](../../SparkEngine/Source/Game/PlayScriptWatch.h#L20) |  |
 | `Clock` | alias | SparkEngine | [ChromeTracing.h:L160](../../SparkEngine/Source/Utils/ChromeTracing.h#L160) |  |
@@ -279,7 +279,7 @@
 | `CollaborativeSocketHandle` | alias | SparkEditor | [CollaborativeEditSession.h:L110](../../SparkEditor/Source/Communication/CollaborativeEditSession.h#L110) |  |
 | `CollaborativeSocketHandle` | alias | SparkEditor | [CollaborativeEditSession.h:L114](../../SparkEditor/Source/Communication/CollaborativeEditSession.h#L114) |  |
 | `CollisionCallback` | alias | SparkEngine | [Physics2DTypes.h:L112](../../SparkEngine/Source/Engine/2D/Physics2DTypes.h#L112) |  |
-| `Color` | alias | SparkEditor | [MaterialPreviewShading.h:L20](../../SparkEditor/Source/Panels/MaterialPreviewShading.h#L20) |  |
+| `Color` | alias | SparkEditor | [MaterialPreviewShading.h:L25](../../SparkEditor/Source/Panels/MaterialPreviewShading.h#L25) |  |
 | `Color` | alias | Templates | [BreakwaterPatrol.h:L20](../../Templates/FPSStarter/Source/BreakwaterPatrol.h#L20) |  |
 | `Color` | alias | Templates | [LanternPost.h:L35](../../Templates/MMOStarter/Source/LanternPost.h#L35) |  |
 | `Color` | alias | Templates | [Applebell.h:L44](../../Templates/RPGStarter/Source/Applebell.h#L44) |  |
@@ -299,8 +299,8 @@
 | `CommitFn` | alias | SparkEditor | [InspectorPendingWorldEdit.h:L30](../../SparkEditor/Source/Panels/InspectorPendingWorldEdit.h#L30) |  |
 | `CompleteCallback` | alias | SparkEngine | [TweenSystem.h:L90](../../SparkEngine/Source/Engine/Tween/TweenSystem.h#L90) |  |
 | `CompletionCallback` | alias | SparkBuild | [ProcessRunner.h:L24](../../SparkBuild/src/ProcessRunner.h#L24) |  |
-| `Component` | alias | SparkEditor | [PrefabAuthoring.h:L178](../../SparkEditor/Source/Prefabs/PrefabAuthoring.h#L178) |  |
-| `Component` | alias | SparkEditor | [PrefabAuthoring.h:L239](../../SparkEditor/Source/Prefabs/PrefabAuthoring.h#L239) |  |
+| `Component` | alias | SparkEditor | [PrefabAuthoring.h:L226](../../SparkEditor/Source/Prefabs/PrefabAuthoring.h#L226) |  |
+| `Component` | alias | SparkEditor | [PrefabAuthoring.h:L305](../../SparkEditor/Source/Prefabs/PrefabAuthoring.h#L305) |  |
 | `Compressor` | alias | Tests | [TestWave13Systems.cpp:L39](../../Tests/TestWave13Systems.cpp#L39) |  |
 | `ConditionFn` | alias | SparkSDK | [StateMachine.h:L84](../../SparkSDK/Include/Spark/StateMachine.h#L84) |  |
 | `ConditionFunc` | alias | SparkSDK | [BehaviorTreeNodes.h:L372](../../SparkSDK/Include/Spark/BehaviorTreeNodes.h#L372) | Leaf node that tests a boolean predicate against the Blackboard. |
@@ -390,12 +390,12 @@
 | `DestroyModuleFn` | alias | SparkSDK | [IModule.h:L208](../../SparkSDK/Include/Spark/IModule.h#L208) |  |
 | `DestructionCallbackFn` | alias | SparkSDK | [NativeDiagnostics.h:L311](../../SparkSDK/Include/Spark/NativeDiagnostics.h#L311) |  |
 | `DestS` | alias | SparkEngine | [EngineSettings.cpp:L499](../../SparkEngine/Source/Core/EngineSettings.cpp#L499) |  |
-| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L206](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L206) |  |
-| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L1094](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L1094) |  |
-| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L1117](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L1117) |  |
-| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L1151](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L1151) |  |
-| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L1163](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L1163) |  |
-| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L1242](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L1242) |  |
+| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L207](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L207) |  |
+| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L1097](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L1097) |  |
+| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L1120](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L1120) |  |
+| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L1154](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L1154) |  |
+| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L1166](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L1166) |  |
+| `Diagnostics` | alias | GameModules | [GameplayShowcase.cpp:L1249](../../GameModules/SparkGame/Source/Core/GameplayShowcase.cpp#L1249) |  |
 | `Diagnostics` | alias | Tests | [TestWave18Copperline.cpp:L244](../../Tests/TestWave18Copperline.cpp#L244) |  |
 | `Diagnostics` | alias | Tests | [TestWave6Sdk16VisualScriptAndSparkGame.cpp:L58](../../Tests/TestWave6Sdk16VisualScriptAndSparkGame.cpp#L58) |  |
 | `DialogBackend` | alias | SparkCrashReporter | [CrashReporterApp.h:L137](../../SparkCrashReporter/src/CrashReporterApp.h#L137) |  |
@@ -421,7 +421,7 @@
 | `E_OUTOFMEMORY` | macro | SparkSDK | [PlatformTypes.h:L71](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L71) |  |
 | `E_POINTER` | macro | SparkSDK | [PlatformTypes.h:L80](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L80) |  |
 | `E_UNEXPECTED` | macro | SparkSDK | [PlatformTypes.h:L86](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L86) |  |
-| `EcsMeshRenderer` | alias | SparkEditor | [InspectorWorldAssetDrop.cpp:L21](../../SparkEditor/Source/Panels/InspectorWorldAssetDrop.cpp#L21) |  |
+| `EcsMeshRenderer` | alias | SparkEditor | [InspectorWorldAssetDrop.cpp:L22](../../SparkEditor/Source/Panels/InspectorWorldAssetDrop.cpp#L22) |  |
 | `EDITOR_ASSERT` | macro | SparkEditor | [EditorCrashHandler.h:L172](../../SparkEditor/Source/Core/EditorCrashHandler.h#L172) |  |
 | `EDITOR_ASSERT_MSG` | macro | SparkEditor | [EditorCrashHandler.h:L181](../../SparkEditor/Source/Core/EditorCrashHandler.h#L181) |  |
 | `EDITOR_RECORD_OPERATION` | macro | SparkEditor | [EditorCrashHandler.h:L168](../../SparkEditor/Source/Core/EditorCrashHandler.h#L168) |  |
@@ -515,7 +515,7 @@
 | `EXPECT_VECTOR_NEAR` | macro | Tests | [TestCommonMath.h:L62](../../Tests/TestCommonMath.h#L62) |  |
 | `EXPECT_WARN_ONLY` | macro | Tests | [TestFramework.h:L211](../../Tests/TestFramework.h#L211) |  |
 | `Expectation` | alias | Tests | [TestRHI225D3D12ParityReal.cpp:L72](../../Tests/TestRHI225D3D12ParityReal.cpp#L72) |  |
-| `ExportProvider` | alias | SparkEditor | [BuildCookPanel.h:L121](../../SparkEditor/Source/Panels/BuildCookPanel.h#L121) |  |
+| `ExportProvider` | alias | SparkEditor | [BuildCookPanel.h:L122](../../SparkEditor/Source/Panels/BuildCookPanel.h#L122) |  |
 | `ExtraRule` | alias | GameModules | [TFRedeployRules.h:L41](../../GameModules/SparkGameMMOFPS/Source/Game/TFRedeployRules.h#L41) |  |
 | `F` | macro | SparkEditor | [SceneComponentCodec.cpp:L381](../../SparkEditor/Source/SceneSystem/SceneComponentCodec.cpp#L381) |  |
 | `F` | alias | Templates | [BreakwaterHud.h:L138](../../Templates/FPSStarter/Source/BreakwaterHud.h#L138) |  |
@@ -532,7 +532,7 @@
 | `FIELD_VEC3` | macro | SparkEditor | [InspectorComponentRenderers_ReflectedInternal.h:L133](../../SparkEditor/Source/Panels/InspectorComponentRenderers_ReflectedInternal.h#L133) |  |
 | `FIELD_VEC4` | macro | SparkEditor | [InspectorComponentRenderers_ReflectedInternal.h:L135](../../SparkEditor/Source/Panels/InspectorComponentRenderers_ReflectedInternal.h#L135) |  |
 | `FieldDeserializer` | alias | SparkEngine | [EntityReplicator.h:L50](../../SparkEngine/Source/Engine/Networking/EntityReplicator.h#L50) | Callback to deserialize a single field from a byte buffer. |
-| `Fields` | alias | SparkEditor | [UndoHistoryCheckpoints.h:L227](../../SparkEditor/Source/Panels/UndoHistoryCheckpoints.h#L227) |  |
+| `Fields` | alias | SparkEditor | [UndoHistoryCheckpoints.h:L263](../../SparkEditor/Source/Panels/UndoHistoryCheckpoints.h#L263) |  |
 | `Fields` | alias | Tests | [TestFPSLANLoopback.cpp:L51](../../Tests/TestFPSLANLoopback.cpp#L51) |  |
 | `FieldSerializer` | alias | SparkEngine | [EntityReplicator.h:L41](../../SparkEngine/Source/Engine/Networking/EntityReplicator.h#L41) | Callback to serialize a single field into a byte buffer. |
 | `FileChangeCallback` | alias | SparkEngine | [FileWatcher.h:L63](../../SparkEngine/Source/Utils/FileWatcher/FileWatcher.h#L63) | Callback for file change events |
@@ -608,7 +608,7 @@
 | `Goal` | alias | Templates | [GameModule.h:L1747](../../Templates/RPGStarter/Source/GameModule.h#L1747) |  |
 | `GPU_MARKER` | macro | SparkEngine | [GPUDebugMarkers.h:L379](../../SparkEngine/Source/Graphics/GPUDebugMarkers.h#L379) | Place an instant GPU marker |
 | `GPU_SCOPED_EVENT` | macro | SparkEngine | [GPUDebugMarkers.h:L376](../../SparkEngine/Source/Graphics/GPUDebugMarkers.h#L376) | Create a scoped GPU event that lasts for the enclosing block |
-| `Graph` | alias | SparkEditor | [VisualScriptDocument.h:L29](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L29) |  |
+| `Graph` | alias | SparkEditor | [VisualScriptDocument.h:L30](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L30) |  |
 | `Grid` | alias | Examples | [CheckFluid.h:L16](../../Examples/Tempest/CheckFluid.h#L16) |  |
 | `GroupID` | alias | Tests | [TestGroupAI.cpp:L16](../../Tests/TestGroupAI.cpp#L16) |  |
 | `GS` | alias | SparkEngine | [EngineSettings.cpp:L28](../../SparkEngine/Source/Core/EngineSettings.cpp#L28) |  |
@@ -636,11 +636,11 @@
 | `HICON` | alias | SparkSDK | [PlatformTypes.h:L119](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L119) |  |
 | `HINSTANCE` | alias | SparkSDK | [PlatformTypes.h:L118](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L118) |  |
 | `Hint` | alias | Tests | [TestGameViewPanel.cpp:L67](../../Tests/TestGameViewPanel.cpp#L67) |  |
-| `History` | alias | SparkEngine | [EngineSdkDiagnostics.cpp:L1550](../../SparkEngine/Source/Core/EngineSdkDiagnostics.cpp#L1550) |  |
+| `History` | alias | SparkEngine | [EngineSdkDiagnostics.cpp:L1780](../../SparkEngine/Source/Core/EngineSdkDiagnostics.cpp#L1780) |  |
 | `History` | alias | Tests | [TestWave12EditorAndUiPolish.cpp:L41](../../Tests/TestWave12EditorAndUiPolish.cpp#L41) |  |
 | `HitObserver` | alias | GameModules | [TFTargetRange.h:L63](../../GameModules/SparkGameMMOFPS/Source/Game/TFTargetRange.h#L63) |  |
 | `HmacSha256Key` | alias | SparkEngine | [PasswordHash.cpp:L39](../../SparkEngine/Source/Utils/PasswordHash.cpp#L39) |  |
-| `HmacState` | alias | SparkEngine | [EngineSdkDiagnostics.cpp:L1430](../../SparkEngine/Source/Core/EngineSdkDiagnostics.cpp#L1430) |  |
+| `HmacState` | alias | SparkEngine | [EngineSdkDiagnostics.cpp:L1646](../../SparkEngine/Source/Core/EngineSdkDiagnostics.cpp#L1646) |  |
 | `HMENU` | alias | SparkSDK | [PlatformTypes.h:L122](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L122) |  |
 | `HMODULE` | alias | SparkSDK | [PlatformTypes.h:L49](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L49) |  |
 | `HookHandler` | alias | SparkEngine | [ScriptHookManager.h:L145](../../SparkEngine/Source/Engine/Scripting/ScriptHookManager.h#L145) | Signature for hook handler callbacks. |
@@ -847,11 +847,11 @@
 | `IDYES` | macro | SparkSDK | [PlatformTypes.h:L321](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L321) |  |
 | `Inbox` | alias | GameModules | [MMOSessionGate.h:L74](../../GameModules/SparkGameMMO/Source/Session/MMOSessionGate.h#L74) |  |
 | `IncomingDamageFilter` | alias | GameModules | [TFDamageSystem.h:L211](../../GameModules/SparkGameMMOFPS/Source/Game/TFDamageSystem.h#L211) |  |
-| `InjectConsoleFn` | alias | SparkEngine | [ModuleManager.cpp:L951](../../SparkEngine/Source/Core/ModuleManager.cpp#L951) |  |
-| `InjectContextFn` | alias | SparkEngine | [ModuleManager.cpp:L966](../../SparkEngine/Source/Core/ModuleManager.cpp#L966) |  |
-| `InjectContextFn` | alias | SparkEngine | [ModuleManager.cpp:L2781](../../SparkEngine/Source/Core/ModuleManager.cpp#L2781) |  |
-| `InjectImGuiFn` | alias | SparkEngine | [ModuleManager.cpp:L978](../../SparkEngine/Source/Core/ModuleManager.cpp#L978) |  |
-| `InjectInvalidStateDetectorFn` | alias | SparkEngine | [ModuleManager.cpp:L958](../../SparkEngine/Source/Core/ModuleManager.cpp#L958) |  |
+| `InjectConsoleFn` | alias | SparkEngine | [ModuleManager.cpp:L952](../../SparkEngine/Source/Core/ModuleManager.cpp#L952) |  |
+| `InjectContextFn` | alias | SparkEngine | [ModuleManager.cpp:L967](../../SparkEngine/Source/Core/ModuleManager.cpp#L967) |  |
+| `InjectContextFn` | alias | SparkEngine | [ModuleManager.cpp:L2782](../../SparkEngine/Source/Core/ModuleManager.cpp#L2782) |  |
+| `InjectImGuiFn` | alias | SparkEngine | [ModuleManager.cpp:L979](../../SparkEngine/Source/Core/ModuleManager.cpp#L979) |  |
+| `InjectInvalidStateDetectorFn` | alias | SparkEngine | [ModuleManager.cpp:L959](../../SparkEngine/Source/Core/ModuleManager.cpp#L959) |  |
 | `InnerFrames` | alias | Tests | [TestReliableOrderedSequenceReal.cpp:L41](../../Tests/TestReliableOrderedSequenceReal.cpp#L41) |  |
 | `InputMap` | alias | SparkEngine | [ShaderGraphCompiler.h:L149](../../SparkEngine/Source/Graphics/ShaderGraph/ShaderGraphCompiler.h#L149) |  |
 | `InstanceID` | alias | SparkEngine | [InstanceManager.h:L29](../../SparkEngine/Source/Engine/Gameplay/InstanceManager.h#L29) |  |
@@ -862,9 +862,9 @@
 | `INT` | alias | SparkSDK | [PlatformTypes.h:L36](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L36) |  |
 | `IntEdit` | alias | Tests | [TestWave8EditorWorkflow.cpp:L278](../../Tests/TestWave8EditorWorkflow.cpp#L278) |  |
 | `IntEdit` | alias | Tests | [TestWave8EditorWorkflow.cpp:L352](../../Tests/TestWave8EditorWorkflow.cpp#L352) |  |
-| `IO` | alias | SparkEditor | [VisualScriptDocument.h:L30](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L30) |  |
+| `IO` | alias | SparkEditor | [VisualScriptDocument.h:L31](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L31) |  |
 | `IO` | alias | Tests | [TestEditorDocumentReal.cpp:L1314](../../Tests/TestEditorDocumentReal.cpp#L1314) |  |
-| `is_transparent` | alias | SparkEngine | [EngineContext.h:L450](../../SparkEngine/Source/Core/EngineContext.h#L450) |  |
+| `is_transparent` | alias | SparkEngine | [EngineContext.h:L452](../../SparkEngine/Source/Core/EngineContext.h#L452) |  |
 | `is_transparent` | alias | SparkEngine | [HashTransparentString.h:L41](../../SparkEngine/Source/Utils/HashTransparentString.h#L41) |  |
 | `is_transparent` | alias | SparkEngine | [HashTransparentString.h:L61](../../SparkEngine/Source/Utils/HashTransparentString.h#L61) | Transparent equality functor matching @ref TransparentStringHash. |
 | `IsRegularFile` | alias | GameModules | [VisualScriptDemoRuntime.h:L139](../../GameModules/SparkGameVisualScript/Source/Core/VisualScriptDemoRuntime.h#L139) |  |
@@ -884,7 +884,7 @@
 | `KillcamMirror` | alias | GameModules | [TFDamageSystem.h:L230](../../GameModules/SparkGameMMOFPS/Source/Game/TFDamageSystem.h#L230) |  |
 | `KillcamNotifyFn` | alias | GameModules | [TFDeathRecap.h:L80](../../GameModules/SparkGameMMOFPS/Source/UI/TFDeathRecap.h#L80) |  |
 | `Kind` | alias | GameModules | [Main.cpp:L166](../../GameModules/SparkGameOpenWorld/Source/Core/Main.cpp#L166) |  |
-| `Kind` | alias | SparkEngine | [EngineSdkServices.cpp:L941](../../SparkEngine/Source/Core/EngineSdkServices.cpp#L941) |  |
+| `Kind` | alias | SparkEngine | [EngineSdkServices.cpp:L982](../../SparkEngine/Source/Core/EngineSdkServices.cpp#L982) |  |
 | `Kind` | alias | Tests | [TestWave11EditorWorkspaceAndMaterialUX.cpp:L36](../../Tests/TestWave11EditorWorkspaceAndMaterialUX.cpp#L36) |  |
 | `Kind` | alias | Tests | [TestWave5PublicSdkRts.cpp:L282](../../Tests/TestWave5PublicSdkRts.cpp#L282) |  |
 | `KnownHosts` | alias | SparkEngine | [NetworkTrustStore.h:L124](../../SparkEngine/Source/Engine/Networking/NetworkTrustStore.h#L124) | known_hosts contents, keyed by canonical "<ipv4>:<port>". |
@@ -969,8 +969,8 @@
 | `NativeConsoleCommandFn` | alias | SparkSDK | [NativeDiagnostics.h:L169](../../SparkSDK/Include/Spark/NativeDiagnostics.h#L169) |  |
 | `NativeDbCallbackFn` | alias | SparkSDK | [NativeDiagnostics.h:L170](../../SparkSDK/Include/Spark/NativeDiagnostics.h#L170) |  |
 | `NativeDbValue` | alias | SparkSDK | [NativeDiagnostics.h:L123](../../SparkSDK/Include/Spark/NativeDiagnostics.h#L123) |  |
-| `NativeSocket` | alias | SparkEditor | [CollaborativeEditSession.cpp:L46](../../SparkEditor/Source/Communication/CollaborativeEditSession.cpp#L46) |  |
-| `NativeSocket` | alias | SparkEditor | [CollaborativeEditSession.cpp:L58](../../SparkEditor/Source/Communication/CollaborativeEditSession.cpp#L58) |  |
+| `NativeSocket` | alias | SparkEditor | [CollaborativeEditSession.cpp:L47](../../SparkEditor/Source/Communication/CollaborativeEditSession.cpp#L47) |  |
+| `NativeSocket` | alias | SparkEditor | [CollaborativeEditSession.cpp:L59](../../SparkEditor/Source/Communication/CollaborativeEditSession.cpp#L59) |  |
 | `NativeSocket` | alias | SparkEngine | [DaemonFraming.h:L49](../../SparkEngine/Source/Utils/DaemonFraming.h#L49) |  |
 | `NativeSocket` | alias | SparkEngine | [DaemonFraming.h:L216](../../SparkEngine/Source/Utils/DaemonFraming.h#L216) |  |
 | `NativeWindowHandle` | alias | SparkEngine | [Platform.h:L220](../../SparkEngine/Source/Core/Platform.h#L220) |  |
@@ -996,7 +996,7 @@
 | `NOMINMAX` | macro | SparkDaemon | [main.cpp:L46](../../SparkDaemon/src/main.cpp#L46) |  |
 | `NOMINMAX` | macro | SparkEditor | [CaptureWriter.h:L11](../../SparkEditor/Source/Capture/CaptureWriter.h#L11) | Writes game view frames and audio using Media Foundation presentation timestamps. |
 | `NOMINMAX` | macro | SparkEditor | [EditorAppearanceWindow.cpp:L27](../../SparkEditor/Source/Core/EditorAppearanceWindow.cpp#L27) |  |
-| `NOMINMAX` | macro | SparkEditor | [EditorDocument.cpp:L30](../../SparkEditor/Source/Core/EditorDocument.cpp#L30) |  |
+| `NOMINMAX` | macro | SparkEditor | [EditorDocument.cpp:L31](../../SparkEditor/Source/Core/EditorDocument.cpp#L31) |  |
 | `NOMINMAX` | macro | SparkEditor | [CinematicAudioPreview.h:L16](../../SparkEditor/Source/Panels/CinematicAudioPreview.h#L16) |  |
 | `NOMINMAX` | macro | SparkEditor | [MaterialEditorFiles.cpp:L25](../../SparkEditor/Source/Panels/MaterialEditorFiles.cpp#L25) |  |
 | `NOMINMAX` | macro | SparkEditor | [RegionMapDataSource.cpp:L20](../../SparkEditor/Source/Panels/RegionMapDataSource.cpp#L20) |  |
@@ -1006,14 +1006,14 @@
 | `NOMINMAX` | macro | SparkEngine | [GameModuleLoader.cpp:L24](../../SparkEngine/Source/Core/GameModuleLoader.cpp#L24) |  |
 | `NOMINMAX` | macro | SparkEngine | [HeldHandles.h:L24](../../SparkEngine/Source/Engine/Modding/HeldHandles.h#L24) |  |
 | `NOMINMAX` | macro | SparkEngine | [ModSystem.cpp:L28](../../SparkEngine/Source/Engine/Modding/ModSystem.cpp#L28) |  |
-| `NOMINMAX` | macro | SparkEngine | [AsyncDatabase.cpp:L27](../../SparkEngine/Source/Engine/Persistence/AsyncDatabase.cpp#L27) |  |
+| `NOMINMAX` | macro | SparkEngine | [AsyncDatabase.cpp:L28](../../SparkEngine/Source/Engine/Persistence/AsyncDatabase.cpp#L28) |  |
 | `NOMINMAX` | macro | SparkEngine | [ReflectedScenePersistence.cpp:L21](../../SparkEngine/Source/SceneManager/ReflectedScenePersistence.cpp#L21) |  |
 | `NOMINMAX` | macro | SparkEngine | [SceneManager.cpp:L39](../../SparkEngine/Source/SceneManager/SceneManager.cpp#L39) |  |
 | `NOMINMAX` | macro | SparkEngine | [CrashArtifactDirectory.h:L18](../../SparkEngine/Source/Utils/CrashArtifactDirectory.h#L18) |  |
 | `NOMINMAX` | macro | SparkEngine | [CrashArtifactRetention.h:L39](../../SparkEngine/Source/Utils/CrashArtifactRetention.h#L39) |  |
 | `NOMINMAX` | macro | SparkEngine | [CrashHandlerSupport.h:L29](../../SparkEngine/Source/Utils/CrashHandlerSupport.h#L29) |  |
 | `NOMINMAX` | macro | SparkEngine | [CrashRedactionContext.h:L23](../../SparkEngine/Source/Utils/CrashRedactionContext.h#L23) |  |
-| `NOMINMAX` | macro | SparkEngine | [SaveFileDurability.cpp:L23](../../SparkEngine/Source/Utils/SaveFileDurability.cpp#L23) |  |
+| `NOMINMAX` | macro | SparkEngine | [SaveFileDurability.cpp:L24](../../SparkEngine/Source/Utils/SaveFileDurability.cpp#L24) |  |
 | `NOMINMAX` | macro | SparkEngine | [SecureRandom.cpp:L17](../../SparkEngine/Source/Utils/SecureRandom.cpp#L17) |  |
 | `NOMINMAX` | macro | SparkEngine | [TelemetrySpool.cpp:L16](../../SparkEngine/Source/Utils/TelemetrySpool.cpp#L16) |  |
 | `NOMINMAX` | macro | SparkEngine | [TelemetrySpoolIO.cpp:L15](../../SparkEngine/Source/Utils/TelemetrySpoolIO.cpp#L15) |  |
@@ -1077,11 +1077,11 @@
 | `ParamValue` | alias | SparkEngine | [MaterialDefinition.h:L95](../../SparkEngine/Source/Graphics/MaterialDefinition.h#L95) | A typed parameter value (matches ParamType) |
 | `ParticleHandle` | alias | SparkEngine | [OpaqueHandle.h:L106](../../SparkEngine/Source/Utils/OpaqueHandle.h#L106) | Handle to a ParticleEmitter managed by the ParticleSystem. |
 | `PartS` | alias | SparkEngine | [EngineSettings.cpp:L572](../../SparkEngine/Source/Core/EngineSettings.cpp#L572) |  |
-| `PassSetupFn` | alias | SparkEngine | [RenderPipeline.h:L287](../../SparkEngine/Source/Graphics/RenderPipeline.h#L287) | Register a custom render pass. |
+| `PassSetupFn` | alias | SparkEngine | [RenderPipeline.h:L288](../../SparkEngine/Source/Graphics/RenderPipeline.h#L288) | Register a custom render pass. |
 | `PasswordBuffer` | alias | Tests | [TestMMOCredentialSecurity.cpp:L13](../../Tests/TestMMOCredentialSecurity.cpp#L13) |  |
 | `PasswordVerifier` | alias | GameModules | [MMOAccountSystem.h:L149](../../GameModules/SparkGameMMO/Source/Account/MMOAccountSystem.h#L149) |  |
 | `Patches` | alias | SparkEngine | [NavMeshObstacles.cpp:L510](../../SparkEngine/Source/Engine/AI/NavMeshObstacles.cpp#L510) |  |
-| `Path` | alias | SparkEditor | [VisualScriptDocument.h:L31](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L31) |  |
+| `Path` | alias | SparkEditor | [VisualScriptDocument.h:L32](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L32) |  |
 | `Path` | alias | SparkEngine | [PlayScriptBindings.h:L27](../../SparkEngine/Source/Game/PlayScriptBindings.h#L27) |  |
 | `PawnInfo` | alias | GameModules | [TFPlayerSystem.h:L42](../../GameModules/SparkGameMMOFPS/Source/Game/TFPlayerSystem.h#L42) |  |
 | `Payload` | alias | Tests | [TestWave9RhiRenderGraph.cpp:L121](../../Tests/TestWave9RhiRenderGraph.cpp#L121) |  |
@@ -1099,7 +1099,7 @@
 | `PF` | alias | Tests | [Test_graphics_rhi.cpp:L127](../../Tests/harden/Test_graphics_rhi.cpp#L127) |  |
 | `PF` | alias | Tests | [Test_graphics_rhi.cpp:L141](../../Tests/harden/Test_graphics_rhi.cpp#L141) |  |
 | `PF` | alias | Tests | [Test_graphics_rhi.cpp:L151](../../Tests/harden/Test_graphics_rhi.cpp#L151) |  |
-| `PFNWGLCREATECONTEXTATTRIBSARB` | alias | SparkEngine | [OpenGLDevice.cpp:L1837](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp#L1837) |  |
+| `PFNWGLCREATECONTEXTATTRIBSARB` | alias | SparkEngine | [OpenGLDevice.cpp:L1845](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp#L1845) |  |
 | `Phase` | alias | GameModules | [FPSArenaAutopilot.cpp:L37](../../GameModules/SparkGameFPS/Source/Game/FPSArenaAutopilot.cpp#L37) |  |
 | `Phase` | alias | Tests | [TestMOD310FPSArenaAutopilotReal.cpp:L29](../../Tests/TestMOD310FPSArenaAutopilotReal.cpp#L29) |  |
 | `Phase` | alias | Tests | [TestWave4RhiDeferredAndVulkan.cpp:L672](../../Tests/TestWave4RhiDeferredAndVulkan.cpp#L672) |  |
@@ -1131,7 +1131,7 @@
 | `Pool` | alias | Tests | [TestWave2RhiBackends.cpp:L155](../../Tests/TestWave2RhiBackends.cpp#L155) |  |
 | `popen` | macro | SparkEditor | [VersionControlRender.cpp:L18](../../SparkEditor/Source/VersionControl/VersionControlRender.cpp#L18) |  |
 | `PortableGitPopulator` | alias | SparkInstaller | [GitBootstrap.h:L23](../../SparkInstaller/src/GitBootstrap.h#L23) |  |
-| `PortableUtf8String` | alias | SparkBuild | [ArchiveExtraction.cpp:L519](../../SparkBuild/src/ArchiveExtraction.cpp#L519) |  |
+| `PortableUtf8String` | alias | SparkBuild | [ArchiveExtraction.cpp:L575](../../SparkBuild/src/ArchiveExtraction.cpp#L575) |  |
 | `Pose` | alias | Examples | [CheckPressure.h:L18](../../Examples/Tempest/CheckPressure.h#L18) |  |
 | `Pose` | alias | GameModules | [OWFrontierScene.h:L26](../../GameModules/SparkGameOpenWorld/Source/World/OWFrontierScene.h#L26) |  |
 | `Pose` | alias | Templates | [GameModule.h:L32](../../Templates/Cinematic/Source/GameModule.h#L32) |  |
@@ -1179,7 +1179,7 @@
 | `PropertyValue` | alias | SparkEditor | [EditorCommand.h:L83](../../SparkEditor/Source/UndoRedo/EditorCommand.h#L83) | Property value variant type for generic property changes |
 | `PropertyValue` | alias | Tests | [TestEditorCommands.cpp:L23](../../Tests/TestEditorCommands.cpp#L23) |  |
 | `PS` | alias | SparkEngine | [EngineSettings.cpp:L66](../../SparkEngine/Source/Core/EngineSettings.cpp#L66) |  |
-| `Ptr` | alias | SparkEngine | [OpenGLDevice.cpp:L644](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp#L644) |  |
+| `Ptr` | alias | SparkEngine | [OpenGLDevice.cpp:L645](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp#L645) |  |
 | `PublishingEntry` | alias | SparkSDK | [EventBus.h:L527](../../SparkSDK/Include/Spark/EventBus.h#L527) |  |
 | `Query` | alias | Tests | [TestGPUProfiler.cpp:L146](../../Tests/TestGPUProfiler.cpp#L146) |  |
 | `QueryValue` | alias | SparkEngine | [AsyncDatabase.h:L39](../../SparkEngine/Source/Engine/Persistence/AsyncDatabase.h#L39) | A single value returned from a query column. |
@@ -1216,7 +1216,7 @@
 | `ResponseCallback` | alias | SparkEngine | [DynamicResponseSystem.h:L69](../../SparkEngine/Source/Engine/Dialogue/DynamicResponseSystem.h#L69) | Callback for custom response actions. |
 | `RestoredHook` | alias | SparkEditor | [EditorDocument.h:L46](../../SparkEditor/Source/Core/EditorDocument.h#L46) |  |
 | `RetirementSnapshotProbe` | alias | SparkEngine | [Components.h:L98](../../SparkEngine/Source/Engine/ECS/Components.h#L98) |  |
-| `ReturnType` | alias | SparkEngine | [JobSystem.h:L251](../../SparkEngine/Source/Utils/JobSystem.h#L251) | Submit a callable job and return a future for its result |
+| `ReturnType` | alias | SparkEngine | [JobSystem.h:L253](../../SparkEngine/Source/Utils/JobSystem.h#L253) | Submit a callable job and return a future for its result |
 | `RHIBufferHandle` | alias | SparkEngine | [RHITypes.h:L450](../../SparkEngine/Source/Graphics/RHI/RHITypes.h#L450) |  |
 | `RHIPipelineHandle` | alias | SparkEngine | [RHITypes.h:L454](../../SparkEngine/Source/Graphics/RHI/RHITypes.h#L454) |  |
 | `RHISamplerHandle` | alias | SparkEngine | [RHITypes.h:L453](../../SparkEngine/Source/Graphics/RHI/RHITypes.h#L453) |  |
@@ -1234,7 +1234,7 @@
 | `SamplerPool` | alias | SparkEngine | [NullRHIDevice.h:L190](../../SparkEngine/Source/Graphics/RHI/NullRHIDevice.h#L190) | Simultaneously live objects tracked per resource type. |
 | `Samples` | alias | Tests | [TestWave15SceneShading.cpp:L101](../../Tests/TestWave15SceneShading.cpp#L101) |  |
 | `SaveS` | alias | SparkEngine | [EngineSettings.cpp:L540](../../SparkEngine/Source/Core/EngineSettings.cpp#L540) |  |
-| `Scene` | alias | SparkEditor | [UndoHistoryCheckpoints.h:L228](../../SparkEditor/Source/Panels/UndoHistoryCheckpoints.h#L228) |  |
+| `Scene` | alias | SparkEditor | [UndoHistoryCheckpoints.h:L264](../../SparkEditor/Source/Panels/UndoHistoryCheckpoints.h#L264) |  |
 | `Scene` | alias | Templates | [BreakwaterCarbine.h:L30](../../Templates/FPSStarter/Source/BreakwaterCarbine.h#L30) |  |
 | `Scene` | alias | Templates | [BreakwaterPatrol.h:L17](../../Templates/FPSStarter/Source/BreakwaterPatrol.h#L17) |  |
 | `Scene` | alias | Templates | [Cloudrail.h:L36](../../Templates/PlatformerKit/Source/Cloudrail.h#L36) |  |
@@ -1316,7 +1316,7 @@
 | `SlotStrides` | alias | SparkEngine | [OpenGLDevice.h:L293](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.h#L293) |  |
 | `SLTypeId` | alias | Tests | [TestAdversarialEngine.cpp:L1122](../../Tests/TestAdversarialEngine.cpp#L1122) |  |
 | `SmallRing` | alias | Tests | [TestLockFreeRingAllocatorReal.cpp:L12](../../Tests/TestLockFreeRingAllocatorReal.cpp#L12) |  |
-| `Snapshot` | alias | SparkEditor | [VisualScriptDocument.h:L32](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L32) |  |
+| `Snapshot` | alias | SparkEditor | [VisualScriptDocument.h:L33](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L33) |  |
 | `SnowField` | alias | Examples | [Terrain.h:L12](../../Examples/Avalanche/Terrain.h#L12) |  |
 | `SOCKET` | alias | SparkEngine | [NetworkManager.h:L71](../../SparkEngine/Source/Engine/Networking/NetworkManager.h#L71) |  |
 | `SOCKET` | alias | SparkEngine | [UDPTransport.h:L35](../../SparkEngine/Source/Engine/Networking/UDPTransport.h#L35) |  |
@@ -1622,7 +1622,7 @@
 | `SPARK_REFLECT_TYPE_BASE` | macro | SparkEngine | [Reflection.h:L479](../../SparkEngine/Source/Core/Reflection.h#L479) | Begin type reflection with a base class. |
 | `SPARK_REFLECT_VERSION` | macro | SparkEngine | [Reflection.h:L570](../../SparkEngine/Source/Core/Reflection.h#L570) | Set the schema version for the current type registration. |
 | `SPARK_REGISTER_COMPONENT` | macro | SparkEngine | [ComponentReflection.cpp:L335](../../SparkEngine/Source/Core/ComponentReflection.cpp#L335) |  |
-| `SPARK_RELOAD_STAGE_NAME` | macro | SparkEngine | [ModuleManager.cpp:L2189](../../SparkEngine/Source/Core/ModuleManager.cpp#L2189) |  |
+| `SPARK_RELOAD_STAGE_NAME` | macro | SparkEngine | [ModuleManager.cpp:L2190](../../SparkEngine/Source/Core/ModuleManager.cpp#L2190) |  |
 | `SPARK_REMOTE_DEBUG_TESTING` | macro | Tests | [TestRemoteDebugSystem.cpp:L16](../../Tests/TestRemoteDebugSystem.cpp#L16) |  |
 | `SPARK_REMOTE_DEBUG_TESTING` | macro | Tests | [RemoteDebugSecurityBoundaryProbe.cpp:L17](../../Tests/Tools/RemoteDebugSecurityBoundaryProbe.cpp#L17) |  |
 | `SPARK_REQUIRE` | macro | SparkEngine | [Validate.h:L303](../../SparkEngine/Source/Utils/Validate.h#L303) | Precondition check: logs fatal error and aborts if expr is false |
@@ -1725,9 +1725,9 @@
 | `SSAOSet` | alias | SparkEngine | [EngineSettings.cpp:L149](../../SparkEngine/Source/Core/EngineSettings.cpp#L149) |  |
 | `sscanf_s` | macro | SparkSDK | [PlatformTypes.h:L251](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L251) |  |
 | `SSRS` | alias | SparkEngine | [EngineSettings.cpp:L242](../../SparkEngine/Source/Core/EngineSettings.cpp#L242) |  |
-| `Stage` | alias | SparkEngine | [ModuleManager.cpp:L2231](../../SparkEngine/Source/Core/ModuleManager.cpp#L2231) |  |
+| `Stage` | alias | SparkEngine | [ModuleManager.cpp:L2232](../../SparkEngine/Source/Core/ModuleManager.cpp#L2232) |  |
 | `Stage` | alias | Tests | [TestWave17Mmofps.cpp:L25](../../Tests/TestWave17Mmofps.cpp#L25) |  |
-| `Stamp` | alias | SparkEngine | [PlaySceneSync.h:L102](../../SparkEngine/Source/Game/PlaySceneSync.h#L102) |  |
+| `Stamp` | alias | SparkEngine | [PlaySceneSync.h:L122](../../SparkEngine/Source/Game/PlaySceneSync.h#L122) |  |
 | `Starter` | alias | Tests | [TestMOD390VisualScriptGraphsReal.cpp:L873](../../Tests/TestMOD390VisualScriptGraphsReal.cpp#L873) |  |
 | `State` | alias | SparkDaemon | [OrchestratorMain.cpp:L20](../../SparkDaemon/src/OrchestratorMain.cpp#L20) |  |
 | `State` | alias | Tests | [TestWave11EditorWorkspaceAndMaterialUX.cpp:L37](../../Tests/TestWave11EditorWorkspaceAndMaterialUX.cpp#L37) |  |
@@ -1737,7 +1737,7 @@
 | `Status` | macro | SparkEngine | [OpenGLDevice.h:L44](../../SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.h#L44) |  |
 | `Status` | alias | Tests | [SessionGatePeer.cpp:L46](../../Tests/Fixtures/SessionGatePeer.cpp#L46) |  |
 | `Status` | alias | Tests | [TestSDK240ModuleDiagnostics.cpp:L157](../../Tests/TestSDK240ModuleDiagnostics.cpp#L157) |  |
-| `SteadyClock` | alias | SparkEditor | [CollaborativeEditSession.cpp:L138](../../SparkEditor/Source/Communication/CollaborativeEditSession.cpp#L138) |  |
+| `SteadyClock` | alias | SparkEditor | [CollaborativeEditSession.cpp:L143](../../SparkEditor/Source/Communication/CollaborativeEditSession.cpp#L143) |  |
 | `Stored` | alias | SparkEditor | [SceneFileTypes.h:L1145](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L1145) |  |
 | `StoredKey` | alias | GameModules | [MMOPersistenceSystem.h:L272](../../GameModules/SparkGameMMO/Source/Persistence/MMOPersistenceSystem.h#L272) |  |
 | `Stream` | alias | Tests | [TestWave9RhiRenderGraph.cpp:L122](../../Tests/TestWave9RhiRenderGraph.cpp#L122) |  |
@@ -1751,7 +1751,7 @@
 | `SYS_clone3` | macro | tools | [gvisor-wine-shim.c:L130](../../tools/gvisor-wine-shim.c#L130) |  |
 | `T` | alias | SparkEditor | [EventResponsePanel.cpp:L92](../../SparkEditor/Source/Panels/EventResponsePanel.cpp#L92) |  |
 | `T` | alias | SparkEditor | [EventResponsePanel.cpp:L646](../../SparkEditor/Source/Panels/EventResponsePanel.cpp#L646) |  |
-| `T` | alias | SparkEditor | [PrefabEditorPanel.cpp:L476](../../SparkEditor/Source/Panels/PrefabEditorPanel.cpp#L476) |  |
+| `T` | alias | SparkEditor | [PrefabEditorPanel.cpp:L492](../../SparkEditor/Source/Panels/PrefabEditorPanel.cpp#L492) |  |
 | `T` | alias | SparkEditor | [PrefabEntityFields.h:L44](../../SparkEditor/Source/Prefabs/PrefabEntityFields.h#L44) |  |
 | `T` | alias | SparkEditor | [PrefabTextFormat.cpp:L625](../../SparkEditor/Source/Prefabs/PrefabTextFormat.cpp#L625) |  |
 | `T` | alias | SparkEditor | [PrefabValidation.h:L26](../../SparkEditor/Source/Prefabs/PrefabValidation.h#L26) |  |
@@ -1761,7 +1761,7 @@
 | `T` | alias | SparkSDK | [JsonUtils.h:L131](../../SparkSDK/Include/Spark/JsonUtils.h#L131) |  |
 | `T` | alias | Tests | [TestWave11EditorWorkspaceAndMaterialUX.cpp:L686](../../Tests/TestWave11EditorWorkspaceAndMaterialUX.cpp#L686) |  |
 | `TAAS` | alias | SparkEngine | [EngineSettings.cpp:L261](../../SparkEngine/Source/Core/EngineSettings.cpp#L261) |  |
-| `TaskDialogIndirectFn` | alias | SparkCrashReporter | [CrashReporterApp.cpp:L1639](../../SparkCrashReporter/src/CrashReporterApp.cpp#L1639) |  |
+| `TaskDialogIndirectFn` | alias | SparkCrashReporter | [CrashReporterApp.cpp:L1647](../../SparkCrashReporter/src/CrashReporterApp.cpp#L1647) |  |
 | `TemplateEntityId` | alias | SparkSDK | [ITemplateSceneService.h:L10](../../SparkSDK/Include/Spark/ITemplateSceneService.h#L10) |  |
 | `TemplateSceneSessionId` | alias | SparkSDK | [ITemplateSceneService.h:L9](../../SparkSDK/Include/Spark/ITemplateSceneService.h#L9) |  |
 | `TerrainID` | alias | Tests | [TestTerrainRenderer.cpp:L13](../../Tests/TestTerrainRenderer.cpp#L13) |  |
@@ -1807,7 +1807,7 @@
 | `TweenHandle` | alias | SparkEngine | [TweenSystem.h:L132](../../SparkEngine/Source/Engine/Tween/TweenSystem.h#L132) |  |
 | `Type` | alias | SparkDaemon | [BoundedWireCodec.h:L21](../../SparkDaemon/src/BoundedWireCodec.h#L21) |  |
 | `Type` | alias | SparkDaemon | [BoundedWireCodec.h:L26](../../SparkDaemon/src/BoundedWireCodec.h#L26) |  |
-| `Type` | alias | SparkEditor | [VisualScriptStarters.h:L23](../../SparkEditor/Source/Panels/VisualScriptStarters.h#L23) |  |
+| `Type` | alias | SparkEditor | [VisualScriptStarters.h:L27](../../SparkEditor/Source/Panels/VisualScriptStarters.h#L27) |  |
 | `type` | alias | SparkEngine | [TypeTraits.h:L213](../../SparkEngine/Source/Utils/TypeTraits.h#L213) |  |
 | `Type` | alias | Tests | [TestWave10RenderingAndShaders.cpp:L42](../../Tests/TestWave10RenderingAndShaders.cpp#L42) |  |
 | `Type` | alias | Tests | [TestWave2EditorAndLauncher.cpp:L309](../../Tests/TestWave2EditorAndLauncher.cpp#L309) |  |
@@ -1828,7 +1828,7 @@
 | `UnlockLoaderLock` | alias | Tests | [TestEditorCrashHandlerFilterReal.cpp:L508](../../Tests/TestEditorCrashHandlerFilterReal.cpp#L508) |  |
 | `Unsigned` | alias | SparkDaemon | [BoundedWireCodec.h:L36](../../SparkDaemon/src/BoundedWireCodec.h#L36) |  |
 | `Unsigned` | alias | SparkDaemon | [BoundedWireCodec.h:L80](../../SparkDaemon/src/BoundedWireCodec.h#L80) |  |
-| `UnsubscribeFn` | alias | SparkEngine | [EntityEventBus.h:L104](../../SparkEngine/Source/Utils/EntityEventBus.h#L104) |  |
+| `UnsubscribeFn` | alias | SparkEngine | [EntityEventBus.h:L106](../../SparkEngine/Source/Utils/EntityEventBus.h#L106) |  |
 | `UnsubscribeFn` | alias | SparkSDK | [EventBus.h:L334](../../SparkSDK/Include/Spark/EventBus.h#L334) | Return whether this handle is currently subscribed. |
 | `UpdateCallback` | alias | SparkEngine | [TweenSystem.h:L89](../../SparkEngine/Source/Engine/Tween/TweenSystem.h#L89) | A single tween operation that interpolates a value over time. |
 | `UpdateFn` | alias | SparkSDK | [StateMachine.h:L82](../../SparkSDK/Include/Spark/StateMachine.h#L82) |  |
@@ -1925,7 +1925,7 @@
 | `WidgetFactoryFn` | alias | SparkEngine | [UIFactory.h:L107](../../SparkEngine/Source/Engine/UI/UIFactory.h#L107) | Widget factory function type |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkAssetPipelineCore | [AssetCooker.cpp:L25](../../SparkAssetPipelineCore/src/AssetCooker.cpp#L25) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkBuild | [ArchiveExtraction.cpp:L19](../../SparkBuild/src/ArchiveExtraction.cpp#L19) |  |
-| `WIN32_LEAN_AND_MEAN` | macro | SparkBuild | [Config.cpp:L15](../../SparkBuild/src/Config.cpp#L15) |  |
+| `WIN32_LEAN_AND_MEAN` | macro | SparkBuild | [Config.cpp:L16](../../SparkBuild/src/Config.cpp#L16) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkBuild | [Downloader.cpp:L22](../../SparkBuild/src/Downloader.cpp#L22) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkBuild | [PathSecurity.cpp:L12](../../SparkBuild/src/PathSecurity.cpp#L12) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkBuild | [ProcessRunner.h:L13](../../SparkBuild/src/ProcessRunner.h#L13) |  |
@@ -1950,7 +1950,7 @@
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEngine | [StartupSplash.cpp:L23](../../SparkEngine/Source/Core/StartupSplash.cpp#L23) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEngine | [HeldHandles.h:L27](../../SparkEngine/Source/Engine/Modding/HeldHandles.h#L27) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEngine | [ModSystem.cpp:L31](../../SparkEngine/Source/Engine/Modding/ModSystem.cpp#L31) |  |
-| `WIN32_LEAN_AND_MEAN` | macro | SparkEngine | [AsyncDatabase.cpp:L30](../../SparkEngine/Source/Engine/Persistence/AsyncDatabase.cpp#L30) |  |
+| `WIN32_LEAN_AND_MEAN` | macro | SparkEngine | [AsyncDatabase.cpp:L31](../../SparkEngine/Source/Engine/Persistence/AsyncDatabase.cpp#L31) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEngine | [MemoryIntegrity.cpp:L25](../../SparkEngine/Source/Engine/Security/MemoryIntegrity.cpp#L25) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEngine | [CrashArtifactDirectory.h:L15](../../SparkEngine/Source/Utils/CrashArtifactDirectory.h#L15) |  |
 | `WIN32_LEAN_AND_MEAN` | macro | SparkEngine | [CrashArtifactRetention.h:L36](../../SparkEngine/Source/Utils/CrashArtifactRetention.h#L36) |  |
@@ -2005,7 +2005,7 @@
 | `WM_SIZE` | macro | SparkSDK | [PlatformTypes.h:L187](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L187) |  |
 | `WORD` | alias | SparkSDK | [PlatformTypes.h:L33](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L33) |  |
 | `WPARAM` | alias | SparkSDK | [PlatformTypes.h:L127](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L127) |  |
-| `Wrap` | alias | SparkEditor | [MaterialPreviewShading.h:L44](../../SparkEditor/Source/Panels/MaterialPreviewShading.h#L44) |  |
+| `Wrap` | alias | SparkEditor | [MaterialPreviewShading.h:L49](../../SparkEditor/Source/Panels/MaterialPreviewShading.h#L49) |  |
 | `WreckRec` | alias | GameModules | [TFVehicleSystem.h:L159](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystem.h#L159) |  |
 | `WrldS` | alias | SparkEngine | [EngineSettings.cpp:L441](../../SparkEngine/Source/Core/EngineSettings.cpp#L441) |  |
 | `WthS` | alias | SparkEngine | [EngineSettings.cpp:L385](../../SparkEngine/Source/Core/EngineSettings.cpp#L385) |  |

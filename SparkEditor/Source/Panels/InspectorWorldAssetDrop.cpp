@@ -3,6 +3,7 @@
  * @brief Asset drag/drop onto World-backed Inspector fields (EDT-210).
  */
 
+#include <cstdint>
 #include "InspectorWorldAssetDrop.h"
 
 #include "AssetBrowserPathUtils.h"
@@ -49,7 +50,7 @@ namespace SparkEditor
         }
 
         namespace fs = std::filesystem;
-        enum class AssetFile
+        enum class AssetFile : std::uint8_t
         {
             Unchecked,
             Missing,

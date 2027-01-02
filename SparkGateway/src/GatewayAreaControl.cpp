@@ -51,11 +51,15 @@ namespace Spark::Gateway
             return endpoint;
 #else
             if (endpoint.empty() || endpoint.front() == '/')
+            {
                 return endpoint;
+            }
             for (char& character : endpoint)
             {
                 if (!std::isalnum(static_cast<unsigned char>(character)) && character != '-' && character != '_')
+                {
                     character = '-';
+                }
             }
             return "/tmp/" + endpoint + ".sock";
 #endif
@@ -94,11 +98,15 @@ namespace Spark::Gateway
                 if (polled < 0)
                 {
                     if (errno == EINTR)
+                    {
                         continue;
+                    }
                     return false;
                 }
                 if (polled == 0)
+                {
                     continue;
+                }
                 const ssize_t count = ::recv(socket, bytes + received, length - received, 0);
                 if (count > 0)
                 {
@@ -106,7 +114,9 @@ namespace Spark::Gateway
                     continue;
                 }
                 if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+                {
                     continue;
+                }
                 return false;
 #endif
             }
@@ -146,11 +156,15 @@ namespace Spark::Gateway
                 if (polled < 0)
                 {
                     if (errno == EINTR)
+                    {
                         continue;
+                    }
                     return false;
                 }
                 if (polled == 0)
+                {
                     continue;
+                }
 #ifdef MSG_NOSIGNAL
                 constexpr int sendFlags = MSG_NOSIGNAL;
 #else
@@ -163,7 +177,9 @@ namespace Spark::Gateway
                     continue;
                 }
                 if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+                {
                     continue;
+                }
                 return false;
 #endif
             }
@@ -173,14 +189,18 @@ namespace Spark::Gateway
         bool ReceiveFrameUntil(Daemon::NativeSocket socket, Daemon::FrameHeader& header, std::vector<uint8_t>& payload,
                                const std::atomic<bool>& stop)
         {
-            constexpr uint32_t kMaxGatewayWireFrameSize = static_cast<uint32_t>(GatewayMaximumBodySize * 2);
+            constexpr auto kMaxGatewayWireFrameSize = static_cast<uint32_t>(GatewayMaximumBodySize * 2);
             const auto deadline = std::chrono::steady_clock::now() + LocalIoTimeout;
             uint8_t encoded[Daemon::kFrameHeaderSize];
             if (!ReceiveExactUntil(socket, encoded, sizeof(encoded), stop, deadline))
+            {
                 return false;
+            }
             header = Daemon::DecodeFrameHeader(encoded);
             if (header.payloadSize > kMaxGatewayWireFrameSize)
+            {
                 return false;
+            }
             payload.resize(header.payloadSize);
             return payload.empty() || ReceiveExactUntil(socket, payload.data(), payload.size(), stop, deadline);
         }
@@ -189,7 +209,9 @@ namespace Spark::Gateway
                             const std::vector<uint8_t>& payload, const std::atomic<bool>& stop)
         {
             if (payload.size() > GatewayMaximumBodySize)
+            {
                 return false;
+            }
             Daemon::FrameHeader header{static_cast<uint32_t>(payload.size()), static_cast<uint16_t>(service),
                                        messageType};
             uint8_t encoded[Daemon::kFrameHeaderSize];
@@ -319,7 +341,9 @@ namespace Spark::Gateway
         {
             const int probe = ::socket(AF_UNIX, SOCK_STREAM, 0);
             if (probe < 0)
+            {
                 return true;
+            }
             sockaddr_un address{};
             address.sun_family = AF_UNIX;
             std::memcpy(address.sun_path, endpoint.data(), endpoint.size());
@@ -351,7 +375,9 @@ namespace Spark::Gateway
                     return -1;
                 }
                 if (::unlink(endpoint.c_str()) != 0)
+                {
                     return -1;
+                }
             }
             else if (errno != ENOENT)
             {
@@ -359,7 +385,9 @@ namespace Spark::Gateway
             }
             const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
             if (listener < 0)
+            {
                 return -1;
+            }
             sockaddr_un address{};
             address.sun_family = AF_UNIX;
             std::memcpy(address.sun_path, endpoint.data(), endpoint.size());
@@ -374,7 +402,9 @@ namespace Spark::Gateway
             }
             const int flags = ::fcntl(listener, F_GETFL, 0);
             if (flags >= 0)
+            {
                 (void)::fcntl(listener, F_SETFL, flags | O_NONBLOCK);
+            }
             return listener;
         }
 
@@ -384,26 +414,36 @@ namespace Spark::Gateway
             struct stat listenerStatus = {};
             if (::lstat(endpoint.c_str(), &pathStatus) == 0 && ::fstat(listener, &listenerStatus) == 0 &&
                 pathStatus.st_dev == listenerStatus.st_dev && pathStatus.st_ino == listenerStatus.st_ino)
+            {
                 (void)::unlink(endpoint.c_str());
+            }
         }
 #endif
 
         bool AtomicWriteText(const std::filesystem::path& target, std::string_view text)
         {
             if (target.empty())
+            {
                 return false;
+            }
             std::error_code error;
             if (!target.parent_path().empty())
             {
                 std::filesystem::create_directories(target.parent_path(), error);
                 if (error)
+                {
                     return false;
+                }
             }
             const auto targetStatus = std::filesystem::symlink_status(target, error);
             if (error && error != std::errc::no_such_file_or_directory)
+            {
                 return false;
+            }
             if (!error && std::filesystem::is_symlink(targetStatus))
+            {
                 return false;
+            }
 #ifdef _WIN32
             const auto isTransientReplaceContention = [&](DWORD moveError)
             {
@@ -501,15 +541,21 @@ namespace Spark::Gateway
             {
                 const std::string token = SecureRandom::HexToken(12);
                 if (token.empty())
+                {
                     return false;
+                }
                 temporary = target.string() + ".tmp." + token;
                 file =
                     ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR);
                 if (file < 0 && errno != EEXIST)
+                {
                     return false;
+                }
             }
             if (file < 0)
+            {
                 return false;
+            }
             size_t offset = 0;
             bool wrote = true;
             while (offset < text.size())
@@ -521,13 +567,17 @@ namespace Spark::Gateway
                     continue;
                 }
                 if (count < 0 && errno == EINTR)
+                {
                     continue;
+                }
                 wrote = false;
                 break;
             }
             wrote = wrote && ::fsync(file) == 0;
             if (::close(file) != 0)
+            {
                 wrote = false;
+            }
             if (!wrote || ::rename(temporary.c_str(), target.c_str()) != 0)
             {
                 (void)::unlink(temporary.c_str());
@@ -557,9 +607,13 @@ namespace Spark::Gateway
         {
             uint64_t seed = 0;
             if (!SecureRandom::Fill(&seed, sizeof(seed)))
+            {
                 return false;
+            }
             if (seed == 0)
+            {
                 seed = 1;
+            }
             nonce.store(seed, std::memory_order_relaxed);
             return true;
         }
@@ -585,7 +639,9 @@ namespace Spark::Gateway
         {
             Spark::SecureClear(output);
             if (text.size() != 64)
+            {
                 return false;
+            }
             output.resize(32);
             for (size_t index = 0; index < output.size(); ++index)
             {
@@ -621,7 +677,9 @@ namespace Spark::Gateway
             body.push_back('\n');
             AppendHex(body, mac);
             if (body.size() > GatewayMaximumBodySize)
+            {
                 return {};
+            }
             return {body.begin(), body.end()};
         }
 
@@ -648,7 +706,9 @@ namespace Spark::Gateway
             Spark::SecureClear(request.mac);
             request.signedBody = {};
             if (payload.empty() || payload.size() > GatewayMaximumBodySize)
+            {
                 return false;
+            }
             const std::string_view text(reinterpret_cast<const char*>(payload.data()), payload.size());
             std::vector<std::string_view> fields;
             size_t begin = 0;
@@ -657,11 +717,15 @@ namespace Spark::Gateway
                 const size_t end = text.find('\n', begin);
                 fields.emplace_back(text.data() + begin, (end == std::string::npos ? text.size() : end) - begin);
                 if (end == std::string::npos)
+                {
                     break;
+                }
                 begin = end + 1;
             }
             if (fields.size() != 10 || fields[0] != std::to_string(GatewayProtocolMajor))
+            {
                 return false;
+            }
             uint64_t minor = 0, timestamp = 0, nonce = 0, phase = 0, epoch = 0, source = 0, target = 0;
             if (!ParseUnsigned(fields[1], minor) || minor > GatewayProtocolMinor ||
                 !ParseUnsigned(fields[2], timestamp) || !ParseUnsigned(fields[3], nonce) ||
@@ -670,7 +734,9 @@ namespace Spark::Gateway
                 !ParseUnsigned(fields[6], source) || source > std::numeric_limits<Net::AreaID>::max() ||
                 !ParseUnsigned(fields[7], target) || target > std::numeric_limits<Net::AreaID>::max() ||
                 fields[8].empty() || fields[8].size() > 128 || !DecodeHex(fields[9], request.mac))
+            {
                 return false;
+            }
             request.phase = static_cast<AreaControlPhase>(phase);
             request.command = {std::string(fields[8]), epoch, static_cast<Net::AreaID>(source),
                                static_cast<Net::AreaID>(target)};
@@ -727,9 +793,13 @@ namespace Spark::Gateway
     LocalAreaControlPlane::LocalAreaControlPlane(std::vector<uint8_t> key) : m_key(std::move(key))
     {
         if (m_key.size() < 32)
+        {
             Spark::SecureClear(m_key);
+        }
         if (!SeedNonce(m_nonce))
+        {
             Spark::SecureClear(m_key);
+        }
     }
 
     LocalAreaControlPlane::~LocalAreaControlPlane()
@@ -743,7 +813,9 @@ namespace Spark::Gateway
         {
             std::lock_guard lock(m_mutex);
             if (m_key.size() < 32 || m_endpoints.empty())
+            {
                 return false;
+            }
             ids.reserve(m_endpoints.size());
             for (const auto& [id, endpoint] : m_endpoints)
             {
@@ -761,7 +833,9 @@ namespace Spark::Gateway
             std::lock_guard lock(m_mutex);
             const auto found = m_endpoints.find(id);
             if (m_key.size() < 32 || found == m_endpoints.end() || found->second.empty())
+            {
                 return false;
+            }
             endpoint = found->second;
         }
         const HandoffCommand probe{"spark-readiness", 0, id, id};
@@ -794,9 +868,13 @@ namespace Spark::Gateway
     {
         std::lock_guard lock(m_mutex);
         if (endpoint.host == "127.0.0.1")
+        {
             m_endpoints[id] = EndpointFor(endpoint);
+        }
         else
+        {
             m_endpoints[id].clear();
+        }
     }
 
     HandoffOperationResult LocalAreaControlPlane::Send(AreaControlPhase phase, const HandoffCommand& command)
@@ -807,17 +885,23 @@ namespace Spark::Gateway
             const auto source = m_endpoints.find(command.sourceArea);
             const auto target = m_endpoints.find(command.targetArea);
             if (source == m_endpoints.end() || target == m_endpoints.end())
+            {
                 return HandoffOperationResult::Unavailable;
+            }
             endpoints.push_back(source->second);
             if (target->second != source->second)
+            {
                 endpoints.push_back(target->second);
+            }
         }
         bool anyApplied = false;
         for (const std::string& endpoint : endpoints)
         {
             const auto result = SendToEndpoint(endpoint, phase, command);
             if (result == HandoffOperationResult::Rejected || result == HandoffOperationResult::Unavailable)
+            {
                 return result;
+            }
             anyApplied |= result == HandoffOperationResult::Applied;
         }
         return anyApplied ? HandoffOperationResult::Applied : HandoffOperationResult::Duplicate;
@@ -830,15 +914,21 @@ namespace Spark::Gateway
         auto payload = EncodeRequest(m_key, phase, command, NowMilliseconds(), nonce);
         const auto clearPayload = Spark::MakeScopeExit([&] { Spark::SecureClear(payload); });
         if (payload.empty())
+        {
             return HandoffOperationResult::Rejected;
+        }
         Daemon::DaemonClient client;
         if (!client.Connect(NormalizeLocalEndpoint(std::string(endpoint))))
+        {
             return HandoffOperationResult::Unavailable;
+        }
         auto response = client.Request(Daemon::ServiceId::Orchestration, static_cast<uint16_t>(phase), payload);
         if (!response || response->messageType != static_cast<uint16_t>(phase) + ResponseFlag ||
             response->payload.size() != 1 ||
             response->payload[0] > static_cast<uint8_t>(HandoffOperationResult::Unavailable))
+        {
             return HandoffOperationResult::Unavailable;
+        }
         return static_cast<HandoffOperationResult>(response->payload[0]);
     }
 
@@ -853,7 +943,9 @@ namespace Spark::Gateway
         : m_endpoint(std::move(endpoint)), m_epochStateFile(std::move(epochStateFile)), m_key(std::move(key))
     {
         if (m_key.size() < 32)
+        {
             Spark::SecureClear(m_key);
+        }
     }
 
     LocalAreaControlService::~LocalAreaControlService()
@@ -905,11 +997,17 @@ namespace Spark::Gateway
         }
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (!m_startupComplete.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+        {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
         if (IsReady())
+        {
             return true;
+        }
         if (!m_startupComplete.load(std::memory_order_acquire))
+        {
             SetError("Gateway area-control listener startup timed out after 5 seconds");
+        }
         Stop();
         return false;
     }
@@ -936,7 +1034,9 @@ namespace Spark::Gateway
             CloseHandle(wake);
 #endif
         if (m_thread.joinable())
+        {
             m_thread.join();
+        }
         m_ready.store(false, std::memory_order_release);
     }
 
@@ -1039,12 +1139,16 @@ namespace Spark::Gateway
             if (polled <= 0)
             {
                 if (polled < 0 && errno != EINTR)
+                {
                     break;
+                }
                 continue;
             }
             const int connection = ::accept(listener, nullptr, nullptr);
             if (connection < 0)
+            {
                 continue;
+            }
             ConfigureAcceptedSocket(connection);
             if (!SameUserPeer(connection))
             {
@@ -1058,9 +1162,13 @@ namespace Spark::Gateway
             HandoffOperationResult result = HandoffOperationResult::Rejected;
             const bool received = ReceiveFrameUntil(connection, header, payload, m_stop);
             if (received)
+            {
                 result = HandleFrame(header.serviceId, header.messageType, payload);
+            }
             else
+            {
                 RecordAudit(AreaControlAuditReason::Incomplete, 0, 0, {}, result);
+            }
             if (received)
             {
                 const std::vector<uint8_t> response{static_cast<uint8_t>(result)};
@@ -1135,9 +1243,13 @@ namespace Spark::Gateway
             std::erase_if(m_seenNonces,
                           [&](const auto& item) { return item.second < now - freshnessWindowMilliseconds; });
             if (m_seenNonces.contains(request.nonce))
+            {
                 reason = AreaControlAuditReason::Replay;
+            }
             else if (m_seenNonces.size() >= GatewayMaximumReplayEntries)
+            {
                 reason = AreaControlAuditReason::LedgerFull;
+            }
             else
             {
                 m_seenNonces.emplace(request.nonce, verifiedTimestamp);
@@ -1153,7 +1265,9 @@ namespace Spark::Gateway
     {
         const auto index = static_cast<size_t>(reason);
         if (index < m_auditCounts.size())
+        {
             m_auditCounts[index].fetch_add(1, std::memory_order_acq_rel);
+        }
 
         // The record never carries the key, MAC, nonce, timestamp or signed
         // body. The session identifier is reduced to a short printable prefix
@@ -1167,9 +1281,13 @@ namespace Spark::Gateway
             session.push_back(printable ? character : '?');
         }
         if (sessionId.size() > sessionPrefixLength)
+        {
             session.push_back('~');
+        }
         if (session.empty())
+        {
             session = "-";
+        }
 
         static constexpr const char* OutcomeNames[] = {"applied", "duplicate", "rejected", "unavailable"};
         const auto outcomeIndex = static_cast<size_t>(outcome);
@@ -1211,7 +1329,9 @@ namespace Spark::Gateway
             command.sessionId.find_first_of(std::string_view("\0\r\n", 3)) != std::string::npos ||
             command.sourceArea == Net::INVALID_AREA || command.targetArea == Net::INVALID_AREA ||
             command.sourceArea == command.targetArea)
+        {
             return HandoffOperationResult::Rejected;
+        }
 
         auto existing = m_sessions.find(command.sessionId);
         if (existing == m_sessions.end() && (phase != AreaControlPhase::Prepare || command.epoch == 0))
@@ -1223,7 +1343,9 @@ namespace Spark::Gateway
             const bool hasEvictableResolved = std::any_of(m_sessions.begin(), m_sessions.end(), [](const auto& entry)
                                                           { return IsResolvedAreaControlPhase(entry.second.phase); });
             if (!hasEvictableResolved)
+            {
                 return HandoffOperationResult::Unavailable;
+            }
         }
         if (existing != m_sessions.end())
         {
@@ -1289,7 +1411,9 @@ namespace Spark::Gateway
             {
                 evicted = EvictOldestResolvedAreaControlSession(m_sessions);
                 if (!evicted)
+                {
                     return HandoffOperationResult::Unavailable;
+                }
             }
             m_sessions.emplace(command.sessionId,
                                SessionFence{command.epoch, phase, command.sourceArea, command.targetArea});
@@ -1297,7 +1421,9 @@ namespace Spark::Gateway
             {
                 m_sessions.erase(command.sessionId);
                 if (evicted)
+                {
                     m_sessions.emplace(std::move(evicted->first), evicted->second);
+                }
                 return HandoffOperationResult::Unavailable;
             }
             return HandoffOperationResult::Applied;
@@ -1332,7 +1458,9 @@ namespace Spark::Gateway
         const bool abort = phase == AreaControlPhase::Abort && fence.phase != AreaControlPhase::Commit &&
                            fence.phase != AreaControlPhase::Acknowledge;
         if (!sequential && !abort)
+        {
             return HandoffOperationResult::Rejected;
+        }
         const SessionFence previous = fence;
         fence.phase = phase;
         if (!SaveState())
@@ -1384,7 +1512,9 @@ namespace Spark::Gateway
         if (file < 0)
         {
             if (errno != ENOENT)
+            {
                 return false;
+            }
             m_sessions.clear();
             return true;
         }
@@ -1394,16 +1524,22 @@ namespace Spark::Gateway
         };
         if (::fstat(file, &metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_nlink != 1 ||
             metadata.st_size < 0 || static_cast<uint64_t>(metadata.st_size) > kMaxAreaControlStateBytes)
+        {
             return false;
+        }
         contents.resize(static_cast<size_t>(metadata.st_size));
         size_t offset = 0;
         while (offset < contents.size())
         {
             const ssize_t count = ::read(file, contents.data() + offset, contents.size() - offset);
             if (count < 0 && errno == EINTR)
+            {
                 continue;
+            }
             if (count <= 0)
+            {
                 return false;
+            }
             offset += static_cast<size_t>(count);
         }
         char extra = 0;
@@ -1413,7 +1549,9 @@ namespace Spark::Gateway
             count = ::read(file, &extra, 1);
         } while (count < 0 && errno == EINTR);
         if (count != 0)
+        {
             return false;
+        }
 #endif
         return ParseAreaControlState(contents, m_sessions);
     }
@@ -1441,9 +1579,13 @@ namespace Spark::Gateway
         bool AppendAdmissionText(std::vector<uint8_t>& payload, std::string_view text)
         {
             if (payload.size() > GatewayMaximumBodySize || text.size() > GatewayMaximumBodySize - payload.size())
+            {
                 return false;
+            }
             if (text.empty())
+            {
                 return true;
+            }
             const auto* first = reinterpret_cast<const uint8_t*>(text.data());
             payload.insert(payload.end(), first, first + text.size());
             return true;
@@ -1459,13 +1601,19 @@ namespace Spark::Gateway
         bool AppendQuotedAdmissionText(std::vector<uint8_t>& payload, std::string_view text)
         {
             if (!AppendAdmissionText(payload, "\""))
+            {
                 return false;
+            }
             for (const char& character : text)
             {
                 if ((character == '\\' || character == '"') && !AppendAdmissionText(payload, "\\"))
+                {
                     return false;
+                }
                 if (!AppendAdmissionText(payload, {&character, 1}))
+                {
                     return false;
+                }
             }
             return AppendAdmissionText(payload, "\"");
         }
@@ -1473,7 +1621,9 @@ namespace Spark::Gateway
         std::vector<uint8_t> EncodeAdmission(const AdmissionRequest& request)
         {
             if (request.credential.size() > GatewayMaximumCredentialSize)
+            {
                 return {};
+            }
             std::vector<uint8_t> payload;
             payload.reserve(GatewayMaximumBodySize);
             bool complete = false;
@@ -1481,7 +1631,9 @@ namespace Spark::Gateway
                 [&]
                 {
                     if (!complete)
+                    {
                         Spark::SecureClear(payload);
+                    }
                 });
             if (!AppendAdmissionValue(payload, GatewayProtocolMajor) || !AppendAdmissionText(payload, " ") ||
                 !AppendAdmissionValue(payload, GatewayProtocolMinor) || !AppendAdmissionText(payload, " ") ||
@@ -1492,7 +1644,9 @@ namespace Spark::Gateway
                 !AppendQuotedAdmissionText(payload, request.sessionId) || !AppendAdmissionText(payload, " ") ||
                 !AppendQuotedAdmissionText(payload, request.playerName) || !AppendAdmissionText(payload, " ") ||
                 !AppendQuotedAdmissionText(payload, request.credential))
+            {
                 return {};
+            }
             complete = true;
             return payload;
         }
@@ -1505,11 +1659,15 @@ namespace Spark::Gateway
                 [&]
                 {
                     if (!complete)
+                    {
                         Spark::SecureClear(request.credential);
+                    }
                 });
             request.credential.reserve(GatewayMaximumCredentialSize);
             if (payload.empty() || payload.size() > GatewayMaximumBodySize)
+            {
                 return false;
+            }
             ReadOnlyAdmissionBuffer buffer(payload);
             std::istream input(&buffer);
             input.imbue(std::locale::classic());
@@ -1519,7 +1677,9 @@ namespace Spark::Gateway
                   std::quoted(request.credential)) ||
                 major != GatewayProtocolMajor || minor > GatewayProtocolMinor ||
                 request.credential.size() > GatewayMaximumCredentialSize)
+            {
                 return false;
+            }
             input >> std::ws;
             complete = input.eof();
             return complete;
@@ -1539,19 +1699,25 @@ namespace Spark::Gateway
         bool DecodeRoute(const std::vector<uint8_t>& payload, RouteResult& result)
         {
             if (payload.empty() || payload.size() > GatewayMaximumBodySize)
+            {
                 return false;
+            }
             std::istringstream input(std::string(payload.begin(), payload.end()));
             input.imbue(std::locale::classic());
             unsigned int accepted = 0, failure = 0;
             if (!(input >> accepted >> failure >> result.port >> std::quoted(result.host) >>
                   std::quoted(result.reason) >> result.session.authoritativeArea) ||
                 accepted > 1 || failure > static_cast<unsigned int>(RouteFailure::NoAreaAvailable))
+            {
                 return false;
+            }
             input >> std::ws;
             if (!input.eof() || (accepted != 0 &&
                                  (failure != static_cast<unsigned int>(RouteFailure::None) || result.port == 0 ||
                                   result.host != "127.0.0.1" || result.session.authoritativeArea == Net::INVALID_AREA)))
+            {
                 return false;
+            }
             result.accepted = accepted != 0;
             result.failure = static_cast<RouteFailure>(failure);
             return true;
@@ -1599,13 +1765,19 @@ namespace Spark::Gateway
     bool LocalGatewayIngressService::Start()
     {
         if (m_thread.joinable() || m_endpoint.empty() || !m_coordinator)
+        {
             return false;
+        }
         m_stop.store(false, std::memory_order_release);
         m_thread = std::thread(&LocalGatewayIngressService::Run, this);
         for (int attempt = 0; attempt < 100 && !IsReady(); ++attempt)
+        {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
         if (IsReady())
+        {
             return true;
+        }
         Stop();
         return false;
     }
@@ -1620,7 +1792,9 @@ namespace Spark::Gateway
             CloseHandle(wake);
 #endif
         if (m_thread.joinable())
+        {
             m_thread.join();
+        }
         m_ready.store(false, std::memory_order_release);
     }
 
@@ -1705,12 +1879,16 @@ namespace Spark::Gateway
             if (polled <= 0)
             {
                 if (polled < 0 && errno != EINTR)
+                {
                     break;
+                }
                 continue;
             }
             const int connection = ::accept(listener, nullptr, nullptr);
             if (connection < 0)
+            {
                 continue;
+            }
             ConfigureAcceptedSocket(connection);
             if (!SameUserPeer(connection))
             {
@@ -1728,7 +1906,9 @@ namespace Spark::Gateway
                 AdmissionRequest request;
                 const auto clearCredential = Spark::MakeScopeExit([&] { Spark::SecureClear(request.credential); });
                 if (DecodeAdmission(payload, request))
+                {
                     route = m_coordinator->Admit(request);
+                }
                 else
                 {
                     route.failure = RouteFailure::InvalidRequest;
@@ -1741,8 +1921,10 @@ namespace Spark::Gateway
                 route.reason = "Invalid local ingress frame";
             }
             if (received)
+            {
                 (void)SendFrameUntil(connection, Daemon::ServiceId::Orchestration, IngressResponse, EncodeRoute(route),
                                      m_stop);
+            }
             ::close(connection);
         }
         UnlinkOwnedEndpoint(endpoint, listener);

@@ -33,7 +33,7 @@ namespace Spark
             return;
         }
         // Own callback arguments and callable snapshots across reentrant mutation.
-        const std::string actionCopy = action;
+        const std::string actionCopy(action.data(), action.size());
         const InputBinding bindingCopy = binding;
         m_bindings[actionCopy] = bindingCopy;
         const auto callbacks = m_bindingChangedCallbacks;

@@ -907,9 +907,13 @@ namespace SparkEditor
             m_showDemoWindow = !m_showDemoWindow;
         }
         if (ImGui::MenuItem("Help for current panel", "F1"))
+        {
             m_showPanelHelp = true;
+        }
         if (ImGui::MenuItem("First playable scene..."))
+        {
             StartFirstPlayGuide();
+        }
         if (ImGui::MenuItem("Welcome..."))
         {
             OpenStartPage();
@@ -1066,22 +1070,32 @@ namespace SparkEditor
                               ImVec2(btnSize, btnSize)))
             {
                 if (playing)
+                {
                     StopProject();
+                }
                 else
+                {
                     PlayProject();
+                }
             }
             if (ImGui::IsItemHovered())
+            {
                 ImGui::SetTooltip("%s",
                                   playing ? "Stop this game (Shift+F5)" : "Play current scene in SparkEngine (F5)");
+            }
         }
 
         ImGui::SameLine();
         const float chipOffset = std::max(0.0f, (btnSize - ImGui::GetFrameHeight()) * 0.5f);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + chipOffset);
         if (ImGui::Button("Options (F6)##OpenPlayControlLabel"))
+        {
             SetPanelVisible("PlayControl", true);
+        }
         if (ImGui::IsItemHovered())
+        {
             ImGui::SetTooltip("Play Control (F6) - modules, servers and multiplayer");
+        }
 
         // The state preview is not gameplay; say so beside the button while it runs.
         if (previewing)
@@ -1187,7 +1201,9 @@ namespace SparkEditor
         for (const auto& [key, panel] : m_panels)
         {
             if (!panel)
+            {
                 continue;
+            }
             const bool advanced =
                 std::string_view(preset.name) == "Advanced" &&
                 (key == "AssetBrowser" || key == "Console" || key == "UndoHistory" || key == "GameView");

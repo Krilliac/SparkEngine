@@ -78,7 +78,9 @@ namespace SparkBuild::ArchiveExtraction
             {
             };
             if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+            {
                 return false;
+            }
             identity = {static_cast<uint64_t>(info.st_dev), static_cast<uint64_t>(info.st_ino), 0};
             links = static_cast<uintmax_t>(info.st_nlink);
 #endif
@@ -106,12 +108,16 @@ namespace SparkBuild::ArchiveExtraction
         {
             if (offset > static_cast<uint64_t>((std::numeric_limits<std::streamoff>::max)()) ||
                 size > static_cast<size_t>((std::numeric_limits<std::streamsize>::max)()))
+            {
                 return false;
+            }
             out.assign(size, 0);
             file.clear();
             file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
             if (!file)
+            {
                 return false;
+            }
             file.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(size));
             return static_cast<size_t>(file.gcount()) == size;
         }
@@ -133,7 +139,9 @@ namespace SparkBuild::ArchiveExtraction
             for (; rootIt != root.end(); ++rootIt, ++candidateIt)
             {
                 if (candidateIt == candidate.end() || *rootIt != *candidateIt)
+                {
                     return false;
+                }
             }
             return true;
         }
@@ -150,9 +158,13 @@ namespace SparkBuild::ArchiveExtraction
 #if defined(__linux__) && defined(SYS_renameat2)
             constexpr unsigned int kRenameNoReplace = 1u; // RENAME_NOREPLACE
             if (syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), kRenameNoReplace) == 0)
+            {
                 return true;
+            }
             if (errno != EINVAL && errno != ENOSYS)
+            {
                 return false;
+            }
 #elif defined(__APPLE__)
             if (renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) == 0)
                 return true;
@@ -161,7 +173,9 @@ namespace SparkBuild::ArchiveExtraction
 #endif
             std::error_code ec;
             if (fs::symlink_status(to, ec).type() != fs::file_type::not_found)
+            {
                 return false;
+            }
             return std::rename(from.c_str(), to.c_str()) == 0;
 #endif
         }
@@ -267,17 +281,25 @@ namespace SparkBuild::ArchiveExtraction
                 const uint16_t fieldSize = ReadU16(directory, cursor + 2);
                 cursor += 4;
                 if (fieldSize > extraEnd - cursor)
+                {
                     return false;
+                }
                 if (fieldId == kZip64ExtraFieldId)
                 {
                     // Fields appear only for the 32-bit values that overflowed, in this order.
                     size_t skip = 0;
                     if (ReadU32(directory, header + 24) == 0xFFFFFFFF)
+                    {
                         skip += 8;
+                    }
                     if (ReadU32(directory, header + 20) == 0xFFFFFFFF)
+                    {
                         skip += 8;
+                    }
                     if (skip + 8 > fieldSize)
+                    {
                         return false;
+                    }
                     localOffset = ReadU64(directory, cursor + skip);
                     return true;
                 }
@@ -294,24 +316,32 @@ namespace SparkBuild::ArchiveExtraction
         bool IsContainedLinkTarget(const fs::path& linkParentFromRoot, const fs::path& target)
         {
             if (target.empty() || target.has_root_name() || target.has_root_directory())
+            {
                 return false;
+            }
 
             size_t depth = 0;
             for (const fs::path& component : linkParentFromRoot)
             {
                 if (!component.empty() && component != ".")
+                {
                     ++depth;
+                }
             }
 
             bool descending = false;
             for (const fs::path& component : target)
             {
                 if (component.empty() || component == ".")
+                {
                     continue;
+                }
                 if (component == "..")
                 {
                     if (descending || depth == 0)
+                    {
                         return false;
+                    }
                     --depth;
                 }
                 else
@@ -326,13 +356,21 @@ namespace SparkBuild::ArchiveExtraction
     bool IsSafeMemberName(std::string_view name, MemberSyntax syntax)
     {
         if (name.empty() || name.find('\0') != std::string_view::npos)
+        {
             return false;
+        }
         if (name.front() == '/' || name.front() == '\\')
+        {
             return false;
+        }
         if (name.size() >= 2 && name[1] == ':')
+        {
             return false; // drive-qualified path such as C:foo
+        }
         if (syntax == MemberSyntax::Zip && name.find_first_of(":\\") != std::string_view::npos)
+        {
             return false;
+        }
 
         size_t start = 0;
         while (start <= name.size())
@@ -341,23 +379,31 @@ namespace SparkBuild::ArchiveExtraction
             const std::string_view component =
                 name.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
             if (component == "..")
+            {
                 return false;
+            }
             if (syntax == MemberSyntax::Zip && !component.empty() && component != ".")
             {
                 // Win32 strips trailing dots/spaces and treats device names as
                 // devices even when an extension is present. Refuse these
                 // aliases before either Windows ZIP extractor sees them.
                 if (component.back() == '.' || component.back() == ' ')
+                {
                     return false;
+                }
                 for (const unsigned char character : component)
                 {
                     if (character < 32 || character == '<' || character == '>' || character == '"' ||
                         character == '|' || character == '?' || character == '*')
+                    {
                         return false;
+                    }
                 }
                 std::string device(component.substr(0, component.find('.')));
                 while (!device.empty() && device.back() == ' ')
+                {
                     device.pop_back();
+                }
                 std::transform(device.begin(), device.end(), device.begin(),
                                [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                 if (device == "CON" || device == "PRN" || device == "AUX" || device == "NUL" || device == "CONIN$" ||
@@ -368,10 +414,14 @@ namespace SparkBuild::ArchiveExtraction
                      static_cast<unsigned char>(device[3]) == 0xC2 &&
                      (static_cast<unsigned char>(device[4]) == 0xB9 || static_cast<unsigned char>(device[4]) == 0xB2 ||
                       static_cast<unsigned char>(device[4]) == 0xB3)))
+                {
                     return false;
+                }
             }
             if (end == std::string_view::npos)
+            {
                 break;
+            }
             start = end + 1;
         }
         return true;
@@ -410,7 +460,9 @@ namespace SparkBuild::ArchiveExtraction
 
         ZipDirectoryLocation location;
         if (!LocateCentralDirectory(file, fileSize, location, error))
+        {
             return false;
+        }
         if (location.entryCount > kMaxZipEntries || location.size > kMaxCentralDirectoryBytes ||
             location.offset > location.limit || location.size > location.limit - location.offset ||
             location.entryCount > location.size / kCentralHeaderSize)
@@ -504,7 +556,9 @@ namespace SparkBuild::ArchiveExtraction
                 return true;
             }
             if (ec)
+            {
                 break;
+            }
         }
         error = "could not create a staging directory inside '" + destDir.string() + "'";
         return false;
@@ -514,7 +568,9 @@ namespace SparkBuild::ArchiveExtraction
                              MemberSyntax syntax)
     {
         if (!ValidateMemberNames(names, syntax, error))
+        {
             return false;
+        }
         // Every listed member and each of its ancestor directories, relative to staging.
         using PortableUtf8String = decltype(fs::path{}.generic_u8string());
         std::set<PortableUtf8String> expected; // generic UTF-8 spellings
@@ -532,9 +588,13 @@ namespace SparkBuild::ArchiveExtraction
                 return false;
             }
             if (!member.has_filename())
+            {
                 member = member.parent_path(); // directory entry with a trailing '/'
+            }
             if (member.empty() || member == ".")
+            {
                 continue;
+            }
             const fs::file_type type = fs::symlink_status(staging / member, ec).type();
             if (ec || type == fs::file_type::not_found)
             {
@@ -544,7 +604,9 @@ namespace SparkBuild::ArchiveExtraction
             for (fs::path ancestor = member; !ancestor.empty(); ancestor = ancestor.parent_path())
             {
                 if (!expected.insert(ancestor.generic_u8string()).second)
+                {
                     break; // this ancestor chain is already recorded
+                }
             }
         }
 
@@ -584,7 +646,9 @@ namespace SparkBuild::ArchiveExtraction
             const fs::path& entry = it->path();
             const fs::file_type type = it->symlink_status(ec).type();
             if (ec)
+            {
                 break;
+            }
 #ifdef SPARK_PLATFORM_WINDOWS
             // Junctions and other reparse points may look like ordinary
             // directories. Never let the recursive iterator descend into one.
@@ -613,7 +677,9 @@ namespace SparkBuild::ArchiveExtraction
                 continue;
             }
             if (type == fs::file_type::directory)
+            {
                 continue;
+            }
             if (type != fs::file_type::symlink)
             {
                 error = "archive produced a special file: '" + entry.string() + "'";
@@ -670,7 +736,9 @@ namespace SparkBuild::ArchiveExtraction
 
         std::vector<fs::path> topLevel;
         for (fs::directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec))
+        {
             topLevel.push_back(it->path().filename());
+        }
         if (ec)
         {
             error = "could not list the staged extraction";
@@ -699,7 +767,9 @@ namespace SparkBuild::ArchiveExtraction
                 for (auto undo = committed.rbegin(); undo != committed.rend(); ++undo)
                 {
                     if (!RenameNoReplace(destDir / *undo, staging / *undo))
+                    {
                         error += "; could not roll back '" + (destDir / *undo).string() + "'";
+                    }
                 }
                 return false;
             }
@@ -718,9 +788,13 @@ namespace SparkBuild
         file.read(reinterpret_cast<char*>(magic.data()), static_cast<std::streamsize>(magic.size()));
         const std::streamsize bytesRead = file.gcount();
         if (bytesRead == 4 && magic[0] == 'P' && magic[1] == 'K' && magic[2] == 0x03 && magic[3] == 0x04)
+        {
             return ArchiveFormat::Zip;
+        }
         if (bytesRead >= 2 && magic[0] == 0x1F && magic[1] == 0x8B)
+        {
             return ArchiveFormat::GzipTar;
+        }
         return ArchiveFormat::Unknown;
     }
 
@@ -734,9 +808,13 @@ namespace SparkBuild
                    name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
         };
         if (endsWith(".zip"))
+        {
             return ArchiveFormat::Zip;
+        }
         if (endsWith(".tar.gz") || endsWith(".tgz"))
+        {
             return ArchiveFormat::GzipTar;
+        }
         return ArchiveFormat::Unknown;
     }
 } // namespace SparkBuild

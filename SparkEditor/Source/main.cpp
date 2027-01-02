@@ -101,7 +101,9 @@ static bool WriteSmokeResult(const std::string& path, const char* status, bool p
                              const std::string& graphicsBackend = "unknown")
 {
     if (path.empty())
+    {
         return true;
+    }
     const std::filesystem::path destination = std::filesystem::u8path(path.begin(), path.end());
     if (destination.empty() || destination.filename().empty())
     {
@@ -332,7 +334,9 @@ int main(int argc, char* argv[])
         else if (strcmp(argv[i], "--render-mp4") == 0 || strcmp(argv[i], "--render-gif") == 0)
         {
             if (!renderTake.empty() || i + 1 >= argc || !argv[i + 1][0])
+            {
                 return EXIT_FAILURE;
+            }
             renderGif = strcmp(argv[i], "--render-gif") == 0;
             renderTake = argv[++i];
         }
@@ -385,7 +389,9 @@ int main(int argc, char* argv[])
 
     // Keep stdout inherited so batch render failures reach the invoking process.
     if (!renderTake.empty())
+    {
         showDebugConsole = false;
+    }
 
     // Headless collab server mode — no GUI, just networking
     if (collabServerMode)
@@ -494,7 +500,9 @@ int main(int argc, char* argv[])
             std::string smokeResultError;
             if (!WriteSmokeResult(smokeResultPath, "initialize-failed", false, -1, smokeResultError) &&
                 !smokeResultPath.empty())
+            {
                 std::cerr << "Failed to publish SparkEditor smoke result: " << smokeResultError << std::endl;
+            }
             if (waitForConsoleOnExit)
             {
                 std::cout << "Press Enter to exit..." << std::endl;
@@ -517,7 +525,9 @@ int main(int argc, char* argv[])
             std::string smokeResultError;
             if (!WriteSmokeResult(smokeResultPath, "project-load-failed", false, -1, smokeResultError, renderedFrames,
                                   presentFailures, graphicsBackend))
+            {
                 console.LogError("Failed to publish SparkEditor smoke result: " + smokeResultError);
+            }
             console.Shutdown();
             return -1;
         }
@@ -610,7 +620,9 @@ int main(int argc, char* argv[])
                 std::string smokeResultError;
                 if (!WriteSmokeResult(smokeResultPath, "scene-open-failed", smokeProjectLoaded, -1, smokeResultError) &&
                     !smokeResultPath.empty())
+                {
                     console.LogError("Failed to publish SparkEditor smoke result: " + smokeResultError);
+                }
                 console.Shutdown();
                 return -1;
             }

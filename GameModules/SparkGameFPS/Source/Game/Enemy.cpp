@@ -44,7 +44,9 @@ HRESULT Enemy::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, En
     {
         const HRESULT hr = GameObject::Initialize(device, context);
         if (FAILED(hr))
+        {
             return hr;
+        }
     }
 
     m_type = type;
@@ -225,7 +227,9 @@ void Enemy::BuildBehaviorTree()
                                                     [this](float dt, Blackboard&) -> NodeStatus
                                                     {
                                                         if (!FPS::PatrolTarget(m_patrolPoints, m_currentPatrolIndex))
+                                                        {
                                                             return NodeStatus::Failure;
+                                                        }
                                                         m_currentPatrolIndex %= m_patrolPoints.size();
                                                         const XMFLOAT3& target = m_patrolPoints[m_currentPatrolIndex];
                                                         float dist = Distance(GetPosition(), target);
@@ -260,25 +264,37 @@ void Enemy::BuildBehaviorTree()
 void Enemy::Update(float dt)
 {
     if (!IsActive() || !IsAlive())
+    {
         return;
+    }
 
     UpdatePerception(dt);
 
     if (m_behaviorTree)
+    {
         m_behaviorTree->Tick(dt);
+    }
 
     ApplyAllySeparation(dt);
 
     // Decrement timers
     m_strafePhase += dt * 2.4f;
     if (m_strafePhase > XM_2PI)
+    {
         m_strafePhase -= XM_2PI;
+    }
     if (m_reactionRemaining > 0.0f)
+    {
         m_reactionRemaining = std::max(0.0f, m_reactionRemaining - dt);
+    }
     if (m_attackTimer > 0.0f)
+    {
         m_attackTimer -= dt;
+    }
     if (m_healTimer > 0.0f)
+    {
         m_healTimer -= dt;
+    }
 
     // Apply velocity
     XMFLOAT3 pos = GetPosition();
@@ -296,7 +312,9 @@ void Enemy::Update(float dt)
 void Enemy::Render(const XMMATRIX& view, const XMMATRIX& proj)
 {
     if (!IsVisible() || !IsAlive())
+    {
         return;
+    }
 
     GameObject::Render(view, proj);
 }
@@ -379,7 +397,9 @@ void Enemy::StrafeAround(const XMFLOAT3& target, float dt, float radialBias)
     const float dz = target.z - pos.z;
     const float len = std::sqrt(dx * dx + dz * dz);
     if (len <= 0.01f)
+    {
         return;
+    }
 
     const float radialX = dx / len;
     const float radialZ = dz / len;
@@ -401,7 +421,9 @@ void Enemy::StrafeAround(const XMFLOAT3& target, float dt, float radialBias)
 void Enemy::ApplyAllySeparation(float dt)
 {
     if (!m_allies || dt <= 0.0f)
+    {
         return;
+    }
 
     constexpr float kSeparationRadius = 2.2f;
     constexpr float kSeparationRadiusSq = kSeparationRadius * kSeparationRadius;
@@ -413,13 +435,17 @@ void Enemy::ApplyAllySeparation(float dt)
     for (const Enemy* ally : *m_allies)
     {
         if (!ally || ally == this || !ally->IsAlive() || !ally->IsActive())
+        {
             continue;
+        }
         const XMFLOAT3 allyPos = ally->GetPosition();
         const float dx = selfPos.x - allyPos.x;
         const float dz = selfPos.z - allyPos.z;
         const float distSq = dx * dx + dz * dz;
         if (distSq >= kSeparationRadiusSq)
+        {
             continue;
+        }
         if (distSq < 1.0e-4f)
         {
             pushX += m_flankSign * 0.5f;
@@ -438,7 +464,9 @@ void Enemy::ApplyAllySeparation(float dt)
 Enemy* Enemy::FindMostInjuredAlly() const
 {
     if (!m_allies)
+    {
         return nullptr;
+    }
 
     Enemy* best = nullptr;
     float lowestRatio = 0.75f; // Only divert toward allies below 75% HP
@@ -447,9 +475,13 @@ Enemy* Enemy::FindMostInjuredAlly() const
     for (Enemy* ally : *m_allies)
     {
         if (!ally || ally == this || !ally->IsAlive() || ally->m_maxHealth <= 0.0f)
+        {
             continue;
+        }
         if (DistanceSquared(selfPos, ally->GetPosition()) > searchRangeSq)
+        {
             continue;
+        }
         const float ratio = ally->m_health / ally->m_maxHealth;
         if (ratio < lowestRatio)
         {
@@ -480,7 +512,9 @@ void Enemy::HealNearby(float dt)
 {
     (void)dt;
     if (m_healTimer > 0.0f)
+    {
         return;
+    }
 
     if (m_allies)
     {
@@ -488,9 +522,13 @@ void Enemy::HealNearby(float dt)
         for (Enemy* ally : *m_allies)
         {
             if (!ally || ally == this || !ally->IsAlive() || ally->m_health >= ally->m_maxHealth)
+            {
                 continue;
+            }
             if (DistanceSquared(GetPosition(), ally->GetPosition()) > healRangeSquared)
+            {
                 continue;
+            }
 
             ally->m_health = (std::min)(ally->m_maxHealth, ally->m_health + m_healAmount);
         }
@@ -511,13 +549,19 @@ void Enemy::FaceTarget(const XMFLOAT3& target, float dt)
 
     // Normalize to [-PI, PI]
     while (diff > XM_PI)
+    {
         diff -= XM_2PI;
+    }
     while (diff < -XM_PI)
+    {
         diff += XM_2PI;
+    }
 
     float maxTurn = XMConvertToRadians(m_turnSpeed) * dt;
     if (std::abs(diff) > maxTurn)
+    {
         diff = (diff > 0.0f) ? maxTurn : -maxTurn;
+    }
 
     rot.y += diff;
     SetRotation(rot);
@@ -531,7 +575,9 @@ void Enemy::Attack(float dt)
 {
     (void)dt;
     if (m_reactionRemaining > 0.0f || m_attackTimer > 0.0f || !m_player || !m_player->IsAlive())
+    {
         return;
+    }
 
     FPS_LOG_DEBUG("Enemy attacking player for {:.0f} damage", m_damage);
     m_player->TakeDamageFrom(m_damage, GetPosition());
@@ -564,7 +610,9 @@ void Enemy::ApplyWaveScaling(float healthMultiplier, float damageMultiplier, flo
     const auto sanitize = [](float m, float maxCap)
     {
         if (!std::isfinite(m) || m <= 0.0f)
+        {
             return 1.0f;
+        }
         return std::clamp(m, 0.25f, maxCap);
     };
     const float hMult = sanitize(healthMultiplier, 25.0f);
@@ -581,7 +629,9 @@ void Enemy::ApplyWaveScaling(float healthMultiplier, float damageMultiplier, flo
 void Enemy::TakeDamage(float dmg)
 {
     if (!IsAlive())
+    {
         return;
+    }
 
     m_health = std::max(0.0f, m_health - dmg);
 

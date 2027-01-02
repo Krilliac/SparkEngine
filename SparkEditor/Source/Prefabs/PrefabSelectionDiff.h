@@ -41,7 +41,7 @@ namespace SparkEditor::PrefabTools
                         static_cast<float>(roll * degrees)};
     }
 
-    enum class Field
+    enum class Field : std::uint8_t
     {
         Position,
         Rotation,

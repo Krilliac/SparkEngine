@@ -127,9 +127,13 @@ void Game::InitializeRespawnAndVehicles()
             [this]()
             {
                 if (m_respawnSystem)
+                {
                     m_respawnSystem->OnPlayerDeath("Enemy", "Unknown", false);
+                }
                 if (m_gameMode)
+                {
                     m_gameMode->RecordKill("Enemy", "Player1");
+                }
             });
     }
 
@@ -137,7 +141,9 @@ void Game::InitializeRespawnAndVehicles()
     // exists, so absent/invalid scenes still remain playable.
     std::vector<Spark::RespawnPoint> authoredSpawns;
     if (m_sceneManager)
+    {
         authoredSpawns = Spark::RespawnSystem::CollectAuthoredSpawnPoints(*m_sceneManager);
+    }
     const int authoredRespawns = m_respawnSystem->BindSpawnPoints(authoredSpawns);
     const Spark::RespawnPoint preferred = m_respawnSystem->GetBestSpawnPoint(-1);
     FPS_CONSOLE("Scene-authored respawn points: " + std::to_string(authoredRespawns) + "; preferred at (" +
@@ -180,7 +186,9 @@ void Game::InitializeGameModeAndHUD()
             [this](float appliedDamage, const DirectX::XMFLOAT3& sourcePos, bool hasSource)
             {
                 if (!m_hudSystem || !m_player)
+                {
                     return;
+                }
                 const float maxRef = std::max(1.0f, m_player->GetMaxHealth());
                 const float intensity = std::clamp(appliedDamage / maxRef, 0.12f, 1.0f);
                 m_hudSystem->TriggerDamageFlash(intensity);
@@ -199,14 +207,18 @@ void Game::InitializeGameModeAndHUD()
             [this](WeaponType type, int slotIndex)
             {
                 if (m_hudSystem)
+                {
                     m_hudSystem->ShowWeaponSwitch(WeaponTypeToString(type), slotIndex + 1);
+                }
             });
 
         m_player->SetAbilityActivatedCallback(
             [this](SparkEditor::ClassAbility ability, bool isPrimary)
             {
                 if (m_hudSystem)
+                {
                     m_hudSystem->ShowAbilityActivation(Spark::ClassSystem::GetAbilityName(ability), isPrimary);
+                }
             });
     }
 
@@ -216,13 +228,17 @@ void Game::InitializeGameModeAndHUD()
     events.onPlayerKill = [this](const std::string&)
     {
         if (m_hudSystem && !m_hudSystem->IsHitMarkerVisible())
+        {
             m_hudSystem->ShowKillHitMarker(false);
+        }
     };
 
     events.onPlayerDeath = [this](const std::string&)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->AddDamageIndicator(0.0f, 1.0f, 2.0f);
+        }
     };
 
     events.onRoundStart = [this](int roundNum)
@@ -260,7 +276,9 @@ void Game::InitializeGameModeAndHUD()
     events.onFirstBlood = [this](const std::string& player)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->AddKillFeedEntry(player, "", "First Blood");
+        }
     };
 
     events.onScoreUpdate = [this](Spark::Team, int)
@@ -405,7 +423,9 @@ size_t Game::GetAliveEnemyCount() const
     for (const auto* e : m_enemies)
     {
         if (e && e->IsAlive())
+        {
             ++count;
+        }
     }
     return count;
 }
@@ -421,13 +441,21 @@ void Game::InitializeEnemies()
     auto* g4 = SpawnEnemy(EnemyType::Grunt, -15.0f, 1.0f, -15.0f);
 
     if (g1)
+    {
         g1->SetPatrolPoints({{15, 1, 15}, {15, 1, -5}, {5, 1, -5}});
+    }
     if (g2)
+    {
         g2->SetPatrolPoints({{-15, 1, 15}, {-15, 1, -5}, {-5, 1, -5}});
+    }
     if (g3)
+    {
         g3->SetPatrolPoints({{15, 1, -15}, {5, 1, -15}, {5, 1, -5}});
+    }
     if (g4)
+    {
         g4->SetPatrolPoints({{-15, 1, -15}, {-5, 1, -15}, {-5, 1, -5}});
+    }
 
     // Scouts — fast flankers on the sides
     SpawnEnemy(EnemyType::Scout, 10.0f, 1.0f, 0.0f);
@@ -468,10 +496,14 @@ void Game::InitializeGameplaySystems()
         {
             const SceneNode* node = m_sceneManager->GetNode(i);
             if (!node || node->type != "SpawnPoint")
+            {
                 continue;
+            }
             const auto tag = node->properties.find("tag");
             if (tag != node->properties.end() && tag->second == "wave_spawn")
+            {
                 enemySpawnPoints.push_back(node->position);
+            }
         }
     }
     m_waveSpawner->Initialize(enemySpawnPoints);
@@ -489,7 +521,9 @@ void Game::InitializeGameplaySystems()
         std::string message = "LEVEL UP! Now level " + std::to_string(newLevel);
         FPS_CONSOLE(message, "SUCCESS");
         if (m_hudSystem)
+        {
             m_hudSystem->AddKillFeedEntry("", "Player1", "LEVEL UP: " + std::to_string(newLevel));
+        }
 
         // Apply level bonuses to player
         if (m_player)
@@ -502,7 +536,9 @@ void Game::InitializeGameplaySystems()
     m_progression->GetCallbacks().onUnlock = [this](const Spark::LevelUnlock& unlock)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->AddKillFeedEntry("", "UNLOCK", unlock.name + " - " + unlock.description);
+        }
     };
 
     m_progression->GetCallbacks().onXPAwarded = [](int base, const std::string& source, int modified)
@@ -531,7 +567,9 @@ void Game::InitializeGameplaySystems()
     m_waveSpawner->GetCallbacks().onWaveStart = [this](int waveNum, const std::string& announcement)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->AddKillFeedEntry("", "WAVE", announcement);
+        }
         FPS_CONSOLE(std::string(announcement.begin(), announcement.end()) + " starting!", "INFO");
     };
 
@@ -539,7 +577,9 @@ void Game::InitializeGameplaySystems()
     {
         // Award XP for wave clear
         if (m_progression)
+        {
             m_progression->AwardXP(Spark::ProgressionSystem::XP_PER_WAVE_CLEAR, "wave_clear");
+        }
 
         if (m_hudSystem)
         {
@@ -552,9 +592,13 @@ void Game::InitializeGameplaySystems()
     m_waveSpawner->GetCallbacks().onAllWavesComplete = [this](int totalWaves)
     {
         if (m_hudSystem)
+        {
             m_hudSystem->AddKillFeedEntry("", "VICTORY", "All " + std::to_string(totalWaves) + " waves cleared!");
+        }
         if (m_gameMode && m_gameMode->IsMatchActive())
+        {
             m_gameMode->EndRound(Spark::Team::None);
+        }
     };
 
     FPS_CONSOLE("Gameplay systems initialized (waves, progression, loot)", "SUCCESS");

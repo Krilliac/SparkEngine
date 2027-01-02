@@ -41,7 +41,9 @@ namespace Terrafront
     TFServerSim::~TFServerSim()
     {
         if (!m_initialized)
+        {
             return;
+        }
         try
         {
             Shutdown();
@@ -105,18 +107,26 @@ namespace Terrafront
     void TFServerSim::FixedUpdate(float fixedDeltaTime)
     {
         if (!m_initialized || !m_ctx)
+        {
             return;
+        }
 
 #ifdef ENABLE_NETWORKING
         auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         const bool serverUp = Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server &&
                               m_ctx->IsAuthority();
         if (serverUp && !m_handlersRegistered)
+        {
             RegisterNetHandlers();
+        }
         else if (!serverUp && m_handlersRegistered)
+        {
             PrepareNetworkStop();
+        }
         if (serverUp)
+        {
             PollClientJoinsLeaves();
+        }
 #endif
 
         if (m_ctx->IsAuthority())
@@ -152,7 +162,9 @@ namespace Terrafront
     void TFServerSim::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
 #ifdef ENABLE_NETWORKING
         if (m_handoff)
         {
@@ -185,11 +197,15 @@ namespace Terrafront
     {
         auto mv = m_move.find(player);
         if (mv == m_move.end())
+        {
             return; // no alive pawn — nothing to move
+        }
 
         const uint32_t lastAccepted = mv->second.lastEnqueuedSeq != 0 ? mv->second.lastEnqueuedSeq : mv->second.lastSeq;
         if (!IsNewerInputSequence(input.seq, lastAccepted))
+        {
             return; // zero / stale / duplicate
+        }
 
         // W13 anti-cheat lane: input-rate budget -- TickMovement's
         // kMaxInputsPerTick replay only bounds how much backlog is DRAINED
@@ -197,12 +213,16 @@ namespace Terrafront
         // here so a client flooding TF_ClientInput packets can't sustain a
         // permanent backlog (see TFServerValidation.h file header).
         if (!TFServerValidation::Get().AllowInput(player, m_serverTime))
+        {
             return;
+        }
 
         mv->second.lastEnqueuedSeq = input.seq;
         auto& q = m_inputs[player];
         if (q.size() >= kMaxQueuedInputs)
+        {
             q.pop_front(); // drop oldest under flood; never grow unbounded
+        }
         q.push_back(input);
     }
 
@@ -215,7 +235,9 @@ namespace Terrafront
     void TFServerSim::SetPlayerFaction(PlayerId player, FactionId faction)
     {
         if (faction != FactionId::MRA && faction != FactionId::AUC && faction != FactionId::HLX)
+        {
             return;
+        }
         m_factions[player] = faction;
         Spark::ModuleLog::Info("[TF] Player {} joined {}", player, FactionName(faction));
     }
@@ -230,7 +252,9 @@ namespace Terrafront
     {
         auto it = m_move.find(player);
         if (it == m_move.end())
+        {
             return;
+        }
         MoveState& ms = it->second;
         // W13 anti-cheat lane: this is an explicit server-authoritative
         // reposition (redeploy / tf_tp), not a validated walk — whitelist the
@@ -253,25 +277,33 @@ namespace Terrafront
     bool TFServerSim::IsRelevantTo(PlayerId observer, PlayerId subject) const
     {
         if (observer == subject)
+        {
             return true;
+        }
 
         if (m_ctx->squads)
         {
             const SquadId a = m_ctx->squads->SquadOf(observer);
             const SquadId b = m_ctx->squads->SquadOf(subject);
             if (a != kInvalidSquad && a == b)
+            {
                 return true; // squadmates always relevant regardless of distance
+            }
         }
 
         if (!m_ctx->players)
+        {
             return true; // fail open: no pawn registry to distance-check against
+        }
 
         PawnInfo observerPawn{};
         PawnInfo subjectPawn{};
         const bool haveObserver = m_ctx->players->GetPawnByPlayer(observer, observerPawn);
         const bool haveSubject = m_ctx->players->GetPawnByPlayer(subject, subjectPawn);
         if (!haveObserver || !haveSubject)
+        {
             return true; // fail open: e.g. subject not yet registered — let the Create through
+        }
 
         const float dx = observerPawn.pos[0] - subjectPawn.pos[0];
         const float dy = observerPawn.pos[1] - subjectPawn.pos[1];
@@ -325,7 +357,9 @@ namespace Terrafront
     void TFServerSim::OnPlayerSpawned(const EvPlayerSpawned& ev)
     {
         if (!m_ctx->IsAuthority())
+        {
             return;
+        }
 
         MoveState ms;
         ms.pawn = ev.pawn;
@@ -336,7 +370,9 @@ namespace Terrafront
         {
             float rotation[3], scale[3];
             if (Spark::NativeDiagnostics::WorldGetTransform(*world, ev.pawn, ms.pos, rotation, scale))
+            {
                 ms.yaw = rotation[1] / kRadToDeg;
+            }
         }
 
         m_move[ev.player] = ms;
@@ -347,7 +383,9 @@ namespace Terrafront
     void TFServerSim::OnPlayerKilled(const EvPlayerKilled& ev)
     {
         if (!m_ctx->IsAuthority())
+        {
             return;
+        }
         m_deathTime[ev.victim] = m_serverTime;
         m_move.erase(ev.victim);
         m_inputs.erase(ev.victim);

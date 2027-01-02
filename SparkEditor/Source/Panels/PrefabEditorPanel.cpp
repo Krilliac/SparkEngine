@@ -51,7 +51,9 @@ namespace SparkEditor
 
         RenderToolbar();
         if (!m_status.empty())
+        {
             ImGui::TextWrapped("%s", m_status.c_str());
+        }
         ImGui::Separator();
 
         // Split view: prefab list on left, inspector on right
@@ -96,7 +98,9 @@ namespace SparkEditor
                                                    : "Create an empty template. Save it to keep it in the project.");
             ImGui::InputText("Name", m_newPrefabName, sizeof(m_newPrefabName));
             if (!m_dialogError.empty())
+            {
                 ImGui::TextWrapped("%s", m_dialogError.c_str());
+            }
 
             if (Spark::Ui::PrimaryButton(m_fromSelection ? "Save Prefab" : "Create", Spark::Ui::Px2(120, 0)))
             {
@@ -176,7 +180,9 @@ namespace SparkEditor
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        {
             ImGui::SetTooltip("Open a project and select one entity without a parent or children.");
+        }
         fitNext(ICON_FA_SAVE " Save");
 
         bool hasSelection =
@@ -196,13 +202,17 @@ namespace SparkEditor
             const auto* source = m_prefabManager->GetPrefab(m_selectedPrefab);
             std::string newName = m_selectedPrefab + " (Copy)";
             for (size_t n = 2; m_prefabManager->GetPrefab(newName); ++n)
+            {
                 newName = m_selectedPrefab + " (Copy " + std::to_string(n) + ")";
+            }
             if (source && PrefabProjectFiles::ValidName(newName))
             {
                 if (auto* duplicate = m_prefabManager->CreateEmptyPrefab(newName))
                 {
                     for (const auto& comp : source->GetComponents())
+                    {
                         duplicate->AddComponent(comp);
+                    }
                     m_selectedPrefab = newName;
                     m_status = "Save the copy to keep it in the project.";
                 }
@@ -218,7 +228,9 @@ namespace SparkEditor
         if (ImGui::Button(ICON_FA_CUBE " Instantiate"))
         {
             if (PrefabTools::Instantiate(*m_prefabManager, *m_document, m_selectedPrefab, m_status))
+            {
                 m_status = "Selected a new instance at its saved transform. Move it to separate overlapping objects.";
+            }
         }
         ImGui::EndDisabled();
         fitNext(ICON_FA_TRASH " Delete");
@@ -269,7 +281,9 @@ namespace SparkEditor
         for (const auto& name : names)
         {
             if (!m_searchFilter.empty() && !Spark::Ui::ContainsIgnoreCase(name, m_searchFilter))
+            {
                 continue;
+            }
 
             bool isSelected = (name == m_selectedPrefab);
             const auto* prefab = m_prefabManager->GetPrefab(name);
@@ -367,7 +381,9 @@ namespace SparkEditor
                 [&](const char* type, const char*, auto& slot)
                 {
                     if (!prefab->HasComponent(type) && ImGui::MenuItem(type))
+                    {
                         prefab->AddComponent(PrefabTools::Detail::Encode(type, slot.emplace()));
+                    }
                     return true;
                 });
             ImGui::EndPopup();

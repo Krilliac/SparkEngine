@@ -49,7 +49,9 @@ namespace MMO
 
         // Update session durations
         for (auto& [token, session] : m_sessions)
+        {
             session.sessionDuration += dt;
+        }
     }
 
     void MMOAccountSystem::Shutdown()
@@ -60,7 +62,9 @@ namespace MMO
         {
             auto it = m_accounts.find(session.accountId);
             if (it != m_accounts.end())
+            {
                 it->second.totalPlayTimeHours += session.sessionDuration / 3600.0f;
+            }
         }
         m_sessions.clear();
         m_accounts.clear();
@@ -82,7 +86,9 @@ namespace MMO
     {
 #ifdef SPARK_TEST_MMO_AUTH_VERIFIER
         if (m_timestampProvider)
+        {
             return m_timestampProvider();
+        }
 #endif
         return GetTimestamp();
     }
@@ -224,7 +230,9 @@ namespace MMO
             record.success = false;
             account->loginHistory.push_back(record);
             if (account->loginHistory.size() > MAX_LOGIN_HISTORY)
+            {
                 account->loginHistory.erase(account->loginHistory.begin());
+            }
 
             result.errorMessage = "Invalid username or password";
             return result;
@@ -237,7 +245,9 @@ namespace MMO
         {
             std::string candidate = GenerateSessionToken();
             if (candidate.empty())
+            {
                 break;
+            }
             if (!m_sessions.contains(candidate))
             {
                 token = std::move(candidate);
@@ -289,7 +299,9 @@ namespace MMO
         record.success = true;
         account->loginHistory.push_back(record);
         if (account->loginHistory.size() > MAX_LOGIN_HISTORY)
+        {
             account->loginHistory.erase(account->loginHistory.begin());
+        }
 
         result.success = true;
         result.accountId = account->accountId;
@@ -305,11 +317,15 @@ namespace MMO
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         auto it = m_sessions.find(sessionToken);
         if (it == m_sessions.end())
+        {
             return;
+        }
 
         auto acctIt = m_accounts.find(it->second.accountId);
         if (acctIt != m_accounts.end())
+        {
             acctIt->second.totalPlayTimeHours += it->second.sessionDuration / 3600.0f;
+        }
 
         Spark::ModuleLog::Info(m_context, "Account logout: {}", it->second.username);
         Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Logout: " + it->second.username);
@@ -321,10 +337,14 @@ namespace MMO
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         auto it = m_sessions.find(sessionToken);
         if (it == m_sessions.end() || !it->second.authenticated)
+        {
             return false;
+        }
         const uint64_t now = CurrentTimestamp();
         if (now > it->second.lastActivity && static_cast<float>(now - it->second.lastActivity) > SESSION_TIMEOUT)
+        {
             return false;
+        }
         it->second.lastActivity = now;
         return true;
     }
@@ -342,7 +362,9 @@ namespace MMO
         for (const auto& [token, session] : m_sessions)
         {
             if (session.accountId == accountId)
+            {
                 return session;
+            }
         }
         return std::nullopt;
     }
@@ -352,7 +374,9 @@ namespace MMO
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         auto session = m_sessions.find(sessionToken);
         if (session == m_sessions.end())
+        {
             return false;
+        }
         session->second.activeCharacterId = characterId;
         session->second.lastActivity = GetTimestamp();
         return true;
@@ -373,7 +397,9 @@ namespace MMO
         for (const auto& [id, acct] : m_accounts)
         {
             if (acct.username == username)
+            {
                 return acct;
+            }
         }
         return std::nullopt;
     }
@@ -383,18 +409,26 @@ namespace MMO
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         auto it = m_accounts.find(accountId);
         if (it == m_accounts.end())
+        {
             return false;
+        }
 
         auto& acct = it->second;
         if (!Spark::NativeDiagnostics::PasswordHashVerify(oldPass, acct.passwordHash))
+        {
             return false;
+        }
 
         if (newPass.size() < 6 || newPass.size() > 1024)
+        {
             return false;
+        }
 
         const std::string passwordHash = Spark::NativeDiagnostics::PasswordHashCreate(newPass);
         if (passwordHash.empty())
+        {
             return false;
+        }
         acct.salt.clear();
         acct.passwordHash = passwordHash;
         return true;
@@ -405,10 +439,14 @@ namespace MMO
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         auto it = m_accounts.find(accountId);
         if (it == m_accounts.end())
+        {
             return false;
+        }
         it->second.status = status;
         if (status == AccountStatus::Banned || status == AccountStatus::Suspended)
+        {
             it->second.banReason = reason;
+        }
         if (status == AccountStatus::Active)
         {
             it->second.failedLoginAttempts = 0;
@@ -422,7 +460,9 @@ namespace MMO
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         auto it = m_accounts.find(accountId);
         if (it == m_accounts.end())
+        {
             return false;
+        }
 
         it->second.status = AccountStatus::Banned;
         it->second.banReason = reason;
@@ -450,7 +490,9 @@ namespace MMO
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         auto it = m_accounts.find(accountId);
         if (it == m_accounts.end())
+        {
             return false;
+        }
         it->second.status = AccountStatus::Active;
         it->second.banExpiry = 0;
         it->second.lockoutExpiry = 0;
@@ -482,13 +524,17 @@ namespace MMO
                       {
                           const auto& session = entry.second;
                           if (now <= session.lastActivity)
+                          {
                               return false;
+                          }
                           float idleTime = static_cast<float>(now - session.lastActivity);
                           if (idleTime > SESSION_TIMEOUT)
                           {
                               auto acctIt = m_accounts.find(session.accountId);
                               if (acctIt != m_accounts.end())
+                              {
                                   acctIt->second.totalPlayTimeHours += session.sessionDuration / 3600.0f;
+                              }
                               return true;
                           }
                           return false;
@@ -523,7 +569,9 @@ namespace MMO
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         const auto acct = GetAccount(accountId);
         if (!acct)
+        {
             return "Account not found";
+        }
 
         std::ostringstream ss;
         ss << "Account: " << acct->username << " (ID " << acct->accountId << ")\n";

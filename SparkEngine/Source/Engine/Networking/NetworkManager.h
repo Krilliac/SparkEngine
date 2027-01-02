@@ -1035,7 +1035,7 @@ namespace Spark::Net
         void SendPeerAck(ClientID peerKey, SequenceNumber sequence, uint32_t bits);
 
         /// Returns true only for immediate dispatch. Held packets are acknowledged only after admission.
-        bool AcceptReliableMessage(ClientID peerKey, const NetworkMessage& message);
+        bool AcceptReliableMessage(ClientID peerKey, const NetworkMessage& msg);
 
         /// Detach the next in-sequence buffered message for a peer. Dispatch is
         /// performed by Update after m_apiMutex is released.

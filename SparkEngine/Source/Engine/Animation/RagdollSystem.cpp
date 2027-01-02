@@ -36,7 +36,9 @@ namespace Spark::Animation
         if (!IsBoneName(name) || !std::isfinite(bone.mass) || bone.mass <= 0.0f || !std::isfinite(bone.radius) ||
             bone.radius <= 0.0f || !std::isfinite(bone.length) || bone.length < 0.0f || !IsFinite(bone.offset) ||
             std::any_of(m_bones.begin(), m_bones.end(), [&name](const auto& b) { return b.boneName == name; }))
+        {
             return;
+        }
         RagdollBone b = bone;
         b.boneName = name;
         m_bones.push_back(std::move(b));
@@ -48,11 +50,15 @@ namespace Spark::Animation
         if (!IsBoneName(parentBone) || !IsBoneName(childBone) || parentBone == childBone ||
             !std::isfinite(limits.twistMin) || !std::isfinite(limits.twistMax) || !std::isfinite(limits.swingSpan) ||
             limits.twistMin > limits.twistMax || limits.swingSpan < 0.0f)
+        {
             return;
+        }
         const auto hasBone = [this](const std::string& name)
         { return std::any_of(m_bones.begin(), m_bones.end(), [&name](const auto& b) { return b.boneName == name; }); };
         if (hasBone(parentBone) && hasBone(childBone))
+        {
             m_joints.push_back({parentBone, childBone, limits});
+        }
     }
 
     // =============================================================================
@@ -109,7 +115,9 @@ namespace Spark::Animation
         SPARK_WARN_IF(LogCategory::Animation, deltaTime < 0.0f, "RagdollSystem::Update called with negative deltaTime");
 
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return;
+        }
         for (auto& [entityId, instance] : m_instances)
         {
             if (instance.state == RagdollState::Inactive || !HasBoundPhysics(instance))
@@ -126,7 +134,9 @@ namespace Spark::Animation
         SPARK_LOG_DEBUG(Spark::LogCategory::Animation, "Registering ragdoll definition '%s' (%zu bones, %zu joints)",
                         name.c_str(), def.GetBones().size(), def.GetJoints().size());
         if (!name.empty() && !def.GetBones().empty())
+        {
             m_definitions[name] = def;
+        }
     }
 
     void RagdollSystem::ActivateRagdoll(uint32_t entityId, const std::string& defName, float blendTime)
@@ -145,7 +155,9 @@ namespace Spark::Animation
                        defName.c_str(), entityId, blendTime);
 
         if (!std::isfinite(blendTime) || blendTime < 0.0f || defIt->second.GetBones().empty())
+        {
             return;
+        }
         RagdollInstance instance;
         instance.entityId = entityId;
         instance.definitionName = defName;
@@ -175,7 +187,9 @@ namespace Spark::Animation
                        blendTime);
 
         if (!std::isfinite(blendTime) || blendTime < 0.0f)
+        {
             return;
+        }
         if (blendTime > 0.0f)
         {
             it->second.state = RagdollState::BlendingOut;
@@ -199,12 +213,16 @@ namespace Spark::Animation
         }
 
         if (!std::isfinite(blendTime) || blendTime < 0.0f || boneNames.empty())
+        {
             return;
+        }
         for (const auto& name : boneNames)
         {
             if (!IsBoneName(name) || std::none_of(defIt->second.GetBones().begin(), defIt->second.GetBones().end(),
                                                   [&name](const auto& bone) { return bone.boneName == name; }))
+            {
                 return;
+            }
         }
         RagdollInstance instance;
         instance.entityId = entityId;
@@ -227,27 +245,37 @@ namespace Spark::Animation
         }
 
         if (!IsBoneName(boneName) || !IsFinite(impulse))
+        {
             return;
+        }
         auto bodyIt = it->second.bones.find(boneName);
         const auto defIt = m_definitions.find(it->second.definitionName);
         if (bodyIt == it->second.bones.end() || !bodyIt->second.body || !bodyIt->second.applyImpulse ||
             defIt == m_definitions.end())
+        {
             return;
+        }
         if (it->second.state == RagdollState::Partial &&
             std::find(it->second.partialBones.begin(), it->second.partialBones.end(), boneName) ==
                 it->second.partialBones.end())
+        {
             return;
+        }
         const auto& definitions = defIt->second.GetBones();
         const auto bone = std::find_if(definitions.begin(), definitions.end(),
                                        [&boneName](const auto& candidate) { return candidate.boneName == boneName; });
         if (bone == definitions.end() || !std::isfinite(bone->mass) || bone->mass <= 0.0f)
+        {
             return;
+        }
         auto& physics = bodyIt->second;
         const DirectX::XMFLOAT3 velocity{physics.linearVelocity.x + impulse.x / bone->mass,
                                          physics.linearVelocity.y + impulse.y / bone->mass,
                                          physics.linearVelocity.z + impulse.z / bone->mass};
         if (!IsFinite(velocity) || !physics.applyImpulse(physics.body, impulse))
+        {
             return;
+        }
         physics.appliedImpulse = impulse;
         physics.linearVelocity = velocity;
     }
@@ -258,12 +286,16 @@ namespace Spark::Animation
     {
         auto it = m_instances.find(entityId);
         if (it == m_instances.end() || !IsBoneName(boneName))
+        {
             return false;
+        }
         const auto def = m_definitions.find(it->second.definitionName);
         if (def == m_definitions.end() ||
             std::none_of(def->second.GetBones().begin(), def->second.GetBones().end(),
                          [&boneName](const auto& bone) { return bone.boneName == boneName; }))
+        {
             return false;
+        }
         if (!body || !applyImpulse)
         {
             it->second.bones.erase(boneName);
@@ -278,10 +310,14 @@ namespace Spark::Animation
     {
         const auto it = m_instances.find(entityId);
         if (it == m_instances.end())
+        {
             return false;
+        }
         const auto bone = it->second.bones.find(boneName);
         if (bone == it->second.bones.end())
+        {
             return false;
+        }
         appliedImpulse = bone->second.appliedImpulse;
         linearVelocity = bone->second.linearVelocity;
         return true;
@@ -291,15 +327,19 @@ namespace Spark::Animation
     {
         const auto def = m_definitions.find(instance.definitionName);
         if (def == m_definitions.end())
+        {
             return false;
+        }
         const auto bound = [&instance](const std::string& name)
         {
             const auto it = instance.bones.find(name);
             return it != instance.bones.end() && it->second.body && static_cast<bool>(it->second.applyImpulse);
         };
         if (instance.state == RagdollState::Partial)
+        {
             return !instance.partialBones.empty() &&
                    std::all_of(instance.partialBones.begin(), instance.partialBones.end(), bound);
+        }
         return !def->second.GetBones().empty() &&
                std::all_of(def->second.GetBones().begin(), def->second.GetBones().end(),
                            [&bound](const auto& bone) { return bound(bone.boneName); });

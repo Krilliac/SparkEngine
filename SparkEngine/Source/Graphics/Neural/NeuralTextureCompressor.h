@@ -157,7 +157,7 @@ namespace Spark::Graphics::Neural
         /** @brief Build the MLP architecture for a block. */
         NetworkDesc BuildBlockNetwork(const NTCOptions& options) const;
 
-        bool ValidateHeader(const NTEXHeader& header, NetworkDesc& desc) const;
+        bool ValidateHeader(const NTEXHeader& hdr, NetworkDesc& desc) const;
 
         /** @brief Compute positional encoding for UV coordinates. */
         std::vector<float> EncodePosition(float u, float v, uint32_t numFrequencies) const;

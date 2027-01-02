@@ -356,7 +356,9 @@ namespace Spark::Cinematic
             for (auto& [name, seq] : m_sequences)
             {
                 if (seq)
+                {
                     seq->SetWorld(world);
+                }
             }
         }
         ::World* GetWorld() const { return m_world; }

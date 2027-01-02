@@ -239,17 +239,29 @@ namespace SparkEditor
             else if (const auto flag = ParseBool(value))
             {
                 if (key == "alwaysShowFocus")
+                {
                     prefs.alwaysShowFocus = *flag;
+                }
                 else if (key == "reduceMotion")
+                {
                     prefs.reduceMotion = *flag;
+                }
                 else if (key == "statusLabels")
+                {
                     prefs.statusLabels = *flag;
+                }
                 else if (key == "statusPatterns")
+                {
                     prefs.statusPatterns = *flag;
+                }
                 else if (key == "showStartPage")
+                {
                     prefs.showStartPage = *flag;
+                }
                 else if (key == "showStatusBar")
+                {
                     prefs.showStatusBar = *flag;
+                }
             }
         }
     } // namespace

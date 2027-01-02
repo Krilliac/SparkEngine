@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include "../Core/EditorPanel.h"
 #include "StandaloneExport.h"
 #include <functional>
@@ -128,7 +129,7 @@ namespace SparkEditor
         void ResetScriptConsent() { m_includeScripts = false; }
 
       private:
-        enum class ExportFormat
+        enum class ExportFormat : std::uint8_t
         {
             Folder,
             Zip,

@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <ranges>
 #include <system_error>
 #include <unordered_map>
 #include <unordered_set>
@@ -389,11 +390,11 @@ namespace SparkEditor
         {
             return m_selectedEntity;
         }
-        for (auto it = m_selectedEntities.rbegin(); it != m_selectedEntities.rend(); ++it)
+        for (const auto entity : std::views::reverse(m_selectedEntities))
         {
-            if (IsValidEntity(*it))
+            if (IsValidEntity(entity))
             {
-                return *it;
+                return entity;
             }
         }
         return entt::null;
@@ -906,10 +907,14 @@ namespace SparkEditor
     bool EditorDocument::RecordCreated(const std::string& before, ::EntityID created, const std::string& description)
     {
         if (!m_world || before.empty() || !m_world->GetRegistry().valid(created))
+        {
             return false;
+        }
         const auto after = Capture();
         if (after.empty() || after == before)
+        {
             return false;
+        }
         return CommitSnapshot(before, after, created, GetSelectedEntity(), description);
     }
 

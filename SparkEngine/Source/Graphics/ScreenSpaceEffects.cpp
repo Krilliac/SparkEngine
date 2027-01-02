@@ -39,7 +39,7 @@ namespace Spark::Graphics
                     return static_cast<uint16_t>(sign);
                 }
                 mantissa |= 0x00800000u;
-                const uint32_t shift = static_cast<uint32_t>(14 - exp);
+                const auto shift = static_cast<uint32_t>(14 - exp);
                 return static_cast<uint16_t>(sign | ((mantissa + (1u << (shift - 1))) >> shift));
             }
             if (exp >= 31)

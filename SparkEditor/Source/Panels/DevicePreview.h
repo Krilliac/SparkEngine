@@ -19,7 +19,9 @@ namespace SparkEditor
         std::array<float, 2> Fit(float w, float h) const
         {
             if (!std::isfinite(w) || !std::isfinite(h) || w <= 0 || h <= 0 || width <= 0 || height <= 0)
+            {
                 return {};
+            }
             const auto x = static_cast<float>(width), y = static_cast<float>(height);
             const auto scale = std::min({w / x, h / y, 1.f});
             return {x * scale, y * scale};

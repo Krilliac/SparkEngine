@@ -90,7 +90,7 @@ namespace Spark::Animation
         }
         if (postSum > static_cast<double>(kMinBlendSpaceWeightSum) && std::isfinite(postSum))
         {
-            const float invPost = static_cast<float>(1.0 / postSum);
+            const auto invPost = static_cast<float>(1.0 / postSum);
             for (auto& entry : animations)
             {
                 entry.weight *= invPost;
@@ -377,7 +377,7 @@ namespace Spark::Animation
                         return;
                     }
                 }
-                edgeCounts.push_back({key, 1});
+                edgeCounts.emplace_back(key, 1);
             };
 
             for (const auto& tri : m_triangles)
@@ -502,8 +502,8 @@ namespace Spark::Animation
         // Detect 1D collinear / degenerate sample layouts before Bowyer-Watson
         // (Evaluate() handles empty m_triangles via exact 1D projection).
         bool hasNonCollinear = false;
-        const double x0 = static_cast<double>(m_samples[0].position.x);
-        const double y0 = static_cast<double>(m_samples[0].position.y);
+        const auto x0 = static_cast<double>(m_samples[0].position.x);
+        const auto y0 = static_cast<double>(m_samples[0].position.y);
         for (size_t i = 1; i < n && !hasNonCollinear; ++i)
         {
             double ux = static_cast<double>(m_samples[i].position.x) - x0;

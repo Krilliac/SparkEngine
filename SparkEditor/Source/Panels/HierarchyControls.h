@@ -2,6 +2,7 @@
 /// Renderer-free ImGui controls shared by the Hierarchy and Inspector.
 #pragma once
 
+#include <cstdint>
 #include "HierarchyQuery.h"
 #include "../Core/EditorIcons.h"
 #include "SparkUI/Fonts.h"
@@ -64,7 +65,7 @@ namespace SparkEditor::Outliner
         }
     }
 
-    enum class Action
+    enum class Action : std::uint8_t
     {
         NoAction,
         Create,

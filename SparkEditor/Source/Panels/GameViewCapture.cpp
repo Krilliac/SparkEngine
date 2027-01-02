@@ -18,7 +18,9 @@ namespace SparkEditor
     std::optional<CinematicCameraPose> GameViewPanel::CaptureCamera() const
     {
         if (!m_world)
+        {
             return std::nullopt;
+        }
         auto cameras = m_world->GetRegistry().view<::Transform, ::Camera>();
         std::optional<CinematicCameraPose> pose;
         for (auto id : cameras)
@@ -31,7 +33,9 @@ namespace SparkEditor
                     m_cameraPosZ,  m_cameraYaw,
                     m_cameraPitch, std::clamp(std::isfinite(camera.fov) ? camera.fov : 60.f, 10.f, 160.f)};
                 if (camera.isMainCamera)
+                {
                     break;
+                }
             }
         }
         return pose;
@@ -61,7 +65,9 @@ namespace SparkEditor
     void GameViewPanel::StopCapture()
     {
         if (!m_recording)
+        {
             return;
+        }
         m_recorder.Stop(m_sequenceExport ? static_cast<double>(m_frame) / m_output.fps : -1.0);
         m_recording = false;
         m_sequenceExport.reset();
@@ -75,7 +81,9 @@ namespace SparkEditor
         namespace fs = std::filesystem;
         m_captureError.clear();
         if (m_recorder.Status().active)
+        {
             return;
+        }
         const auto project = Spark::FileUtils::PathFromUtf8(ProjectManager::GetActiveProjectPath());
         std::error_code ec;
         const auto folder = project / "Captures";
@@ -96,10 +104,14 @@ namespace SparkEditor
         {
             timeline.emplace();
             if (!CinematicFiles::Load(project, m_requestedTake, *timeline, m_captureError))
+            {
                 return;
+            }
         }
         else if (sequence && m_getTimeline)
+        {
             timeline = m_getTimeline();
+        }
         if (sequence && (!timeline || timeline->keys.empty()))
         {
             m_captureError = "Add camera keys in Cinematic Sequencer first.";
@@ -141,7 +153,9 @@ namespace SparkEditor
 #endif
         m_output.fps = gif ? 15u : 30u;
         if (timeline && std::isfinite(timeline->fps) && !gif)
+        {
             m_output.fps = static_cast<uint32_t>(std::round(std::clamp(timeline->fps, 1.f, 60.f)));
+        }
         m_output.maxSeconds = timeline ? timeline->duration : gif ? 15.0 : png ? 1.0 : 120.0;
         if (timeline)
         {
@@ -150,13 +164,19 @@ namespace SparkEditor
             m_output.maxSeconds = static_cast<double>(m_output.expectedFrames) / m_output.fps;
         }
         if (timeline && !gif)
+        {
             for (const auto& cue : timeline->cues)
+            {
                 m_output.cues.push_back({cue.time, cue.name, cue.path});
+            }
+        }
         if (!m_recorder.Start(m_output))
         {
             m_captureError = m_recorder.Status().error;
             if (m_captureError.empty())
+            {
                 m_captureError = "Could not start the encoder.";
+            }
             return;
         }
         m_recording = true;
@@ -169,18 +189,24 @@ namespace SparkEditor
     {
         const auto status = m_recorder.Status();
         if (m_recording && !status.accepting)
+        {
             StopCapture();
+        }
         ImGui::SameLine();
         if (status.active)
         {
             if (status.accepting && ImGui::Button("Stop capture"))
+            {
                 StopCapture();
+            }
             ImGui::SameLine();
             ImGui::Text("%s  %llu frames", status.accepting ? "Recording" : "Finishing",
                         static_cast<unsigned long long>(status.written));
         }
         else if (ImGui::Button("Capture"))
+        {
             ImGui::OpenPopup("Capture scene");
+        }
         if (ImGui::BeginPopup("Capture scene"))
         {
 #ifdef _WIN32
@@ -209,17 +235,23 @@ namespace SparkEditor
     {
         const auto status = m_recorder.Status();
         if (status.active)
+        {
             return;
+        }
         const auto& problem = !m_captureError.empty() ? m_captureError : status.error;
         if (!problem.empty())
+        {
             ImGui::TextWrapped("%s", problem.c_str());
+        }
         else if (status.succeeded)
         {
             ImGui::TextWrapped(
                 "Saved Captures/%s  |  %llu frames, %llu dropped", status.output.filename().string().c_str(),
                 static_cast<unsigned long long>(status.written), static_cast<unsigned long long>(status.dropped));
             if (ImGui::IsItemHovered())
+            {
                 ImGui::SetTooltip("Click to copy the file path");
+            }
             if (ImGui::IsItemClicked())
             {
                 const auto utf8 = status.output.u8string();

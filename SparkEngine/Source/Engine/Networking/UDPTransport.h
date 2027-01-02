@@ -125,7 +125,9 @@ namespace Spark::Net
         bool Initialize(uint16_t port) override
         {
             if (m_socket != INVALID_SOCKET)
+            {
                 return true; // Already initialised
+            }
             if (!m_endpointPolicy.IsValid())
             {
                 SPARK_LOG_ERROR(Spark::LogCategory::Network, "UDPTransport startup rejected: %s",
@@ -226,16 +228,22 @@ namespace Spark::Net
         bool Send(const uint8_t* data, size_t size, const std::string& address, uint16_t port) override
         {
             if (m_socket == INVALID_SOCKET || data == nullptr || size == 0 || size > static_cast<size_t>(INT_MAX))
+            {
                 return false;
+            }
 
             sockaddr_in dest{};
             dest.sin_family = AF_INET;
             dest.sin_port = htons(port);
 
             if (inet_pton(AF_INET, address.c_str(), &dest.sin_addr) != 1)
+            {
                 return false;
+            }
             if (!m_endpointPolicy.AllowsPeerAddress(ntohl(dest.sin_addr.s_addr)))
+            {
                 return false;
+            }
 
             int sent = sendto(m_socket, reinterpret_cast<const char*>(data), static_cast<int>(size), 0,
                               reinterpret_cast<const sockaddr*>(&dest), sizeof(dest));
@@ -247,7 +255,9 @@ namespace Spark::Net
         {
             if (m_socket == INVALID_SOCKET || buffer == nullptr || bufferSize == 0 ||
                 bufferSize > static_cast<size_t>(INT_MAX))
+            {
                 return -1;
+            }
 
             sockaddr_in senderAddr{};
             socklen_t senderLen = sizeof(senderAddr);
@@ -256,7 +266,9 @@ namespace Spark::Net
                                     reinterpret_cast<sockaddr*>(&senderAddr), &senderLen);
 
             if (received <= 0)
+            {
                 return received;
+            }
             if (senderAddr.sin_family != AF_INET ||
                 !m_endpointPolicy.AllowsPeerAddress(ntohl(senderAddr.sin_addr.s_addr)))
             {

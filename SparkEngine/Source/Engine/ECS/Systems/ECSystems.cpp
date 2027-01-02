@@ -213,7 +213,7 @@ namespace Spark::ECS
 
         auto hashEntity = [](EntityID id, size_t mask) noexcept -> size_t
         {
-            const uint64_t raw = static_cast<uint64_t>(entt::to_integral(id));
+            const auto raw = static_cast<uint64_t>(entt::to_integral(id));
             return static_cast<size_t>((raw * 11400714819323198485ull) >> 32) & mask;
         };
 

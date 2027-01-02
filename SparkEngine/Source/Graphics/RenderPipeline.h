@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include "../Core/Platform.h"
 #include "RenderGraph.h"
 #include "RenderDevice.h"
@@ -56,12 +57,12 @@ namespace Spark::Graphics
         DirectX::XMFLOAT4X4 values;
         DirectX::XMStoreFloat4x4(&values, matrix);
         double rowNormProduct = 1.0;
-        for (int r = 0; r < 4; ++r)
+        for (const auto& row : values.m)
         {
-            const double nx = static_cast<double>(values.m[r][0]);
-            const double ny = static_cast<double>(values.m[r][1]);
-            const double nz = static_cast<double>(values.m[r][2]);
-            const double nw = static_cast<double>(values.m[r][3]);
+            const auto nx = static_cast<double>(row[0]);
+            const auto ny = static_cast<double>(row[1]);
+            const auto nz = static_cast<double>(row[2]);
+            const auto nw = static_cast<double>(row[3]);
             const double rowNorm = std::sqrt(nx * nx + ny * ny + nz * nz + nw * nw);
             if (!std::isfinite(rowNorm) || rowNorm <= 1.0e-7)
             {
@@ -140,7 +141,7 @@ namespace Spark::Graphics
             Count
         };
 
-        enum class ExecutionMode
+        enum class ExecutionMode : int
         {
             Sequential,
             RenderGraphBased

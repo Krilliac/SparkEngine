@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 
@@ -172,7 +173,9 @@ namespace Spark::Ui
             {
             case Status::Info:
                 for (int i = 0; i < 3; ++i)
+                {
                     draw->AddCircleFilled(point(0.2f + static_cast<float>(i) * 0.3f, 0.5f), stroke, ink);
+                }
                 break;
             case Status::Success:
                 draw->AddLine(point(0.1f, 0.35f), point(0.9f, 0.35f), ink, stroke);
@@ -916,11 +919,11 @@ namespace Spark::Ui
         // Hit-test front to back, draw back to front. A head-on pair must not issue two commands.
         if (interactive)
         {
-            for (auto it = tips->rbegin(); it != tips->rend(); ++it)
+            for (const auto& tip : std::views::reverse(*tips))
             {
-                if (std::hypot(mouse.x - it->x, mouse.y - it->y) <= capRadius(*it))
+                if (std::hypot(mouse.x - tip.x, mouse.y - tip.y) <= capRadius(tip))
                 {
-                    hovered = &*it;
+                    hovered = &tip;
                     break;
                 }
             }

@@ -112,7 +112,9 @@ namespace Spark::Procedural
         DungeonTile GetTile(int x, int y) const
         {
             if (x < 0 || x >= width || y < 0 || y >= height)
+            {
                 return DungeonTile::Wall;
+            }
             const size_t index = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
             return index < tiles.size() ? tiles[index] : DungeonTile::Wall;
         }
@@ -120,10 +122,14 @@ namespace Spark::Procedural
         void SetTile(int x, int y, DungeonTile tile)
         {
             if (x < 0 || x >= width || y < 0 || y >= height)
+            {
                 return;
+            }
             const size_t index = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
             if (index < tiles.size())
+            {
                 tiles[index] = tile;
+            }
         }
     };
 
@@ -153,7 +159,9 @@ namespace Spark::Procedural
         int GetTile(int x, int y) const
         {
             if (x < 0 || x >= width || y < 0 || y >= height)
+            {
                 return -1;
+            }
             const size_t index = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
             return index < tiles.size() ? tiles[index] : -1;
         }
@@ -223,7 +231,9 @@ namespace Spark::Procedural
         {
             const size_t cellCount = GridCellCount(width, height);
             if (cellCount == 0)
+            {
                 return {};
+            }
             std::vector<float> heightmap(cellCount, 0.0f);
 
             float maxVal = 0.0f;
@@ -249,7 +259,9 @@ namespace Spark::Procedural
 
                     // Apply power curve
                     if (params.exponent != 1.0f)
+                    {
                         value = std::pow(std::max(0.0f, value), params.exponent);
+                    }
 
                     heightmap[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = value;
                     maxVal = std::max(maxVal, value);
@@ -262,7 +274,9 @@ namespace Spark::Procedural
             if (range > 1e-6f)
             {
                 for (auto& h : heightmap)
+                {
                     h = (h - minVal) / range;
+                }
             }
 
             return heightmap;
@@ -280,7 +294,9 @@ namespace Spark::Procedural
             DungeonResult result;
             const size_t cellCount = GridCellCount(width, height);
             if (cellCount == 0)
+            {
                 return result;
+            }
             result.width = width;
             result.height = height;
             result.tiles.assign(cellCount, DungeonTile::Wall);
@@ -314,8 +330,12 @@ namespace Spark::Procedural
                 {
                     // Carve room
                     for (int ry = room.y; ry < room.y + room.height; ++ry)
+                    {
                         for (int rx = room.x; rx < room.x + room.width; ++rx)
+                        {
                             result.SetTile(rx, ry, DungeonTile::Floor);
+                        }
+                    }
 
                     // Connect to previous room with an L-shaped corridor
                     if (!result.rooms.empty())
@@ -331,13 +351,17 @@ namespace Spark::Procedural
                         for (int x = cx; x != nx; x += xStep)
                         {
                             for (int w = 0; w < params.corridorWidth; ++w)
+                            {
                                 result.SetTile(x, cy + w, DungeonTile::Corridor);
+                            }
                         }
                         int yStep = (ny > cy) ? 1 : -1;
                         for (int y = cy; y != ny; y += yStep)
                         {
                             for (int w = 0; w < params.corridorWidth; ++w)
+                            {
                                 result.SetTile(nx + w, y, DungeonTile::Corridor);
+                            }
                         }
                     }
 
@@ -361,13 +385,17 @@ namespace Spark::Procedural
             WFCResult result;
             const size_t cellCount = GridCellCount(width, height);
             if (cellCount == 0)
+            {
                 return result;
+            }
 
             result.width = width;
             result.height = height;
             result.tiles.assign(cellCount, -1);
             if (rules.empty())
+            {
                 return result;
+            }
 
             std::unordered_map<int, const WFCTileRule*> byId;
             std::vector<int> tileIds;
@@ -375,18 +403,22 @@ namespace Spark::Procedural
             {
                 if (rule.tileId == -1 || !std::isfinite(rule.weight) || rule.weight < 0.0f ||
                     !byId.emplace(rule.tileId, &rule).second)
+                {
                     return result;
+                }
                 tileIds.push_back(rule.tileId);
             }
             std::vector<std::vector<int>> possibilities(cellCount, tileIds);
             std::deque<size_t> pending;
             std::vector<uint8_t> inQueue(cellCount, 1);
             for (size_t i = 0; i < cellCount; ++i)
+            {
                 pending.push_back(i);
+            }
 
             // Establish arc consistency before the first collapse, including domains
             // with several candidates. Every subsequent reduction schedules its cell.
-            const size_t stride = static_cast<size_t>(width);
+            const auto stride = static_cast<size_t>(width);
             const auto propagate = [&]()
             {
                 while (!pending.empty())
@@ -404,13 +436,17 @@ namespace Spark::Procedural
                         (index + stride < cellCount &&
                          !Propagate(possibilities, index, index + stride, &WFCTileRule::allowedDown,
                                     &WFCTileRule::allowedUp, byId, pending, inQueue)))
+                    {
                         return false;
+                    }
                 }
                 return true;
             };
 
             if (!propagate())
+            {
                 return result;
+            }
 
             for (int iter = 0; iter < maxIterations; ++iter)
             {
@@ -421,21 +457,29 @@ namespace Spark::Procedural
                 {
                     if (possibilities[i].size() > 1 &&
                         (best == cellCount || possibilities[i].size() < possibilities[best].size()))
+                    {
                         best = i;
+                    }
                 }
                 if (best == cellCount)
+                {
                     break;
+                }
 
                 auto& options = possibilities[best];
                 double totalWeight = 0.0;
                 for (int tile : options)
+                {
                     totalWeight += byId.at(tile)->weight;
+                }
 
                 // A domain containing only zero-weight candidates has a uniform
                 // fallback. An integer engine sample makes selection reproducible.
                 const bool uniform = totalWeight == 0.0;
                 if (uniform)
+                {
                     totalWeight = static_cast<double>(options.size());
+                }
                 const double pick = (static_cast<double>(m_rng()) / 4294967296.0) * totalWeight;
                 double cumulative = 0.0;
                 int chosen = options.back();
@@ -452,16 +496,22 @@ namespace Spark::Procedural
                 pending.push_back(best);
                 inQueue[best] = 1;
                 if (!propagate())
+                {
                     return result;
+                }
             }
 
             result.success = true;
             for (size_t i = 0; i < cellCount; ++i)
             {
                 if (possibilities[i].size() == 1)
+                {
                     result.tiles[i] = possibilities[i].front();
+                }
                 else
+                {
                     result.success = false;
+                }
             }
             return result;
         }
@@ -480,7 +530,9 @@ namespace Spark::Procedural
             constexpr int maxDimension = 16384;
             static_assert(SIZE_MAX / maxDimension >= maxDimension);
             if (width <= 0 || height <= 0 || width > maxDimension || height > maxDimension)
+            {
                 return 0;
+            }
             return static_cast<size_t>(width) * static_cast<size_t>(height);
         }
 
@@ -507,7 +559,9 @@ namespace Spark::Procedural
                                                   });
                           });
             if (domain.empty())
+            {
                 return false;
+            }
             if (domain.size() != previousSize && !inQueue[target])
             {
                 pending.push_back(target);
@@ -536,7 +590,9 @@ namespace Spark::Procedural
                 std::swap(permutation[i], permutation[selected]);
             }
             for (size_t i = 0; i < m_permutation.size(); ++i)
+            {
                 m_permutation[i] = permutation[i & 255];
+            }
             m_noisePhaseX = static_cast<double>(MixSeed(seed) & 0xffffu) / 2048.0;
             m_noisePhaseY = static_cast<double>(MixSeed(seed ^ 0x9e3779b9u) & 0xffffu) / 2048.0;
         }
@@ -552,7 +608,9 @@ namespace Spark::Procedural
         float LatticeNoise(double x, double y, bool gradient) const
         {
             if (!std::isfinite(x) || !std::isfinite(y))
+            {
                 return 0.0f;
+            }
             const double floorX = std::floor(x);
             const double floorY = std::floor(y);
             const auto latticeIndex = [](double value)
@@ -572,7 +630,9 @@ namespace Spark::Procedural
             {
                 const auto hash = m_permutation[m_permutation[ix + dx] + iy + dy];
                 if (!gradient)
+                {
                     return static_cast<double>(hash) / 255.0;
+                }
                 // Eight unit gradients. Map their signed contributions to a
                 // nonnegative range before applying the heightmap power curve.
                 constexpr double diagonal = 0.7071067811865475;

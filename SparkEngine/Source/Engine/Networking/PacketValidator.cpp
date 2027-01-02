@@ -317,25 +317,33 @@ namespace Spark::Net
     bool PacketValidator::ValidateTextFields(const std::vector<uint8_t>& payload, size_t offset, bool playerName) const
     {
         if (offset > payload.size())
+        {
             return false;
+        }
 
         size_t pos = offset;
         while (pos < payload.size())
         {
             // NetBuffer::WriteString writes a uint16 little-endian length prefix.
             if (payload.size() - pos < sizeof(uint16_t))
+            {
                 return false;
+            }
 
             const size_t length = static_cast<size_t>(payload[pos]) | (static_cast<size_t>(payload[pos + 1]) << 8);
             pos += sizeof(uint16_t);
 
             if (length > payload.size() - pos || length > m_maxStringLength.load() ||
                 (playerName && length != payload.size() - pos))
+            {
                 return false;
+            }
 
             const std::string field(reinterpret_cast<const char*>(payload.data() + pos), length);
             if (!ValidateString(field) || (playerName && !IsSafePlayerName(field)))
+            {
                 return false;
+            }
 
             pos += length;
         }
@@ -346,7 +354,9 @@ namespace Spark::Net
     bool PacketValidator::IsSafePlayerName(std::string_view name)
     {
         if (!FileUtils::IsValidUtf8(name))
+        {
             return false;
+        }
 
         // C1 controls are encoded as C2 80..9F. A continuation byte alone
         // is not a control (many printable non-ASCII names contain one).
@@ -354,7 +364,9 @@ namespace Spark::Net
         {
             const auto byte = static_cast<unsigned char>(name[i]);
             if (byte < 0x20 || byte == 0x7F || (byte == 0xC2 && static_cast<unsigned char>(name[i + 1]) <= 0x9F))
+            {
                 return false;
+            }
         }
         return true;
     }

@@ -96,26 +96,36 @@ namespace Spark::Daemon
         std::string id;
         if (!Wire::ReadVersion(reader) || !reader.ReadString(id, kMaximumSessionIdLength) || !reader.Finished() ||
             !IsValidIdentifier(id))
+        {
             return MakeError("malformed or invalid session id");
+        }
 
         std::lock_guard lock(m_mutex);
         if (m_sessions.contains(id))
+        {
             return MakeError("session already exists");
+        }
         if (m_sessions.size() >= m_config.maximumSessions)
+        {
             return MakeError("session limit reached");
+        }
         SessionRecord session;
         session.id = id;
         session.snapshotBytes = EncodedSnapshotBaseSize(session.id);
         session.administrationToken = GenerateToken();
         if (session.administrationToken.empty())
+        {
             return MakeError("secure token generation failed");
+        }
         const std::string token = session.administrationToken;
         m_sessions.emplace(id, std::move(session));
 
         ServiceResponse response;
         response.messageType = static_cast<uint16_t>(CollaborationMessage::CreateSessionResponse);
         if (!EncodeSessionSecret(id, token, response.payload))
+        {
             return MakeError("could not encode create-session response");
+        }
         return response;
     }
 
@@ -124,11 +134,15 @@ namespace Spark::Daemon
         std::string id;
         std::string token;
         if (!DecodeSessionSecret(payload, id, token))
+        {
             return MakeError("malformed delete-session request");
+        }
         std::lock_guard lock(m_mutex);
         auto it = m_sessions.find(id);
         if (it == m_sessions.end() || !SecureEquals(it->second.administrationToken, token))
+        {
             return MakeError("session not found or administration token invalid");
+        }
         m_sessions.erase(it);
         return MakeAck(CollaborationMessage::DeleteSessionResponse);
     }
@@ -138,26 +152,36 @@ namespace Spark::Daemon
         std::string sessionId;
         std::string name;
         if (!DecodeJoinRequest(payload, sessionId, name) || name.empty() || name.find('\0') != std::string::npos)
+        {
             return MakeError("malformed join request");
+        }
         std::lock_guard lock(m_mutex);
         auto sessionIt = m_sessions.find(sessionId);
         if (sessionIt == m_sessions.end())
+        {
             return MakeError("session not found");
+        }
         auto& session = sessionIt->second;
         PruneExpiredLocked(session, std::chrono::steady_clock::now());
         if (session.peers.size() >= m_config.maximumPeersPerSession || session.nextPeerId == 0)
+        {
             return MakeError("session peer limit reached");
+        }
 
         PeerRecord record;
         record.peer.id = session.nextPeerId;
         record.peer.name = std::move(name);
         record.token = GenerateToken();
         if (record.token.empty())
+        {
             return MakeError("secure token generation failed");
+        }
         record.lastSeen = std::chrono::steady_clock::now();
         const size_t peerBytes = EncodedPeerSize(record.peer);
         if (!CanGrowSnapshot(session.snapshotBytes, peerBytes, m_config.maximumSnapshotBytes))
+        {
             return MakeError("session snapshot budget reached");
+        }
         ++session.nextPeerId;
         const uint32_t peerId = record.peer.id;
         const std::string token = record.token;
@@ -167,7 +191,9 @@ namespace Spark::Daemon
         ServiceResponse response;
         response.messageType = static_cast<uint16_t>(CollaborationMessage::JoinSessionResponse);
         if (!EncodeJoinResponse(peerId, token, response.payload))
+        {
             return MakeError("could not encode join response");
+        }
         return response;
     }
 
@@ -175,11 +201,15 @@ namespace Spark::Daemon
     {
         CollaborationAuth auth;
         if (!DecodeCollaborationAuth(payload, auth))
+        {
             return MakeError("malformed leave request");
+        }
         std::lock_guard lock(m_mutex);
         auto* session = AuthenticateLocked(auth);
         if (!session)
+        {
             return MakeError("invalid collaboration capability");
+        }
         RemovePeerLocked(*session, auth.peerId);
         return MakeAck(CollaborationMessage::LeaveSessionResponse);
     }
@@ -189,11 +219,15 @@ namespace Spark::Daemon
         CollaborationAuth auth;
         std::string presence;
         if (!DecodeAuthString(payload, auth, presence, kMaximumPresenceLength))
+        {
             return MakeError("malformed presence request");
+        }
         std::lock_guard lock(m_mutex);
         auto* session = AuthenticateLocked(auth);
         if (!session)
+        {
             return MakeError("invalid collaboration capability");
+        }
         auto& peer = session->peers.at(auth.peerId);
         const size_t oldBytes = EncodedPeerSize(peer.peer);
         CollaborationPeer updatedPeer = peer.peer;
@@ -201,7 +235,9 @@ namespace Spark::Daemon
         const size_t newBytes = EncodedPeerSize(updatedPeer);
         if (newBytes > oldBytes &&
             !CanGrowSnapshot(session->snapshotBytes, newBytes - oldBytes, m_config.maximumSnapshotBytes))
+        {
             return MakeError("session snapshot budget reached");
+        }
         peer.peer.presence = std::move(presence);
         session->snapshotBytes = session->snapshotBytes - oldBytes + newBytes;
         peer.lastSeen = std::chrono::steady_clock::now();
@@ -214,16 +250,22 @@ namespace Spark::Daemon
         std::string nodeId;
         if (!DecodeAuthString(payload, auth, nodeId, kMaximumNodeIdLength) || nodeId.empty() ||
             nodeId.find('\0') != std::string::npos)
+        {
             return MakeError("malformed lock request");
+        }
         std::lock_guard lock(m_mutex);
         auto* session = AuthenticateLocked(auth);
         if (!session)
+        {
             return MakeError("invalid collaboration capability");
+        }
         PruneExpiredLocked(*session, std::chrono::steady_clock::now());
         bool acquired = false;
         auto lockIt = session->locks.find(nodeId);
         if (lockIt != session->locks.end())
+        {
             acquired = lockIt->second == auth.peerId;
+        }
         else if (session->locks.size() < m_config.maximumLocksPerSession)
         {
             const size_t lockBytes = EncodedLockSize(nodeId);
@@ -246,14 +288,20 @@ namespace Spark::Daemon
         std::string nodeId;
         if (!DecodeAuthString(payload, auth, nodeId, kMaximumNodeIdLength) || nodeId.empty() ||
             nodeId.find('\0') != std::string::npos)
+        {
             return MakeError("malformed release-lock request");
+        }
         std::lock_guard lock(m_mutex);
         auto* session = AuthenticateLocked(auth);
         if (!session)
+        {
             return MakeError("invalid collaboration capability");
+        }
         auto lockIt = session->locks.find(nodeId);
         if (lockIt == session->locks.end() || lockIt->second != auth.peerId)
+        {
             return MakeError("peer does not own the node lock");
+        }
         session->snapshotBytes -= EncodedLockSize(lockIt->first);
         session->locks.erase(lockIt);
         return MakeAck(CollaborationMessage::ReleaseLockResponse);
@@ -266,16 +314,24 @@ namespace Spark::Daemon
         std::string editPayload;
         if (!DecodeEditRequest(payload, auth, nodeId, editPayload) || nodeId.empty() || editPayload.empty() ||
             nodeId.find('\0') != std::string::npos)
+        {
             return MakeError("malformed edit request");
+        }
         std::lock_guard lock(m_mutex);
         auto* session = AuthenticateLocked(auth);
         if (!session)
+        {
             return MakeError("invalid collaboration capability");
+        }
         if (session->nextSequence == std::numeric_limits<uint64_t>::max())
+        {
             return MakeError("session edit sequence exhausted");
+        }
         auto lockIt = session->locks.find(nodeId);
         if (lockIt == session->locks.end() || lockIt->second != auth.peerId)
+        {
             return MakeError("edit requires a node lock owned by the submitting peer");
+        }
         CollaborationEdit edit;
         edit.authorPeerId = auth.peerId;
         edit.nodeId = std::move(nodeId);
@@ -289,7 +345,9 @@ namespace Spark::Daemon
             session->edits.pop_front();
         }
         if (!CanGrowSnapshot(session->snapshotBytes, editBytes, m_config.maximumSnapshotBytes))
+        {
             return MakeError("edit exceeds session snapshot budget");
+        }
         edit.sequence = session->nextSequence++;
         const uint64_t sequence = edit.sequence;
         session->edits.push_back(std::move(edit));
@@ -305,11 +363,15 @@ namespace Spark::Daemon
     {
         CollaborationAuth auth;
         if (!DecodeCollaborationAuth(payload, auth))
+        {
             return MakeError("malformed snapshot request");
+        }
         std::lock_guard lock(m_mutex);
         auto* session = AuthenticateLocked(auth);
         if (!session)
+        {
             return MakeError("invalid collaboration capability");
+        }
         PruneExpiredLocked(*session, std::chrono::steady_clock::now());
 
         CollaborationSnapshot snapshot;
@@ -317,12 +379,16 @@ namespace Spark::Daemon
         snapshot.nextSequence = session->nextSequence;
         snapshot.peers.reserve(session->peers.size());
         for (const auto& [id, peer] : session->peers)
+        {
             snapshot.peers.push_back(peer.peer);
+        }
         std::sort(snapshot.peers.begin(), snapshot.peers.end(),
                   [](const auto& lhs, const auto& rhs) { return lhs.id < rhs.id; });
         snapshot.locks.reserve(session->locks.size());
         for (const auto& [nodeId, peerId] : session->locks)
+        {
             snapshot.locks.push_back({nodeId, peerId});
+        }
         std::sort(snapshot.locks.begin(), snapshot.locks.end(),
                   [](const auto& lhs, const auto& rhs) { return lhs.nodeId < rhs.nodeId; });
         snapshot.edits.assign(session->edits.begin(), session->edits.end());
@@ -331,7 +397,9 @@ namespace Spark::Daemon
         response.messageType = static_cast<uint16_t>(CollaborationMessage::SnapshotResponse);
         if (!EncodeSnapshot(snapshot, response.payload) || response.payload.size() > m_config.maximumSnapshotBytes ||
             response.payload.size() > kMaxPayloadSize)
+        {
             return MakeError("could not encode collaboration snapshot");
+        }
         return response;
     }
 
@@ -360,14 +428,18 @@ namespace Spark::Daemon
     {
         auto sessionIt = m_sessions.find(auth.sessionId);
         if (sessionIt == m_sessions.end())
+        {
             return nullptr;
+        }
         // Expiry is an authorization boundary. Refreshing lastSeen before this
         // check would let an expired capability revive itself indefinitely.
         const auto now = std::chrono::steady_clock::now();
         PruneExpiredLocked(sessionIt->second, now);
         auto peerIt = sessionIt->second.peers.find(auth.peerId);
         if (peerIt == sessionIt->second.peers.end() || !SecureEquals(peerIt->second.token, auth.token))
+        {
             return nullptr;
+        }
         peerIt->second.lastSeen = now;
         return &sessionIt->second;
     }
@@ -388,7 +460,9 @@ namespace Spark::Daemon
                 it = session.locks.erase(it);
             }
             else
+            {
                 ++it;
+            }
         }
     }
 
@@ -396,10 +470,16 @@ namespace Spark::Daemon
     {
         std::vector<uint32_t> expired;
         for (const auto& [peerId, peer] : session.peers)
+        {
             if (now - peer.lastSeen > m_config.peerTimeout)
+            {
                 expired.push_back(peerId);
+            }
+        }
         for (uint32_t peerId : expired)
+        {
             RemovePeerLocked(session, peerId);
+        }
     }
 
     std::string CollaborationService::GenerateToken()
@@ -409,7 +489,9 @@ namespace Spark::Daemon
         std::ifstream random("/dev/urandom", std::ios::binary);
         random.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         if (!random)
+        {
             return {};
+        }
 #else
         // std::random_device reports entropy failure by throwing; convert that
         // into the same empty-token failure signal the POSIX branch returns so
@@ -452,7 +534,9 @@ namespace Spark::Daemon
     bool CollaborationService::IsValidIdentifier(std::string_view id)
     {
         if (id.empty() || id.size() > kMaximumSessionIdLength)
+        {
             return false;
+        }
         return std::all_of(id.begin(), id.end(),
                            [](unsigned char c) { return std::isalnum(c) != 0 || c == '-' || c == '_' || c == '.'; });
     }

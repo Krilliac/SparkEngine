@@ -79,7 +79,9 @@ class TemporalEffects
     bool Initialize(uint32_t width = 1920, uint32_t height = 1080)
     {
         if (width == 0 || height == 0)
+        {
             return false;
+        }
         m_width = width;
         m_height = height;
         m_frameHistory.Clear();
@@ -408,9 +410,13 @@ class TemporalEffects
     void Resize(uint32_t width, uint32_t height)
     {
         if (width == 0 || height == 0)
+        {
             return;
+        }
         if (m_width == width && m_height == height)
+        {
             return;
+        }
         m_width = width;
         m_height = height;
         m_frameHistory.Clear(); // Invalidate history on resize
@@ -432,7 +438,9 @@ class TemporalEffects
     float GetHistoryBlendFactor() const
     {
         if (!m_frameHistory.HasSufficientHistory())
+        {
             return 0.0f;
+        }
         return m_taaSettings.historyBlendFactor;
     }
 

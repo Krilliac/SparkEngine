@@ -38,7 +38,14 @@ namespace SparkEditor
 
     CinematicSequencerPanel::~CinematicSequencerPanel()
     {
-        Stop();
+        try
+        {
+            Stop();
+        }
+        catch (...)
+        {
+            std::fputs("Cinematic sequencer could not finish stopping the preview during teardown.\n", stderr);
+        }
     }
 
     bool CinematicSequencerPanel::Initialize()
@@ -58,7 +65,9 @@ namespace SparkEditor
     void CinematicSequencerPanel::SetProjectRoot(const std::filesystem::path& directory)
     {
         if (directory != m_projectRoot)
+        {
             ResetForProject(directory);
+        }
     }
 
     void CinematicSequencerPanel::ResetForProject(const std::filesystem::path& directory)
@@ -90,7 +99,9 @@ namespace SparkEditor
         m_playing = m_paused = false;
         m_time = 0;
         if (m_previewing && m_preview)
+        {
             m_preview(std::nullopt);
+        }
         m_previewing = false;
     }
 
@@ -108,17 +119,23 @@ namespace SparkEditor
     void CinematicSequencerPanel::PublishCamera()
     {
         if (!m_preview)
+        {
             return;
+        }
         auto pose = m_timeline.Sample(m_time);
         if (pose || m_previewing)
+        {
             m_preview(pose);
+        }
         m_previewing = pose.has_value();
     }
 
     void CinematicSequencerPanel::Scrub(float time)
     {
         if (!std::isfinite(time))
+        {
             return;
+        }
         m_audio->Stop();
         m_playing = m_paused = false;
         m_time = std::clamp(time, 0.0f, m_timeline.duration);
@@ -129,7 +146,9 @@ namespace SparkEditor
     {
         const auto path = CinematicFiles::ResolveWave(m_projectRoot, cue.path);
         if (!path || !m_audio->Play(*path))
+        {
             m_status = "Cannot preview WAV cue: " + cue.name;
+        }
     }
 
     void CinematicSequencerPanel::TogglePlay()
@@ -137,14 +156,18 @@ namespace SparkEditor
         if (m_playing || m_paused)
         {
             if (!m_audio->SetPaused(m_playing))
+            {
                 m_status = "A WAV voice could not pause or resume.";
+            }
             m_paused = m_playing;
             m_playing = !m_playing;
             return;
         }
         m_audio->Stop();
         if (m_time >= m_timeline.duration)
+        {
             m_time = 0;
+        }
         m_playing = true;
         PublishCamera();
         m_timeline.VisitCues(m_time, m_time, true, [&](const auto& cue) { PlayCue(cue); });
@@ -159,7 +182,9 @@ namespace SparkEditor
         }
         m_audio->Update();
         if (!m_playing || !std::isfinite(deltaTime) || deltaTime <= 0)
+        {
             return;
+        }
 
         const float next = m_time + deltaTime;
         if (next >= m_timeline.duration)
@@ -204,7 +229,9 @@ namespace SparkEditor
         }
         EndPanel();
         if (!IsVisible())
+        {
             Stop();
+        }
     }
 
     void CinematicSequencerPanel::RenderFiles()
@@ -235,7 +262,9 @@ namespace SparkEditor
         if (ImGui::BeginPopupModal("Discard unsaved timeline?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
             if (ImGui::Button("Cancel"))
+            {
                 ImGui::CloseCurrentPopup();
+            }
             ImGui::SameLine();
             if (ImGui::Button("Discard changes"))
             {
@@ -246,7 +275,9 @@ namespace SparkEditor
             ImGui::EndPopup();
         }
         if (clear)
+        {
             ResetTake();
+        }
         if (open && CinematicFiles::Load(m_projectRoot, m_take, m_timeline, m_status))
         {
             Stop();
@@ -256,17 +287,25 @@ namespace SparkEditor
             m_status = std::string("Opened ") + m_take + ".sparkseq";
         }
         if (!m_status.empty())
+        {
             ImGui::TextWrapped("%s", m_status.c_str());
+        }
         else if (m_projectRoot.empty())
+        {
             ImGui::TextDisabled("Open a project to save takes and add WAV files.");
+        }
         else
+        {
             ImGui::TextDisabled("Type a take name to open it. Save revisions under a new name.");
+        }
     }
 
     void CinematicSequencerPanel::RenderEnvironmentPreset()
     {
         if (!ImGui::CollapsingHeader("Environment preset"))
+        {
             return;
+        }
 
         ImGui::PushID("Environment");
         ImGui::TextWrapped(
@@ -274,13 +313,19 @@ namespace SparkEditor
         const auto before = m_environment;
         bool automatic = m_environment.weather == -1;
         if (ImGui::Checkbox("Follow shot weather", &automatic))
+        {
             m_environment.weather = automatic ? -1.0f : 0.0f;
+        }
         if (!automatic)
+        {
             ImGui::SliderFloat("Storm", &m_environment.weather, 0, 1, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        }
         ImGui::SliderFloat("Wind", &m_environment.wind, 0, 2, "%.3f", ImGuiSliderFlags_AlwaysClamp);
         int gi = static_cast<int>(m_environment.gi);
         if (ImGui::Combo("Indirect lighting", &gi, "Off\0One bounce\0Two bounces\0"))
+        {
             m_environment.gi = static_cast<unsigned>(gi);
+        }
         ImGui::BeginDisabled(gi == 0);
         ImGui::SliderFloat("GI intensity", &m_environment.intensity, 0, 2, "%.3f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::EndDisabled();
@@ -292,7 +337,9 @@ namespace SparkEditor
         ImGui::Checkbox("Puddles", &m_environment.puddles);
 
         if (ImGui::InputText("Project file", m_environmentPath, sizeof(m_environmentPath)) || m_environment != before)
+        {
             m_environmentStatus.clear();
+        }
         ImGui::BeginDisabled(m_projectRoot.empty());
         const bool load = ImGui::Button("Import");
         ImGui::SameLine();
@@ -308,24 +355,36 @@ namespace SparkEditor
         {
             const auto path = CinematicFiles::ConfinedPath(m_projectRoot, m_environmentPath);
             if (path.extension() != ".sparkenv")
+            {
                 m_environmentStatus = "Enter a project-relative .sparkenv path using forward slashes.";
+            }
             else if (save)
+            {
                 m_environmentStatus = m_environment.Save(path) ? "Saved environment preset." : "Cannot save preset.";
+            }
             else
+            {
                 m_environmentStatus = m_environment.Load(path) ? "Imported environment preset."
                                                                : "Cannot read a valid version 1 environment preset.";
+            }
         }
         if (m_projectRoot.empty())
+        {
             ImGui::TextDisabled("Open a project to import or save a preset.");
+        }
         else if (!m_environmentStatus.empty())
+        {
             ImGui::TextWrapped("%s", m_environmentStatus.c_str());
+        }
         ImGui::PopID();
     }
 
     void CinematicSequencerPanel::RenderTempestPreset()
     {
         if (!ImGui::CollapsingHeader("Tempest preset"))
+        {
             return;
+        }
 
         ImGui::TextDisabled("Separate .preset file for Tempest playback and capture.");
         auto slider = [](const char* name, float& value, float low, float high)
@@ -333,7 +392,9 @@ namespace SparkEditor
             float edit = value;
             if (ImGui::SliderFloat(name, &edit, low, high, "%.3f", ImGuiSliderFlags_AlwaysClamp) && edit >= low &&
                 edit <= high)
+            {
                 value = edit;
+            }
         };
         slider("Sea state", m_tempest.sea, 0, 1.25f);
         slider("Wind", m_tempest.wind, 0, 1.25f);
@@ -343,13 +404,19 @@ namespace SparkEditor
         ImGui::TextDisabled("Export under a new name in the project folder.");
 #endif
         if (ImGui::Button("Import preset"))
+        {
             TransferTempestPreset(false);
+        }
         ImGui::SameLine();
         if (ImGui::Button("Export preset"))
+        {
             TransferTempestPreset(true);
+        }
         ImGui::SameLine();
         if (ImGui::Button("Reset preset"))
+        {
             m_tempest = {};
+        }
     }
 
     void CinematicSequencerPanel::TransferTempestPreset(bool save)
@@ -424,11 +491,15 @@ namespace SparkEditor
     {
         ImGui::BeginDisabled(m_timeline.keys.empty() && m_timeline.cues.empty());
         if (ImGui::Button(m_playing ? "Pause" : m_paused ? "Resume" : "Play"))
+        {
             TogglePlay();
+        }
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button("Stop"))
+        {
             Stop();
+        }
         ImGui::SameLine();
         ImGui::Checkbox("Loop", &m_loop);
         ImGui::SameLine();
@@ -439,7 +510,9 @@ namespace SparkEditor
         {
             if ((!m_timeline.keys.empty() && duration < m_timeline.keys.back().time) ||
                 (!m_timeline.cues.empty() && duration <= m_timeline.cues.back().time))
+            {
                 m_status = "Move or remove later keys and cues before shortening this take.";
+            }
             else
             {
                 m_timeline.duration = duration;
@@ -456,15 +529,21 @@ namespace SparkEditor
             SetModified(true);
         }
         if (ImGui::Button("< Frame"))
+        {
             Scrub((std::round(m_time * m_timeline.fps) - 1) / m_timeline.fps);
+        }
         ImGui::SameLine();
         if (ImGui::Button("Frame >"))
+        {
             Scrub((std::round(m_time * m_timeline.fps) + 1) / m_timeline.fps);
+        }
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-1);
         float time = m_time;
         if (ImGui::SliderFloat("##Seconds", &time, 0, m_timeline.duration, "%.3f s", ImGuiSliderFlags_AlwaysClamp))
+        {
             Scrub(time);
+        }
     }
 
     void CinematicSequencerPanel::RenderTimeline()
@@ -483,7 +562,9 @@ namespace SparkEditor
         ImGui::InvisibleButton("##Timeline", {width, 2 * row});
         const auto mouse = ImGui::GetMousePos();
         if (ImGui::IsItemClicked() || (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)))
+        {
             Scrub((mouse.x - start.x - pad) / scale);
+        }
 
         auto markers = [&](const auto& track, bool camera, int selected)
         {
@@ -494,18 +575,26 @@ namespace SparkEditor
                 const float r = Ui::Px(i == selected ? 7 : 5);
                 const auto color = Ui::Col(i == selected ? Ui::Role::TextPrimary : Ui::Role::Secondary);
                 if (camera)
+                {
                     draw->AddQuadFilled({pos, y - r}, {pos + r, y}, {pos, y + r}, {pos - r, y}, color);
+                }
                 else
+                {
                     draw->AddCircleFilled({pos, y}, r, color);
+                }
                 if (ImGui::IsItemHovered() && std::abs(mouse.x - pos) <= r && std::abs(mouse.y - y) <= row / 2)
                 {
                     ImGui::SetTooltip("%s  %.3f s", camera ? "Camera" : m_timeline.cues[i].name.c_str(), track[i].time);
                     if (ImGui::IsItemClicked())
                     {
                         if (camera)
+                        {
                             m_selectedKey = i;
+                        }
                         else
+                        {
                             SelectCue(i);
+                        }
                         Scrub(track[i].time);
                     }
                 }
@@ -525,9 +614,13 @@ namespace SparkEditor
         {
             const auto pose = m_capture ? m_capture() : std::nullopt;
             if (!pose || !pose->IsValid())
+            {
                 m_status = "Open Game View with an active camera before capturing a key.";
+            }
             else if (keys.size() >= CinematicFiles::MaxKeys)
+            {
                 m_status = "Camera track is full.";
+            }
             else if (auto index = m_timeline.SetCameraKey(m_time, *pose))
             {
                 m_selectedKey = static_cast<int>(*index);
@@ -559,7 +652,9 @@ namespace SparkEditor
                           keys[index].cut ? "  Cut" : "");
         };
         if (m_selectedKey >= 0)
+        {
             describe(m_selectedKey);
+        }
         ImGui::SetNextItemWidth(Ui::Px(165));
         if (ImGui::BeginCombo("##Key", label))
         {
@@ -575,20 +670,31 @@ namespace SparkEditor
             ImGui::EndCombo();
         }
         if (m_selectedKey < 0)
+        {
             return;
+        }
         ImGui::SameLine();
         if (ImGui::Button("Move to playhead"))
         {
             const auto key = keys[m_selectedKey];
             if (std::any_of(keys.begin(), keys.end(), [&](const auto& k) { return k.time == m_time; }))
-                m_status = "There is already a key at the playhead.";
-            else
             {
-                keys.erase(keys.begin() + m_selectedKey);
-                m_selectedKey = static_cast<int>(*m_timeline.SetCameraKey(m_time, key.pose));
+                m_status = "There is already a key at the playhead.";
+            }
+            else if (const auto inserted = m_timeline.SetCameraKey(m_time, key.pose))
+            {
+                // Insert first so a rejected move leaves the original key and selection intact.
+                const int destination = static_cast<int>(*inserted);
+                const int original = m_selectedKey + (destination <= m_selectedKey ? 1 : 0);
+                keys.erase(keys.begin() + original);
+                m_selectedKey = destination - (original < destination ? 1 : 0);
                 keys[m_selectedKey].cut = key.cut;
                 Scrub(m_time);
                 SetModified(true);
+            }
+            else
+            {
+                m_status = "Could not move the camera key to the playhead.";
             }
         }
         ImGui::SameLine();
@@ -648,7 +754,9 @@ namespace SparkEditor
         if (ImGui::BeginCombo("##Cues", m_selectedCue < 0 ? "New cue" : cues[m_selectedCue].name.c_str()))
         {
             if (ImGui::Selectable("New cue", m_selectedCue < 0))
+            {
                 SelectCue(-1);
+            }
             for (int i = 0; i < static_cast<int>(cues.size()); ++i)
             {
                 char label[144];
@@ -675,16 +783,24 @@ namespace SparkEditor
         if (add || edit)
         {
             if (add && cues.size() >= CinematicFiles::MaxCues)
+            {
                 m_status = "Audio track is full.";
+            }
             else if (m_time >= m_timeline.duration)
+            {
                 m_status = "Place the cue before the end of the take.";
+            }
             else if (!CinematicFiles::ValidText(m_cueName, sizeof(m_cueName) - 1) ||
                      !CinematicFiles::ResolveWave(m_projectRoot, m_cuePath))
+            {
                 m_status = "Enter a cue name and an existing project-relative WAV path using forward slashes.";
+            }
             else
             {
                 if (edit)
+                {
                     cues.erase(cues.begin() + m_selectedCue);
+                }
                 const auto where = std::upper_bound(cues.begin(), cues.end(), m_time,
                                                     [](float t, const auto& cue) { return t < cue.time; });
                 const auto added = cues.insert(where, CinematicAudioCue{m_time, m_cueName, m_cuePath});

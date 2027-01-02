@@ -36,28 +36,38 @@ namespace SparkEditor::ProjectPlay
         std::error_code ec;
         const auto status = fs::symlink_status(manifest, ec);
         if (status.type() == fs::file_type::not_found)
+        {
             return true;
+        }
 
         // Match ModuleManager's 1 MiB budget, including a size change while reading.
-        constexpr size_t maxBytes = 1024 * 1024;
+        constexpr size_t maxBytes = 1024ULL * 1024;
         error = "Cannot read spark.modules.json. Check the file or select a module in Game Module Selector.";
         if (ec || !fs::is_regular_file(status))
+        {
             return false;
+        }
         const auto size = fs::file_size(manifest, ec);
         if (ec || size > maxBytes)
+        {
             return false;
+        }
         std::ifstream input(manifest, std::ios::binary);
         std::string text(static_cast<size_t>(size) + 1, '\0');
         input.read(text.data(), static_cast<std::streamsize>(text.size()));
         if (input.bad() || input.gcount() != static_cast<std::streamsize>(size))
+        {
             return false;
+        }
         text.pop_back();
 
         Spark::Json::Value document;
         const Spark::Json::JsonLimits limits{maxBytes, 16, 8192, true};
         error = "Invalid spark.modules.json. Fix the module path or choose a game in Game Module Selector.";
         if (!Spark::Json::ParseBounded(text, limits, &document) || !document.IsObject())
+        {
             return false;
+        }
         const auto& modules = document["modules"];
         if (!modules.IsArray() || modules.Size() != 1)
         {
@@ -66,15 +76,21 @@ namespace SparkEditor::ProjectPlay
         }
         const auto& entry = modules[size_t{0}];
         if (!entry.IsObject() || !entry["path"].IsString())
+        {
             return false;
+        }
         const auto& path = entry["path"].AsString();
         std::wstring decoded;
         if (path.empty() || path.find('\0') != std::string::npos || !Detail::DecodeUtf8(path, decoded))
+        {
             return false;
+        }
 
         reference = LaunchContext::PathFromUtf8(path).lexically_normal();
         if (reference.empty() || reference.filename().empty() || *reference.begin() == "..")
+        {
             return false;
+        }
 
         // Project templates declare Target.dll on every platform. Use the
         // CMake host naming convention without mapping the module for a probe.
@@ -82,10 +98,14 @@ namespace SparkEditor::ProjectPlay
         std::transform(extension.begin(), extension.end(), extension.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (extension != ".dll" && extension != ".dylib" && extension != ".so")
+        {
             return false;
+        }
         std::string stem = LaunchContext::PathToUtf8(reference.stem());
         if (extension != ".dll" && stem.starts_with("lib") && stem.size() > 3)
+        {
             stem.erase(0, 3);
+        }
         reference.replace_filename(NativeModule(stem));
         error.clear();
         return true;
@@ -106,7 +126,9 @@ namespace SparkEditor::ProjectPlay
 
         fs::path reference;
         if (!ReadModuleReference(projectRoot, reference, error))
+        {
             return std::nullopt;
+        }
 
         const auto root = LaunchContext::CanonicalPath(projectRoot);
         const auto requested = (root / reference).lexically_normal();
@@ -131,13 +153,19 @@ namespace SparkEditor::ProjectPlay
             if (!reference.empty())
             {
                 if (equalPath(module, requested))
+                {
                     return i;
+                }
                 if (reference.has_parent_path() || !equalPath(module.filename(), reference))
+                {
                     continue;
+                }
             }
             const bool local = LaunchContext::IsPathWithin(module, root);
             if (!local && (generated || reference.empty() || inProject))
+            {
                 continue;
+            }
             if (match && local == inProject)
             {
                 ambiguous = true;
@@ -157,7 +185,9 @@ namespace SparkEditor::ProjectPlay
         // keeps the stable template ID. Only that unchanged generated reference
         // may fall back to the corresponding bundled, sidecar-screened starter.
         if (!match && generated)
+        {
             match = LaunchContext::FindSelectedModuleIndex(candidates, starter);
+        }
         if (!match)
         {
             const auto name = reference.empty() ? "project game" : LaunchContext::PathToUtf8(reference.filename());

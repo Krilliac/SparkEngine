@@ -54,9 +54,9 @@ namespace
             return false;
         }
 
-        const double dx = static_cast<double>(direction.x);
-        const double dy = static_cast<double>(direction.y);
-        const double dz = static_cast<double>(direction.z);
+        const auto dx = static_cast<double>(direction.x);
+        const auto dy = static_cast<double>(direction.y);
+        const auto dz = static_cast<double>(direction.z);
         const double lenSq = dx * dx + dy * dy + dz * dz;
         if (!std::isfinite(lenSq) || lenSq <= kMinDirectionLengthSq)
         {
@@ -64,9 +64,9 @@ namespace
         }
 
         const double invLen = 1.0 / std::sqrt(lenSq);
-        const float ux = static_cast<float>(dx * invLen);
-        const float uy = static_cast<float>(dy * invLen);
-        const float uz = static_cast<float>(dz * invLen);
+        const auto ux = static_cast<float>(dx * invLen);
+        const auto uy = static_cast<float>(dy * invLen);
+        const auto uz = static_cast<float>(dz * invLen);
         const float sx = ux * maxDistance;
         const float sy = uy * maxDistance;
         const float sz = uz * maxDistance;
@@ -102,7 +102,7 @@ namespace
             return {0.0f, 1.0f, 0.0f};
         }
 
-        const float invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
+        const auto invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
         return {nx * invLen, ny * invLen, nz * invLen};
     }
 

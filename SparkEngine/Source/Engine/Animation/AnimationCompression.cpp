@@ -518,7 +518,7 @@ namespace Spark::Animation
             // Map from [-range, +range] to [0, 1]
             const float normalized = (clamped + QuatComponentRange) / (2.0f * QuatComponentRange);
             // Map to [0, QuatQuantMax]
-            const int32_t quantized = static_cast<int32_t>(normalized * static_cast<float>(QuatQuantMax) + 0.5f);
+            const auto quantized = static_cast<int32_t>(normalized * static_cast<float>(QuatQuantMax) + 0.5f);
             return static_cast<uint16_t>(std::max(0, std::min(QuatQuantMax, quantized)));
         };
 
@@ -568,10 +568,10 @@ namespace Spark::Animation
         bits |= static_cast<uint64_t>(packed.data[4]) << 8;
         bits |= static_cast<uint64_t>(packed.data[5]) << 0;
 
-        const int32_t largestIndex = static_cast<int32_t>((bits >> 46) & 0x3);
-        const uint16_t qa = static_cast<uint16_t>((bits >> 31) & 0x7FFF);
-        const uint16_t qb = static_cast<uint16_t>((bits >> 16) & 0x7FFF);
-        const uint16_t qc = static_cast<uint16_t>((bits >> 1) & 0x7FFF);
+        const auto largestIndex = static_cast<int32_t>((bits >> 46) & 0x3);
+        const auto qa = static_cast<uint16_t>((bits >> 31) & 0x7FFF);
+        const auto qb = static_cast<uint16_t>((bits >> 16) & 0x7FFF);
+        const auto qc = static_cast<uint16_t>((bits >> 1) & 0x7FFF);
 
         // Dequantize each component from [0, 32767] to [-1/sqrt(2), 1/sqrt(2)]
         auto dequantizeComponent = [](uint16_t value) -> float
@@ -731,7 +731,7 @@ namespace Spark::Animation
         {
             return 0.0f;
         }
-        const float t = static_cast<float>((static_cast<double>(removed.time) - prev.time) / totalTime);
+        const auto t = static_cast<float>((static_cast<double>(removed.time) - prev.time) / totalTime);
 
         // SLERP between prev and next quaternions
         float ax = prev.value.x, ay = prev.value.y, az = prev.value.z, aw = prev.value.w;

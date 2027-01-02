@@ -23,14 +23,20 @@ namespace Spark::Daemon
         std::error_code ec;
         std::filesystem::create_directories(cacheDir, ec);
         if (ec && !std::filesystem::is_directory(cacheDir, ec))
+        {
             return std::nullopt;
+        }
         if (!std::filesystem::is_directory(cacheDir, ec))
+        {
             return std::nullopt;
+        }
 
         std::lock_guard persistLock(m_persistMutex);
         std::lock_guard lock(m_mutex);
         if (m_diskBacked)
+        {
             return std::nullopt;
+        }
         m_cacheDir = cacheDir;
         m_diskBacked = true;
 
@@ -38,15 +44,23 @@ namespace Spark::Daemon
         for (const auto& entry : std::filesystem::directory_iterator(cacheDir, ec))
         {
             if (ec)
+            {
                 break;
+            }
             if (!entry.is_regular_file())
+            {
                 continue;
+            }
             if (entry.path().extension() != ".blob")
+            {
                 continue;
+            }
 
             auto parsed = ParseBlobFilename(entry.path().stem().string());
             if (!parsed)
+            {
                 continue;
+            }
 
             // Size-first validation: no legitimate blob exceeds one wire frame,
             // because PutCacheEntry carries it inside a single kMaxPayloadSize
@@ -55,20 +69,30 @@ namespace Spark::Daemon
             std::error_code sizeEc;
             const std::uintmax_t fileSize = entry.file_size(sizeEc);
             if (sizeEc || fileSize > kMaxPayloadSize)
+            {
                 continue;
+            }
             const auto size = static_cast<size_t>(fileSize);
             if (m_maxBytes != 0 && size > m_maxBytes - std::min(m_totalBytes, m_maxBytes))
+            {
                 continue;
+            }
 
             std::vector<uint8_t> blob;
             if (!ReadServiceFile(entry.path(), kMaxPayloadSize, blob))
+            {
                 continue;
+            }
             if (m_index.contains(*parsed))
+            {
                 continue;
+            }
             // Recheck the budget against the bytes read through the verified
             // handle; directory_entry metadata may predate a replacement.
             if (m_maxBytes != 0 && blob.size() > m_maxBytes - std::min(m_totalBytes, m_maxBytes))
+            {
                 continue;
+            }
             InsertOrReplace(*parsed, std::move(blob));
             ++loaded;
         }
@@ -95,7 +119,9 @@ namespace Spark::Daemon
                                                                 const std::vector<uint8_t>& payload)
     {
         if (payload.size() > kMaxPayloadSize)
+        {
             return MakeError("shader request exceeds frame bound");
+        }
         switch (static_cast<ShaderMessage>(messageType))
         {
         case ShaderMessage::GetCacheEntryRequest:
@@ -104,11 +130,15 @@ namespace Spark::Daemon
             return HandlePutCacheEntry(payload);
         case ShaderMessage::ClearCacheRequest:
             if (!payload.empty())
+            {
                 return MakeError("clear cache request requires an empty payload");
+            }
             return HandleClearCache();
         case ShaderMessage::GetCacheStatsRequest:
             if (!payload.empty())
+            {
                 return MakeError("cache stats request requires an empty payload");
+            }
             return HandleGetCacheStats();
         default:
             return MakeError("unsupported shader message");
@@ -127,7 +157,9 @@ namespace Spark::Daemon
         Wire::Reader reader(payload);
         if (!reader.Read(req.key.sourceHash) || !reader.Read(req.key.target) || !reader.Read(req.key.stage) ||
             !reader.Finished())
+        {
             return MakeError("malformed GetCacheEntry request");
+        }
 
         Key key{req.key.sourceHash, req.key.target, req.key.stage};
         GetCacheEntryResponse resp;
@@ -143,9 +175,13 @@ namespace Spark::Daemon
             }
         }
         if (resp.found)
+        {
             m_hitCount.fetch_add(1, std::memory_order_relaxed);
+        }
         else
+        {
             m_missCount.fetch_add(1, std::memory_order_relaxed);
+        }
 
         ServiceResponse out;
         out.messageType = static_cast<uint16_t>(ShaderMessage::GetCacheEntryResponse);
@@ -159,14 +195,18 @@ namespace Spark::Daemon
         Wire::Reader reader(payload);
         if (!reader.Read(req.key.sourceHash) || !reader.Read(req.key.target) || !reader.Read(req.key.stage) ||
             !reader.ReadBytes(req.blob, kMaxPayloadSize) || !reader.Finished())
+        {
             return MakeError("malformed PutCacheEntry request");
+        }
 
         Key key{req.key.sourceHash, req.key.target, req.key.stage};
         // Mutations are serialized, while readers keep seeing the previous
         // durable value until the atomic write succeeds (including empty blobs).
         std::lock_guard persistLock(m_persistMutex);
         if (m_diskBacked && !WriteBlobFile(key, req.blob))
+        {
             return MakeError("shader cache write failed");
+        }
 
         std::vector<std::filesystem::path> evictedPaths;
         {
@@ -201,7 +241,9 @@ namespace Spark::Daemon
         m_evictionCount.store(0, std::memory_order_relaxed);
 
         if (deleteFromDisk)
+        {
             DeleteAllBlobFiles();
+        }
 
         ServiceResponse out;
         out.messageType = static_cast<uint16_t>(ShaderMessage::ClearCacheResponse);
@@ -258,12 +300,16 @@ namespace Spark::Daemon
     void ShaderService::EvictUntilUnderBudget(std::vector<std::filesystem::path>& evictedPaths)
     {
         if (m_maxBytes == 0)
+        {
             return;
+        }
         while (m_totalBytes > m_maxBytes && !m_lruList.empty())
         {
             Entry& victim = m_lruList.back();
             if (m_diskBacked)
+            {
                 evictedPaths.push_back(BlobPath(victim.key));
+            }
             m_totalBytes -= victim.blob.size();
             Key evictedKey = victim.key;
             m_index.erase(evictedKey);
@@ -298,23 +344,39 @@ namespace Spark::Daemon
         // silently stop at the first non-digit, so they'd accept garbage like
         // "0000000000000001_1a2_003" as target=1 instead of rejecting it.
         if (stem.size() != 16 + 1 + 3 + 1 + 3)
+        {
             return std::nullopt;
+        }
         if (stem[16] != '_' || stem[20] != '_')
+        {
             return std::nullopt;
+        }
 
         auto isHex = [](char c) -> bool
         { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); };
         auto isDec = [](char c) -> bool { return c >= '0' && c <= '9'; };
 
         for (size_t i = 0; i < 16; ++i)
+        {
             if (!isHex(stem[i]))
+            {
                 return std::nullopt;
+            }
+        }
         for (size_t i = 17; i < 20; ++i)
+        {
             if (!isDec(stem[i]))
+            {
                 return std::nullopt;
+            }
+        }
         for (size_t i = 21; i < 24; ++i)
+        {
             if (!isDec(stem[i]))
+            {
                 return std::nullopt;
+            }
+        }
 
         Key key;
         try
@@ -323,7 +385,9 @@ namespace Spark::Daemon
             unsigned target = std::stoul(stem.substr(17, 3));
             unsigned stage = std::stoul(stem.substr(21, 3));
             if (target > 0xFFu || stage > 0xFFu)
+            {
                 return std::nullopt;
+            }
             key.target = static_cast<uint8_t>(target);
             key.stage = static_cast<uint8_t>(stage);
         }
@@ -357,11 +421,17 @@ namespace Spark::Daemon
         for (const auto& entry : std::filesystem::directory_iterator(m_cacheDir, ec))
         {
             if (ec)
+            {
                 return;
+            }
             if (!entry.is_regular_file())
+            {
                 continue;
+            }
             if (entry.path().extension() != ".blob")
+            {
                 continue;
+            }
             std::filesystem::remove(entry.path(), ec);
             // Ignore individual failures — best effort.
         }

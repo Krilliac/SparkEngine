@@ -113,7 +113,8 @@ namespace SparkEditor::AssetBrowserDetail
         [[nodiscard]] bool WriteNew(std::istream& input, const fs::path& leaf,
                                     std::optional<std::uintmax_t> expectedBytes = std::nullopt) const
         {
-            if (!input || !IsOpen() || leaf.has_parent_path() || !SafeRelativeAssetPath(PathToUtf8(leaf)))
+            if (!input || !m_directory.has_value() || leaf.has_parent_path() ||
+                !SafeRelativeAssetPath(PathToUtf8(leaf)))
             {
                 return false;
             }
@@ -131,8 +132,9 @@ namespace SparkEditor::AssetBrowserDetail
                     ::SetFileInformationByHandle(output.Get(), FileDispositionInfo, &discard, sizeof(discard));
                 });
 #else
+            const int parent = m_directory->Get();
             const Spark::HeldHandles::ScopedFd output(
-                ::openat(m_directory->Get(), leaf.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666));
+                ::openat(parent, leaf.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666));
             if (output.Get() < 0)
             {
                 return false;
@@ -146,14 +148,14 @@ namespace SparkEditor::AssetBrowserDetail
                     {
                     }, current{};
                     if (::fstat(output.Get(), &opened) == 0 &&
-                        ::fstatat(m_directory->Get(), leaf.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0 &&
+                        ::fstatat(parent, leaf.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0 &&
                         current.st_dev == opened.st_dev && current.st_ino == opened.st_ino)
                     {
-                        ::unlinkat(m_directory->Get(), leaf.c_str(), 0);
+                        ::unlinkat(parent, leaf.c_str(), 0);
                     }
                 });
 #endif
-            std::array<char, 64 * 1024> buffer;
+            std::array<char, 64ULL * 1024> buffer;
             while (input)
             {
                 try

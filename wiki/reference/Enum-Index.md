@@ -18,9 +18,9 @@
 | `AchievementType` | enum | SparkEngine | [AchievementSystem.h:L73](../../SparkEngine/Source/Engine/Gameplay/AchievementSystem.h#L73) | Achievement unlock behaviour type. |
 | `AclFixtureResult` | enum | Tests | [TestGatewaySecurity.cpp:L42](../../Tests/TestGatewaySecurity.cpp#L42) |  |
 | `Action` | enum | GameModules | [TFKeybinds.h:L37](../../GameModules/SparkGameMMOFPS/Source/UI/TFKeybinds.h#L37) |  |
-| `Action` | enum | SparkEditor | [HierarchyControls.h:L67](../../SparkEditor/Source/Panels/HierarchyControls.h#L67) |  |
-| `Action` | enum | SparkEditor | [SceneToolbar.h:L17](../../SparkEditor/Source/Panels/SceneToolbar.h#L17) |  |
-| `Action` | enum | SparkEditor | [VisualScriptDocument.h:L35](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L35) |  |
+| `Action` | enum | SparkEditor | [HierarchyControls.h:L68](../../SparkEditor/Source/Panels/HierarchyControls.h#L68) |  |
+| `Action` | enum | SparkEditor | [SceneToolbar.h:L18](../../SparkEditor/Source/Panels/SceneToolbar.h#L18) |  |
+| `Action` | enum | SparkEditor | [VisualScriptDocument.h:L36](../../SparkEditor/Source/Panels/VisualScriptDocument.h#L36) |  |
 | `Action` | enum | Templates | [Applebell.h:L683](../../Templates/RPGStarter/Source/Applebell.h#L683) |  |
 | `ActionType` | enum | SparkEngine | [EventResponseSystem.h:L78](../../SparkEngine/Source/Engine/Gameplay/EventResponseSystem.h#L78) | Types of actions that a rule can execute |
 | `ActionType` | enum | SparkEngine | [InputActionSystem.h:L55](../../SparkEngine/Source/Input/InputActionSystem.h#L55) | Type of input action |
@@ -62,7 +62,7 @@
 | `ARPGMonsterRank` | enum | GameModules | [ARPGEnums.h:L83](../../GameModules/SparkGameARPG/Source/Enums/ARPGEnums.h#L83) | Monster threat ranking |
 | `ARPGSkillType` | enum | GameModules | [ARPGEnums.h:L116](../../GameModules/SparkGameARPG/Source/Enums/ARPGEnums.h#L116) | Skill activation types |
 | `AssetDropResult` | enum | SparkEditor | [InspectorWorldAssetDrop.h:L33](../../SparkEditor/Source/Panels/InspectorWorldAssetDrop.h#L33) |  |
-| `AssetFile` | enum | SparkEditor | [InspectorWorldAssetDrop.cpp:L52](../../SparkEditor/Source/Panels/InspectorWorldAssetDrop.cpp#L52) |  |
+| `AssetFile` | enum | SparkEditor | [InspectorWorldAssetDrop.cpp:L53](../../SparkEditor/Source/Panels/InspectorWorldAssetDrop.cpp#L53) |  |
 | `AssetHealth` | enum | SparkEditor | [AssetBrowserFilters.h:L27](../../SparkEditor/Source/Panels/AssetBrowserFilters.h#L27) |  |
 | `AssetKind` | enum | SparkEditor | [AssetBrowserFilters.h:L15](../../SparkEditor/Source/Panels/AssetBrowserFilters.h#L15) |  |
 | `AssetLoadType` | enum | SparkEngine | [AssetStallDetector.h:L40](../../SparkEngine/Source/Utils/AssetStallDetector.h#L40) | Classification of asset types for load tracking |
@@ -92,7 +92,7 @@
 | `BackgroundLoadState` | enum | SparkEditor | [LevelStreamingEnums.h:L138](../../SparkEditor/Source/Enums/LevelStreamingEnums.h#L138) | Background loading states |
 | `BasicBlendMode` | enum | SparkEngine | [GraphicsEngine.h:L790](../../SparkEngine/Source/Graphics/GraphicsEngine.h#L790) | Blend modes for the basic draw path. |
 | `BasicDepthMode` | enum | SparkEngine | [GraphicsEngine.h:L806](../../SparkEngine/Source/Graphics/GraphicsEngine.h#L806) | Depth modes for the basic draw path. |
-| `BehaviorKind` | enum | SparkEngine | [AISystem.cpp:L947](../../SparkEngine/Source/Engine/AI/AISystem.cpp#L947) |  |
+| `BehaviorKind` | enum | SparkEngine | [AISystem.cpp:L948](../../SparkEngine/Source/Engine/AI/AISystem.cpp#L948) |  |
 | `BindingType` | enum | SparkEngine | [InputEnums.h:L90](../../SparkEngine/Source/Enums/InputEnums.h#L90) | Input binding types |
 | `Biome` | enum | GameModules | [OpenWorldEnums.h:L20](../../GameModules/SparkGameOpenWorld/Source/Enums/OpenWorldEnums.h#L20) | World biome types affecting terrain, weather, wildlife, and resources |
 | `BlendMode` | enum | SparkEditor | [RenderingEnums.h:L72](../../SparkEditor/Source/Enums/RenderingEnums.h#L72) | Blend modes |
@@ -128,7 +128,7 @@
 | `BuildArchitecture` | enum | SparkEditor | [BuildSystemEnums.h:L53](../../SparkEditor/Source/Enums/BuildSystemEnums.h#L53) | Build architecture |
 | `BuildConfiguration` | enum | SparkEditor | [BuildSystemEnums.h:L41](../../SparkEditor/Source/Enums/BuildSystemEnums.h#L41) | Build configuration types |
 | `BuildPlatform` | enum | SparkEditor | [BuildSystemEnums.h:L19](../../SparkEditor/Source/Enums/BuildSystemEnums.h#L19) | Target platforms for building |
-| `BuildProfile` | enum | SparkEditor | [BuildCookPanel.h:L31](../../SparkEditor/Source/Panels/BuildCookPanel.h#L31) | Build, cook, and packaging configuration panel for standalone game builds. |
+| `BuildProfile` | enum | SparkEditor | [BuildCookPanel.h:L32](../../SparkEditor/Source/Panels/BuildCookPanel.h#L32) | Build, cook, and packaging configuration panel for standalone game builds. |
 | `BuildResult` | enum | SparkEditor | [BuildPipeline.h:L28](../../SparkEditor/Source/Panels/BuildPipeline.h#L28) | Result of a completed build. |
 | `BuildStatus` | enum | SparkEditor | [BuildSystemEnums.h:L65](../../SparkEditor/Source/Enums/BuildSystemEnums.h#L65) | Build status |
 | `BuildType` | enum | SparkBuild | [Config.h:L36](../../SparkBuild/src/Config.h#L36) |  |
@@ -317,9 +317,9 @@
 | `EventState` | enum | GameModules | [OpenWorldEnums.h:L180](../../GameModules/SparkGameOpenWorld/Source/Enums/OpenWorldEnums.h#L180) | Event lifecycle state |
 | `EventTriggerType` | enum | SparkEngine | [EventResponseSystem.h:L49](../../SparkEngine/Source/Engine/Gameplay/EventResponseSystem.h#L49) | Types of events that can trigger a rule |
 | `EventTriggerType` | enum | Tests | [TestEventResponseSystem.cpp:L19](../../Tests/TestEventResponseSystem.cpp#L19) |  |
-| `ExecutionMode` | enum | SparkEngine | [RenderPipeline.h:L143](../../SparkEngine/Source/Graphics/RenderPipeline.h#L143) |  |
+| `ExecutionMode` | enum | SparkEngine | [RenderPipeline.h:L144](../../SparkEngine/Source/Graphics/RenderPipeline.h#L144) |  |
 | `ExportFormat` | enum | SparkEditor | [ProfilerEnums.h:L116](../../SparkEditor/Source/Enums/ProfilerEnums.h#L116) | Data export formats |
-| `ExportFormat` | enum | SparkEditor | [BuildCookPanel.h:L131](../../SparkEditor/Source/Panels/BuildCookPanel.h#L131) |  |
+| `ExportFormat` | enum | SparkEditor | [BuildCookPanel.h:L132](../../SparkEditor/Source/Panels/BuildCookPanel.h#L132) |  |
 | `ExposureMode` | enum | SparkEngine | [PostProcessingTypes.h:L314](../../SparkEngine/Source/Graphics/PostProcessingTypes.h#L314) |  |
 | `Faction` | enum | Tests | [TestTFCaptureMath.cpp:L28](../../Tests/TestTFCaptureMath.cpp#L28) |  |
 | `Faction` | enum | Tests | [TestTFRegionLattice.cpp:L35](../../Tests/TestTFRegionLattice.cpp#L35) |  |
@@ -327,7 +327,7 @@
 | `FalloffType` | enum | SparkEditor | [TerrainData.h:L57](../../SparkEditor/Source/Terrain/TerrainData.h#L57) |  |
 | `Family` | enum | GameModules | [FPSWeaponView.h:L17](../../GameModules/SparkGameFPS/Source/Game/FPSWeaponView.h#L17) |  |
 | `Fault` | enum | Tests | [TestOnlineServices.cpp:L626](../../Tests/TestOnlineServices.cpp#L626) |  |
-| `Field` | enum | SparkEditor | [AssetBrowserFilters.h:L224](../../SparkEditor/Source/Panels/AssetBrowserFilters.h#L224) |  |
+| `Field` | enum | SparkEditor | [AssetBrowserFilters.h:L232](../../SparkEditor/Source/Panels/AssetBrowserFilters.h#L232) |  |
 | `Field` | enum | SparkEditor | [PrefabSelectionDiff.h:L44](../../SparkEditor/Source/Prefabs/PrefabSelectionDiff.h#L44) |  |
 | `FieldCarry` | enum | SparkEngine | [AngelScriptEngine.h:L530](../../SparkEngine/Source/Engine/Scripting/AngelScriptEngine.h#L530) |  |
 | `FieldType` | enum | SparkEngine | [Reflection.h:L56](../../SparkEngine/Source/Core/Reflection.h#L56) |  |
@@ -395,7 +395,7 @@
 | `GraphicsAPI` | enum | SparkEngine | [GraphicsEnums.h:L19](../../SparkEngine/Source/Enums/GraphicsEnums.h#L19) | Graphics API types |
 | `GraphicsBackend` | enum | SparkEngine | [RHITypes.h:L32](../../SparkEngine/Source/Graphics/RHI/RHITypes.h#L32) |  |
 | `GravityZoneType` | enum | SparkSDK | [GameTypes.h:L320](../../SparkSDK/Include/Spark/GameTypes.h#L320) | Gravity zone types |
-| `GridSeries` | enum | SparkEditor | [ViewportHud.h:L25](../../SparkEditor/Source/Panels/ViewportHud.h#L25) |  |
+| `GridSeries` | enum | SparkEditor | [ViewportHud.h:L26](../../SparkEditor/Source/Panels/ViewportHud.h#L26) |  |
 | `GroupRole` | enum | SparkEngine | [GroupAI.h:L65](../../SparkEngine/Source/Engine/AI/GroupAI.h#L65) | Roles that members can fill within a group. |
 | `GroupTactic` | enum | SparkEngine | [GroupAI.h:L75](../../SparkEngine/Source/Engine/AI/GroupAI.h#L75) | High-level group tactics that coordinate member behavior. |
 | `GroupTactic` | enum | Tests | [TestGroupAI.cpp:L21](../../Tests/TestGroupAI.cpp#L21) |  |
@@ -456,7 +456,7 @@
 | `Kind` | enum | GameModules | [TFImpactFx.h:L112](../../GameModules/SparkGameMMOFPS/Source/Game/TFImpactFx.h#L112) |  |
 | `Kind` | enum | GameModules | [TFVehicleFx.h:L89](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleFx.h#L89) |  |
 | `Kind` | enum | GameModules | [OWPlayerController.h:L30](../../GameModules/SparkGameOpenWorld/Source/Player/OWPlayerController.h#L30) | What a single interaction did |
-| `Kind` | enum | SparkBuild | [Config.cpp:L870](../../SparkBuild/src/Config.cpp#L870) |  |
+| `Kind` | enum | SparkBuild | [Config.cpp:L978](../../SparkBuild/src/Config.cpp#L978) |  |
 | `Kind` | enum | SparkBuild | [PathSecurity.h:L61](../../SparkBuild/src/PathSecurity.h#L61) |  |
 | `Kind` | enum | SparkEngine | [TransientResourcePool.h:L59](../../SparkEngine/Source/Graphics/RenderGraph/TransientResourcePool.h#L59) | Render-thread-only entry owning its optional GPU resource. Move-only with noexcept implicit moves. |
 | `Kind` | enum | SparkLauncher | [LauncherViews.cpp:L529](../../SparkLauncher/src/LauncherViews.cpp#L529) |  |
@@ -592,7 +592,7 @@
 | `OldEnum` | enum | Tests | [TestTypeTraits.cpp:L41](../../Tests/TestTypeTraits.cpp#L41) |  |
 | `OneHandedMode` | enum | SparkEngine | [AccessibilitySystem.h:L56](../../SparkEngine/Source/Engine/Accessibility/AccessibilitySystem.h#L56) | One-handed input mode selection. |
 | `OnFailure` | enum | SparkEngine | [VulkanLoader.h:L210](../../SparkEngine/Source/Graphics/RHI/Vulkan/VulkanLoader.h#L210) |  |
-| `OnlineCapability` | enum | SparkEngine | [OnlineServices.h:L632](../../SparkEngine/Source/Engine/OnlineServices/OnlineServices.h#L632) | Capability an IOnlinePlatform call belongs to, for failure accounting |
+| `OnlineCapability` | enum | SparkEngine | [OnlineServices.h:L640](../../SparkEngine/Source/Engine/OnlineServices/OnlineServices.h#L640) | Capability an IOnlinePlatform call belongs to, for failure accounting |
 | `Op` | enum | SparkEngine | [DynamicResponseSystem.h:L86](../../SparkEngine/Source/Engine/Dialogue/DynamicResponseSystem.h#L86) | Comparison operator for the condition. |
 | `OpenResult` | enum | SparkEngine | [NetworkEncryption.h:L208](../../SparkEngine/Source/Engine/Networking/NetworkEncryption.h#L208) | Outcome of SecureChannel::Open. Every value other than Ok means the packet was dropped. |
 | `Operation` | enum | GameModules | [MMOAuthAdmission.h:L47](../../GameModules/SparkGameMMO/Source/Session/MMOAuthAdmission.h#L47) |  |
@@ -618,7 +618,7 @@
 | `PanelType` | enum | SparkEditor | [CoreEditorEnums.h:L33](../../SparkEditor/Source/Enums/CoreEditorEnums.h#L33) | Editor panel types |
 | `ParamType` | enum | SparkEngine | [MaterialDefinition.h:L70](../../SparkEngine/Source/Graphics/MaterialDefinition.h#L70) | Parameter types supported in material definitions |
 | `ParseResult` | enum | SparkEditor | [PrefabTextFormat.h:L25](../../SparkEditor/Source/Prefabs/PrefabTextFormat.h#L25) |  |
-| `ParseResult` | enum | SparkShaderCompiler | [main.cpp:L629](../../SparkShaderCompiler/src/main.cpp#L629) |  |
+| `ParseResult` | enum | SparkShaderCompiler | [main.cpp:L719](../../SparkShaderCompiler/src/main.cpp#L719) |  |
 | `Part` | enum | Templates | [BreakwaterCarbine.h:L35](../../Templates/FPSStarter/Source/BreakwaterCarbine.h#L35) |  |
 | `Part` | enum | Templates | [LanternPost.h:L65](../../Templates/MMOStarter/Source/LanternPost.h#L65) |  |
 | `Part` | enum | Templates | [Applebell.h:L70](../../Templates/RPGStarter/Source/Applebell.h#L70) |  |
@@ -630,7 +630,7 @@
 | `ParticleSpace` | enum | SparkEngine | [ParticleSystem.h:L54](../../SparkEngine/Source/Graphics/ParticleSystem.h#L54) | Space in which particles simulate |
 | `PartyRole` | enum | GameModules | [MMOEnums.h:L34](../../GameModules/SparkGameMMO/Source/Enums/MMOEnums.h#L34) | Party role assignments for group content |
 | `PartyState` | enum | GameModules | [MMOPartySystem.h:L38](../../GameModules/SparkGameMMO/Source/Party/MMOPartySystem.h#L38) | Party state |
-| `PassPhase` | enum | SparkEngine | [RenderPipeline.h:L130](../../SparkEngine/Source/Graphics/RenderPipeline.h#L130) | Render pipeline phases (execution order). |
+| `PassPhase` | enum | SparkEngine | [RenderPipeline.h:L131](../../SparkEngine/Source/Graphics/RenderPipeline.h#L131) | Render pipeline phases (execution order). |
 | `Pending` | enum | Tests | [TestTFOnboarding.cpp:L72](../../Tests/TestTFOnboarding.cpp#L72) |  |
 | `PendingOp` | enum | GameModules | [TFLoginFlow.h:L185](../../GameModules/SparkGameMMOFPS/Source/UI/TFLoginFlow.h#L185) |  |
 | `Phase` | enum | GameModules | [FPSArenaAutopilot.h:L68](../../GameModules/SparkGameFPS/Source/Game/FPSArenaAutopilot.h#L68) |  |
@@ -784,7 +784,7 @@
 | `SceneLoadState` | enum | SparkEditor | [SceneSystemEnums.h:L157](../../SparkEditor/Source/Enums/SceneSystemEnums.h#L157) | Scene loading states |
 | `SceneMarker` | enum | SparkLauncher | [LauncherScenePreview.h:L15](../../SparkLauncher/src/LauncherScenePreview.h#L15) |  |
 | `SceneTextDialect` | enum | SparkEngine | [SceneTextFormat.h:L44](../../SparkEngine/Source/SceneManager/SceneTextFormat.h#L44) |  |
-| `Scope` | enum | SparkEditor | [HierarchyQuery.h:L19](../../SparkEditor/Source/Panels/HierarchyQuery.h#L19) |  |
+| `Scope` | enum | SparkEditor | [HierarchyQuery.h:L20](../../SparkEditor/Source/Panels/HierarchyQuery.h#L20) |  |
 | `ScreenOrientation` | enum | SparkEngine | [MobilePlatform.h:L121](../../SparkEngine/Source/Engine/Mobile/MobilePlatform.h#L121) |  |
 | `ScriptContext` | enum | SparkEngine | [AngelScriptEngine.h:L689](../../SparkEngine/Source/Engine/Scripting/AngelScriptEngine.h#L689) | Script execution context for multiplayer separation |
 | `ScriptContext` | enum | Tests | [TestAngelScriptEngine.cpp:L20](../../Tests/TestAngelScriptEngine.cpp#L20) |  |
@@ -861,13 +861,13 @@
 | `Stage` | enum | SparkEngine | [ModuleManager.h:L75](../../SparkEngine/Source/Core/ModuleManager.h#L75) |  |
 | `StartPageAction` | enum | SparkEditor | [EditorStartPage.h:L29](../../SparkEditor/Source/Core/EditorStartPage.h#L29) | What the user picked on the Start page this frame. |
 | `State` | enum | GameModules | [RPGEnums.h:L78](../../GameModules/SparkGameRPG/Source/Enums/RPGEnums.h#L78) |  |
-| `State` | enum | SparkConsole | [ConsoleApp.cpp:L120](../../SparkConsole/src/ConsoleApp.cpp#L120) |  |
+| `State` | enum | SparkConsole | [ConsoleApp.cpp:L125](../../SparkConsole/src/ConsoleApp.cpp#L125) |  |
 | `State` | enum | SparkEngine | [DynamicPluginHost.h:L25](../../SparkEngine/Source/Core/DynamicPluginHost.h#L25) |  |
 | `State` | enum | SparkEngine | [AISystem.h:L135](../../SparkEngine/Source/Engine/AI/AISystem.h#L135) | High-level AI state broadcasted to other game systems. |
 | `State` | enum | SparkEngine | [AIComponents.h:L36](../../SparkEngine/Source/Engine/ECS/Components/AIComponents.h#L36) | AI agent state, perception data, and pathfinding for an NPC entity. |
 | `State` | enum | SparkEngine | [FPSComponents.h:L210](../../SparkEngine/Source/Engine/ECS/Components/FPSComponents.h#L210) |  |
 | `State` | enum | SparkEngine | [SecureHandshake.h:L188](../../SparkEngine/Source/Engine/Networking/SecureHandshake.h#L188) |  |
-| `State` | enum | SparkEngine | [GLCommandStream.h:L45](../../SparkEngine/Source/Graphics/RHI/OpenGL/GLCommandStream.h#L45) |  |
+| `State` | enum | SparkEngine | [GLCommandStream.h:L46](../../SparkEngine/Source/Graphics/RHI/OpenGL/GLCommandStream.h#L46) |  |
 | `State` | enum | Tests | [TestAnimationPhysicsIntegration.cpp:L115](../../Tests/TestAnimationPhysicsIntegration.cpp#L115) |  |
 | `State` | enum | Tests | [TestECSIntegration.cpp:L73](../../Tests/TestECSIntegration.cpp#L73) |  |
 | `State` | enum | Tests | [TestServerMockClient.cpp:L332](../../Tests/TestServerMockClient.cpp#L332) |  |
@@ -898,13 +898,13 @@
 | `TacticalPointType` | enum | Tests | [TestTacticalPointSystem.cpp:L27](../../Tests/TestTacticalPointSystem.cpp#L27) |  |
 | `TalentSpec` | enum | GameModules | [MMOEnums.h:L141](../../GameModules/SparkGameMMO/Source/Enums/MMOEnums.h#L141) | Talent tree specialization paths |
 | `TargetPlatform` | enum | SparkAssetPipelineCore | [AssetCooker.h:L20](../../SparkAssetPipelineCore/include/SparkAssetPipelineCore/AssetCooker.h#L20) |  |
-| `TargetPlatform` | enum | SparkEditor | [BuildCookPanel.h:L39](../../SparkEditor/Source/Panels/BuildCookPanel.h#L39) |  |
+| `TargetPlatform` | enum | SparkEditor | [BuildCookPanel.h:L40](../../SparkEditor/Source/Panels/BuildCookPanel.h#L40) |  |
 | `TargetPlatform` | enum | SparkEngine | [GamePackager.h:L21](../../SparkEngine/Source/Core/GamePackager.h#L21) |  |
 | `Team` | enum | GameModules | [GameModeTypes.h:L37](../../GameModules/SparkGameFPS/Source/Game/GameModeTypes.h#L37) | Team identifiers |
 | `TelemetryDeliveryResult` | enum | SparkEngine | [Telemetry.h:L96](../../SparkEngine/Source/Utils/Telemetry.h#L96) | Result of one backend delivery attempt. |
 | `TelemetrySpoolResult` | enum | SparkEngine | [TelemetrySpool.h:L32](../../SparkEngine/Source/Utils/TelemetrySpool.h#L32) |  |
 | `TemperatureZone` | enum | GameModules | [OpenWorldEnums.h:L191](../../GameModules/SparkGameOpenWorld/Source/Enums/OpenWorldEnums.h#L191) | Temperature range affecting survival |
-| `TemplateLoadResult` | enum | SparkEngine | [TemplateRuntime.h:L75](../../SparkEngine/Source/Game/TemplateRuntime.h#L75) |  |
+| `TemplateLoadResult` | enum | SparkEngine | [TemplateRuntime.h:L80](../../SparkEngine/Source/Game/TemplateRuntime.h#L80) |  |
 | `TerrainTool` | enum | SparkEditor | [TerrainData.h:L25](../../SparkEditor/Source/Terrain/TerrainData.h#L25) |  |
 | `TerritoryDecodeResult` | enum | GameModules | [TFWorldSave.h:L151](../../GameModules/SparkGameMMOFPS/Source/Persistence/TFWorldSave.h#L151) |  |
 | `TestBottleneck` | enum | Tests | [TestGPUStallProfiler.cpp:L16](../../Tests/TestGPUStallProfiler.cpp#L16) |  |
@@ -1022,11 +1022,11 @@
 | `VehicleType` | enum | SparkEngine | [AdvancedPlacementComponents.h:L280](../../SparkEngine/Source/Engine/ECS/Components/AdvancedPlacementComponents.h#L280) | Configures vehicle physics simulation on an entity. |
 | `VehicleType` | enum | SparkSDK | [GameTypes.h:L264](../../SparkSDK/Include/Spark/GameTypes.h#L264) | Vehicle types |
 | `VideoState` | enum | SparkEngine | [VideoPlayer.h:L52](../../SparkEngine/Source/Engine/Cinematic/VideoPlayer.h#L52) | Playback state of a video |
-| `ViewportTool` | enum | SparkEditor | [ViewportHud.h:L15](../../SparkEditor/Source/Panels/ViewportHud.h#L15) |  |
+| `ViewportTool` | enum | SparkEditor | [ViewportHud.h:L16](../../SparkEditor/Source/Panels/ViewportHud.h#L16) |  |
 | `ViolationSeverity` | enum | SparkEngine | [MemoryIntegrity.h:L69](../../SparkEngine/Source/Engine/Security/MemoryIntegrity.h#L69) | Severity of an integrity violation |
 | `ViolationType` | enum | SparkEngine | [MemoryIntegrity.h:L60](../../SparkEngine/Source/Engine/Security/MemoryIntegrity.h#L60) | Type of integrity violation detected |
 | `Visit` | enum | SparkEditor | [UIDesignerSystem.h:L129](../../SparkEditor/Source/UIDesigner/UIDesignerSystem.h#L129) |  |
-| `VisualScriptStarter` | enum | SparkEditor | [VisualScriptStarters.h:L11](../../SparkEditor/Source/Panels/VisualScriptStarters.h#L11) | Editable examples built from the same nodes and pins as the palette. |
+| `VisualScriptStarter` | enum | SparkEditor | [VisualScriptStarters.h:L12](../../SparkEditor/Source/Panels/VisualScriptStarters.h#L12) |  |
 | `VolumeParameterType` | enum | SparkEngine | [VolumeSystem.h:L45](../../SparkEngine/Source/Graphics/VolumeSystem.h#L45) | Parameter categories that volumes can override |
 | `VRAMPressureLevel` | enum | SparkEngine | [VRAMBudgetMonitor.h:L27](../../SparkEngine/Source/Graphics/VRAMBudgetMonitor.h#L27) | Coarse memory-pressure classification used by subsystems to |
 | `VRSMode` | enum | SparkEngine | [GraphicsEngineTypes.h:L40](../../SparkEngine/Source/Graphics/GraphicsEngineTypes.h#L40) | Variable Rate Shading mode |

@@ -110,7 +110,7 @@ namespace Spark
     {
         std::filesystem::path Utf8Path(std::string_view text)
         {
-            return std::filesystem::path(std::u8string(text.begin(), text.end()));
+            return {std::u8string(text.begin(), text.end())};
         }
 
         std::string PathText(const std::filesystem::path& path)
@@ -129,9 +129,13 @@ namespace Spark
         {
             const auto entity = static_cast<EntityID>(id);
             if (!world.GetRegistry().valid(entity))
+            {
                 return nullptr;
+            }
             if (auto* c = world.GetComponent<T>(entity))
+            {
                 return c;
+            }
             return &world.AddComponent<T>(entity);
         }
 
@@ -148,7 +152,9 @@ namespace Spark
         void CopyPoint(const DirectX::XMFLOAT3& point, float* out)
         {
             if (!out)
+            {
                 return;
+            }
             out[0] = point.x;
             out[1] = point.y;
             out[2] = point.z;
@@ -168,34 +174,48 @@ namespace Spark
         std::vector<std::string> result;
         for (const auto& root : RuntimePackage::ResolveContentRoots(
                  Utf8Path(relativeSubdir), Utf8Path(executableDirUtf8), Utf8Path(workingDirUtf8)))
+        {
             result.push_back(PathText(root));
+        }
         return result;
     }
 
     ISaveService* NativeDiagnostics::ResolveSaveService(IEngineContext* context)
     {
         if (!context)
+        {
             return nullptr;
+        }
         if (auto* service = context->GetSaveService())
+        {
             return service;
+        }
         return context->GetSaveSystem();
     }
 
     Audio::IMusicService* NativeDiagnostics::ResolveMusicService(IEngineContext* context)
     {
         if (!context)
+        {
             return nullptr;
+        }
         if (auto* service = context->GetMusicService())
+        {
             return service;
+        }
         return context->GetMusic();
     }
 
     IDialogueService* NativeDiagnostics::ResolveDialogueService(IEngineContext* context)
     {
         if (!context)
+        {
             return nullptr;
+        }
         if (auto* service = context->GetDialogueService())
+        {
             return service;
+        }
         return context->GetDialogue();
     }
 
@@ -237,12 +257,16 @@ namespace Spark
         }
 
         if (!CompileAndCheckScriptClass(engine, moduleName, boundSource, className, outError))
+        {
             return false;
+        }
         auto& script = world.AddComponent<Script>(entity);
         script.className = className;
         script.moduleName = moduleName;
         if (engine.AttachScript(entity, std::string(className), std::string(moduleName)))
+        {
             return true;
+        }
         outError = engine.GetLastError();
         DetachEntityScript(world, engine, entityId);
         return false;
@@ -253,7 +277,9 @@ namespace Spark
         const auto entity = static_cast<EntityID>(entityId);
         engine.DetachScript(entity);
         if (ReadComponent<Script>(world, entityId))
+        {
             world.RemoveComponent<Script>(entity);
+        }
     }
 
     bool NativeDiagnostics::GetEntityScriptBinding(const ::World& world, uint32_t entityId, std::string& outClassName,
@@ -261,7 +287,9 @@ namespace Spark
     {
         const auto* script = ReadComponent<Script>(world, entityId);
         if (!script)
+        {
             return false;
+        }
         outClassName = script->className;
         outModuleName = script->moduleName;
         outEnabled = script->enabled;
@@ -271,10 +299,14 @@ namespace Spark
     bool NativeDiagnostics::SetEntityScriptEnabled(::World& world, uint32_t entityId, bool enabled)
     {
         if (!WorldIsEntityValid(world, entityId))
+        {
             return false;
+        }
         auto* script = world.GetComponent<Script>(static_cast<EntityID>(entityId));
         if (!script)
+        {
             return false;
+        }
         script->enabled = enabled;
         return true;
     }
@@ -293,7 +325,9 @@ namespace Spark
     bool NativeDiagnostics::AudioLoadSound(::AudioEngine* audio, std::string_view name, std::string_view filePathUtf8)
     {
         if (!audio || name.empty() || name.contains('\0') || filePathUtf8.empty() || filePathUtf8.contains('\0'))
+        {
             return false;
+        }
         try
         {
             return SUCCEEDED(audio->LoadSound(std::string(name), Utf8Path(filePathUtf8).wstring()));
@@ -307,7 +341,9 @@ namespace Spark
     void NativeDiagnostics::AudioUnloadSound(::AudioEngine* audio, std::string_view name)
     {
         if (audio && !name.empty() && !name.contains('\0'))
+        {
             audio->UnloadSound(std::string(name));
+        }
     }
 
     uint32_t NativeDiagnostics::WorldCreateEntity(::World& world, std::string_view name)
@@ -323,7 +359,9 @@ namespace Spark
     void NativeDiagnostics::WorldDestroyEntity(::World& world, uint32_t entityId)
     {
         if (WorldIsEntityValid(world, entityId))
+        {
             world.DestroyEntity(static_cast<EntityID>(entityId));
+        }
     }
 
     std::string NativeDiagnostics::WorldGetEntityName(const ::World& world, uint32_t entityId)
@@ -338,13 +376,21 @@ namespace Spark
         if (auto* t = EnsureComponent<Transform>(world, entityId))
         {
             if (FinitePoint(pos))
+            {
                 t->position = Point(pos);
+            }
             if (FinitePoint(rotDeg))
+            {
                 t->rotation = Point(rotDeg);
+            }
             if (FinitePoint(scale))
+            {
                 t->scale = Point(scale);
+            }
             if (auto* mesh = world.GetComponent<MeshRenderer>(static_cast<EntityID>(entityId)))
+            {
                 mesh->worldMatrixDirty = true;
+            }
         }
     }
 
@@ -353,7 +399,9 @@ namespace Spark
     {
         const auto* t = ReadComponent<Transform>(world, entityId);
         if (!t)
+        {
             return false;
+        }
         CopyPoint(t->position, outPos);
         CopyPoint(t->rotation, outRotDeg);
         CopyPoint(t->scale, outScale);
@@ -375,7 +423,9 @@ namespace Spark
     void NativeDiagnostics::WorldSetMeshTint(::World& world, uint32_t entityId, float r, float g, float b, float a)
     {
         if (auto* mesh = EnsureComponent<MeshRenderer>(world, entityId))
+        {
             mesh->baseColorTint = {r, g, b, a};
+        }
     }
 
     std::string NativeDiagnostics::WorldGetMeshPath(const ::World& world, uint32_t entityId)
@@ -394,7 +444,9 @@ namespace Spark
                                            bool markDeathProcessed)
     {
         if (!std::isfinite(health) || !std::isfinite(maxHealth) || maxHealth <= 0.0f)
+        {
             return;
+        }
         if (auto* c = EnsureComponent<HealthComponent>(world, entityId))
         {
             c->health = health;
@@ -409,7 +461,9 @@ namespace Spark
     {
         const auto* c = ReadComponent<HealthComponent>(world, entityId);
         if (!c)
+        {
             return false;
+        }
         outHealth = c->health;
         outMaxHealth = c->maxHealth;
         outIsDead = c->isDead;
@@ -420,18 +474,24 @@ namespace Spark
                                                    std::size_t count)
     {
         if (!clipNames || !count)
+        {
             return;
+        }
         AnimationController controller;
         for (std::size_t i = 0; i < count; ++i)
         {
             if (!clipNames[i])
+            {
                 return;
+            }
             controller.availableAnimations.emplace_back(clipNames[i]);
         }
 
         controller.defaultAnimation = controller.currentAnimation = controller.availableAnimations.front();
         if (auto* c = EnsureComponent<AnimationController>(world, entityId))
+        {
             *c = std::move(controller);
+        }
     }
 
     bool NativeDiagnostics::WorldGetAnimationState(const ::World& world, uint32_t entityId, std::string& outCurrentAnim,
@@ -439,7 +499,9 @@ namespace Spark
     {
         const auto* controller = ReadComponent<AnimationController>(world, entityId);
         if (!controller)
+        {
             return false;
+        }
         outCurrentAnim = controller->currentAnimation;
         outPlaying = controller->playing;
         return true;
@@ -448,7 +510,9 @@ namespace Spark
     void NativeDiagnostics::WorldAddTag(::World& world, uint32_t entityId, std::string_view tag)
     {
         if (auto* c = EnsureComponent<TagComponent>(world, entityId))
+        {
             c->tags.emplace(tag);
+        }
     }
 
     bool NativeDiagnostics::WorldHasTag(const ::World& world, uint32_t entityId, std::string_view tag)
@@ -462,8 +526,12 @@ namespace Spark
         std::vector<uint32_t> result;
         const std::string key(tag);
         for (auto e : world.GetEntitiesWith<const TagComponent>())
+        {
             if (world.GetComponent<TagComponent>(e)->tags.contains(key))
+            {
                 result.push_back(static_cast<uint32_t>(e));
+            }
+        }
         return result;
     }
 
@@ -476,12 +544,18 @@ namespace Spark
         if (prefix.empty())
         {
             for (auto [entity] : world.GetRegistry().storage<entt::entity>()->each())
+            {
                 result.push_back(static_cast<uint32_t>(entity));
+            }
             return result;
         }
         for (auto e : world.GetEntitiesWith<const NameComponent>())
+        {
             if (world.GetComponent<NameComponent>(e)->name.starts_with(prefix))
+            {
                 result.push_back(static_cast<uint32_t>(e));
+            }
+        }
         return result;
     }
 
@@ -490,10 +564,16 @@ namespace Spark
                                                       float farPlane)
     {
         for (auto e : world.GetEntitiesWith<Camera>())
+        {
             if (world.GetComponent<Camera>(e)->isMainCamera)
+            {
                 return static_cast<uint32_t>(e);
+            }
+        }
         if (!pos || !rotDeg)
+        {
             return static_cast<uint32_t>(static_cast<EntityID>(entt::null));
+        }
         return WorldCreateCameraEntity(world, name, pos, rotDeg, fovDeg, nearPlane, farPlane, true);
     }
 
@@ -501,7 +581,9 @@ namespace Spark
     {
         std::vector<uint32_t> result;
         for (auto e : world.GetEntitiesWith<const Camera>())
+        {
             result.push_back(static_cast<uint32_t>(e));
+        }
         return result;
     }
 
@@ -511,11 +593,15 @@ namespace Spark
         outMissingKey.clear();
         StringTable table;
         if ((keyCount && !requiredKeys) || !table.LoadFromFile(std::string(filePathUtf8)))
+        {
             return false;
+        }
         for (std::size_t i = 0; i < keyCount; ++i)
         {
             if (!requiredKeys[i])
+            {
                 return false;
+            }
             if (!table.HasEntry(requiredKeys[i]))
             {
                 outMissingKey = requiredKeys[i];
@@ -562,7 +648,9 @@ namespace Spark
         // An outgoing module's entry can be shadowed during reload. Never replace a host serializer.
         if (!registry ||
             (registry->HasSerializer("TagComponent") && registry->GetSerializerOwner("TagComponent").empty()))
+        {
             return false;
+        }
         registry->Register(
             "TagComponent",
             [](const void* component)
@@ -573,7 +661,9 @@ namespace Spark
                 for (const auto& tag : static_cast<const TagComponent*>(component)->tags)
                 {
                     if (!tags.empty())
+                    {
                         tags += ',';
+                    }
                     tags += tag;
                 }
 
@@ -583,14 +673,22 @@ namespace Spark
             {
                 const auto it = data.properties.find("tags");
                 if (it == data.properties.end())
+                {
                     return;
+                }
                 std::istringstream input(it->second);
                 TagComponent tags;
                 for (std::string tag; std::getline(input, tag, ',');)
+                {
                     if (!tag.empty())
+                    {
                         tags.tags.insert(tag);
+                    }
+                }
                 if (auto* target = EnsureComponent<TagComponent>(world, static_cast<uint32_t>(entity)))
+                {
                     *target = std::move(tags);
+                }
             });
         return true;
     }
@@ -598,7 +696,9 @@ namespace Spark
     void NativeDiagnostics::UnregisterTagComponentSerializer(ComponentSerializerRegistry* registry)
     {
         if (registry)
+        {
             registry->Unregister("TagComponent");
+        }
     }
 
     bool NativeDiagnostics::SaveSystemQuickSave(SaveSystem* saves, ::World& world)
@@ -622,7 +722,9 @@ namespace Spark
     void NativeDiagnostics::StopCoroutine(CoroutineScheduler* scheduler, std::string_view name)
     {
         if (scheduler)
+        {
             scheduler->StopCoroutine(std::string(name));
+        }
     }
 
     bool NativeDiagnostics::StartDelayedGenerationCallback(CoroutineScheduler* scheduler, std::string_view name,
@@ -630,7 +732,9 @@ namespace Spark
                                                            CoroutineGenerationFn step, void* userData)
     {
         if (!scheduler || name.empty() || !step || !std::isfinite(delaySeconds) || delaySeconds < 0)
+        {
             return false;
+        }
         scheduler->StartCoroutine(std::string(name))
             .WaitForSeconds(delaySeconds)
             .Do([step, generation, userData]() { step(generation, userData); });
@@ -644,7 +748,9 @@ namespace Spark
     {
         if (!scheduler || name.empty() || !step0 || !step1 || !step2 || !std::isfinite(delay1Seconds) ||
             delay1Seconds < 0 || !std::isfinite(delay2Seconds) || delay2Seconds < 0)
+        {
             return false;
+        }
         scheduler->StartCoroutine(std::string(name))
             .Do([step0, userData]() { step0(userData); })
             .WaitForSeconds(delay1Seconds)
@@ -681,10 +787,16 @@ namespace Spark
         if (areaName.empty() || !FinitePoint(boundsMin) || !FinitePoint(boundsMax) ||
             !ValidNames(meshPaths, meshCount) || !ValidNames(texturePaths, textureCount) ||
             !ValidNames(audioPaths, audioCount))
+        {
             return false;
+        }
         for (int i = 0; i < 3; ++i)
+        {
             if (boundsMin[i] > boundsMax[i])
+            {
                 return false;
+            }
+        }
         Streaming::AreaDefinition def{};
         def.areaId = areaId;
         def.name = areaName;
@@ -694,11 +806,17 @@ namespace Spark
         Streaming::SceneManifest manifest;
         manifest.name = areaName;
         if (meshCount)
+        {
             manifest.meshPaths.assign(meshPaths, meshPaths + meshCount);
+        }
         if (textureCount)
+        {
             manifest.texturePaths.assign(texturePaths, texturePaths + textureCount);
+        }
         if (audioCount)
+        {
             manifest.audioPaths.assign(audioPaths, audioPaths + audioCount);
+        }
         auto& manager = AreaManager(context);
         std::lock_guard lock(areaMutex);
         return manager.RegisterModuleArea(def, std::move(manifest));
@@ -714,7 +832,9 @@ namespace Spark
     void NativeDiagnostics::StreamingTickFallback(IEngineContext* context, float deltaTime)
     {
         if ((!context || !context->GetAreaStreaming()) && std::isfinite(deltaTime) && deltaTime >= 0)
+        {
             Streaming::SeamlessAreaManager::GetInstance().Update(deltaTime);
+        }
     }
 
     namespace
@@ -727,7 +847,9 @@ namespace Spark
                                                        std::unique_ptr<AI::BehaviorTree> tree)
     {
         if (!ai || name.empty() || !tree)
+        {
             return false;
+        }
         // All four built-in factories delegate here. Count each successful registration once.
         const std::string key(name);
         std::lock_guard lock(behaviorMutex);
@@ -751,12 +873,16 @@ namespace Spark
                                                        const float (*waypoints)[3], std::size_t count)
     {
         if (!ai || !waypoints || !count)
+        {
             return false;
+        }
         std::vector<DirectX::XMFLOAT3> points;
         for (std::size_t i = 0; i < count; ++i)
         {
             if (!FinitePoint(waypoints[i]))
+            {
                 return false;
+            }
             points.push_back(Point(waypoints[i]));
         }
 
@@ -780,7 +906,9 @@ namespace Spark
     void NativeDiagnostics::UnregisterBehaviorTree(AI::AISystem* ai, std::string_view name)
     {
         if (!ai || name.empty())
+        {
             return;
+        }
         const std::string key(name);
         std::lock_guard lock(behaviorMutex);
         const auto system = behaviorRegistrations.find(ai);
@@ -790,10 +918,14 @@ namespace Spark
             if (entry != system->second.end())
             {
                 if (--entry->second != 0)
+                {
                     return;
+                }
                 system->second.erase(entry);
                 if (system->second.empty())
+                {
                     behaviorRegistrations.erase(system);
+                }
             }
         }
         ai->UnregisterBehavior(key);
@@ -804,7 +936,9 @@ namespace Spark
     {
         auto* system = dynamic_cast<DestructionSystem*>(service);
         if (!system)
+        {
             return;
+        }
 
         struct Binding
         {
@@ -822,7 +956,9 @@ namespace Spark
 
         std::lock_guard lock(mutex);
         if (!callback && !subscriptions.contains(system))
+        {
             return;
+        }
         auto& subscription = subscriptions[system];
         auto& stack = subscription.stack;
         const bool first = stack.empty();
@@ -848,7 +984,9 @@ namespace Spark
                         std::lock_guard snapshotLock(mutex);
                         const auto it = subscriptions.find(system);
                         if (it == subscriptions.end() || it->second.stack.empty())
+                        {
                             return;
+                        }
                         current = it->second.stack.back();
                     }
                     const float position[] = {event.position.x, event.position.y, event.position.z};
@@ -871,18 +1009,24 @@ namespace Spark
         if (!vertices || vertexCount < 3 || !indices || indexCount < 3 || indexCount % 3 || !std::isfinite(cellSize) ||
             cellSize <= 0 || !std::isfinite(cellHeight) || cellHeight <= 0 || !std::isfinite(edgeMaxLen) ||
             edgeMaxLen < 0 || !std::isfinite(detailSampleDist) || detailSampleDist < 0)
+        {
             return nullptr;
+        }
         std::vector<DirectX::XMFLOAT3> points;
         points.reserve(vertexCount);
         for (std::size_t i = 0; i < vertexCount; ++i)
         {
             if (!FinitePoint(vertices[i]))
+            {
                 return nullptr;
+            }
             points.push_back(Point(vertices[i]));
         }
 
         if (std::any_of(indices, indices + indexCount, [vertexCount](uint32_t index) { return index >= vertexCount; }))
+        {
             return nullptr;
+        }
         AI::NavMeshBuildSettings settings;
         settings.cellSize = cellSize;
         settings.cellHeight = cellHeight;
@@ -891,7 +1035,9 @@ namespace Spark
         auto handle = std::make_unique<NativeNavMesh>();
         handle->mesh = AI::NavMeshBuilder::Build(points, {indices, indices + indexCount}, settings);
         if (!handle->mesh || handle->mesh->triangles.empty())
+        {
             return nullptr;
+        }
         handle->query = std::make_unique<AI::NavMeshQuery>(handle->mesh.get());
         outTriangleCount = handle->mesh->triangles.size();
         return handle.release();
@@ -906,10 +1052,14 @@ namespace Spark
                                                     float searchRadius, float outPoint[3])
     {
         if (!handle || !FinitePoint(point) || !outPoint || !std::isfinite(searchRadius) || searchRadius < 0)
+        {
             return false;
+        }
         auto hit = handle->query->FindNearestPoint(Point(point), searchRadius);
         if (!hit.hit)
+        {
             return false;
+        }
         CopyPoint(hit.position, outPoint);
         return true;
     }
@@ -919,16 +1069,22 @@ namespace Spark
     {
         outWaypointXYZ.clear();
         if (!handle || !FinitePoint(start) || !FinitePoint(end))
+        {
             return false;
+        }
         AI::PathRequest request;
         request.start = Point(start);
         request.end = Point(end);
         const auto path = handle->query->FindPath(request);
         if (!path.found || path.path.empty())
+        {
             return false;
+        }
         outWaypointXYZ.reserve(path.path.size() * 3);
         for (const auto& p : path.path)
+        {
             outWaypointXYZ.insert(outWaypointXYZ.end(), {p.position.x, p.position.y, p.position.z});
+        }
         return true;
     }
 
@@ -946,7 +1102,9 @@ namespace Spark
             NativeQuestDefinition result{def.questId,       def.name,     def.description, {},
                                          def.requiredLevel, def.xpReward, def.itemRewards, def.prerequisiteQuestId};
             for (const auto& obj : def.objectives)
+            {
                 result.objectives.push_back(ToNative(obj));
+            }
             return result;
         }
 
@@ -955,7 +1113,9 @@ namespace Spark
             std::vector<Gameplay::QuestProgressSnapshot> result;
             result.reserve(snapshot.size());
             for (const auto& p : snapshot)
+            {
                 result.push_back({p.questId, static_cast<Gameplay::QuestState>(p.state), p.objectiveCounts});
+            }
             return result;
         }
 
@@ -975,19 +1135,25 @@ namespace Spark
             void OnQuestStarted(uint32_t id, const Gameplay::QuestDefinition& def) override
             {
                 if (started)
+                {
                     started(id, ToNative(def), data);
+                }
             }
 
             void OnObjectiveProgress(uint32_t id, uint32_t questId, const Gameplay::QuestObjective& obj) override
             {
                 if (progress)
+                {
                     progress(id, questId, ToNative(obj), data);
+                }
             }
 
             void OnQuestCompleted(uint32_t id, const Gameplay::QuestDefinition& def) override
             {
                 if (completed)
+                {
                     completed(id, ToNative(def), data);
+                }
             }
         };
 
@@ -1036,7 +1202,9 @@ namespace Spark
         for (const auto& obj : def.objectives)
         {
             if (obj.type > static_cast<uint8_t>(Gameplay::QuestObjective::Type::Custom))
+            {
                 return;
+            }
             quest.objectives.push_back({obj.description, static_cast<Gameplay::QuestObjective::Type>(obj.type),
                                         obj.targetId, obj.requiredCount, obj.currentCount});
         }
@@ -1048,7 +1216,9 @@ namespace Spark
     {
         const auto* def = QuestSystem::GetInstance().GetQuestDef(questId);
         if (!def)
+        {
             return false;
+        }
         outDef = ToNative(*def);
         return true;
     }
@@ -1072,8 +1242,10 @@ namespace Spark
                                                 uint32_t count)
     {
         if (objectiveType <= static_cast<uint8_t>(Gameplay::QuestObjective::Type::Custom))
+        {
             QuestSystem::GetInstance().ReportProgress(
                 entityId, static_cast<Gameplay::QuestObjective::Type>(objectiveType), targetId, count);
+        }
     }
 
     bool NativeDiagnostics::QuestIsComplete(uint32_t entityId, uint32_t questId)
@@ -1100,7 +1272,9 @@ namespace Spark
     {
         std::vector<NativeQuestProgress> result;
         for (auto& p : QuestSystem::GetInstance().CaptureEntityState(entityId))
+        {
             result.push_back({p.questId, static_cast<uint8_t>(p.state), std::move(p.objectiveCounts)});
+        }
         return result;
     }
 
@@ -1148,10 +1322,14 @@ namespace Spark
                                                       DialogueConditionFn fn, void* userData, const void* owner)
     {
         if (!dlg || !fn || name.empty())
+        {
             return;
+        }
         std::lock_guard lock(dialogueMutex);
         if (owner)
+        {
             dialogueOwners[dlg].insert(owner);
+        }
         dlg->RegisterCondition(
             std::string(name), [fn, userData](const std::string& param) { return fn(param, userData); }, owner);
     }
@@ -1160,10 +1338,14 @@ namespace Spark
                                                         void* userData, const void* owner)
     {
         if (!dlg || !fn || name.empty())
+        {
             return;
+        }
         std::lock_guard lock(dialogueMutex);
         if (owner)
+        {
             dialogueOwners[dlg].insert(owner);
+        }
         dlg->RegisterEventAction(
             std::string(name), [fn, userData](const std::string& payload) { fn(payload, userData); }, owner);
     }
@@ -1176,7 +1358,9 @@ namespace Spark
     void NativeDiagnostics::DialogueCleanupModule(DialogueSystem* dlg, std::string_view treeId, const void* owner)
     {
         if (!dlg)
+        {
             return;
+        }
         {
             std::lock_guard lock(dialogueMutex);
             dlg->RemoveOwnedActions(owner);
@@ -1185,19 +1369,31 @@ namespace Spark
             {
                 it->second.erase(owner);
                 if (!it->second.empty())
+                {
                     return;
+                }
                 dialogueOwners.erase(it);
             }
         }
         // UnregisterTree can call conversation-ended handlers. Never hold the registry lock across them.
         if (!treeId.empty())
+        {
             dlg->UnregisterTree(std::string(treeId));
+        }
     }
 
     void NativeDiagnostics::RegisterArpgDefaultAbilities(Gameplay::AbilitySystem& abilities)
     {
         // Stable ability and aura IDs overwrite prior definitions. Only the proc list is append-only.
-        using namespace Spark::Gameplay;
+        using Spark::Gameplay::AbilityDefinition;
+        using Spark::Gameplay::AbilitySchool;
+        using Spark::Gameplay::AbilityTargetType;
+        using Spark::Gameplay::AuraDefinition;
+        using Spark::Gameplay::AuraStackType;
+        using Spark::Gameplay::AuraType;
+        using Spark::Gameplay::EffectType;
+        using Spark::Gameplay::ProcDefinition;
+        using Spark::Gameplay::ProcTrigger;
 
         const bool definitionsAlreadyRegistered = abilities.GetAuraDef(0xA0020004u) != nullptr;
 
@@ -1342,13 +1538,17 @@ namespace Spark
     void NativeDiagnostics::ForceHeroAnimState(NativeAnimStateMachine* sm, std::string_view stateName)
     {
         if (sm)
+        {
             sm->machine.ForceState(std::string(stateName));
+        }
     }
 
     void NativeDiagnostics::UpdateHeroAnimStateMachine(NativeAnimStateMachine* sm, float deltaTime)
     {
         if (sm && std::isfinite(deltaTime) && deltaTime >= 0)
+        {
             sm->machine.Update(deltaTime);
+        }
     }
 
     std::string NativeDiagnostics::GetHeroAnimCurrentState(const NativeAnimStateMachine* sm)
@@ -1374,18 +1574,24 @@ namespace Spark
                                                         std::size_t barCount)
     {
         if (!ui || panelName.empty() || !ValidNames(labelNames, labelCount) || !ValidNames(barNames, barCount))
+        {
             return nullptr;
+        }
         auto hud = std::make_unique<NativeUiHudPanel>();
         hud->panel = ui->GetCanvas().CreatePanel(std::string(panelName));
         auto* panel = hud->panel;
         if (!panel)
+        {
             return nullptr;
+        }
         panel->SetAnchor(UI::Anchor::TopLeft);
         panel->SetLayout(UI::LayoutDirection::Vertical);
         panel->SetPosition(x, y);
         panel->SetSize(w, h);
         for (std::size_t i = 0; i < labelCount; ++i)
+        {
             hud->labels.push_back(panel->CreateLabel(labelNames[i], ""));
+        }
         for (std::size_t i = 0; i < barCount; ++i)
         {
             auto* bar = panel->CreateProgressBar(barNames[i]);
@@ -1400,17 +1606,25 @@ namespace Spark
                                            const float* barFractions, std::size_t barCount)
     {
         if (!hud)
+        {
             return;
+        }
         for (std::size_t i = 0; labelTexts && i < (std::min)(labelCount, hud->labels.size()); ++i)
+        {
             hud->labels[i]->SetText(labelTexts[i]);
+        }
         for (std::size_t i = 0; barFractions && i < (std::min)(barCount, hud->bars.size()); ++i)
+        {
             hud->bars[i]->SetValue(std::isfinite(barFractions[i]) ? std::clamp(barFractions[i], 0.0f, 1.0f) : 0.0f);
+        }
     }
 
     void NativeDiagnostics::DestroyHudPanel(UI::UISystem* ui, NativeUiHudPanel* hud)
     {
         if (ui && hud)
+        {
             ui->GetCanvas().RemovePanel(hud->panel);
+        }
         delete hud;
     }
 
@@ -1418,7 +1632,9 @@ namespace Spark
     bool NativeDiagnostics::CryptoSha256(const uint8_t* data, std::size_t len, uint8_t outDigest[32])
     {
         if (!outDigest || (len && !data) || sodium_init() < 0)
+        {
             return false;
+        }
         crypto_hash_sha256_state state{};
         const auto wipe = MakeScopeExit([&] { SecureErase(&state, sizeof(state)); });
         return crypto_hash_sha256_init(&state) == 0 && (!len || crypto_hash_sha256_update(&state, data, len) == 0) &&
@@ -1460,7 +1676,9 @@ namespace Spark
     {
         constexpr std::size_t width = crypto_auth_hmacsha256_BYTES;
         if (!outDerivedKey || !iterations || !dkLen || (dkLen - 1) / width >= UINT32_MAX || (!salt && saltLen))
+        {
             return false;
+        }
 
         HmacState keyed{}, salted{};
         uint8_t u[width]{}, block[width]{};
@@ -1473,10 +1691,14 @@ namespace Spark
                 SecureErase(block, sizeof(block));
             });
         if (!PrepareHmac(keyed, password, passwordLen))
+        {
             return false;
+        }
         salted = keyed;
         if (saltLen && crypto_auth_hmacsha256_update(&salted, salt, saltLen) != 0)
+        {
             return false;
+        }
 
         // RFC 8018 section 5.2: U1 uses salt || INT_32_BE(i), subsequent rounds use Uj-1.
         for (uint32_t i = 1; dkLen; ++i)
@@ -1484,14 +1706,20 @@ namespace Spark
             const uint8_t counter[] = {static_cast<uint8_t>(i >> 24), static_cast<uint8_t>(i >> 16),
                                        static_cast<uint8_t>(i >> 8), static_cast<uint8_t>(i)};
             if (!FinishHmac(salted, counter, sizeof(counter), u))
+            {
                 return false;
+            }
             std::memcpy(block, u, width);
             for (uint32_t round = 1; round < iterations; ++round)
             {
                 if (!FinishHmac(keyed, u, width, u))
+                {
                     return false;
+                }
                 for (std::size_t k = 0; k < width; ++k)
+                {
                     block[k] ^= u[k];
+                }
             }
             const auto bytes = (std::min)(dkLen, width);
             std::memcpy(outDerivedKey, block, bytes);
@@ -1504,7 +1732,9 @@ namespace Spark
     void NativeDiagnostics::SecureRandomFill(void* buffer, std::size_t size)
     {
         if (size && buffer && !SecureRandom::Fill(buffer, size))
+        {
             throw std::runtime_error("Secure random generation failed");
+        }
     }
 
     std::string NativeDiagnostics::SecureRandomHexToken(std::size_t byteCount)
@@ -1568,9 +1798,13 @@ namespace Spark
         void PrintConsole(IEngineContext* context, std::string_view message, const char* severity)
         {
             if (auto* console = context ? context->GetConsole() : nullptr)
+            {
                 console->Print(message, severity);
+            }
             else
+            {
                 SimpleConsole::GetInstance().Log(std::string(message), severity);
+            }
         }
     } // namespace
 
@@ -1580,7 +1814,9 @@ namespace Spark
                                                    std::string_view usage, bool sensitive, const void* owner)
     {
         if (!fn || name.empty())
+        {
             return;
+        }
         auto* console = InjectedConsole(context);
         const std::string command(name);
         const auto binding = std::make_shared<CommandBinding>(fn, userData);
@@ -1589,22 +1825,34 @@ namespace Spark
         // host lifecycle lock or call an injected console under the index mutex.
         bool registered;
         if (console)
+        {
             registered = console->RegisterCommand(name, handler, description, category, usage);
+        }
         else if (sensitive)
+        {
             registered = SimpleConsole::GetInstance().RegisterSensitiveCommand(
                 command, handler, std::string(description), std::string(category), std::string(usage));
+        }
         else
+        {
             registered = SimpleConsole::GetInstance().RegisterCommand(command, handler, std::string(description),
                                                                       std::string(category), std::string(usage));
+        }
         if (!registered)
+        {
             return;
+        }
         auto& owners = ConsoleOwners();
         std::lock_guard guard(owners.mutex);
         auto& entries = owners.byConsole[console][command];
         if (console)
+        {
             entries.clear();
+        }
         else
+        {
             CommandOwners::Prune(entries);
+        }
         entries.push_back({owner, binding});
     }
 
@@ -1617,33 +1865,51 @@ namespace Spark
             std::lock_guard guard(owners.mutex);
             auto registry = owners.byConsole.find(console);
             if (registry == owners.byConsole.end())
+            {
                 return;
+            }
             auto entry = registry->second.find(command);
             if (entry == registry->second.end())
+            {
                 return;
+            }
             auto& entries = entry->second;
             if (!console)
+            {
                 CommandOwners::Prune(entries);
+            }
             // Replacement OnLoad can precede outgoing OnUnload.
             if (entries.empty() || entries.back().owner != owner)
+            {
                 return;
+            }
             entries.pop_back();
             if (entries.empty())
+            {
                 registry->second.erase(entry);
+            }
             if (registry->second.empty())
+            {
                 owners.byConsole.erase(registry);
+            }
         }
         if (console)
+        {
             console->UnregisterCommand(name);
+        }
         else
+        {
             SimpleConsole::GetInstance().UnregisterCommand(command);
+        }
     }
 
     bool NativeDiagnostics::ConsoleHasCommand(IEngineContext* context, std::string_view name)
     {
         auto* console = InjectedConsole(context);
         if (!console)
+        {
             return SimpleConsole::GetInstance().HasCommand(std::string(name));
+        }
         auto& owners = ConsoleOwners();
         std::lock_guard guard(owners.mutex);
         auto registry = owners.byConsole.find(console);
@@ -1673,7 +1939,9 @@ namespace Spark
             ~WorldLifetime()
             {
                 if (aliveFlag)
+                {
                     *aliveFlag = false;
+                }
             }
         };
 
@@ -1692,7 +1960,9 @@ namespace Spark
         {
             std::vector<uint32_t> ids;
             for (auto entity : world.GetEntitiesWith<const Components...>())
+            {
                 ids.push_back(static_cast<uint32_t>(entity));
+            }
             return ids;
         }
     } // namespace
@@ -1708,7 +1978,9 @@ namespace Spark
                                                   const NativeWorldLifetimeToken& token)
     {
         if (auto* probe = EnsureComponent<OwnerProbe>(world, entityId))
+        {
             *probe = {ownerNonce, token};
+        }
     }
 
     bool NativeDiagnostics::WorldIsOwnedByNonce(const ::World& world, uint32_t entityId, uint64_t ownerNonce)
@@ -1720,7 +1992,9 @@ namespace Spark
     bool NativeDiagnostics::WorldDestroyOwnedByNonce(::World& world, uint32_t entityId, uint64_t ownerNonce)
     {
         if (!WorldIsOwnedByNonce(world, entityId, ownerNonce))
+        {
             return false;
+        }
         WorldDestroyEntity(world, entityId);
         return true;
     }
@@ -1731,7 +2005,9 @@ namespace Spark
         {
             if (world.GetComponent<Camera>(entity)->isMainCamera &&
                 !WorldIsOwnedByNonce(world, static_cast<uint32_t>(entity), ignoreOwnerNonce))
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -1742,7 +2018,9 @@ namespace Spark
     {
         if ((pos && !FinitePoint(pos)) || (rotDeg && !FinitePoint(rotDeg)) ||
             !(fovDeg > 0 && fovDeg < 180 && nearPlane > 0 && farPlane > nearPlane && std::isfinite(farPlane)))
+        {
             return static_cast<uint32_t>(static_cast<EntityID>(entt::null));
+        }
         const auto id = WorldCreateEntity(world, name);
         WorldSetTransform(world, id, pos, rotDeg, nullptr);
         world.AddComponent<Camera>(static_cast<EntityID>(id), Camera{fovDeg, nearPlane, farPlane, isMainCamera});
@@ -1773,7 +2051,9 @@ namespace Spark
             mesh->meshPath = meshPath;
             mesh->materialPath = materialPath;
             if (baseColorTint)
+            {
                 mesh->baseColorTint = {baseColorTint[0], baseColorTint[1], baseColorTint[2], baseColorTint[3]};
+            }
             mesh->emissive = emissive;
             mesh->visible = visible;
             mesh->castShadows = castShadows;
@@ -1787,7 +2067,9 @@ namespace Spark
     {
         const auto* mesh = ReadComponent<MeshRenderer>(world, entityId);
         if (!mesh)
+        {
             return false;
+        }
         outMeshPath = mesh->meshPath;
         outMaterialPath = mesh->materialPath;
         if (outBaseColorTint)
@@ -1806,19 +2088,25 @@ namespace Spark
     void NativeDiagnostics::WorldSetMeshVisible(::World& world, uint32_t entityId, bool visible)
     {
         if (WorldHasMesh(world, entityId))
+        {
             world.GetComponent<MeshRenderer>(static_cast<EntityID>(entityId))->visible = visible;
+        }
     }
 
     void NativeDiagnostics::WorldSetMeshEmissive(::World& world, uint32_t entityId, float emissive)
     {
         if (WorldHasMesh(world, entityId))
+        {
             world.GetComponent<MeshRenderer>(static_cast<EntityID>(entityId))->emissive = emissive;
+        }
     }
 
     void NativeDiagnostics::WorldRemoveMesh(::World& world, uint32_t entityId)
     {
         if (WorldHasMesh(world, entityId))
+        {
             world.RemoveComponent<MeshRenderer>(static_cast<EntityID>(entityId));
+        }
     }
 
     std::vector<uint32_t> NativeDiagnostics::WorldGetMeshEntities(const ::World& world)
@@ -1830,14 +2118,18 @@ namespace Spark
     {
         if (world.SetParent(static_cast<EntityID>(childId), static_cast<EntityID>(parentId)) &&
             WorldHasMesh(world, childId))
+        {
             world.GetComponent<MeshRenderer>(static_cast<EntityID>(childId))->worldMatrixDirty = true;
+        }
     }
 
     bool NativeDiagnostics::WorldGetWorldMatrix(::World& world, uint32_t entityId, float outRowMajor4x4[16])
     {
         const auto* transform = ReadComponent<Transform>(world, entityId);
         if (!transform || !outRowMajor4x4)
+        {
             return false;
+        }
         DirectX::XMFLOAT4X4 matrix;
         DirectX::XMStoreFloat4x4(&matrix, transform->GetWorldMatrix(world.GetRegistry()));
         std::memcpy(outRowMajor4x4, matrix.m, sizeof(float) * 16);
@@ -1847,13 +2139,17 @@ namespace Spark
     void NativeDiagnostics::WorldSetActive(::World& world, uint32_t entityId, bool active)
     {
         if (auto* component = EnsureComponent<ActiveComponent>(world, entityId))
+        {
             component->active = active;
+        }
     }
 
     bool NativeDiagnostics::WorldIsActive(const ::World& world, uint32_t entityId)
     {
         if (const auto* component = ReadComponent<ActiveComponent>(world, entityId))
+        {
             return component->active;
+        }
         return WorldIsEntityValid(world, entityId);
     }
 
@@ -1862,7 +2158,9 @@ namespace Spark
                                                     bool replicateTransform, bool replicateHealth)
     {
         if (auto* identity = EnsureComponent<NetworkIdentity>(world, entityId))
+        {
             *identity = {networkId, ownerClientId, isLocalAuthority, replicateTransform, replicateHealth};
+        }
     }
 
     bool NativeDiagnostics::WorldGetNetworkIdentity(const ::World& world, uint32_t entityId, uint32_t& outNetworkId,
@@ -1870,7 +2168,9 @@ namespace Spark
     {
         const auto* identity = ReadComponent<NetworkIdentity>(world, entityId);
         if (!identity)
+        {
             return false;
+        }
         outNetworkId = identity->networkID;
         outOwnerClientId = identity->ownerClientID;
         outIsLocalAuthority = identity->isLocalAuthority;
@@ -1891,13 +2191,19 @@ namespace Spark
                                                      std::size_t sizeBytes)
     {
         if (!sizeBytes || typeKey.empty())
+        {
             return nullptr;
+        }
         auto* pods = EnsureComponent<CustomPods>(world, entityId);
         if (!pods)
+        {
             return nullptr;
+        }
         const std::string key(typeKey);
         if (auto it = pods->slots.find(key); it != pods->slots.end())
+        {
             return it->second.first == sizeBytes ? it->second.second.get() : nullptr;
+        }
 
         // Allocate each slot independently so registry moves and map rehashes preserve pointers.
         std::shared_ptr<void> storage(::operator new(sizeBytes, std::align_val_t{alignof(std::max_align_t)}),
@@ -1912,7 +2218,9 @@ namespace Spark
     {
         const auto* pods = ReadComponent<CustomPods>(world, entityId);
         if (!pods)
+        {
             return nullptr;
+        }
         const auto it = pods->slots.find(std::string(typeKey));
         return it != pods->slots.end() && it->second.first == sizeBytes ? it->second.second.get() : nullptr;
     }
@@ -1932,8 +2240,12 @@ namespace Spark
     void NativeDiagnostics::WorldRemoveCustomPod(::World& world, uint32_t entityId, std::string_view typeKey)
     {
         if (!WorldIsEntityValid(world, entityId))
+        {
             return;
+        }
         if (auto* pods = world.GetComponent<CustomPods>(static_cast<EntityID>(entityId)))
+        {
             pods->slots.erase(std::string(typeKey));
+        }
     }
 } // namespace Spark

@@ -209,7 +209,9 @@ namespace Terrafront
         if (fill)
         {
             if (!fill(saltBytes.data(), saltBytes.size()))
+            {
                 return {};
+            }
         }
         else
         {
@@ -228,7 +230,9 @@ namespace Terrafront
     std::string TFAccountSystem::RandomHex(size_t bytes) const
     {
         if (!m_randomFill)
+        {
             return Spark::NativeDiagnostics::SecureRandomHexToken(bytes);
+        }
         std::vector<uint8_t> random(bytes);
         if (!m_randomFill(random.data(), random.size()))
         {

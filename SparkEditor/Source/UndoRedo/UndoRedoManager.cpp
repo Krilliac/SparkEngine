@@ -9,6 +9,7 @@
 #include "Utils/LogMacros.h"
 #include "Utils/Validate.h"
 #include <algorithm>
+#include <cstdio>
 
 namespace SparkEditor
 {
@@ -478,6 +479,7 @@ namespace SparkEditor
         catch (...)
         {
             // Keep the replay failure visible to the caller even if an observer also fails.
+            std::fputs("Undo stack observer failed during incomplete replay.\n", stderr);
         }
     }
 

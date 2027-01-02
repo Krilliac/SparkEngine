@@ -53,7 +53,9 @@ namespace Spark::Gateway
     bool ParseAreaControlState(std::string_view text, AreaControlSessions& out)
     {
         if (text.size() > kMaxAreaControlStateBytes)
+        {
             return false;
+        }
         std::istringstream input{std::string(text)};
         input.imbue(std::locale::classic());
         input >> std::ws;

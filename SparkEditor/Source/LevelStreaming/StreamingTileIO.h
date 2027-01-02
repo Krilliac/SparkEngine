@@ -11,7 +11,7 @@
 
 namespace SparkEditor
 {
-    inline constexpr std::streamoff kMaxStreamingTileFileBytes = 64u * 1024u * 1024u;
+    inline constexpr std::streamoff kMaxStreamingTileFileBytes = 64LL * 1024u * 1024u;
 
     /// Read a measured tile from the current position. Failure or a size change leaves the output unchanged.
     inline bool ReadStreamingTileBytes(std::istream& stream, std::streamoff fileSize, std::vector<uint8_t>& data)

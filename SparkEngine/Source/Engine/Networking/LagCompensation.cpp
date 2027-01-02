@@ -25,13 +25,19 @@ namespace Spark::Net
             float c = ox * ox + oy * oy + oz * oz - radius * radius;
             float disc = b * b - 4.0f * c; // a == 1 for normalized dir
             if (disc < 0.0f)
+            {
                 return false;
+            }
             float sq = std::sqrt(disc);
             float t = (-b - sq) * 0.5f;
             if (t < 0.0f)
+            {
                 t = (-b + sq) * 0.5f;
+            }
             if (t < 0.0f)
+            {
                 return false;
+            }
             outT = t;
             return true;
         }
@@ -44,14 +50,18 @@ namespace Spark::Net
         {
             const float r = pose.radius;
             if (r <= 0.0f)
+            {
                 return false;
+            }
 
             const float cx = pose.pos[0];
             const float cz = pose.pos[2];
             float ylo = pose.pos[1] + r;               // bottom cap-sphere center
             float yhi = pose.pos[1] + pose.height - r; // top cap-sphere center
             if (yhi < ylo)                             // height <= 2r: degenerate sphere
+            {
                 ylo = yhi = pose.pos[1] + pose.height * 0.5f;
+            }
 
             // Origin inside the capsule -> immediate hit at t=0.
             {
@@ -81,7 +91,9 @@ namespace Spark::Net
                     {
                         float y = o[1] + d[1] * t;
                         if (y >= ylo && y <= yhi)
+                        {
                             best = t;
+                        }
                     }
                 }
             }
@@ -89,12 +101,18 @@ namespace Spark::Net
             // Cap spheres.
             float t = 0.0f;
             if (RaySphere(o, d, cx, ylo, cz, r, t) && (best < 0.0f || t < best))
+            {
                 best = t;
+            }
             if (RaySphere(o, d, cx, yhi, cz, r, t) && (best < 0.0f || t < best))
+            {
                 best = t;
+            }
 
             if (best < 0.0f)
+            {
                 return false;
+            }
             outT = best;
             return true;
         }
@@ -105,14 +123,20 @@ namespace Spark::Net
             for (int i = 0; i < 4; ++i)
             {
                 if (!std::isfinite(orientation[i]))
+                {
                     return false;
+                }
                 lengthSquared += static_cast<double>(orientation[i]) * orientation[i];
             }
             if (lengthSquared < kEpsilon)
+            {
                 return false;
+            }
             const double inverseLength = 1.0 / std::sqrt(lengthSquared);
             for (int i = 0; i < 4; ++i)
+            {
                 orientation[i] = static_cast<float>(orientation[i] * inverseLength);
+            }
             return true;
         }
 
@@ -121,13 +145,17 @@ namespace Spark::Net
             t = std::clamp(t, 0.0f, 1.0f);
             out.entityId = a.entityId;
             for (int i = 0; i < 3; ++i)
+            {
                 out.pos[i] = std::lerp(a.pos[i], b.pos[i], t);
+            }
             out.radius = std::lerp(a.radius, b.radius, t);
             out.height = std::lerp(a.height, b.height, t);
 
             float dot = 0.0f;
             for (int i = 0; i < 4; ++i)
+            {
                 dot += a.orientation[i] * b.orientation[i];
+            }
             const float sign = dot < 0.0f ? -1.0f : 1.0f;
             dot = std::clamp(std::abs(dot), 0.0f, 1.0f);
             float weightA = 1.0f - t;
@@ -140,7 +168,9 @@ namespace Spark::Net
                 weightB = std::sin(t * angle) / sine;
             }
             for (int i = 0; i < 4; ++i)
+            {
                 out.orientation[i] = weightA * a.orientation[i] + weightB * sign * b.orientation[i];
+            }
             NormalizeOrientation(out.orientation);
         }
 
@@ -163,7 +193,9 @@ namespace Spark::Net
     void LagCompensation::Clear()
     {
         for (auto& snap : m_ring)
+        {
             snap.poses.clear(); // keep allocations, drop content
+        }
         m_head = 0;
         m_count = 0;
     }
@@ -176,7 +208,9 @@ namespace Spark::Net
     void LagCompensation::RecordSnapshot(double serverTime, const std::vector<RewindPose>& poses)
     {
         if (!std::isfinite(serverTime) || (m_count > 0 && serverTime < At(m_count - 1).time))
+        {
             return;
+        }
 
         size_t slot;
         if (m_count > 0 && serverTime == At(m_count - 1).time)
@@ -202,10 +236,14 @@ namespace Spark::Net
             if (pose.entityId == 0 || !std::isfinite(pose.pos[0]) || !std::isfinite(pose.pos[1]) ||
                 !std::isfinite(pose.pos[2]) || !std::isfinite(pose.radius) || !std::isfinite(pose.height) ||
                 pose.radius <= 0.0f || pose.height <= 0.0f)
+            {
                 continue;
+            }
             RewindPose normalized = pose;
             if (NormalizeOrientation(normalized.orientation))
+            {
                 validPoses.push_back(normalized);
+            }
         }
         // Sort poses by entityId once on record so RewindRaycast merges bracketing snapshots in O(N) instead of O(N^2)
         std::sort(m_ring[slot].poses.begin(), m_ring[slot].poses.end(),
@@ -226,13 +264,17 @@ namespace Spark::Net
                                       float& alpha) const
     {
         if (m_count == 0 || !std::isfinite(rewindTime))
+        {
             return false;
+        }
         const double newest = At(m_count - 1).time;
         const double earliestAllowed = std::max(At(0).time, newest - static_cast<double>(m_windowSec));
         const double target = std::clamp(rewindTime, earliestAllowed, newest);
         size_t lo = 0;
         while (lo + 1 < m_count && At(lo + 1).time <= target)
+        {
             ++lo;
+        }
         before = &At(lo);
         after = &At(std::min(lo + 1, m_count - 1));
         const double span = after->time - before->time;
@@ -254,7 +296,9 @@ namespace Spark::Net
         const Snapshot* after;
         float alpha;
         if (entityId == 0 || !FindBracket(rewindTime, before, after, alpha))
+        {
             return false;
+        }
         auto find = [entityId](const Snapshot& snapshot) -> const RewindPose*
         {
             auto found = std::lower_bound(snapshot.poses.begin(), snapshot.poses.end(), entityId,
@@ -264,11 +308,17 @@ namespace Spark::Net
         const auto* a = find(*before);
         const auto* b = find(*after);
         if (!a && !b)
+        {
             return false;
+        }
         if (a && b)
+        {
             LerpPose(*a, *b, alpha, outPose);
+        }
         else
+        {
             outPose = a ? *a : *b;
+        }
         return true;
     }
 
@@ -282,11 +332,15 @@ namespace Spark::Net
         if (m_count == 0 || !origin || !dir || !std::isfinite(rewindTime) || !std::isfinite(maxDist) ||
             maxDist <= 0.0f || !std::isfinite(origin[0]) || !std::isfinite(origin[1]) || !std::isfinite(origin[2]) ||
             !std::isfinite(dir[0]) || !std::isfinite(dir[1]) || !std::isfinite(dir[2]))
+        {
             return 0;
+        }
 
         const float dirLenSq = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2];
         if (!std::isfinite(dirLenSq) || dirLenSq < kEpsilon)
+        {
             return 0;
+        }
         const float inverseLength = 1.0f / std::sqrt(dirLenSq);
         const float normalizedDirection[3] = {dir[0] * inverseLength, dir[1] * inverseLength, dir[2] * inverseLength};
 
@@ -294,7 +348,9 @@ namespace Spark::Net
         const Snapshot* afterSnapshot;
         float alpha;
         if (!FindBracket(rewindTime, beforeSnapshot, afterSnapshot, alpha))
+        {
             return 0;
+        }
         const Snapshot& before = *beforeSnapshot;
         const Snapshot& after = *afterSnapshot;
 
@@ -306,7 +362,9 @@ namespace Spark::Net
             if (pose.entityId == 0 || pose.entityId == ignoreEntity || !std::isfinite(pose.pos[0]) ||
                 !std::isfinite(pose.pos[1]) || !std::isfinite(pose.pos[2]) || !std::isfinite(pose.radius) ||
                 !std::isfinite(pose.height) || pose.radius <= 0.0f || pose.height <= 0.0f)
+            {
                 return;
+            }
             float hitT = 0.0f;
             if (RayVerticalCapsule(origin, normalizedDirection, pose, hitT) && hitT <= bestT)
             {
@@ -365,10 +423,14 @@ namespace Spark::Net
             if (outHitPoint)
             {
                 for (int i = 0; i < 3; ++i)
+                {
                     outHitPoint[i] = origin[i] + normalizedDirection[i] * bestT;
+                }
             }
             if (outDist)
+            {
                 *outDist = bestT;
+            }
         }
         return bestId;
     }

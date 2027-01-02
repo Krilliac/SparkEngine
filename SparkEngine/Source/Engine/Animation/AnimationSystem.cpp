@@ -271,13 +271,13 @@ namespace Spark::Animation
             {
                 return XMQuaternionIdentity();
             }
-            const float invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
+            const auto invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
             return XMVectorSet(f.x * invLen, f.y * invLen, f.z * invLen, f.w * invLen);
         }
 
         double ForwardWrapCount(float unwrappedPrev, float unwrappedCurr, float dur) noexcept
         {
-            const double durD = static_cast<double>(dur);
+            const auto durD = static_cast<double>(dur);
             if (!std::isfinite(durD) || durD <= 0.0 || !std::isfinite(unwrappedPrev) || !std::isfinite(unwrappedCurr) ||
                 unwrappedCurr <= unwrappedPrev)
             {
@@ -302,7 +302,7 @@ namespace Spark::Animation
                 return accum;
             }
             XMVECTOR base = SafeNormalizeQuat(loop);
-            for (uint64_t n = static_cast<uint64_t>(extraLoopsD); n != 0; n >>= 1)
+            for (auto n = static_cast<uint64_t>(extraLoopsD); n != 0; n >>= 1)
             {
                 if (n & 1u)
                 {

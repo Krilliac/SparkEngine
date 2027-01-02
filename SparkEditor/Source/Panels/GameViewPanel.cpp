@@ -263,7 +263,9 @@ namespace SparkEditor
         // Keep the stopped and paused Game View stable so Stop restores a
         // deterministic frame instead of continuing combat/objective activity.
         if (!m_isPlaying || !m_fpsHUDPreviewAvailable)
+        {
             return;
+        }
 
         m_totalTime += deltaTime;
 
@@ -319,7 +321,9 @@ namespace SparkEditor
                 entry.timer = 5.0f;
                 m_killFeed.push_front(entry);
                 while (m_killFeed.size() > 5)
+                {
                     m_killFeed.pop_back();
+                }
             }
         }
 
@@ -409,14 +413,18 @@ namespace SparkEditor
     void GameViewPanel::Render()
     {
         if (!IsVisible())
+        {
             return;
+        }
 
         if (BeginPanel())
         {
             RenderToolbar();
             CaptureMessage();
             if (!m_sequenceExport && !m_previewPose)
+            {
                 HandleInput(m_lastDeltaTime);
+            }
             RenderGameContent();
         }
         else
@@ -613,13 +621,17 @@ namespace SparkEditor
     void GameViewPanel::SyncFromSceneCamera()
     {
         if (!m_world)
+        {
             return;
+        }
         auto cameras = m_world->GetRegistry().view<::Transform, ::Camera>();
         for (EntityID entity : cameras)
         {
             const auto& camera = cameras.get<::Camera>(entity);
             if (!camera.isMainCamera && cameras.size_hint() > 1)
+            {
                 continue;
+            }
             const auto& transform = cameras.get<::Transform>(entity);
             m_cameraPosX = transform.position.x;
             m_cameraPosY = transform.position.y;
@@ -633,7 +645,9 @@ namespace SparkEditor
     void GameViewPanel::RenderToolbar()
     {
         if (!Spark::Ui::BeginPanelToolbar("##GameViewToolbar"))
+        {
             return;
+        }
 
         ImGui::SetNextItemWidth(Spark::Ui::Em(11.f));
         if (ImGui::BeginCombo("##Resolution", kDevicePreviews[m_resolution].name))
@@ -642,23 +656,33 @@ namespace SparkEditor
             {
                 const auto& profile = kDevicePreviews[i];
                 if (ImGui::Selectable(profile.name, i == m_resolution))
+                {
                     m_resolution = i;
+                }
                 if (ImGui::IsItemHovered() && i)
+                {
                     ImGui::SetTooltip("%d x %d, scaled to fit the panel", profile.width, profile.height);
+                }
             }
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered())
+        {
             ImGui::SetTooltip("Preview framing only. Device performance is not simulated.");
+        }
         CaptureControls();
         ImGui::SameLine();
         if (!m_resolution)
+        {
             ImGui::Checkbox("Lock AR", &m_lockAspectRatio);
+        }
         else
         {
             ImGui::Checkbox("Safe area", &m_safeFrame);
             if (ImGui::IsItemHovered())
+            {
                 ImGui::SetTooltip("Approximate margin for controls, display cutouts and system bars.");
+            }
         }
 
         if (m_fpsHUDPreviewAvailable)
@@ -667,7 +691,9 @@ namespace SparkEditor
 
             bool showHUD = m_showHUD;
             if (ImGui::Checkbox(ICON_FA_CROSSHAIRS " FPS HUD", &showHUD))
+            {
                 SetFPSHUDPreviewVisible(showHUD);
+            }
             ImGui::SameLine();
             ImGui::Checkbox(ICON_FA_MAP " Map", &m_showMinimap);
             ImGui::SameLine();
@@ -727,7 +753,9 @@ namespace SparkEditor
             return ImVec2(size[0], size[1]);
         }
         if (!m_lockAspectRatio)
+        {
             return available;
+        }
         return ImVec2(std::min(available.x, available.y * m_aspectRatio),
                       std::min(available.y, available.x / m_aspectRatio));
     }
@@ -769,7 +797,9 @@ namespace SparkEditor
         }
 
         if (!m_isCursorCaptured)
+        {
             return;
+        }
 
         // --- Mouse look ---
         ImVec2 mouseDelta = io.MouseDelta;
@@ -778,9 +808,13 @@ namespace SparkEditor
 
         // Clamp pitch to avoid gimbal lock
         if (m_cameraPitch > 1.5f)
+        {
             m_cameraPitch = 1.5f;
+        }
         if (m_cameraPitch < -1.5f)
+        {
             m_cameraPitch = -1.5f;
+        }
 
         // Update player angle for minimap
         m_playerAngle = m_cameraYaw;
@@ -1035,7 +1069,9 @@ namespace SparkEditor
                     hasActiveCamera = true;
                     activeCameraFov = std::clamp(std::isfinite(cam.fov) ? cam.fov : 60.0f, 10.0f, 160.0f);
                     if (cam.isMainCamera)
+                    {
                         break;
+                    }
                 }
             }
         }
@@ -1573,7 +1609,9 @@ namespace SparkEditor
         {
             float alpha = Clamp01(entry.timer / 5.0f);
             if (entry.timer < 1.0f)
+            {
                 alpha = entry.timer;
+            }
 
             char feedText[128];
             snprintf(feedText, sizeof(feedText), "%s %s%s %s", entry.killer.c_str(),

@@ -52,15 +52,21 @@ namespace MMO
     size_t MMOCharacterSystem::RestoreFromPersistence()
     {
         if (!m_persistence || !m_persistence->IsInitialized())
+        {
             return 0;
+        }
 
         size_t restored = 0;
         for (const CharacterSaveData& rec : m_persistence->ListAllCharacters())
         {
             if (rec.characterId == 0 || rec.accountId == 0 || rec.name.empty())
+            {
                 continue;
+            }
             if (m_characters.contains(rec.characterId))
+            {
                 continue;
+            }
 
             CharacterSummary summary;
             summary.characterId = rec.characterId;
@@ -74,7 +80,9 @@ namespace MMO
             m_characters[rec.characterId] = std::move(summary);
             auto& acctChars = m_accountCharacters[rec.accountId];
             if (std::find(acctChars.begin(), acctChars.end(), rec.characterId) == acctChars.end())
+            {
                 acctChars.push_back(rec.characterId);
+            }
             ++restored;
         }
         return restored;
@@ -219,7 +227,9 @@ namespace MMO
         for (const auto& race : m_races)
         {
             if (race.id == id)
+            {
                 return &race;
+            }
         }
         return nullptr;
     }
@@ -229,7 +239,9 @@ namespace MMO
         for (const auto& cls : m_classes)
         {
             if (cls.id == id)
+            {
                 return &cls;
+            }
         }
         return nullptr;
     }
@@ -238,7 +250,9 @@ namespace MMO
     {
         const auto* raceDef = GetRace(race);
         if (!raceDef)
+        {
             return false;
+        }
         return Spark::ContainerUtils::Contains(raceDef->allowedClasses, classId);
     }
 
@@ -296,7 +310,9 @@ namespace MMO
         for (const auto& [id, ch] : m_characters)
         {
             if (Spark::StringUtils::ToLower(ch.name) == lowered)
+            {
                 return false;
+            }
         }
         return true;
     }
@@ -307,7 +323,9 @@ namespace MMO
 
         // Validate name
         if (!ValidateName(request.name, result.errorMessage))
+        {
             return result;
+        }
 
         // Validate race/class
         if (!IsValidCombination(request.race, request.classId))
@@ -378,12 +396,16 @@ namespace MMO
     {
         auto acctIt = m_accountCharacters.find(accountId);
         if (acctIt == m_accountCharacters.end())
+        {
             return false;
+        }
 
         auto& charIds = acctIt->second;
         auto it = std::find(charIds.begin(), charIds.end(), characterId);
         if (it == charIds.end())
+        {
             return false;
+        }
 
         // Records exist once the character has been saved; deleting an unsaved
         // character's (absent) records is a no-op that still succeeds.
@@ -410,13 +432,17 @@ namespace MMO
         std::vector<CharacterSummary> result;
         auto it = m_accountCharacters.find(accountId);
         if (it == m_accountCharacters.end())
+        {
             return result;
+        }
 
         for (uint32_t charId : it->second)
         {
             auto cit = m_characters.find(charId);
             if (cit != m_characters.end())
+            {
                 result.push_back(cit->second);
+            }
         }
         return result;
     }
@@ -436,7 +462,9 @@ namespace MMO
         const auto* classDef = GetClass(classId);
 
         if (raceDef)
+        {
             stats = raceDef->baseStats;
+        }
 
         if (classDef)
         {
@@ -493,7 +521,9 @@ namespace MMO
     {
         auto chars = GetCharacters(accountId);
         if (chars.empty())
+        {
             return "No characters found for account " + std::to_string(accountId);
+        }
 
         std::ostringstream ss;
         ss << "Characters for account " << accountId << ":\n";

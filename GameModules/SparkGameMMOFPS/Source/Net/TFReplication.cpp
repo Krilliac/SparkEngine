@@ -44,7 +44,9 @@ namespace Terrafront
     TFReplication::~TFReplication()
     {
         if (m_initialized)
+        {
             Shutdown();
+        }
     }
 
     bool TFReplication::Initialize(TFGameContext& ctx, TFEventBus& events)
@@ -63,7 +65,9 @@ namespace Terrafront
     void TFReplication::Update(float deltaTime)
     {
         if (!m_initialized)
+        {
             return;
+        }
 
         m_clock += deltaTime;
 
@@ -83,7 +87,9 @@ namespace Terrafront
     void TFReplication::FixedUpdate(float fixedDeltaTime)
     {
         if (!m_initialized || !m_ctx)
+        {
             return;
+        }
 
 #ifdef ENABLE_NETWORKING
         // --- server side: welcome late joiners + 20 Hz state broadcast ---------
@@ -109,7 +115,9 @@ namespace Terrafront
         if (ClientActive())
         {
             if (!m_clientHandlers)
+            {
                 ClientEnsureHandlers();
+            }
         }
         else if (m_clientHandlers)
         {
@@ -126,10 +134,14 @@ namespace Terrafront
     void TFReplication::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
 #ifdef ENABLE_NETWORKING
         if (m_clientHandlers)
+        {
             ClientReleaseHandlers();
+        }
 #endif
         m_knownClients.clear();
         m_lastSent.Clear();
@@ -158,7 +170,9 @@ namespace Terrafront
     {
 #ifdef ENABLE_NETWORKING
         if (!ServerActive() || !m_ctx->players)
+        {
             return;
+        }
         PawnInfo p{};
         if (!m_ctx->players->GetPawnByEntity(ev.pawn, p))
         {
@@ -181,10 +195,14 @@ namespace Terrafront
     {
 #ifdef ENABLE_NETWORKING
         if (!ServerActive() || !m_ctx->players)
+        {
             return;
+        }
         PawnInfo p{};
         if (m_ctx->players->GetPawnByPlayer(ev.victim, p) && p.entity != 0)
+        {
             ServerBroadcastDestroy(p.entity);
+        }
 #else
         (void)ev;
 #endif
@@ -235,9 +253,13 @@ namespace Terrafront
             const PlayerId joined = info.id;
             present.insert(joined);
             if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(joined))
+            {
                 continue;
+            }
             if (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(joined))
+            {
                 continue;
+            }
             m_knownClients.insert(joined);
 
             // Late joiner: send the full current pawn set as reliable Creates.
@@ -258,16 +280,22 @@ namespace Terrafront
         for (auto it = m_knownClients.begin(); it != m_knownClients.end();)
         {
             if (!present.contains(*it) || (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
+            {
                 it = m_knownClients.erase(it);
+            }
             else
+            {
                 ++it;
+            }
         }
     }
 
     void TFReplication::ServerBroadcastUpdates()
     {
         if (!m_ctx->players)
+        {
             return;
+        }
 
         struct DirtyPawnRecord
         {
@@ -311,10 +339,14 @@ namespace Terrafront
             }
         }
         for (EntityId entity : stale)
+        {
             ServerBroadcastDestroy(entity);
+        }
 
         if (dirtyRecords.empty())
+        {
             return;
+        }
 
         const float serverTime = m_ctx->serverSim ? static_cast<float>(m_ctx->serverSim->ServerTime()) : 0.0f;
         if (m_ctx->serverSim)
@@ -327,16 +359,22 @@ namespace Terrafront
             {
                 const auto clientId = info.id;
                 if (info.state != Spark::Net::ConnectionState::Connected || !m_ctx->serverSim->IsEnteredWorld(clientId))
+                {
                     continue;
+                }
 
                 filtered.clear();
                 for (const DirtyPawnRecord& entry : dirtyRecords)
                 {
                     if (m_ctx->serverSim->IsRelevantTo(clientId, entry.owner))
+                    {
                         filtered.push_back(entry.rec);
+                    }
                 }
                 if (filtered.empty())
+                {
                     continue;
+                }
 
                 TF_RepUpdateHeader hdr{};
                 hdr.serverTime = serverTime;
@@ -355,7 +393,9 @@ namespace Terrafront
         std::vector<TF_RepPawnUpdate> records;
         records.reserve(dirtyRecords.size());
         for (const DirtyPawnRecord& entry : dirtyRecords)
+        {
             records.push_back(entry.rec);
+        }
 
         TF_RepUpdateHeader hdr{};
         hdr.serverTime = serverTime;

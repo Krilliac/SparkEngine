@@ -80,22 +80,38 @@ namespace SparkEditor
     {
         auto val = static_cast<uint32_t>(type);
         if (val <= 7)
+        {
             return SlotColor(CategorySlot::Vermillion); // Events
+        }
         if (val >= 50 && val <= 53)
+        {
             return SlotColor(CategorySlot::Blue); // Flow
+        }
         if (val >= 100 && val <= 108)
+        {
             return SlotColor(CategorySlot::BluishGreen); // Getters
+        }
         if (val >= 150 && val <= 159)
+        {
             return SlotColor(CategorySlot::Orange); // Actions
+        }
         if (val >= 200 && val <= 216)
+        {
             return SlotColor(CategorySlot::ReddishPurple); // Math and text
+        }
         if (val >= 250 && val <= 259)
+        {
             return SlotColor(CategorySlot::SkyBlue); // Logic
+        }
         if (val >= 300 && val <= 301)
+        {
             return SlotColor(CategorySlot::Yellow); // Variables
+        }
         if (val == 500)
+        {
             return Spark::Ui::Col(Spark::Ui::Role::TextSecondary); // Comment
-        return SlotColor(CategorySlot::Grey);                      // Constants and anything uncategorised
+        }
+        return SlotColor(CategorySlot::Grey); // Constants and anything uncategorised
     }
 
     static const char* GetNodeTitle(ScriptNodeType type)
@@ -132,13 +148,19 @@ namespace SparkEditor
     {
         // Event outputs
         if (isOutput && index == 0 && kind == PinKind::Execution)
+        {
             return "";
+        }
         if (isOutput && kind == PinKind::Execution)
         {
             if (nodeType == ScriptNodeType::Branch)
+            {
                 return index == 0 ? "True" : "False";
+            }
             if (nodeType == ScriptNodeType::ForLoop)
+            {
                 return index == 0 ? "Body" : "Done";
+            }
             if (nodeType == ScriptNodeType::Sequence)
             {
                 static const char* seqLabels[] = {"0", "1", "2", "3"};
@@ -148,7 +170,9 @@ namespace SparkEditor
         }
         // Input exec
         if (!isOutput && kind == PinKind::Execution)
+        {
             return "";
+        }
         // Data pins by kind
         switch (kind)
         {
@@ -205,7 +229,9 @@ namespace SparkEditor
         // Center: Canvas
         if (ImGui::BeginChild("GraphCanvas", Spark::Ui::Px2(0, 0), false,
                               ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar))
+        {
             RenderCanvas();
+        }
         ImGui::EndChild();
 
         ImGui::NextColumn();
@@ -261,7 +287,9 @@ namespace SparkEditor
                     }
                 }
                 if (!hasMatch)
+                {
                     continue;
+                }
             }
 
             // Auto-open categories when searching
@@ -276,7 +304,9 @@ namespace SparkEditor
                         std::string name = entry->displayName;
                         std::transform(name.begin(), name.end(), name.begin(), ::tolower);
                         if (name.find(searchLower) == std::string::npos)
+                        {
                             continue;
+                        }
                     }
                     if (ImGui::Selectable(entry->displayName))
                     {
@@ -300,7 +330,9 @@ namespace SparkEditor
         ImVec2 canvasPos = ImGui::GetCursorScreenPos();
         ImVec2 canvasSize = ImGui::GetContentRegionAvail();
         if (canvasSize.x <= 0 || canvasSize.y <= 0)
+        {
             return;
+        }
         if (m_fitCanvas)
         {
             float left = 0.0f;
@@ -472,9 +504,13 @@ namespace SparkEditor
                 if (ImGui::IsMouseClicked(0))
                 {
                     if (m_isDrawingConnection)
+                    {
                         TryCompleteConnection(nodeIndex, static_cast<int>(p), false);
+                    }
                     else
+                    {
                         TryStartConnection(nodeIndex, static_cast<int>(p), false);
+                    }
                 }
             }
             pinY += 18.0f * m_canvasZoom;
@@ -508,9 +544,13 @@ namespace SparkEditor
                 if (ImGui::IsMouseClicked(0))
                 {
                     if (m_isDrawingConnection)
+                    {
                         TryCompleteConnection(nodeIndex, static_cast<int>(p), true);
+                    }
                     else
+                    {
                         TryStartConnection(nodeIndex, static_cast<int>(p), true);
+                    }
                 }
             }
             pinY += 18.0f * m_canvasZoom;
@@ -537,13 +577,17 @@ namespace SparkEditor
             nodeUI.posX += delta.x / m_canvasZoom;
             nodeUI.posY += delta.y / m_canvasZoom;
             if (delta.x != 0 || delta.y != 0)
+            {
                 MarkEdited();
+            }
         }
 
         // Delete belongs to the focused canvas. Text editing in Properties must never delete a node.
         if (nodeUI.selected && ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput &&
             ImGui::IsKeyPressed(ImGuiKey_Delete))
+        {
             RemoveNodeDirect(nodeIndex);
+        }
     }
 
     void VisualScriptPanel::RenderConnections()
@@ -561,9 +605,13 @@ namespace SparkEditor
             for (const auto& n : m_nodes)
             {
                 if (n.node.id == conn.fromNode)
+                {
                     fromNode = &n;
+                }
                 if (n.node.id == conn.toNode)
+                {
                     toNode = &n;
+                }
             }
             if (!fromNode || !toNode)
             {
@@ -693,12 +741,16 @@ namespace SparkEditor
 
             ImGui::SetNextItemWidth(Spark::Ui::Px(80.0f));
             if (ImGui::InputText("##name", var.name, sizeof(var.name)))
+            {
                 MarkEdited();
+            }
             ImGui::SameLine();
             ImGui::SetNextItemWidth(Spark::Ui::Px(60.0f));
             if (ImGui::Combo("##type", &var.typeIndex, kVariableKindNames,
                              static_cast<int>(std::size(kVariableKindNames))))
+            {
                 MarkEdited();
+            }
             ImGui::SameLine();
             if (ImGui::SmallButton("X"))
             {
@@ -709,7 +761,9 @@ namespace SparkEditor
             }
 
             if (ImGui::InputText("Initial value", var.defaultValue, sizeof(var.defaultValue)))
+            {
                 MarkEdited();
+            }
             ImGui::PopID();
         }
 
@@ -724,7 +778,9 @@ namespace SparkEditor
                     std::any_of(m_variables.begin(), m_variables.end(), [&var](const VariableUI& existing)
                                 { return std::strcmp(existing.name, var.name) == 0; });
                 if (!taken)
+                {
                     break;
+                }
             }
             m_variables.push_back(var);
             MarkEdited();
@@ -748,7 +804,9 @@ namespace SparkEditor
                 if (ImGui::Selectable(label.c_str(), i == m_selectedNode))
                 {
                     for (auto& item : m_nodes)
+                    {
                         item.selected = false;
+                    }
                     m_nodes[i].selected = true;
                     m_selectedNode = i;
                 }
@@ -789,16 +847,22 @@ namespace SparkEditor
             }
 
             if (pin.kind != PinKind::Execution)
+            {
                 ImGui::Text("Input %zu (%s)", i + 1, VisualScriptGraphIO::PinKindName(pin.kind));
+            }
             switch (pin.kind)
             {
             case PinKind::Float:
                 if (ImGui::DragFloat("##val", &pin.defaultValue[0], 0.1f))
+                {
                     MarkEdited();
+                }
                 break;
             case PinKind::Vector3:
                 if (ImGui::DragFloat3("##val", pin.defaultValue, 0.1f))
+                {
                     MarkEdited();
+                }
                 break;
             case PinKind::Int:
             {
@@ -870,7 +934,9 @@ namespace SparkEditor
                         MarkEdited();
                     }
                     if (current == key)
+                    {
                         ImGui::SetItemDefaultFocus();
+                    }
                 }
                 ImGui::EndCombo();
             }
@@ -949,9 +1015,13 @@ namespace SparkEditor
         ImGui::SameLine();
         ImGui::SetNextItemWidth(Spark::Ui::Px(180.0f));
         if (ImGui::InputText("Script name", m_scriptName, sizeof(m_scriptName)))
+        {
             MarkEdited();
+        }
         if (ImGui::IsItemHovered())
+        {
             ImGui::SetTooltip("Use VS_ followed by letters, digits or underscores. A new name saves a copy.");
+        }
         if (IsModified())
         {
             ImGui::SameLine();
@@ -959,18 +1029,28 @@ namespace SparkEditor
         }
 
         if (ImGui::Button("Save graph"))
+        {
             SaveGraph(false);
+        }
         ImGui::SameLine();
         if (ImGui::Button("Compile"))
+        {
             SaveGraph(true);
+        }
         if (ImGui::IsItemHovered())
+        {
             ImGui::SetTooltip(
                 "Generate AngelScript in Assets/Scripts. The game checks and runs the code at play time.");
+        }
         ImGui::SameLine();
         if (ImGui::Button("Compile & Attach"))
+        {
             SaveGraph(true, true);
+        }
         if (ImGui::IsItemHovered())
+        {
             ImGui::SetTooltip("Save both files and attach to the selected object. Run with F5 in a trusted project.");
+        }
         ImGui::SameLine();
         if (ImGui::Checkbox("Debug", &m_debugCompile))
         {
@@ -978,10 +1058,14 @@ namespace SparkEditor
             m_lastCompiledSource.clear();
         }
         if (ImGui::IsItemHovered())
+        {
             ImGui::SetTooltip("Insert trace calls for each node (view in Script Debugger panel)");
+        }
         ImGui::SameLine();
         if (ImGui::Button("Fit"))
+        {
             m_fitCanvas = true;
+        }
 
         if (!m_message.empty())
         {
@@ -991,9 +1075,13 @@ namespace SparkEditor
             ImGui::PopTextWrapPos();
         }
         else if (m_nodes.empty())
+        {
             ImGui::TextWrapped("Choose New for a starter graph, or add an event from the palette.");
+        }
         if (!m_description.empty())
+        {
             ImGui::TextWrapped("%s", m_description.c_str());
+        }
 
         // Generated code preview (collapsible)
         if (!m_lastCompiledSource.empty())
@@ -1066,7 +1154,9 @@ namespace SparkEditor
             ImGui::OpenPopup("Choose graph");
         }
         if (!ImGui::BeginPopupModal("Choose graph", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
             return;
+        }
 
         if (m_loading)
         {
@@ -1093,9 +1183,13 @@ namespace SparkEditor
 
         ImGui::Separator();
         if (IsModified())
+        {
             ImGui::TextUnformatted("This will discard unsaved edits. Cancel to save them first.");
+        }
         if (ImGui::Button("Cancel"))
+        {
             ImGui::CloseCurrentPopup();
+        }
         ImGui::SameLine();
         if (ImGui::Button(IsModified() ? "Discard edits and continue" : (m_loading ? "Load" : "Create")))
         {
@@ -1106,10 +1200,14 @@ namespace SparkEditor
                 {
                     ApplyGraph(std::move(*graph), m_importGenerated);
                     if (m_importGenerated)
+                    {
                         m_message = "Imported an unsaved copy. Check the script name before saving.";
+                    }
                 }
                 else
+                {
                     ShowError("Could not load graph. " + graph.error());
+                }
             }
             else
             {
@@ -1131,7 +1229,9 @@ namespace SparkEditor
     void VisualScriptPanel::MarkEdited()
     {
         if (m_graphProject.empty())
+        {
             m_graphProject = ProjectManager::GetActiveProjectPath();
+        }
         SetModified(true);
         m_message.clear();
         m_lastCompiledSource.clear();
@@ -1162,7 +1262,9 @@ namespace SparkEditor
         m_message = generate ? "Saved graph and generated " + path + "."
                              : "Saved Assets/Scripts/" + graph.className + ".vscript. Compile to update the script.";
         if (!attach)
+        {
             return;
+        }
 
         // A command can rewire the panel and replace its handler while it runs.
         const auto handler = m_attachHandler;
@@ -1215,7 +1317,9 @@ namespace SparkEditor
             m_nodes.push_back(MakeNodeUI(std::move(node)));
         }
         for (const auto& connection : graph.connections)
+        {
             m_connections.push_back(ConnectionUI{connection});
+        }
         for (const auto& var : graph.variables)
         {
             VariableUI varUI{};
@@ -1362,7 +1466,9 @@ namespace SparkEditor
     void VisualScriptPanel::RenderPendingConnection()
     {
         if (!m_isDrawingConnection || m_connectionSourceNode < 0)
+        {
             return;
+        }
 
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         float startX, startY;
@@ -1445,7 +1551,9 @@ namespace SparkEditor
     {
         m_panel->AddNodeAtPositionDirect(m_type, m_x, m_y);
         if (!m_panel->GetNodes().empty())
+        {
             m_createdNodeId = m_panel->GetNodes().back().node.id;
+        }
     }
 
     void AddNodeCommand::Undo()
@@ -1475,7 +1583,9 @@ namespace SparkEditor
             for (const auto& c : m_panel->GetConnections())
             {
                 if (c.connection.fromNode == nodeId || c.connection.toNode == nodeId)
+                {
                     m_savedConnections.push_back(c.connection);
+                }
             }
 
             m_panel->RemoveNodeDirect(m_nodeIndex);
@@ -1487,10 +1597,14 @@ namespace SparkEditor
         m_panel->AddNodeAtPositionDirect(m_savedNode.type, m_savedX, m_savedY);
         auto& nodes = m_panel->GetNodes();
         if (!nodes.empty())
+        {
             nodes.back().node = m_savedNode;
+        }
 
         for (const auto& conn : m_savedConnections)
+        {
             m_panel->AddConnectionDirect(conn);
+        }
     }
 
     void AddConnectionCommand::Execute()
@@ -1511,15 +1625,21 @@ namespace SparkEditor
     void VisualScriptPanel::RemoveNodeDirect(int nodeIndex)
     {
         if (nodeIndex < 0 || nodeIndex >= static_cast<int>(m_nodes.size()))
+        {
             return;
+        }
         uint32_t nodeId = m_nodes[nodeIndex].node.id;
         std::erase_if(m_connections, [nodeId](const ConnectionUI& c)
                       { return c.connection.fromNode == nodeId || c.connection.toNode == nodeId; });
         m_nodes.erase(m_nodes.begin() + nodeIndex);
         if (m_selectedNode == nodeIndex)
+        {
             m_selectedNode = -1;
+        }
         else if (m_selectedNode > nodeIndex)
+        {
             --m_selectedNode;
+        }
         m_isDrawingConnection = false;
         m_connectionSourceNode = -1;
         MarkEdited();
@@ -1543,7 +1663,9 @@ namespace SparkEditor
                                      c.connection.toNode == conn.toNode && c.connection.toPin == conn.toPin;
                           });
         if (removed)
+        {
             MarkEdited();
+        }
     }
 
 } // namespace SparkEditor

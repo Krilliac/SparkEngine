@@ -36,7 +36,7 @@ namespace Platformer
     uint32_t PlatformerHazardSystem::AddHazard(HazardInstance hazard)
     {
         hazard.id = m_nextId++;
-        m_hazards.push_back(std::move(hazard));
+        m_hazards.push_back(hazard);
         // An appended trap already participates in collision before the next update.
         if (m_sceneService && m_context && m_context->GetTemplateSceneService() == m_sceneService &&
             !m_context->IsHeadless() && m_sceneService->IsSessionActive(m_sceneSession))

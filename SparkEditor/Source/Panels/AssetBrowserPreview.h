@@ -113,7 +113,7 @@ namespace SparkEditor::AssetBrowserDetail
 
         // A tiny JSON file can reference a very large .bin, or reuse one accessor in thousands
         // of primitives. Count the expanded geometry before touching any external buffer.
-        std::size_t remainingBytes = 16 * 1024 * 1024;
+        std::size_t remainingBytes = 16ULL * 1024 * 1024;
         for (std::size_t i = 0; i < data.buffers_count; ++i)
         {
             if (data.buffers[i].size > remainingBytes)
@@ -244,7 +244,7 @@ namespace SparkEditor::AssetBrowserDetail
             return preview;
         }
         preview.material = MatchMaterial(root, path, files);
-        if (bytes > 16 * 1024 * 1024)
+        if (bytes > 16ULL * 1024 * 1024)
         {
             preview.description += " (preview limit 16 MiB)";
             return preview;

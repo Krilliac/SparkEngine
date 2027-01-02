@@ -8,6 +8,7 @@
 #include <charconv>
 #include <cstdint>
 #include <cstring>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -16,7 +17,7 @@
 
 namespace SparkEditor::Outliner
 {
-    enum class Scope
+    enum class Scope : std::uint8_t
     {
         All,
         Mesh,
@@ -320,11 +321,11 @@ namespace SparkEditor::Outliner
                 }
                 if (const auto* t = world.GetRegistry().try_get<::Transform>(id))
                 {
-                    for (auto it = t->children.rbegin(); it != t->children.rend(); ++it)
+                    for (const auto child : std::views::reverse(t->children))
                     {
-                        if (world.GetRegistry().valid(*it) && Parent(world, *it) == id)
+                        if (world.GetRegistry().valid(child) && Parent(world, child) == id)
                         {
-                            stack.push_back(*it);
+                            stack.push_back(child);
                         }
                     }
                 }

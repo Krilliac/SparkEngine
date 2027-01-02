@@ -1,5 +1,6 @@
 #pragma once
 
+#include <numbers>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -40,7 +41,7 @@ namespace Spark::Graphics::FogMath
         g = ClampPhaseG(g);
         const float g2 = g * g;
         const float denom = std::max(1.0f + g2 - 2.0f * g * cosTheta, 0.0001f);
-        constexpr float pi = 3.14159265358979323846f;
+        constexpr float pi = std::numbers::pi_v<float>;
         return (1.0f - g2) / (4.0f * pi * std::pow(denom, 1.5f));
     }
 

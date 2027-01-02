@@ -56,11 +56,8 @@ namespace
 } // namespace
 
 AudioEngine::AudioEngine()
-    : m_xAudio2(nullptr), m_masterVoice(nullptr), m_mixer(nullptr), m_deviceLost(false), m_deviceRecoveryTimer(0.0f),
-      m_masterVolume(1.0f), m_sfxVolume(1.0f), m_musicVolume(1.0f), m_maxSources(32), m_nextSourceID(1),
-      m_listenerPosition(0.0f, 0.0f, 0.0f), m_listenerVelocity(0.0f, 0.0f, 0.0f), m_listenerForward(0.0f, 0.0f, 1.0f),
-      m_listenerUp(0.0f, 1.0f, 0.0f), m_dopplerScale(1.0f), m_distanceScale(1.0f), m_3DEnabled(true),
-      m_headlessPoolOnly(false)
+    : m_listenerPosition(0.0f, 0.0f, 0.0f), m_listenerVelocity(0.0f, 0.0f, 0.0f), m_listenerForward(0.0f, 0.0f, 1.0f),
+      m_listenerUp(0.0f, 1.0f, 0.0f)
 {
     // Initialize console-controlled settings to defaults
     m_settings.masterVolume = 1.0f;

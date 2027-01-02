@@ -508,7 +508,9 @@ namespace SparkCrashReporter
             if (child == 0)
             {
                 if (setpgid(0, 0) != 0)
+                {
                     _exit(127);
+                }
                 close(pipeEnds[0]);
                 const int nullHandle = open("/dev/null", O_RDWR);
                 if (nullHandle < 0 || chdir(cwd.c_str()) != 0 || dup2(nullHandle, STDIN_FILENO) < 0 ||
@@ -586,7 +588,9 @@ namespace SparkCrashReporter
                     break;
                 }
                 if (finished < 0 && errno == EINTR)
+                {
                     continue;
+                }
                 if (!nonblocking || finished < 0 || overflow || std::chrono::steady_clock::now() >= deadline)
                 {
                     result.failureClass = !nonblocking   ? "pipe-nonblocking-failed"
@@ -609,7 +613,9 @@ namespace SparkCrashReporter
                         {
                             const pid_t reaped = waitpid(child, &status, WNOHANG);
                             if (reaped == child || (reaped < 0 && errno != EINTR))
+                            {
                                 break;
+                            }
                             std::this_thread::sleep_for(std::chrono::milliseconds(10));
                         }
                     }

@@ -2,6 +2,7 @@
  * @file EngineSdkServices.cpp
  * @brief Resolve public module services from this context's current registry.
  */
+#include <bit>
 #include "EngineContext.h"
 #include "Audio/MusicManager.h"
 #include "Audio/AudioEngine.h"
@@ -333,14 +334,20 @@ bool Spark::ConfigurePlayScene(EngineContext& context, const std::string& pathUt
     context.GetTemplateSceneService();
     auto* binding = context.GetSystem<PlaySceneBinding>();
     if (!binding || binding->owner || pathUtf8.empty() || pathUtf8.find('\0') != std::string::npos)
+    {
         return false;
+    }
     std::error_code ec;
     const auto cwd = fs::current_path(ec);
     if (ec)
+    {
         return false;
+    }
     const auto root = fs::canonical(cwd, ec);
     if (ec)
+    {
         return false;
+    }
     try
     {
         const auto path = fs::u8path(pathUtf8);
@@ -348,7 +355,9 @@ bool Spark::ConfigurePlayScene(EngineContext& context, const std::string& pathUt
         if (path.extension() != ".sparkscene" || SaveFileDurability::HasUnsafePathComponents(candidate, true) ||
             SaveFileDurability::PathContainsLinkOrReparseEscape(candidate) || !IsProjectFile(root, candidate) ||
             !fs::is_regular_file(candidate, ec))
+        {
             return false;
+        }
         binding->standalone = standalone;
         binding->runScripts = standalone && runScripts;
         binding->path = candidate;
@@ -381,11 +390,15 @@ bool Spark::PollPlayScene(EngineContext& context)
 {
     auto* binding = context.GetSystem<PlaySceneBinding>();
     if (!binding || binding->path.empty())
+    {
         return false;
+    }
     try
     {
         if (!binding->standalone)
+        {
             binding->pacing.Tick(binding->path);
+        }
     }
     catch (const std::system_error& error)
     {
@@ -394,17 +407,23 @@ bool Spark::PollPlayScene(EngineContext& context)
     if (!binding->owner)
     {
         if (!binding->warned)
+        {
             SPARK_LOG_WARN(LogCategory::Game, "[-playScene] Module did not open a template scene; "
                                               "gameplay continues without editor synchronization");
+        }
         binding->warned = true;
         return false;
     }
     auto& owner = *binding->owner;
     if (owner.GetWorld() != context.GetWorld())
+    {
         return false;
+    }
     // A published game consumes its saved scene once. It never reads editor control files.
     if (binding->standalone && !binding->runScripts)
+    {
         return false;
+    }
     const bool changed = !binding->standalone && owner.playScene->Refresh(owner);
     try
     {
@@ -461,17 +480,23 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
     {
         const auto it = m_sessions.find(session);
         if (it == m_sessions.end())
+        {
             return false;
+        }
         auto& active = it->second;
         if (m_playScene.path.empty() || m_playScene.owner)
+        {
             return active.Load(m_context, paths, count);
+        }
 
         // An explicit editor snapshot replaces the starter's candidate list. Never
         // append the default level underneath it, or load a fallback on failure.
         std::error_code ec;
         const auto root = fs::current_path(ec);
         if (ec || !paths || !count || active.GetWorld() || !m_context.GetWorld())
+        {
             return false;
+        }
         auto sync = std::make_unique<Templates::PlaySceneSync>(m_playScene.path);
         active.liveWorld = m_context.GetWorld();
         if (!sync->Refresh(active))
@@ -603,7 +628,14 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
         }
         if (active->liveWorld)
         {
-            using namespace DirectX;
+            using DirectX::XMConvertToRadians;
+            using DirectX::XMFLOAT3;
+            using DirectX::XMLoadFloat3;
+            using DirectX::XMMatrixRotationRollPitchYaw;
+            using DirectX::XMStoreFloat3;
+            using DirectX::XMVector3TransformNormal;
+            using DirectX::XMVectorAdd;
+            using DirectX::XMVectorSet;
             const auto& t = *active->Get<Transform>(camera);
             const auto rotation = XMMatrixRotationRollPitchYaw(
                 XMConvertToRadians(t.rotation.x), XMConvertToRadians(t.rotation.y), XMConvertToRadians(t.rotation.z));
@@ -660,7 +692,14 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
             active->aspect =
                 static_cast<float>(graphics->GetWindowWidth()) / static_cast<float>(graphics->GetWindowHeight());
         }
-        using namespace DirectX;
+        using DirectX::XMConvertToRadians;
+        using DirectX::XMLoadFloat3;
+        using DirectX::XMMatrixLookAtLH;
+        using DirectX::XMMatrixPerspectiveFovLH;
+        using DirectX::XMMatrixRotationRollPitchYaw;
+        using DirectX::XMVector3TransformNormal;
+        using DirectX::XMVectorAdd;
+        using DirectX::XMVectorSet;
         const auto& angles = transform->rotation;
         const auto rotation = XMMatrixRotationRollPitchYaw(XMConvertToRadians(angles.x), XMConvertToRadians(angles.y),
                                                            XMConvertToRadians(angles.z));
@@ -929,7 +968,9 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
         {
             const auto source = world.GetRegistry().get<TemplateSessionOwnerTag>(live).playSceneSource;
             if (source != entt::null)
+            {
                 active->playScene->OnGameplayDestroyed(source);
+            }
         }
         world.DestroyEntity(live);
         return true;
@@ -1012,12 +1053,16 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
                     if (kind == Kind::IdleAIHasTarget)
                     {
                         if (ai.state == AIComponent::State::Idle && ai.targetEntity != entt::null)
+                        {
                             report(entity, "Idle AI still has a target");
+                        }
                         continue;
                     }
                     const auto* health = world.GetComponent<HealthComponent>(entity);
                     if (!health || !health->isDead)
+                    {
                         continue;
+                    }
                     if (kind == Kind::DeadAIStillInCombat && ai.state == AIComponent::State::Combat)
                     {
                         report(entity, "Dead AI still in combat");
@@ -1306,7 +1351,7 @@ namespace Spark
 
         std::filesystem::path BridgeUtf8Path(std::string_view value)
         {
-            return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(value.data()), value.size()));
+            return {std::u8string(reinterpret_cast<const char8_t*>(value.data()), value.size())};
         }
     } // namespace
 
@@ -1380,11 +1425,15 @@ namespace Spark
         for (auto it = db->pending.begin(); it != db->pending.end(); ++it)
         {
             if (it->future.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            {
                 ready.push_back(std::move(*it));
+            }
             else
             {
                 if (it != pending)
+                {
                     *pending = std::move(*it);
+                }
                 ++pending;
             }
         }
@@ -1393,9 +1442,13 @@ namespace Spark
         {
             auto result = completion.future.get();
             if (!completion.callback)
+            {
                 continue;
+            }
             if (lifetime.expired())
+            {
                 break;
+            }
             completion.callback(ToNativeDbResult(std::move(result)), completion.userData);
         }
     }
@@ -1528,7 +1581,8 @@ namespace Spark
             }
             const uintptr_t token = AllocateBorrowedAudioTokenLocked(reg);
             reg.entries[token] = {engine, source, generation};
-            return reinterpret_cast<void*>(token);
+            static_assert(sizeof(uintptr_t) == sizeof(void*));
+            return std::bit_cast<void*>(token);
         }
 
         bool LookupBorrowedAudioHandle(const void* handle, BorrowedAudioHandleEntry& outEntry)
@@ -1537,7 +1591,7 @@ namespace Spark
             {
                 return false;
             }
-            const auto token = reinterpret_cast<uintptr_t>(handle);
+            const auto token = std::bit_cast<uintptr_t>(handle);
             auto& reg = AudioHandles();
             std::lock_guard<std::mutex> lock(reg.mutex);
             const auto it = reg.entries.find(token);
@@ -1560,7 +1614,7 @@ namespace Spark
             {
                 return;
             }
-            const auto token = reinterpret_cast<uintptr_t>(handle);
+            const auto token = std::bit_cast<uintptr_t>(handle);
             auto& reg = AudioHandles();
             std::lock_guard<std::mutex> lock(reg.mutex);
             reg.entries.erase(token);
@@ -1572,7 +1626,7 @@ namespace Spark
             {
                 return;
             }
-            const auto token = reinterpret_cast<uintptr_t>(handle);
+            const auto token = std::bit_cast<uintptr_t>(handle);
             auto& reg = AudioHandles();
             std::lock_guard<std::mutex> lock(reg.mutex);
             const auto it = reg.entries.find(token);
@@ -1726,7 +1780,7 @@ namespace Spark
         {
             return;
         }
-        const auto token = reinterpret_cast<uintptr_t>(sourceHandle);
+        const auto token = std::bit_cast<uintptr_t>(sourceHandle);
         auto& reg = AudioHandles();
         std::lock_guard<std::mutex> lock(reg.mutex);
         const auto it = reg.entries.find(token);

@@ -51,7 +51,7 @@ namespace SparkEditor::SceneSelection
     /// The editor's geometry-only reader ignores materials and other external references.
     [[nodiscard]] inline std::optional<Bounds> ReadBounds(std::string_view root, std::string_view path)
     {
-        constexpr std::uintmax_t maxBytes = 1024 * 1024;
+        constexpr std::uintmax_t maxBytes = 1024ULL * 1024;
         const auto asset = Spark::ResolveProjectAssetPath(root, path);
         if (!asset || (asset->nativePath.extension() != ".obj" && asset->nativePath.extension() != ".OBJ"))
         {
@@ -143,7 +143,9 @@ namespace SparkEditor::SceneSelection
                         {a.x, b.y, b.z}}};
         for (auto& p : points)
         {
-            using namespace DirectX;
+            using DirectX::XMLoadFloat3;
+            using DirectX::XMStoreFloat3;
+            using DirectX::XMVector3TransformCoord;
             XMStoreFloat3(&p, XMVector3TransformCoord(XMLoadFloat3(&p), matrix));
             if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
             {

@@ -95,7 +95,9 @@ namespace RPG
                                   const RPGNPCSystem* npcSystem, const RPGWorldSetup* world, RPGDemoSnapshot& result)
         {
             if (!inventorySystem || !npcSystem || !world)
+            {
                 return false;
+            }
 
             std::istringstream snapshot(serializedState);
             std::string magic;
@@ -123,7 +125,9 @@ namespace RPG
                 result.inventory.maxSlots < 1 || result.inventory.maxSlots > 256 ||
                 !std::isfinite(result.inventory.maxWeight) || result.inventory.maxWeight <= 0.0f ||
                 result.inventory.currency < 0 || slotCount > static_cast<size_t>(result.inventory.maxSlots))
+            {
                 return false;
+            }
 
             result.characterClass = static_cast<CharacterClass>(characterClass);
             result.inventory.slots.reserve(slotCount);
@@ -131,18 +135,26 @@ namespace RPG
             {
                 RPGItemStack item;
                 if (!(snapshot >> item.itemDefId >> item.count) || item.itemDefId == 0 || item.count <= 0)
+                {
                     return false;
+                }
                 const RPGItemDef* definition = inventorySystem->GetItem(item.itemDefId);
                 if (!definition || item.count > definition->maxStackSize)
+                {
                     return false;
+                }
                 result.inventory.slots.push_back(item);
             }
             if (inventorySystem->GetTotalWeight(result.inventory) > result.inventory.maxWeight + 0.001f)
+            {
                 return false;
+            }
 
             size_t equipmentCount = 0;
             if (!(snapshot >> equipmentCount) || equipmentCount != result.equipment.size())
+            {
                 return false;
+            }
             for (size_t index = 0; index < equipmentCount; ++index)
             {
                 EquipmentBonus& equipment = result.equipment[index];
@@ -151,24 +163,32 @@ namespace RPG
                       equipment.statBonus.intelligence >> equipment.statBonus.wisdom >>
                       equipment.statBonus.constitution >> equipment.statBonus.charisma) ||
                     !IsFinite(equipment.statBonus))
+                {
                     return false;
+                }
                 for (float& resistance : equipment.resistances)
                 {
                     if (!(snapshot >> resistance) || !std::isfinite(resistance))
+                    {
                         return false;
+                    }
                 }
 
                 if (equipment.itemId != 0)
                 {
                     const RPGItemDef* item = inventorySystem->GetItem(equipment.itemId);
                     if (!item || item->equipSlot != equipment.slot)
+                    {
                         return false;
+                    }
                 }
             }
 
             size_t questCount = 0;
             if (!(snapshot >> questCount) || questCount > 64)
+            {
                 return false;
+            }
             result.quests.reserve(questCount);
             for (size_t questIndex = 0; questIndex < questCount; ++questIndex)
             {
@@ -177,13 +197,17 @@ namespace RPG
                 size_t objectiveCount = 0;
                 if (!(snapshot >> quest.questId >> state >> objectiveCount) || state < QuestCode::Active ||
                     state > QuestCode::Failed || objectiveCount > 64)
+                {
                     return false;
+                }
                 quest.state = static_cast<uint8_t>(state);
                 quest.objectiveCounts.resize(objectiveCount);
                 for (uint32_t& count : quest.objectiveCounts)
                 {
                     if (!(snapshot >> count))
+                    {
                         return false;
+                    }
                 }
                 result.quests.push_back(std::move(quest));
             }
@@ -199,7 +223,9 @@ namespace RPG
                 size_t npcCount = 0;
                 if (!(snapshot >> result.npcs.worldTime >> result.npcs.worldHour >> npcCount) ||
                     npcCount != npcSystem->GetNPCCount())
+                {
                     return false;
+                }
                 result.npcs.npcs.resize(npcCount);
                 for (NPCPersistentState& npc : result.npcs.npcs)
                 {
@@ -207,7 +233,9 @@ namespace RPG
                     if (!(snapshot >> npc.npcId >> npc.dispositionValue >> behavior >> npc.posX >> npc.posY >>
                           npc.posZ >> npc.currentWaypointIndex >> npc.waypointWaitTimer) ||
                         behavior < 0 || behavior >= static_cast<int>(NPCBehavior::Count))
+                    {
                         return false;
+                    }
                     npc.behavior = static_cast<NPCBehavior>(behavior);
                 }
             }
@@ -246,9 +274,13 @@ namespace RPG
         {
             Spark::NativeDiagnostics::QuestClearEntityState(m_playerCharacterId);
             if (m_combat)
+            {
                 m_combat->ClearCharacterState(m_playerCharacterId);
+            }
             if (m_characters)
+            {
                 m_characters->DestroyCharacter(m_playerCharacterId);
+            }
         }
 
         m_playerInventory = {};
@@ -727,17 +759,23 @@ namespace RPG
         for (const auto& quest : progress)
         {
             if (quest.state != QuestCode::Active)
+            {
                 continue;
+            }
             Spark::NativeQuestDefinition def;
             if (!Spark::NativeDiagnostics::QuestGetDefinition(quest.questId, def))
+            {
                 continue;
+            }
             for (size_t i = 0; i < def.objectives.size(); ++i)
             {
                 const auto& objective = def.objectives[i];
                 const auto count = i < quest.objectiveCounts.size() ? quest.objectiveCounts[i] : 0u;
                 if (count < objective.requiredCount)
+                {
                     return def.name + " - " + objective.description + " (" + std::to_string(count) + "/" +
                            std::to_string(objective.requiredCount) + ")";
+                }
             }
             return def.name + " - objectives met";
         }
@@ -777,7 +815,9 @@ namespace RPG
     {
         const CharacterData* character = m_characters ? m_characters->GetCharacter(m_playerCharacterId) : nullptr;
         if (!character || !m_npcs || !m_world || !m_world->GetArea(m_currentAreaId))
+        {
             return {};
+        }
 
         const auto questState = Spark::NativeDiagnostics::QuestCaptureEntityState(m_playerCharacterId);
         std::ostringstream snapshot;
@@ -793,7 +833,9 @@ namespace RPG
                  << m_playerInventory.maxWeight << ' ' << m_playerInventory.currency << ' '
                  << m_playerInventory.slots.size();
         for (const RPGItemStack& item : m_playerInventory.slots)
+        {
             snapshot << ' ' << item.itemDefId << ' ' << item.count;
+        }
 
         snapshot << ' ' << character->equipment.size();
         for (const EquipmentBonus& equipment : character->equipment)
@@ -803,7 +845,9 @@ namespace RPG
                      << equipment.statBonus.wisdom << ' ' << equipment.statBonus.constitution << ' '
                      << equipment.statBonus.charisma;
             for (float resistance : equipment.resistances)
+            {
                 snapshot << ' ' << resistance;
+            }
         }
 
         snapshot << ' ' << questState.size();
@@ -812,7 +856,9 @@ namespace RPG
             snapshot << ' ' << quest.questId << ' ' << static_cast<int>(quest.state) << ' '
                      << quest.objectiveCounts.size();
             for (uint32_t count : quest.objectiveCounts)
+            {
                 snapshot << ' ' << count;
+            }
         }
 
         const NPCSystemSnapshot npcState = m_npcs->CaptureState();
@@ -836,15 +882,21 @@ namespace RPG
     bool RPGDemoSession::RestoreState(const std::string& serializedState)
     {
         if (!m_characters || !m_combat || !m_inventory || !m_npcs || !m_world)
+        {
             return false;
+        }
 
         RPGDemoSnapshot snapshot;
         if (!ParseRPGDemoSnapshot(serializedState, m_inventory, m_npcs, m_world, snapshot))
+        {
             return false;
+        }
 
         CharacterData* character = m_characters->GetCharacter(m_playerCharacterId);
         if (!character)
+        {
             return false;
+        }
 
         // Loading replaces the current hero's state. Reset() starts a new adventure and allocates
         // a new character ID, invalidating the identity used by quests and other character references.

@@ -60,7 +60,9 @@ namespace RPG
         Spark::NativeDiagnostics::QuestSetPolicy(this, &CanStartThunk, &OnStartedThunk, &OnProgressThunk,
                                                  &OnCompletedThunk, this);
         if (m_characterSystem)
+        {
             m_characterSystem->SetQuestPolicyOwner(this);
+        }
         RegisterRPGQuests();
         RegisterRPGDialogueTrees();
         RegisterDialogueHooks();
@@ -72,7 +74,9 @@ namespace RPG
     void RPGGameplayBridge::Shutdown()
     {
         if (!m_context)
+        {
             return;
+        }
 
         // Remove callbacks and module dialogue trees before unloading their code.
         if (auto* dialogue = ResolveDialogue(m_context))
@@ -81,7 +85,9 @@ namespace RPG
         }
         Spark::NativeDiagnostics::QuestSetPolicy(this, nullptr, nullptr, nullptr, nullptr, nullptr);
         if (m_characterSystem)
+        {
             m_characterSystem->ClearQuestPolicyOwner(this);
+        }
         m_context = nullptr;
         m_characterSystem = nullptr;
         m_registeredDialogueTrees = 0;
@@ -366,17 +372,29 @@ namespace RPG
 
         const auto stats = m_characterSystem->ComputeEffectiveStats(characterId);
         if (statName == "strength")
+        {
             return stats.strength;
+        }
         if (statName == "dexterity")
+        {
             return stats.dexterity;
+        }
         if (statName == "intelligence")
+        {
             return stats.intelligence;
+        }
         if (statName == "wisdom")
+        {
             return stats.wisdom;
+        }
         if (statName == "constitution")
+        {
             return stats.constitution;
+        }
         if (statName == "charisma")
+        {
             return stats.charisma;
+        }
 
         return 0.0f;
     }

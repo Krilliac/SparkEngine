@@ -737,7 +737,7 @@ bool AngelScriptEngine::Initialize()
     // configuration probe below.
     m_engine->SetMessageCallback(asFUNCTION(MessageCallback), this, asCALL_CDECL);
     m_engine->SetEngineProperty(asEP_MAX_NESTED_CALLS, 128);
-    m_engine->SetEngineProperty(asEP_MAX_STACK_SIZE, 256 * 1024);
+    m_engine->SetEngineProperty(asEP_MAX_STACK_SIZE, 256ULL * 1024);
     m_firstCompileError.clear();
 
     RegisterStandardLibrary();
@@ -1004,7 +1004,7 @@ int AngelScriptEngine::ScriptIncludeCallback(const char* include, const char* fr
         return 0; // Already included in this module build.
     }
 
-    constexpr std::uintmax_t kMaxIncludeFileBytes = 4u * 1024u * 1024u;
+    constexpr std::uintmax_t kMaxIncludeFileBytes = 4ULL * 1024u * 1024u;
     std::error_code sizeEc;
     const std::uintmax_t reportedBytes = fs::file_size(canonicalCandidate, sizeEc);
     if (sizeEc || reportedBytes > kMaxIncludeFileBytes)

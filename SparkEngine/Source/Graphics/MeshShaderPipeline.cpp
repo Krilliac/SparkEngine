@@ -25,7 +25,7 @@ namespace Spark::Graphics
             {
                 return std::numeric_limits<float>::infinity();
             }
-            const float rounded = static_cast<float>(radius);
+            const auto rounded = static_cast<float>(radius);
             return rounded < radius ? std::nextafter(rounded, std::numeric_limits<float>::infinity()) : rounded;
         }
     } // namespace
@@ -97,7 +97,7 @@ namespace Spark::Graphics
             std::vector<uint32_t> meshletPrimitives;
             while (startTri < triCount && meshletPrimitives.size() < maxTrianglesPerMeshlet)
             {
-                const auto* triangle = indices + startTri * 3;
+                const auto* triangle = indices + static_cast<size_t>(startTri) * 3;
                 const uint32_t a = triangle[0], b = triangle[1], c = triangle[2];
                 if (a >= vertexCount || b >= vertexCount || c >= vertexCount)
                 {

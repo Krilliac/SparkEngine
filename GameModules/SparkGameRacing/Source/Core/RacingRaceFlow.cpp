@@ -68,7 +68,9 @@ namespace Racing
                 sim.track.ProjectOntoTrack(vehicle.positionX, vehicle.positionZ, vehicle.heading);
             const float roadHeight = sim.track.GetCenterlineHeight(projection);
             if (vehicle.strandedTime < kRecoverAfterSeconds && vehicle.positionY > roadHeight - kFallenDepthMeters)
+            {
                 return;
+            }
 
             const TrackWaypoint& from = sim.track.GetWaypoint(projection.segment);
             const TrackWaypoint& to = sim.track.GetWaypoint(projection.segment + 1);
@@ -116,7 +118,9 @@ namespace Racing
             const TrackData& currentTrack = sim.track.GetCurrentTrack();
             const size_t waypointCount = currentTrack.waypoints.size();
             if (waypointCount == 0)
+            {
                 return;
+            }
 
             // Checkpoint gate entries the Jolt sensors reported during the physics ticks since the last frame, in
             // step order. Order validation rejects skipped or repeated gates, and finished or retired racers.
@@ -124,7 +128,9 @@ namespace Racing
             {
                 const VehicleInstance* vehicle = sim.vehicles.GetVehicle(crossing.vehicleId);
                 if (vehicle && vehicle->isActive)
+                {
                     ProcessOrderedCheckpoint(sim.race, currentTrack, crossing.vehicleId, crossing.checkpointIndex);
+                }
             }
 
             float playerDistance = 0.0f;
@@ -136,10 +142,14 @@ namespace Racing
             for (VehicleInstance& vehicle : sim.vehicles.GetVehiclesMutable())
             {
                 if (!vehicle.isActive)
+                {
                     continue;
+                }
 
                 if (StopTerminalRacer(sim.race, sim.vehicles, vehicle.id))
+                {
                     continue;
+                }
 
                 vehicle.currentSurface = sim.track.GetSurfaceAt(vehicle.positionX, vehicle.positionZ);
 
@@ -148,9 +158,13 @@ namespace Racing
                 {
                     const TrackHazard& hazardData = currentTrack.hazards[static_cast<size_t>(hazard)];
                     if (hazardData.type == TrackHazard::Type::OilSlick)
+                    {
                         sim.vehicles.ScaleVelocity(vehicle.id, ComputeOilSlickVelocityScale(deltaTime));
+                    }
                     else if (hazardData.type == TrackHazard::Type::SpeedBoost)
+                    {
                         vehicle.boostTimer = std::max(vehicle.boostTimer, 0.6f);
+                    }
                 }
 
                 RecoverStrandedVehicle(sim, vehicle);
@@ -182,9 +196,13 @@ namespace Racing
             }
 
             if (!hasPlayer)
+            {
                 playerDistance = lastDistance;
+            }
             if (!hasDistanceRange)
+            {
                 return;
+            }
 
             sim.race.RefreshPositions();
             sim.ai.UpdateRubberBanding(playerDistance, leadDistance, lastDistance);
@@ -194,10 +212,14 @@ namespace Racing
         {
             const VehicleInstance* player = sim.vehicles.GetPlayerVehicle();
             if (player && StopTerminalRacer(sim.race, sim.vehicles, player->id))
+            {
                 return;
+            }
 
             if (!playerInput)
+            {
                 return;
+            }
 
             if (sim.race.GetState() != RaceState::Racing)
             {
@@ -214,14 +236,20 @@ namespace Racing
             for (const VehicleInstance& vehicle : sim.vehicles.GetVehicles())
             {
                 if (vehicle.isPlayer)
+                {
                     continue;
+                }
 
                 if (StopTerminalRacer(sim.race, sim.vehicles, vehicle.id))
+                {
                     continue;
+                }
 
                 const AIDriverState* aiState = sim.ai.GetDriverState(vehicle.id);
                 if (!aiState)
+                {
                     continue;
+                }
 
                 if (sim.race.GetState() != RaceState::Racing)
                 {
@@ -260,24 +288,34 @@ namespace Racing
                                   uint32_t checkpointIndex)
     {
         if (checkpointIndex >= track.checkpoints.size() || track.checkpoints.empty())
+        {
             return false;
+        }
 
         const RacerState* racer = raceManager.GetRacer(vehicleId);
         if (!racer || racer->finished || racer->dnf)
+        {
             return false;
+        }
 
         const uint32_t predecessor =
             checkpointIndex == 0 ? static_cast<uint32_t>(track.checkpoints.size() - 1) : checkpointIndex - 1;
         if (racer->lastCheckpoint != predecessor || (checkpointIndex == 0 && racer->lastCheckpoint == 0))
+        {
             return false;
+        }
 
         raceManager.OnCheckpointCrossed(vehicleId, checkpointIndex);
         const RacerState* updated = raceManager.GetRacer(vehicleId);
         if (!updated || updated->lastCheckpoint != checkpointIndex)
+        {
             return false;
+        }
 
         if (!track.checkpoints[checkpointIndex].isFinishLine)
+        {
             return false;
+        }
 
         raceManager.OnLapCompleted(vehicleId);
         return true;
@@ -286,7 +324,9 @@ namespace Racing
     float ComputeTrackSteer(const VehicleInstance& vehicle, const RacingTrackSystem& trackSystem)
     {
         if (trackSystem.GetCurrentTrack().waypoints.empty())
+        {
             return 0.0f;
+        }
 
         // Pure pursuit on the centerline: aim at a point a speed-scaled distance ahead so the line holds
         // regardless of how far apart the authored waypoints are.
@@ -329,7 +369,9 @@ namespace Racing
         constexpr float kUnlimited = 1000.0f; // km/h
 
         if (trackSystem.GetCurrentTrack().waypoints.size() < 3)
+        {
             return kUnlimited;
+        }
 
         const TrackProjection projection =
             trackSystem.ProjectOntoTrack(vehicle.positionX, vehicle.positionZ, vehicle.heading);
@@ -351,7 +393,9 @@ namespace Racing
             const float c = std::hypot(x2 - x0, z2 - z0);
             const float twiceArea = std::fabs((x1 - x0) * (z2 - z0) - (z1 - z0) * (x2 - x0));
             if (twiceArea < 1.0e-3f)
+            {
                 continue; // straight (or clamped at a point-to-point finish)
+            }
             const float radius = a * b * c / (2.0f * twiceArea);
             // The tyres only hold what the surface under the corner gives them (dirt and gravel grip less).
             const float grip = RacingVehicleSystem::GetSurfaceGrip(trackSystem.GetSurfaceAt(x1, z1));
@@ -367,7 +411,9 @@ namespace Racing
     {
         const RacerState* racer = raceManager.GetRacer(vehicleId);
         if (!racer || (!racer->finished && !racer->dnf))
+        {
             return false;
+        }
 
         vehicleSystem.NeutralizeVehicle(vehicleId);
         return true;
@@ -382,7 +428,9 @@ namespace Racing
         sim.ai.Initialize(context);
         sim.track.TakeCheckpointCrossings(); // gate entries from the previous race must not count in this one
         if (!sim.vehicles.Initialize(context))
+        {
             return false;
+        }
 
         struct RosterSeed
         {
@@ -408,8 +456,10 @@ namespace Racing
         {
             gridOrigin = {track.waypoints[0].x, track.waypoints[0].y, track.waypoints[0].z, 0.0f};
             if (track.waypoints.size() >= 2)
+            {
                 gridOrigin.heading =
                     std::atan2(track.waypoints[1].x - gridOrigin.x, track.waypoints[1].z - gridOrigin.z);
+            }
         }
         const float forwardX = std::sin(gridOrigin.heading);
         const float forwardZ = std::cos(gridOrigin.heading);
@@ -427,10 +477,14 @@ namespace Racing
             const bool isPlayer = gridIndex == 0;
             const uint32_t vehicleId = sim.vehicles.CreateVehicle(seed.name, seed.type, isPlayer, pose);
             if (vehicleId == 0)
+            {
                 return false;
+            }
             sim.race.RegisterRacer(vehicleId, seed.name, isPlayer);
             if (!isPlayer)
+            {
                 sim.ai.AddDriver(MakeRosterDriverConfig(vehicleId, seed.name, seed.type, seed.difficulty));
+            }
         }
 
         const uint32_t totalLaps = std::max<uint32_t>(1u, track.totalLaps);
@@ -441,7 +495,9 @@ namespace Racing
     float ComputeOilSlickVelocityScale(float deltaTime)
     {
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return 1.0f;
+        }
         return std::pow(0.96f, deltaTime * 60.0f);
     }
 
@@ -452,7 +508,9 @@ namespace Racing
         for (const VehicleInstance& vehicle : sim.vehicles.GetVehicles())
         {
             if (!vehicle.isPlayer)
+            {
                 sim.ai.SetTrackSteer(vehicle.id, ComputeTrackSteer(vehicle, sim.track));
+            }
         }
         sim.ai.Update(deltaTime);
         ApplyPlayerDrive(sim, playerInput, deltaTime);

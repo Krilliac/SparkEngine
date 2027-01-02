@@ -44,14 +44,14 @@ namespace Spark::Graphics
         }
 
         // Bound CPU allocation as well as arithmetic for untrusted configurations.
-        if (clusterCount64 > 1024u * 1024u || clusterCount64 * config.maxLightsPerCluster > 16u * 1024u * 1024u ||
+        if (clusterCount64 > 1024ULL * 1024u || clusterCount64 * config.maxLightsPerCluster > 16ULL * 1024u * 1024u ||
             config.maxTotalLights > 1024u * 1024u)
         {
             return false;
         }
 
         m_config = config;
-        uint32_t clusterCount = static_cast<uint32_t>(clusterCount64);
+        auto clusterCount = static_cast<uint32_t>(clusterCount64);
         m_clusterAABBs.resize(clusterCount);
         m_clusterLightCounts.resize(clusterCount, 0);
         m_clusterLightIndices.resize(static_cast<size_t>(clusterCount) * m_config.maxLightsPerCluster, 0);
@@ -230,8 +230,8 @@ namespace Spark::Graphics
         for (uint32_t z = 0; z < m_config.gridZ; ++z)
         {
             // Logarithmic depth slice boundaries
-            float sliceNear = static_cast<float>(std::exp(logNear + logRange * z / m_config.gridZ));
-            float sliceFar = static_cast<float>(std::exp(logNear + logRange * (z + 1) / m_config.gridZ));
+            auto sliceNear = static_cast<float>(std::exp(logNear + logRange * z / m_config.gridZ));
+            auto sliceFar = static_cast<float>(std::exp(logNear + logRange * (z + 1) / m_config.gridZ));
 
             for (uint32_t y = 0; y < m_config.gridY; ++y)
             {

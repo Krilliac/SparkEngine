@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include <cstdint>
 #include "VisualScriptStarters.h"
 #include "Engine/Scripting/VisualScriptCompiler.h"
 #include "Engine/Scripting/VisualScriptGraphIO.h"
@@ -30,9 +31,9 @@ namespace SparkEditor
         using IO = Spark::Scripting::VisualScriptGraphIO;
         using Path = std::filesystem::path;
         using Snapshot = std::optional<std::string>;
-        static constexpr size_t kMaxScriptBytes = 4u * 1024u * 1024u; // PlayScriptBindings
+        static constexpr size_t kMaxScriptBytes = 4ULL * 1024u * 1024u; // PlayScriptBindings
 
-        enum class Action
+        enum class Action : std::uint8_t
         {
             Load,
             ImportGenerated,
@@ -55,24 +56,37 @@ namespace SparkEditor
         {
             const auto path = GraphPath(project, name, importGenerated ? Action::ImportGenerated : Action::Load);
             if (!path)
+            {
                 return std::unexpected(path.error());
+            }
             auto bytes = ReadExisting(*path, IO::kMaxFileBytes);
             if (!bytes)
+            {
                 return std::unexpected(bytes.error());
-            if (!*bytes)
+            }
+            auto& snapshot = *bytes;
+            if (!snapshot)
+            {
                 return std::unexpected("No graph named " + name + ".vscript in Assets/Scripts" +
                                        (importGenerated ? "/Generated." : "."));
+            }
 
-            auto graph = IO::Parse(**bytes);
+            auto graph = IO::Parse(*snapshot);
             if (!graph)
+            {
                 return std::unexpected(graph.error());
+            }
             if (graph->className != name)
+            {
                 return std::unexpected("The filename must match the graph class " + graph->className + ".");
+            }
 
             for (const auto& variable : graph->variables)
             {
                 if (variable.defaultValue.find('\0') != std::string::npos)
+                {
                     return std::unexpected("Remove the embedded NUL from the default of " + variable.name + ".");
+                }
             }
             if (importGenerated)
             {
@@ -86,7 +100,7 @@ namespace SparkEditor
             else
             {
                 m_path = *path;
-                m_bytes = std::move(**bytes);
+                m_bytes = std::move(*snapshot);
             }
             return graph;
         }
@@ -99,14 +113,20 @@ namespace SparkEditor
             const auto& name = graph.className;
             const auto path = GraphPath(project, name, Action::Save);
             if (!path)
+            {
                 return std::unexpected(path.error());
+            }
             if (!m_path.empty() && m_path.parent_path() != path->parent_path())
+            {
                 return std::unexpected("This graph belongs to another project. Reopen that project to save it.");
+            }
 
             auto bytes = IO::Serialize(graph);
             auto draft = IO::Parse(bytes);
             if (!draft)
+            {
                 return std::unexpected(draft.error());
+            }
 
             std::string source;
             if (generate)
@@ -116,20 +136,29 @@ namespace SparkEditor
                 {
                     std::string message = "Graph compilation failed.";
                     for (const auto& error : compiled.errors)
+                    {
                         message += "\n" + error;
+                    }
                     return std::unexpected(std::move(message));
                 }
                 source = Stamp(name, compiled.angelScriptSource) + compiled.angelScriptSource;
                 if (source.size() > kMaxScriptBytes)
+                {
                     return std::unexpected("Generated script exceeds the 4 MiB play limit. Simplify the graph.");
+                }
             }
 
             const auto current = ReadExisting(*path, IO::kMaxFileBytes);
             if (!current)
+            {
                 return std::unexpected(current.error());
+            }
             const bool tracked = *path == m_path;
-            if (tracked ? (!*current || **current != m_bytes) : current->has_value())
+            const auto& onDisk = *current;
+            if (tracked ? onDisk != m_bytes : onDisk.has_value())
+            {
                 return std::unexpected(name + ".vscript exists or changed on disk. Load it or choose a new name.");
+            }
 
             const auto script = path->parent_path() / (name + ".as");
             Snapshot previous;
@@ -137,22 +166,30 @@ namespace SparkEditor
             {
                 auto existing = ReadExisting(script, kMaxScriptBytes);
                 if (!existing)
+                {
                     return std::unexpected(existing.error());
+                }
                 previous = std::move(*existing);
                 if (previous && (!tracked || !IsGenerated(name, *previous)))
+                {
                     return std::unexpected(name + ".as is unrelated or hand-edited. Choose a new graph name.");
+                }
             }
             if (generate)
             {
                 const auto native = Spark::FileUtils::TryPathToNarrow(script);
                 if (!native || Spark::FileUtils::PathFromUtf8(*native) != script)
+                {
                     return std::unexpected("The runtime cannot open this script path. Use a compatible project path.");
+                }
             }
 
             if (!tracked || bytes != m_bytes)
             {
                 if (const auto error = Write(*path, bytes); !error.empty())
+                {
                     return std::unexpected(error);
+                }
                 m_path = *path;
                 m_bytes = std::move(bytes);
             }
@@ -163,11 +200,15 @@ namespace SparkEditor
             {
                 const auto latest = ReadExisting(script, kMaxScriptBytes);
                 if (!latest || *latest != previous)
+                {
                     return std::unexpected("Graph saved. Script changed during save. Inspect " + name + ".as.");
+                }
                 if (!previous || *previous != source)
                 {
                     if (const auto error = Write(script, source); !error.empty())
+                    {
                         return std::unexpected("Graph saved. " + error);
+                    }
                 }
             }
             return source;
@@ -180,29 +221,45 @@ namespace SparkEditor
             namespace durability = Spark::SaveFileDurability;
             const bool legacy = action == Action::ImportGenerated;
             if (!legacy && (!name.starts_with("VS_") || name.size() <= 3 || name.size() > 67))
+            {
                 return std::unexpected("Use VS_ followed by 1 to 64 letters, digits or underscores.");
+            }
             if (name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") !=
                 std::string::npos)
+            {
                 return std::unexpected("Enter the graph name without a path or extension.");
+            }
             auto directory = project / "Assets" / "Scripts";
             if (legacy)
+            {
                 directory /= "Generated";
+            }
             auto path = IO::ScriptFilePath(directory, name, ".vscript");
             if (!path)
+            {
                 return std::unexpected(path.error());
+            }
 
             std::error_code ec;
             if (!project.is_absolute() || durability::HasUnsafePathComponents(project, true) ||
                 !fs::is_directory(project, ec) || fs::canonical(project, ec) != project || ec)
+            {
                 return std::unexpected("Open a project in a local directory before saving or loading a graph.");
+            }
             if (durability::PathContainsLinkOrReparseEscape(directory))
+            {
                 return std::unexpected("Assets/Scripts must be inside the project without links or junctions.");
+            }
             if (action == Action::Save)
+            {
                 fs::create_directories(directory, ec);
+            }
             if (ec || !fs::is_directory(directory, ec) || durability::PathContainsLinkOrReparseEscape(directory) ||
                 fs::canonical(directory, ec) != directory || ec)
+            {
                 return std::unexpected(legacy ? "Cannot access Assets/Scripts/Generated. Check the original folder."
                                               : "Cannot access Assets/Scripts. Check the folder and its permissions.");
+            }
             return path;
         }
 
@@ -211,23 +268,33 @@ namespace SparkEditor
             namespace fs = std::filesystem;
             const auto name = path.filename().string();
             if (Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(path))
+            {
                 return std::unexpected(name + " is a link or junction. Choose a different name.");
+            }
 
             std::error_code ec;
             const auto status = fs::symlink_status(path, ec);
             if (status.type() == fs::file_type::not_found && (!ec || ec == std::errc::no_such_file_or_directory))
+            {
                 return Snapshot{};
+            }
             if (ec || !fs::is_regular_file(status) || fs::hard_link_count(path, ec) != 1 || ec ||
                 fs::canonical(path, ec) != path || ec)
+            {
                 return std::unexpected("Cannot safely open " + name + ". Check permissions and links.");
+            }
             const auto size = fs::file_size(path, ec);
             if (ec || size > limit)
+            {
                 return std::unexpected(name + " is unreadable or too large.");
+            }
             std::ifstream file(path, std::ios::binary);
             std::string bytes(static_cast<size_t>(size), '\0');
             if (!file.read(bytes.data(), static_cast<std::streamsize>(size)) ||
                 file.peek() != std::char_traits<char>::eof() || file.bad())
+            {
                 return std::unexpected("Cannot read a complete copy of " + name + ". Retry after checking the file.");
+            }
             return Snapshot{std::move(bytes)};
         }
 
@@ -242,7 +309,9 @@ namespace SparkEditor
         {
             const auto newline = bytes.find('\n');
             if (newline == std::string_view::npos)
+            {
                 return false;
+            }
             const auto body = bytes.substr(newline + 1);
             return bytes.substr(0, newline + 1) == Stamp(name, body) &&
                    body.starts_with("// Auto-generated by SparkEngine Visual Script Compiler\n// Class: " + name +
@@ -255,11 +324,17 @@ namespace SparkEditor
             auto temporary = path;
             temporary += ".tmp";
             if (std::filesystem::symlink_status(temporary, ec).type() != std::filesystem::file_type::not_found)
+            {
                 return "Check the existing staging file " + temporary.filename().string() + " before retrying.";
+            }
             if (!Spark::SaveFileDurability::WriteFileAtomically(path, bytes, false, ec))
+            {
                 return "Could not write " + path.filename().string() + ". " + ec.message();
+            }
             if (ec)
+            {
                 return path.filename().string() + " was replaced but disk sync failed. Reload before continuing.";
+            }
             return {};
         }
 

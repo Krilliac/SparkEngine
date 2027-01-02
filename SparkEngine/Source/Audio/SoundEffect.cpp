@@ -207,7 +207,7 @@ HRESULT SoundEffect::ParseWAVFile(const BYTE* data, DWORD size)
     // this object unloaded instead of half-updated with an unvalidated format.
     Unload();
 
-    if (!data || size < 44 || size > 256u * 1024u * 1024u)
+    if (!data || size < 44 || size > 256ULL * 1024u * 1024u)
     {
         SPARK_LOG_ERROR(Spark::LogCategory::Audio, "SoundEffect: invalid WAV buffer size (%lu bytes)",
                         static_cast<unsigned long>(size));

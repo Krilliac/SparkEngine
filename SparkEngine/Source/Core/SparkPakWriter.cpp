@@ -45,14 +45,18 @@ namespace Spark
         bool PakTell(FILE* file, uint64_t& outOffset)
         {
             if (!file)
+            {
                 return false;
+            }
 #ifdef _WIN32
             const int64_t pos = _ftelli64(file);
 #else
             const long pos = std::ftell(file);
 #endif
             if (pos < 0)
+            {
                 return false;
+            }
             outOffset = static_cast<uint64_t>(pos);
             return true;
         }
@@ -143,12 +147,16 @@ namespace Spark
     void SparkPakWriter::AddDirectory(const std::filesystem::path& rootPath, const std::string& virtualPrefix)
     {
         if (!std::filesystem::exists(rootPath) || !std::filesystem::is_directory(rootPath))
+        {
             return;
+        }
 
         std::error_code pathEc;
         const std::filesystem::path canonicalRoot = std::filesystem::weakly_canonical(rootPath, pathEc);
         if (pathEc)
+        {
             return;
+        }
 
         for (const auto& dirEntry : std::filesystem::recursive_directory_iterator(rootPath))
         {
@@ -158,14 +166,20 @@ namespace Spark
             pathEc.clear();
             const auto entryStatus = dirEntry.symlink_status(pathEc);
             if (pathEc || std::filesystem::is_symlink(entryStatus))
+            {
                 continue;
+            }
 
             if (!dirEntry.is_regular_file(pathEc) || pathEc)
+            {
                 continue;
+            }
 
             const std::filesystem::path canonicalEntry = std::filesystem::weakly_canonical(dirEntry.path(), pathEc);
             if (pathEc)
+            {
                 continue;
+            }
 
             const std::filesystem::path relative = canonicalEntry.lexically_relative(canonicalRoot);
             if (relative.empty() || relative.is_absolute() || *relative.begin() == "..")
@@ -214,7 +228,9 @@ namespace Spark
             // Read file contents
             std::ifstream ifs(canonicalEntry, std::ios::binary);
             if (!ifs)
+            {
                 continue;
+            }
 
             std::vector<uint8_t> data(static_cast<size_t>(fileSize));
             if (fileSize > 0)

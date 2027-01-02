@@ -113,7 +113,7 @@ namespace Spark::Net
                 {
                     return b;
                 }
-                const float t = static_cast<float>((static_cast<double>(renderTime) - a.timestamp) / range);
+                const auto t = static_cast<float>((static_cast<double>(renderTime) - a.timestamp) / range);
                 InterpolationSnapshot result;
                 result.timestamp = renderTime;
                 result.position = {std::lerp(a.position.x, b.position.x, t), std::lerp(a.position.y, b.position.y, t),

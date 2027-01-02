@@ -104,7 +104,7 @@ namespace SparkEditor
             }
             // Match the rounded float product used by the mesh and collision builders before
             // checking the addition, so a product rounding upward cannot hide an overflowing sum.
-            const float scaledHeight = static_cast<float>(scaled);
+            const auto scaledHeight = static_cast<float>(scaled);
             const double worldHeight = static_cast<double>(scaledHeight) + terrain.position.y;
             if (!std::isfinite(worldHeight) || std::abs(worldHeight) > maxFloat)
             {
@@ -646,7 +646,7 @@ namespace SparkEditor
         const double step = 1.0 / std::max(static_cast<double>(density), 0.1);
         const double columns = std::floor((static_cast<double>(region.z) - region.x) / step) + 1.0;
         const double rows = std::floor((static_cast<double>(region.w) - region.y) / step) + 1.0;
-        const size_t index = static_cast<size_t>(detailIndex);
+        const auto index = static_cast<size_t>(detailIndex);
         const size_t existing =
             index < m_currentTerrain->detailInstances.size() ? m_currentTerrain->detailInstances[index].size() : 0;
         if (existing >= Format::kMaxDetailInstancesPerMesh ||
@@ -663,8 +663,8 @@ namespace SparkEditor
         {
             for (size_t row = 0; row < static_cast<size_t>(rows); ++row)
             {
-                const float px = static_cast<float>(region.x + static_cast<double>(column) * step);
-                const float pz = static_cast<float>(region.y + static_cast<double>(row) * step);
+                const auto px = static_cast<float>(region.x + static_cast<double>(column) * step);
+                const auto pz = static_cast<float>(region.y + static_cast<double>(row) * step);
                 const float height = m_currentTerrain->heightmap.GetHeightInterpolated(px, pz, m_currentTerrain->size);
                 instances.push_back({px, height, pz});
             }
@@ -814,7 +814,7 @@ namespace SparkEditor
         {
             bytes += entry->undoData.size() + entry->changedMask.size();
         }
-        constexpr size_t budget = 72u * 1024u * 1024u;
+        constexpr size_t budget = 72ULL * 1024u * 1024u;
         while (static_cast<int>(m_undoStack.size()) > m_maxUndoOperations || bytes > budget)
         {
             bytes -= m_undoStack.front()->undoData.size() + m_undoStack.front()->changedMask.size();

@@ -167,7 +167,7 @@ namespace SparkEditor
         while (!path.empty())
         {
             const auto separator = path.find_first_of("/\\");
-            const auto segment = path.substr(0, separator);
+            const auto segment = separator == std::string_view::npos ? path : std::string_view(path.data(), separator);
             if (segment.empty() || segment.back() == '.' || segment.back() == ' ')
             {
                 return false;

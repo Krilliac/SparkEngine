@@ -43,7 +43,9 @@ namespace SparkEditor
         {
             const auto* world = document ? document->GetWorld() : nullptr;
             if (m_document == document && m_world == world)
+            {
                 return false;
+            }
             m_document = document;
             m_world = world;
             m_entries.clear();
@@ -69,25 +71,37 @@ namespace SparkEditor
         bool Capture(std::string name)
         {
             if (!Ready())
+            {
                 return false;
+            }
             const auto first = name.find_first_not_of(" \t\r\n");
             if (first == std::string::npos)
+            {
                 return Fail("Enter a checkpoint name.");
+            }
             name = name.substr(first, name.find_last_not_of(" \t\r\n") - first + 1);
             if (name.find("##") != std::string::npos || name.find_first_of("\r\n") != std::string::npos)
+            {
                 return Fail("Use a single line without ## in the name.");
+            }
             size_t remaining = Spark::kMaxSceneDocumentBytes;
             for (const auto& entry : m_entries)
             {
                 if (entry.name == name)
+                {
                     return Fail("A checkpoint with that name already exists.");
+                }
                 remaining -= entry.snapshot->scene.size();
             }
             auto snapshot = ReadDocument();
             if (!snapshot)
+            {
                 return false;
+            }
             if (m_entries.size() >= 16 || snapshot->scene.size() > remaining)
+            {
                 return Fail("Checkpoint storage is full. Remove an older checkpoint first.");
+            }
             m_entries.push_back({std::move(name), std::move(snapshot)});
             ClearPreview();
             m_preview = m_entries.back().snapshot;
@@ -99,7 +113,9 @@ namespace SparkEditor
         bool Remove(size_t index)
         {
             if (!Ready() || index >= Count())
+            {
                 return false;
+            }
             m_entries.erase(m_entries.begin() + static_cast<std::ptrdiff_t>(index));
             ClearPreview();
             return true;
@@ -111,10 +127,14 @@ namespace SparkEditor
         {
             ClearPreview();
             if (!Ready() || index >= Count())
+            {
                 return false;
+            }
             auto live = ReadDocument();
             if (!live)
+            {
                 return false;
+            }
             const auto& before = m_entries[index].snapshot->scene;
             if (live->scene != before)
             {
@@ -139,12 +159,18 @@ namespace SparkEditor
         bool Restore(size_t index, bool requirePreview = false)
         {
             if (!Ready() || index >= Count())
+            {
                 return false;
+            }
             if (UndoRedoManager::GetInstance().GetMaxStackDepth() == 0)
+            {
                 return Fail("Enable undo history before restoring a checkpoint.");
+            }
             auto live = ReadDocument();
             if (!live)
+            {
                 return false;
+            }
             if (requirePreview && (!HasPreview(index) || m_preview->scene != live->scene))
             {
                 ClearPreview();
@@ -152,14 +178,18 @@ namespace SparkEditor
             }
             const auto& target = m_entries[index];
             if (target.snapshot->scene == live->scene)
+            {
                 return Fail("The scene already matches this checkpoint.");
+            }
 
             auto replay = [document = m_document, world = m_world](std::shared_ptr<const Snapshot> snapshot)
             {
                 return [document, world, snapshot = std::move(snapshot)]()
                 {
                     if (document->GetWorld() != world || !document->Restore(snapshot->scene, entt::null))
+                    {
                         throw std::runtime_error("The checkpoint could not be restored in this document.");
+                    }
                     document->SetSelectedEntities(snapshot->selection);
                 };
             };
@@ -199,10 +229,14 @@ namespace SparkEditor
         {
             m_error.clear();
             if (!Bound())
+            {
                 return Fail("Open a scene first.");
+            }
             const auto& manager = UndoRedoManager::GetInstance();
             if (manager.IsTransientSessionActive() || manager.IsTransactionActive() || manager.IsDispatchingCommand())
+            {
                 return Fail("Finish the current play session or edit first.");
+            }
             return true;
         }
 
@@ -212,7 +246,9 @@ namespace SparkEditor
             // Same reflected format as EditorDocument::Capture, with the writer's
             // finite-value checks. Reject a lossy undo image before touching history.
             if (!Spark::TrySerializeWorld(*m_world, snapshot->scene, &m_error))
+            {
                 return {};
+            }
             snapshot->selection = m_document->GetSelectedEntities();
             return snapshot;
         }
@@ -241,13 +277,17 @@ namespace SparkEditor
                 const auto parent = entity.at("parent").get<int64_t>();
                 fields["Parent"] = parent < 0 ? "Root" : "#" + std::to_string(parent);
                 if (parent >= 0)
+                {
                     fields["Sibling order"] = std::to_string(++siblings[parent]);
+                }
                 for (const auto& component : entity.at("components"))
                 {
                     const auto type = component.at("type").get<std::string>();
                     fields[type] = "Present";
                     for (const auto& field : component.at("fields").items())
+                    {
                         fields[type + "." + field.key] = field.value.get<std::string>();
+                    }
                 }
             }
             return scene;
@@ -278,17 +318,29 @@ namespace SparkEditor
                 {
                     const auto value = fields.find(key);
                     if (value == fields.end())
+                    {
                         add(id, oldFields, key, oldValue, "(absent)");
+                    }
                     else if (oldValue != value->second)
+                    {
                         add(id, oldFields, key, oldValue, value->second);
+                    }
                 }
                 for (const auto& [key, value] : fields)
+                {
                     if (!oldFields.contains(key))
+                    {
                         add(id, fields, key, "(absent)", value);
+                    }
+                }
             }
             for (const auto& [id, fields] : after)
+            {
                 if (!before.contains(id))
+                {
                     add(id, fields, "Entity", "(absent)", "Added");
+                }
+            }
         }
 
         EditorDocument* m_document = nullptr;

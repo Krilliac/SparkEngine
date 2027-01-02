@@ -38,11 +38,13 @@
 
 #pragma once
 #include <concepts>
+#include <cstdio>
 #include <string>
 #include <vector>
 #include <memory>
 #include <functional>
 #include <map>
+#include <utility>
 #include "UndoRedo/UndoRedoManager.h"
 
 namespace Spark::Editor
@@ -339,7 +341,8 @@ namespace Spark::Editor
                 }
                 catch (...)
                 {
-                    // Preserve the replay exception.
+                    // NotifyChange is secondary to the replay exception rethrown below.
+                    std::fputs("Command history observer failed during incomplete replay.\n", stderr);
                 }
                 throw;
             }
@@ -394,14 +397,15 @@ namespace Spark::Editor
      * @param description  Human-readable description of the change.
      * @param typeId       Optional type ID for merge support (non-zero enables merging).
      */
-        PropertyCommand(T* target, const T& newValue, const std::string& description, int typeId = 0)
+        PropertyCommand(T* target, const T& newValue, std::string description, int typeId = 0)
             : m_target(target), m_oldValue(target ? *target : newValue), m_newValue(newValue),
-              m_description(description), m_typeId(typeId)
+              m_description(std::move(description)), m_typeId(typeId)
         {
         }
 
-        PropertyCommand(T* target, const T& oldValue, const T& newValue, const std::string& description, int typeId = 0)
-            : m_target(target), m_oldValue(oldValue), m_newValue(newValue), m_description(description), m_typeId(typeId)
+        PropertyCommand(T* target, const T& oldValue, const T& newValue, std::string description, int typeId = 0)
+            : m_target(target), m_oldValue(oldValue), m_newValue(newValue), m_description(std::move(description)),
+              m_typeId(typeId)
         {
         }
 
@@ -471,7 +475,7 @@ namespace Spark::Editor
     class CompoundCommand : public ICommand
     {
       public:
-        explicit CompoundCommand(const std::string& description) : m_description(description) {}
+        explicit CompoundCommand(std::string description) : m_description(std::move(description)) {}
 
         void Add(std::unique_ptr<ICommand> cmd)
         {
@@ -502,8 +506,8 @@ namespace Spark::Editor
     class LambdaCommand : public ICommand
     {
       public:
-        LambdaCommand(std::function<void()> doAction, std::function<void()> undoAction, const std::string& description)
-            : m_do(std::move(doAction)), m_undo(std::move(undoAction)), m_description(description)
+        LambdaCommand(std::function<void()> doAction, std::function<void()> undoAction, std::string description)
+            : m_do(std::move(doAction)), m_undo(std::move(undoAction)), m_description(std::move(description))
         {
         }
 

@@ -13,14 +13,14 @@
 
 namespace SparkEditor::MaterialPreview
 {
-    enum class Shape
+    enum class Shape : std::uint8_t
     {
         Sphere,
         Cube,
         Plane,
         Cylinder
     };
-    enum class Lighting
+    enum class Lighting : std::uint8_t
     {
         Studio,
         Daylight,
@@ -69,10 +69,14 @@ namespace SparkEditor::MaterialPreview
                             bool reduceMotion) noexcept
     {
         if (!std::isfinite(yaw))
+        {
             yaw = 0.0f;
+        }
         if (!rotate || reduceMotion || !std::isfinite(deltaSeconds) || !std::isfinite(degreesPerSecond) ||
             deltaSeconds <= 0.0f || degreesPerSecond <= 0.0f)
+        {
             return yaw;
+        }
         constexpr double pi = std::numbers::pi;
         const double speed = std::min(degreesPerSecond, 180.0f) * (pi / 180.0);
         return static_cast<float>(std::fmod(yaw + deltaSeconds * speed, 2.0 * pi));

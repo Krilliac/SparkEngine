@@ -91,25 +91,35 @@ namespace
              entry.increment(iteratorError))
         {
             if (iteratorError)
+            {
                 break;
+            }
             const std::string name = entry->path().filename().string();
             pid_t pid = 0;
             const auto [parsed, parseError] = std::from_chars(name.data(), name.data() + name.size(), pid, 10);
             if (parseError != std::errc{} || parsed != name.data() + name.size() || pid <= 0)
+            {
                 continue;
+            }
 
             std::ifstream stat(entry->path() / "stat");
             std::string line;
             if (!std::getline(stat, line))
+            {
                 continue;
+            }
             const size_t commandEnd = line.rfind(')');
             if (commandEnd == std::string::npos || commandEnd + 2 >= line.size())
+            {
                 continue;
+            }
             std::istringstream fields(line.substr(commandEnd + 2));
             char state = '\0';
             pid_t parent = 0;
             if (fields >> state >> parent)
+            {
                 processes.push_back({pid, parent});
+            }
         }
         if (iteratorError)
         {
@@ -162,7 +172,9 @@ namespace
         {
             std::vector<ProcessEntry> processes;
             if (!ReadProcessTable(processes, error))
+            {
                 break;
+            }
 
             bool addedAny = false;
             bool addedPass = true;
@@ -176,7 +188,9 @@ namespace
                     // belong to its otherwise single-child containment tree.
                     const bool isDescendant = victims.contains(process.parent) || process.parent == getpid();
                     if (process.pid == getpid() || !isDescendant)
+                    {
                         continue;
+                    }
                     if (victims.insert(process.pid).second)
                     {
                         (void)kill(process.pid, SIGSTOP);
@@ -194,11 +208,15 @@ namespace
         for (const pid_t victim : victims)
         {
             if (victim != root && kill(victim, SIGKILL) != 0 && errno != ESRCH && error.empty())
+            {
                 error = "failed to kill escaped descendant " + std::to_string(victim) + ": " + std::strerror(errno);
+            }
         }
         (void)kill(-root, SIGKILL);
         if (kill(root, SIGKILL) != 0 && errno != ESRCH && error.empty())
+        {
             error = "failed to kill timed-out process: " + std::string(std::strerror(errno));
+        }
         return error.empty();
     }
 #endif
@@ -209,7 +227,9 @@ namespace
         const auto start = std::chrono::steady_clock::now();
         std::error_code ec;
         if (!plan.capturedLog.parent_path().empty())
+        {
             std::filesystem::create_directories(plan.capturedLog.parent_path(), ec);
+        }
 #ifdef _WIN32
         SECURITY_ATTRIBUTES security{};
         security.nLength = sizeof(security);
@@ -305,16 +325,24 @@ namespace
         if (child == 0)
         {
             if (setpgid(0, 0) != 0 || dup2(log, STDOUT_FILENO) < 0 || dup2(log, STDERR_FILENO) < 0)
+            {
                 _exit(127);
+            }
             if (log != STDOUT_FILENO && log != STDERR_FILENO)
+            {
                 close(log);
+            }
             if (chdir(plan.workingDirectory.c_str()) != 0)
+            {
                 _exit(127);
+            }
             std::vector<std::string> values{plan.executable.string()};
             values.insert(values.end(), plan.arguments.begin(), plan.arguments.end());
             std::vector<char*> argv;
             for (auto& value : values)
+            {
                 argv.push_back(value.data());
+            }
             argv.push_back(nullptr);
             execv(values.front().c_str(), argv.data());
             _exit(127);
@@ -341,7 +369,9 @@ namespace
             if (waited < 0)
             {
                 if (errno == EINTR)
+                {
                     continue;
+                }
                 result.error = "waitpid failed while monitoring process: " + std::string(std::strerror(errno));
                 break;
             }
@@ -373,14 +403,18 @@ namespace
                 }
 #endif
                 if (!reaped && result.error.empty())
+                {
                     result.error = "timed-out process could not be reaped within 5 seconds";
+                }
                 break;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         if (reaped)
+        {
             result.exitCode =
                 WIFEXITED(status) ? WEXITSTATUS(status) : (WIFSIGNALED(status) ? 128 + WTERMSIG(status) : 128);
+        }
 #endif
         result.durationMs = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
@@ -390,13 +424,19 @@ namespace
     bool WriteFile(const std::filesystem::path& path, const std::string& contents)
     {
         if (path.empty())
+        {
             return true;
+        }
         std::error_code ec;
         if (!path.parent_path().empty())
+        {
             std::filesystem::create_directories(path.parent_path(), ec);
+        }
         std::ofstream output(path, std::ios::binary | std::ios::trunc);
         if (!output.is_open())
+        {
             return false;
+        }
         output.write(contents.data(), static_cast<std::streamsize>(contents.size()));
         output.flush();
         output.close();
@@ -414,9 +454,11 @@ namespace
     {
         Spark::Automation::StreamingLog log(expectations);
         std::ifstream input(path, std::ios::binary);
-        std::array<char, 64 * 1024> chunk{};
+        std::array<char, 64ULL * 1024> chunk{};
         while (input.read(chunk.data(), chunk.size()) || input.gcount() > 0)
+        {
             log.Append(std::string_view(chunk.data(), static_cast<size_t>(input.gcount())));
+        }
         readable = input.is_open() && input.eof() && !input.bad();
         return log;
     }
@@ -450,7 +492,9 @@ namespace
         {
             const auto candidate = PathFromUtf8(directory.empty() ? "." : directory) / "cmake";
             if (access(candidate.c_str(), X_OK) == 0)
+            {
                 return std::filesystem::absolute(candidate);
+            }
         }
 #endif
         return {};
@@ -471,7 +515,9 @@ namespace
         std::error_code ec;
         const auto scratch = std::filesystem::weakly_canonical(std::filesystem::absolute(options.scratch), ec);
         if (ec)
+        {
             return 2;
+        }
         const auto stage = scratch / "game-sdk";
         const auto cmake = ResolveCMakeExecutable();
         if (cmake.empty())
@@ -481,7 +527,9 @@ namespace
         }
         std::vector<std::filesystem::path> freshDirectories{stage, scratch / "logs"};
         for (const auto& module : modules)
+        {
             freshDirectories.push_back(scratch / (module + "-build"));
+        }
         std::vector<std::filesystem::path> reports;
         const auto repo = std::filesystem::canonical(options.repoRoot, ec);
         if (ec)
@@ -501,25 +549,35 @@ namespace
         for (const auto& report : {reportPlan.jsonReport, reportPlan.junitReport})
         {
             if (report.empty())
+            {
                 continue;
+            }
             const auto resolved = std::filesystem::weakly_canonical(std::filesystem::absolute(report), ec);
             if (ec || resolved == repo || resolved == engine || resolved == cmake)
+            {
                 return 2;
+            }
             // A new report in the working directory is fine. Never truncate an existing source or build input.
             if ((std::filesystem::exists(resolved, ec) &&
                  (Spark::Automation::IsConfinedScreenshot(repo, resolved) ||
                   Spark::Automation::IsConfinedScreenshot(engine, resolved))) ||
                 ec)
+            {
                 return 2;
+            }
             for (const auto& directory : freshDirectories)
             {
                 if (resolved == directory || Spark::Automation::IsConfinedScreenshot(directory, resolved))
+                {
                     return 2;
+                }
             }
             for (const auto& other : reports)
             {
                 if (resolved == other || std::filesystem::equivalent(resolved, other, ec))
+                {
                     return 2;
+                }
                 ec.clear();
             }
             reports.push_back(resolved);
@@ -534,7 +592,9 @@ namespace
         }
         std::filesystem::create_directories(scratch / "logs", ec);
         if (ec)
+        {
             return 2;
+        }
 
         struct Step
         {
@@ -547,7 +607,7 @@ namespace
         std::vector<std::string> failures;
         std::vector<std::filesystem::path> artifacts;
         const auto start = std::chrono::steady_clock::now();
-        auto run = [&](std::string name, std::vector<std::string> arguments)
+        auto run = [&](const std::string& name, std::vector<std::string> arguments)
         {
             Plan child;
             child.executable = cmake;
@@ -562,7 +622,9 @@ namespace
             const bool passed = step.process.launched && !step.process.timedOut && step.process.error.empty() &&
                                 step.process.exitCode == 0 && readable;
             if (!passed)
+            {
                 failures.push_back(name + " failed" + (step.process.error.empty() ? "" : ": " + step.process.error));
+            }
             steps.push_back(std::move(step));
             return passed;
         };
@@ -583,7 +645,9 @@ namespace
                                      std::pair{"CMAKE_MAKE_PROGRAM:FILEPATH=", &makeProgram}})
             {
                 if (line.starts_with(item.first))
+                {
                     *item.second = line.substr(std::strlen(item.first));
+                }
             }
         }
 #ifdef _WIN32
@@ -639,7 +703,9 @@ namespace
         for (const auto& module : modules)
         {
             if (!proceed)
+            {
                 break;
+            }
             const auto templateSource = options.repoRoot / "Templates" / module;
             const bool isTemplate = std::filesystem::is_directory(templateSource, ec) && !ec;
             ec.clear();
@@ -652,15 +718,25 @@ namespace
                                                "-DSparkEngine_DIR=" + PathUtf8(stage / "lib/cmake/SparkEngine"),
                                                "-DCMAKE_BUILD_TYPE=" + options.config};
             if (!generator.empty())
+            {
                 configure.insert(configure.end(), {"-G", generator});
+            }
             if (!platform.empty())
+            {
                 configure.insert(configure.end(), {"-A", platform});
+            }
             if (!toolset.empty())
+            {
                 configure.insert(configure.end(), {"-T", toolset});
+            }
             if (!compiler.empty() && !generator.starts_with("Visual Studio"))
+            {
                 configure.push_back("-DCMAKE_CXX_COMPILER=" + compiler);
+            }
             if (!makeProgram.empty() && !generator.starts_with("Visual Studio"))
+            {
                 configure.push_back("-DCMAKE_MAKE_PROGRAM=" + makeProgram);
+            }
             // Avoid spawning additional MSBuild worker nodes for the standalone object-library build.
             const char* jobs = generator.starts_with("Visual Studio") ? "1" : "2";
             if (!run(module + "-configure", std::move(configure)) ||
@@ -678,7 +754,9 @@ namespace
                 const auto extension = path.extension();
                 if (!entry->is_regular_file(ec) || (path.stem() != module && path.stem() != "lib" + module) ||
                     (extension != ".dll" && extension != ".so" && extension != ".dylib"))
+                {
                     continue;
+                }
                 const auto sidecar = PathFromUtf8(PathUtf8(path) + ".sparkabi");
                 if (std::filesystem::is_regular_file(sidecar, ec) && !ec && std::filesystem::file_size(path, ec) > 0 &&
                     !ec && std::filesystem::file_size(sidecar, ec) > 0 && !ec)
@@ -705,37 +783,46 @@ namespace
         for (size_t index = 0; index < steps.size(); ++index)
         {
             const auto& step = steps[index];
-            json << (index ? "," : "") << "\n    {\"name\": \"" << Escape(step.name, false)
-                 << "\", \"launched\": " << (step.process.launched ? "true" : "false")
-                 << ", \"timedOut\": " << (step.process.timedOut ? "true" : "false")
-                 << ", \"exitCode\": " << step.process.exitCode << ", \"capturedLogPath\": \""
-                 << Escape(PathUtf8(step.log), false) << "\", \"capturedLogTail\": \"" << Escape(step.tail, false)
-                 << "\"}";
+            json << (index ? "," : "") << "\n    {\"name\": \"" << Escape(step.name, false) << R"(", "launched": )"
+                 << (step.process.launched ? "true" : "false")
+                 << ", \"timedOut\": " << (step.process.timedOut ? "true" : "false") << R"(, "exitCode": )"
+                 << step.process.exitCode << R"(, "capturedLogPath": ")" << Escape(PathUtf8(step.log), false)
+                 << R"(", "capturedLogTail": ")" << Escape(step.tail, false) << "\"}";
         }
         json << "\n  ],\n  \"artifacts\": [";
         for (size_t index = 0; index < artifacts.size(); ++index)
+        {
             json << (index ? ", " : "") << "\"" << Escape(PathUtf8(artifacts[index]), false) << "\"";
+        }
         json << "],\n  \"failures\": [";
         for (size_t index = 0; index < failures.size(); ++index)
+        {
             json << (index ? ", " : "") << "\"" << Escape(failures[index], false) << "\"";
+        }
         json << "]\n}\n";
         std::ostringstream junit;
         junit
             << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"SparkAutomation\" tests=\"1\" failures=\""
-            << (passed ? 0 : 1) << "\"><testcase name=\"verify-installed-game-sdk\">";
+            << (passed ? 0 : 1) << R"("><testcase name="verify-installed-game-sdk">)";
         if (!passed)
         {
             junit << "<failure message=\"installed game SDK verification failed\">";
             for (const auto& failure : failures)
+            {
                 junit << Escape(failure + "\n", true);
+            }
             junit << "</failure>";
         }
         junit << "<system-out>";
         for (const auto& step : steps)
+        {
             junit << Escape(step.name + "\n" + step.tail + "\n", true);
+        }
         junit << "</system-out></testcase></testsuite>\n";
         if (!WriteFile(reportPlan.jsonReport, json.str()) || !WriteFile(reportPlan.junitReport, junit.str()))
+        {
             return 3;
+        }
         std::cout << json.str();
         return passed ? 0 : 1;
     }
@@ -794,7 +881,7 @@ int AutomationMain(const std::vector<std::string>& argv)
     bool verifierOption = false;
     for (size_t index = 1; index < argc; ++index)
     {
-        const std::string argument = argv[index];
+        const std::string& argument = argv[index];
         if (runtimeArguments)
         {
             plan.arguments.push_back(argument);
@@ -813,7 +900,9 @@ int AutomationMain(const std::vector<std::string>& argv)
         if (argument == "--verify-installed-game-sdk")
         {
             if (installed.enabled)
+            {
                 return 2;
+            }
             installed.enabled = true;
             continue;
         }
@@ -827,38 +916,66 @@ int AutomationMain(const std::vector<std::string>& argv)
             argument == "--config" || argument == "--module")
         {
             if (value.empty())
+            {
                 return 2;
+            }
             verifierOption = true;
         }
         else if (argument != "--json" && argument != "--json-report" && argument != "--junit" &&
                  argument != "--junit-report" && argument != "--timeout-ms")
+        {
             runtimeOption = true;
+        }
         try
         {
             if (argument == "--name")
+            {
                 plan.name = value;
+            }
             else if (argument == "--executable")
+            {
                 plan.executable = PathFromUtf8(value);
+            }
             else if (argument == "--working-dir")
+            {
                 plan.workingDirectory = PathFromUtf8(value);
+            }
             else if (argument == "--captured-log")
+            {
                 plan.capturedLog = PathFromUtf8(value);
+            }
             else if (argument == "--json" || argument == "--json-report")
+            {
                 plan.jsonReport = PathFromUtf8(value);
+            }
             else if (argument == "--junit" || argument == "--junit-report")
+            {
                 plan.junitReport = PathFromUtf8(value);
+            }
             else if (argument == "--screenshot")
+            {
                 plan.screenshots.push_back(PathFromUtf8(value));
+            }
             else if (argument == "--log-contains")
+            {
                 plan.logContains.push_back(value);
+            }
             else if (argument == "--engine-build-dir")
+            {
                 installed.engineBuild = std::filesystem::absolute(PathFromUtf8(value));
+            }
             else if (argument == "--repo-root")
+            {
                 installed.repoRoot = std::filesystem::absolute(PathFromUtf8(value));
+            }
             else if (argument == "--scratch-dir")
+            {
                 installed.scratch = PathFromUtf8(value);
+            }
             else if (argument == "--config")
+            {
                 installed.config = value;
+            }
             else if (argument == "--module")
             {
                 const bool supportedModule =
@@ -866,27 +983,37 @@ int AutomationMain(const std::vector<std::string>& argv)
                               std::string_view(value)) != kSupportedInstalledSdkModules.end();
                 if (!supportedModule ||
                     std::find(installed.modules.begin(), installed.modules.end(), value) != installed.modules.end())
+                {
                     throw std::invalid_argument("invalid or duplicate module");
+                }
                 installed.modules.push_back(value);
             }
             else if (argument == "--frames")
             {
                 if (!ParseInteger(value, plan.frames, false))
+                {
                     throw std::invalid_argument("invalid frame count");
+                }
             }
             else if (argument == "--timeout-ms")
             {
                 if (!ParseInteger(value, plan.timeoutMs, false))
+                {
                     throw std::invalid_argument("invalid timeout");
+                }
                 timeoutSpecified = true;
             }
             else if (argument == "--expected-exit")
             {
                 if (!ParseInteger(value, plan.expectedExit, true))
+                {
                     throw std::invalid_argument("invalid expected exit code");
+                }
             }
             else
+            {
                 throw std::invalid_argument("unknown argument");
+            }
         }
         catch (const std::exception&)
         {
@@ -897,13 +1024,19 @@ int AutomationMain(const std::vector<std::string>& argv)
     if (installed.enabled)
     {
         if (!timeoutSpecified)
+        {
             plan.timeoutMs = 600'000;
+        }
         if (runtimeArguments || runtimeOption || plan.timeoutMs == 0)
+        {
             return 2;
+        }
         return VerifyInstalledGameSdk(installed, plan);
     }
     if (verifierOption)
+    {
         return 2;
+    }
     std::error_code pathError;
     if (plan.executable.empty() || plan.capturedLog.empty() ||
         !std::filesystem::is_regular_file(plan.executable, pathError) || pathError || plan.timeoutMs == 0 ||
@@ -914,32 +1047,48 @@ int AutomationMain(const std::vector<std::string>& argv)
     }
     plan.executable = std::filesystem::canonical(plan.executable, pathError);
     if (pathError)
+    {
         return 2;
+    }
     plan.workingDirectory = std::filesystem::canonical(plan.workingDirectory, pathError);
     if (pathError || !std::filesystem::is_directory(plan.workingDirectory, pathError) || pathError)
+    {
         return 2;
+    }
     plan.capturedLog = std::filesystem::weakly_canonical(std::filesystem::absolute(plan.capturedLog), pathError);
     if (pathError)
+    {
         return 2;
+    }
     std::vector<std::filesystem::path> outputs{plan.capturedLog};
     for (const auto& report : {plan.jsonReport, plan.junitReport})
     {
         if (report.empty())
+        {
             continue;
+        }
         const auto resolved = std::filesystem::weakly_canonical(std::filesystem::absolute(report), pathError);
         if (pathError)
+        {
             return 2;
+        }
         outputs.push_back(resolved);
     }
     for (auto& screenshot : plan.screenshots)
     {
         if (screenshot.is_relative())
+        {
             screenshot = plan.workingDirectory / screenshot;
+        }
         const auto status = std::filesystem::symlink_status(screenshot, pathError);
         if (pathError && pathError != std::errc::no_such_file_or_directory)
+        {
             return 2;
+        }
         if (std::filesystem::is_symlink(status))
+        {
             return 2;
+        }
         screenshot = std::filesystem::weakly_canonical(screenshot, pathError);
         if (pathError || !Spark::Automation::IsConfinedScreenshot(plan.workingDirectory, screenshot))
         {
@@ -953,7 +1102,9 @@ int AutomationMain(const std::vector<std::string>& argv)
         const bool aliasesExecutable = std::filesystem::equivalent(outputs[index], plan.executable, pathError);
         bool aliasesOutput = false;
         for (size_t other = 0; other < index && !aliasesOutput; ++other)
+        {
             aliasesOutput = std::filesystem::equivalent(outputs[index], outputs[other], pathError);
+        }
         if (outputs[index] == plan.executable || aliasesExecutable || aliasesOutput ||
             std::find(outputs.begin(), outputs.begin() + static_cast<std::ptrdiff_t>(index), outputs[index]) !=
                 outputs.begin() + static_cast<std::ptrdiff_t>(index))
@@ -974,49 +1125,69 @@ int AutomationMain(const std::vector<std::string>& argv)
         std::error_code ec;
         const auto status = std::filesystem::symlink_status(screenshot, ec);
         if (ec == std::errc::no_such_file_or_directory)
+        {
             ec.clear();
+        }
         if (ec)
         {
             failures.push_back("could not inspect pre-existing screenshot: " + PathUtf8(screenshot));
             continue;
         }
         if (!std::filesystem::exists(status))
+        {
             continue;
+        }
         if (!std::filesystem::is_regular_file(status))
         {
             failures.push_back("refusing to replace non-regular screenshot path: " + PathUtf8(screenshot));
             continue;
         }
         if (!std::filesystem::remove(screenshot, ec) || ec)
+        {
             failures.push_back("could not remove stale screenshot before launch: " + PathUtf8(screenshot));
+        }
     }
 
     const ProcessResult process = RunProcess(plan);
     if (!process.launched)
+    {
         failures.push_back(process.error);
+    }
     else if (!process.error.empty())
+    {
         failures.push_back(process.error);
+    }
     if (process.timedOut)
+    {
         failures.emplace_back("runtime exceeded timeout");
+    }
     if (process.launched && process.exitCode != plan.expectedExit)
+    {
         failures.push_back("exit code " + std::to_string(process.exitCode) +
                            " != " + std::to_string(plan.expectedExit));
+    }
 
     bool readable = false;
     const auto log = ReadCapturedLog(plan.capturedLog, plan.logContains, readable);
     if (!readable)
+    {
         failures.emplace_back("captured log could not be read");
+    }
     const std::string diagnosticTail = DiagnosticTail(log.Tail());
     for (size_t index = 0; index < plan.logContains.size(); ++index)
     {
         if (!log.Matches(index))
+        {
             failures.push_back("log is missing: " + plan.logContains[index]);
+        }
     }
     for (const auto& screenshot : plan.screenshots)
     {
         std::error_code ec;
         if (!std::filesystem::is_regular_file(screenshot, ec) || ec || std::filesystem::file_size(screenshot, ec) == 0)
+        {
             failures.push_back("screenshot is missing or empty: " + PathUtf8(screenshot));
+        }
     }
     const bool passed = failures.empty();
 
@@ -1030,7 +1201,9 @@ int AutomationMain(const std::vector<std::string>& argv)
          << ",\n  \"capturedLogTruncated\": " << (log.BytesRead() > diagnosticTail.size() ? "true" : "false")
          << ",\n  \"capturedLogTail\": \"" << Escape(diagnosticTail, false) << "\"" << ",\n  \"failures\": [";
     for (size_t index = 0; index < failures.size(); ++index)
+    {
         json << (index ? ", " : "") << "\"" << Escape(failures[index], false) << "\"";
+    }
     json << "]\n}\n";
 
     std::ostringstream junit;
@@ -1041,12 +1214,16 @@ int AutomationMain(const std::vector<std::string>& argv)
     {
         std::ostringstream detail;
         for (const auto& failure : failures)
+        {
             detail << failure << '\n';
+        }
         junit << "\n    <failure message=\"automation expectation failed\">" << Escape(detail.str(), true)
               << "</failure>\n  ";
     }
     if (!diagnosticTail.empty())
+    {
         junit << "\n    <system-out>" << Escape(diagnosticTail, true) << "</system-out>\n  ";
+    }
     junit << "</testcase>\n</testsuite>\n";
 
     if (!WriteFile(plan.jsonReport, json.str()) || !WriteFile(plan.junitReport, junit.str()))
@@ -1059,7 +1236,9 @@ int AutomationMain(const std::vector<std::string>& argv)
     {
         std::cerr << "--- captured log tail: " << PathUtf8(plan.capturedLog) << " ---\n" << diagnosticTail;
         if (diagnosticTail.back() != '\n')
+        {
             std::cerr << '\n';
+        }
     }
     return passed ? 0 : 1;
 }

@@ -210,9 +210,13 @@ namespace SparkEditor
         void Select(EntityId entityId)
         {
             if (!m_initialized || entityId == INVALID_ENTITY || !PassesFilter(entityId))
+            {
                 return;
+            }
             if (IsLocked(entityId))
+            {
                 return;
+            }
 
             // EntityId is a 64-bit unsigned type; format with %llu and cast
             // to unsigned long long for portable printing (GCC/MSVC both
@@ -234,9 +238,13 @@ namespace SparkEditor
         void AddToSelection(EntityId entityId)
         {
             if (!m_initialized || entityId == INVALID_ENTITY || !PassesFilter(entityId))
+            {
                 return;
+            }
             if (IsLocked(entityId) || m_selection.count(entityId))
+            {
                 return;
+            }
 
             auto oldSelection = GetSelectionVector();
             m_selection.insert(entityId);
@@ -251,7 +259,9 @@ namespace SparkEditor
         void RemoveFromSelection(EntityId entityId)
         {
             if (!m_selection.count(entityId))
+            {
                 return;
+            }
 
             auto oldSelection = GetSelectionVector();
             m_selection.erase(entityId);
@@ -267,16 +277,22 @@ namespace SparkEditor
         void ToggleSelection(EntityId entityId)
         {
             if (m_selection.count(entityId))
+            {
                 RemoveFromSelection(entityId);
+            }
             else
+            {
                 AddToSelection(entityId);
+            }
         }
 
         /** @brief Clear all selected entities */
         void ClearSelection()
         {
             if (m_selection.empty())
+            {
                 return;
+            }
             SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "SelectionManager: ClearSelection");
             auto oldSelection = GetSelectionVector();
             m_selection.clear();
@@ -291,7 +307,9 @@ namespace SparkEditor
         void SelectMultiple(const std::vector<EntityId>& entities)
         {
             if (!m_initialized)
+            {
                 return;
+            }
             auto oldSelection = GetSelectionVector();
             m_selection.clear();
             m_selectionOrder.clear();
@@ -370,7 +388,9 @@ namespace SparkEditor
         void EndMarquee(const std::vector<std::pair<EntityId, ScreenPosition>>& screenPositions, bool additive = false)
         {
             if (!m_initialized || !m_isMarqueeActive)
+            {
                 return;
+            }
             m_isMarqueeActive = false;
 
             std::vector<EntityId> marqueeHits;
@@ -390,7 +410,9 @@ namespace SparkEditor
             if (additive)
             {
                 for (auto id : marqueeHits)
+                {
                     AddToSelection(id);
+                }
             }
             else
             {
@@ -428,13 +450,19 @@ namespace SparkEditor
             if (entityId == INVALID_ENTITY)
             {
                 if (!additive)
+                {
                     ClearSelection();
+                }
                 return;
             }
             if (additive)
+            {
                 ToggleSelection(entityId);
+            }
             else
+            {
                 Select(entityId);
+            }
         }
 
         // ====================================================================
@@ -476,13 +504,21 @@ namespace SparkEditor
         {
             UnlockEntity(id);
             for (auto& [name, group] : m_groups)
+            {
                 std::erase(group.entities, id);
+            }
             if (m_hoveredEntity == id)
+            {
                 m_hoveredEntity = INVALID_ENTITY;
+            }
             if (m_focusedEntity == id)
+            {
                 m_focusedEntity = INVALID_ENTITY;
+            }
             if (m_activeEntity == id)
+            {
                 m_activeEntity = INVALID_ENTITY;
+            }
             RemoveFromSelection(id);
         }
 
@@ -512,7 +548,9 @@ namespace SparkEditor
         size_t PruneInvalidEntities(const std::function<bool(EntityId)>& isValid)
         {
             if (!isValid)
+            {
                 return 0;
+            }
 
             size_t pruned = 0;
             const auto valid = [&](EntityId id) { return id != INVALID_ENTITY && isValid(id); };
@@ -596,7 +634,9 @@ namespace SparkEditor
         {
             auto it = m_groups.find(name);
             if (it != m_groups.end())
+            {
                 SelectMultiple(it->second.entities);
+            }
         }
 
         /** @brief Delete a selection group */
@@ -607,7 +647,9 @@ namespace SparkEditor
         {
             std::vector<std::string> names;
             for (const auto& [name, group] : m_groups)
+            {
                 names.push_back(name);
+            }
             return names;
         }
 
@@ -638,13 +680,17 @@ namespace SparkEditor
         std::string Console_GetStatus() const
         {
             if (!m_initialized)
+            {
                 return "[Selection] Not initialized";
+            }
             std::string status = "[Selection] Selected: " + std::to_string(m_selection.size());
             status += " | Groups: " + std::to_string(m_groups.size());
             status += " | Locked: " + std::to_string(m_lockedEntities.size());
             status += " | Filter: " + FilterName();
             if (m_isMarqueeActive)
+            {
                 status += " | MARQUEE ACTIVE";
+            }
             return status;
         }
 
@@ -656,9 +702,13 @@ namespace SparkEditor
         bool PassesFilter(EntityId id) const
         {
             if (m_filter == SelectionFilter::All)
+            {
                 return true;
+            }
             if (m_filter == SelectionFilter::Custom && m_customFilter)
+            {
                 return m_customFilter(id);
+            }
             // Other filters would check entity components via ECS query
             // For now, all pass — the filter is applied by the calling code
             return true;
@@ -695,17 +745,23 @@ namespace SparkEditor
             for (auto id : m_selectionOrder)
             {
                 if (!oldSet.count(id))
+                {
                     event.added.push_back(id);
+                }
             }
             for (auto id : oldSelection)
             {
                 if (!m_selection.count(id))
+                {
                     event.removed.push_back(id);
+                }
             }
 
             auto callbacksCopy = m_callbacks;
             for (const auto& [cbId, cb] : callbacksCopy)
+            {
                 cb(event);
+            }
         }
 
         void NotifyChangedMarquee(const std::vector<EntityId>& oldSelection)
@@ -718,17 +774,23 @@ namespace SparkEditor
             for (auto id : m_selectionOrder)
             {
                 if (!oldSet.count(id))
+                {
                     event.added.push_back(id);
+                }
             }
             for (auto id : oldSelection)
             {
                 if (!m_selection.count(id))
+                {
                     event.removed.push_back(id);
+                }
             }
 
             auto callbacksCopy = m_callbacks;
             for (const auto& [cbId, cb] : callbacksCopy)
+            {
                 cb(event);
+            }
         }
 
         bool m_initialized = false;

@@ -470,11 +470,11 @@ namespace Spark
                 {
                     if (!done)
                     {
-                        for (auto it = created.rbegin(); it != created.rend(); ++it)
+                        for (const auto entity : std::views::reverse(created))
                         {
-                            if (targetWorld.GetRegistry().valid(*it))
+                            if (targetWorld.GetRegistry().valid(entity))
                             {
-                                targetWorld.DestroyEntity(*it);
+                                targetWorld.DestroyEntity(entity);
                             }
                         }
                     }

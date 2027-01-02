@@ -480,9 +480,9 @@ namespace Spark::Graphics::Detail
                         if (materialId >= 0 && static_cast<size_t>(materialId) < materials.size())
                         {
                             const auto& kd = materials[static_cast<size_t>(materialId)].diffuse;
-                            const float r = static_cast<float>(kd[0]);
-                            const float g = static_cast<float>(kd[1]);
-                            const float b = static_cast<float>(kd[2]);
+                            const auto r = static_cast<float>(kd[0]);
+                            const auto g = static_cast<float>(kd[1]);
+                            const auto b = static_cast<float>(kd[2]);
                             if (std::isfinite(r) && std::isfinite(g) && std::isfinite(b))
                             {
                                 submesh.diffuseColor = {r, g, b};
@@ -559,7 +559,7 @@ namespace Spark::Graphics::Detail
                                                    1.0f - static_cast<float>(attrib.texcoords[base + 1])};
                             }
 
-                            const uint32_t newIndex = static_cast<uint32_t>(meshData.vertices.size());
+                            const auto newIndex = static_cast<uint32_t>(meshData.vertices.size());
                             meshData.vertices.push_back(vertex);
                             meshData.indices.push_back(newIndex);
                             if (share)

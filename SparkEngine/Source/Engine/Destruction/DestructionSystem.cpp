@@ -23,7 +23,9 @@ namespace
     Spark::DestructibleComponent* FindSparkDestructible(World* world, entt::entity entity)
     {
         if (!world || !world->GetRegistry().valid(entity))
+        {
             return nullptr;
+        }
         return world->GetComponent<Spark::DestructibleComponent>(entity);
     }
 
@@ -31,7 +33,9 @@ namespace
     ::DestructibleComponent* FindReflectedDestructible(World* world, entt::entity entity)
     {
         if (!world || !world->GetRegistry().valid(entity))
+        {
             return nullptr;
+        }
         return world->GetComponent<::DestructibleComponent>(entity);
     }
 } // namespace
@@ -53,7 +57,9 @@ namespace Spark
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
         if (m_initialized)
+        {
             return;
+        }
         m_initialized = true;
         SPARK_LOG_INFO(Spark::LogCategory::Core, "DestructionSystem initializing");
         // Register some default fracture patterns
@@ -278,7 +284,9 @@ namespace Spark
             for (const auto& piece : pattern->GetPieces())
             {
                 if (m_activeDebrisCount >= m_maxDebris)
+                {
                     break;
+                }
 
                 auto debrisEntity = m_world->CreateEntity("debris_" + piece.name);
 

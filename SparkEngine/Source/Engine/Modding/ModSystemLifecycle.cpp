@@ -359,6 +359,7 @@ namespace Spark
                 {
                     return false;
                 }
+                const auto mountName = prefix + "pak:" + *fileName;
                 auto verifiedReader = OpenVerifiedModArchive(canonicalModRoot, path, *archive);
                 if (!verifiedReader)
                 {
@@ -385,7 +386,7 @@ namespace Spark
                         }
                     }
                 }
-                pending.push_back({prefix + "pak:" + *fileName, std::move(provider), priority});
+                pending.push_back({mountName, std::move(provider), priority});
             }
 
             auto mounted = std::make_shared<MountSet>(*vfs);

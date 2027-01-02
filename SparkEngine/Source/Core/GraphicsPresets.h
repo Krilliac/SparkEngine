@@ -45,13 +45,21 @@ namespace Spark::GraphicsPresets
     [[nodiscard]] constexpr int RecommendPreset(std::optional<std::uint64_t> dedicatedBytes)
     {
         if (!dedicatedBytes)
+        {
             return -1;
+        }
         if (*dedicatedBytes >= 12 * GiB)
+        {
             return 3;
+        }
         if (*dedicatedBytes >= 8 * GiB)
+        {
             return 2;
+        }
         if (*dedicatedBytes >= 4 * GiB)
+        {
             return 1;
+        }
         return 0;
     }
 
@@ -79,7 +87,9 @@ namespace Spark::GraphicsPresets
     inline bool ApplyPreset(EngineSettings& settings, int index)
     {
         if (index < 0 || index >= Custom)
+        {
             return false;
+        }
 
         const auto& tier = Tiers[index];
         auto& g = settings.Graphics();
@@ -107,7 +117,9 @@ namespace Spark::GraphicsPresets
     {
         const int index = DetectPreset(settings);
         if (index < 0 || index >= Custom || index != settings.Rendering().qualityPreset)
+        {
             return;
+        }
         const auto& tier = Tiers[index];
         renderer.shadows = tier.shadows;
         renderer.shadowMapSize = tier.shadowSize;

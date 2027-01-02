@@ -2,19 +2,19 @@
   "schemaVersion": 1,
   "description": "CI-110 clang-tidy diagnostic budget: distinct diagnostics per file and check across every shipped-product translation unit, measured with the clang-tidy CI lane configuration. The checks and total fields summarize the files map. Lower entries as diagnostics are fixed; raising one is a reviewed exception. Regenerate with Tools/clang_tidy_budget.py update.",
   "clangTidyMajorVersion": 18,
-  "measuredAt": "CI run 52145914950 job 161246036477 at 4e6902254, LLVM 18.1.3, minus 7 diagnostics fixed in Wave 5",
-  "total": 14474,
+  "measuredAt": "CI run 53264541764 job 164952041563 at a3b89f65a, LLVM 18.1.3, less targeted cleanups. Lower bounds subject to fresh CI verification.",
+  "total": 10342,
   "checks": {
     "bugprone-assignment-in-if-condition": 6,
-    "bugprone-branch-clone": 60,
-    "bugprone-empty-catch": 26,
-    "bugprone-exception-escape": 126,
-    "bugprone-implicit-widening-of-multiplication-result": 105,
+    "bugprone-branch-clone": 54,
+    "bugprone-empty-catch": 19,
+    "bugprone-exception-escape": 122,
+    "bugprone-implicit-widening-of-multiplication-result": 81,
     "bugprone-inc-dec-in-conditions": 1,
     "bugprone-incorrect-roundings": 9,
     "bugprone-integer-division": 4,
     "bugprone-macro-parentheses": 13,
-    "bugprone-misplaced-widening-cast": 8,
+    "bugprone-misplaced-widening-cast": 7,
     "bugprone-multi-level-implicit-pointer-conversion": 4,
     "bugprone-not-null-terminated-result": 1,
     "bugprone-optional-value-conversion": 1,
@@ -23,67 +23,50 @@
     "bugprone-sizeof-container": 53,
     "bugprone-suspicious-memory-comparison": 26,
     "bugprone-switch-missing-default-case": 10,
-    "bugprone-unchecked-optional-access": 3,
-    "bugprone-unused-local-non-trivial-variable": 3,
+    "bugprone-unchecked-optional-access": 2,
+    "bugprone-unused-local-non-trivial-variable": 1,
     "bugprone-unused-return-value": 7,
     "bugprone-use-after-move": 4,
-    "google-build-using-namespace": 214,
+    "google-build-using-namespace": 212,
     "misc-header-include-cycle": 1,
     "misc-unused-using-decls": 3,
     "modernize-avoid-bind": 1,
-    "modernize-concat-nested-namespaces": 30,
+    "modernize-concat-nested-namespaces": 29,
     "modernize-deprecated-headers": 10,
-    "modernize-loop-convert": 45,
+    "modernize-loop-convert": 34,
     "modernize-macro-to-enum": 17,
     "modernize-make-unique": 3,
-    "modernize-pass-by-value": 27,
+    "modernize-pass-by-value": 24,
     "modernize-raw-string-literal": 60,
     "modernize-redundant-void-arg": 1,
-    "modernize-return-braced-init-list": 154,
-    "modernize-use-auto": 371,
-    "modernize-use-default-member-init": 110,
-    "modernize-use-emplace": 96,
-    "modernize-use-equals-default": 19,
+    "modernize-return-braced-init-list": 127,
+    "modernize-use-auto": 262,
+    "modernize-use-default-member-init": 79,
+    "modernize-use-emplace": 85,
+    "modernize-use-equals-default": 18,
     "modernize-use-equals-delete": 120,
     "modernize-use-override": 10,
-    "modernize-use-starts-ends-with": 27,
-    "modernize-use-std-numbers": 44,
+    "modernize-use-starts-ends-with": 26,
+    "modernize-use-std-numbers": 42,
     "modernize-use-transparent-functors": 2,
     "modernize-use-using": 10,
-    "performance-avoid-endl": 134,
-    "performance-enum-size": 293,
+    "performance-avoid-endl": 133,
+    "performance-enum-size": 287,
     "performance-faster-string-find": 2,
-    "performance-inefficient-string-concatenation": 17,
+    "performance-inefficient-string-concatenation": 15,
     "performance-inefficient-vector-operation": 7,
     "performance-move-const-arg": 11,
     "performance-no-automatic-move": 7,
     "performance-no-int-to-ptr": 23,
     "performance-trivially-destructible": 1,
     "performance-unnecessary-copy-initialization": 6,
-    "performance-unnecessary-value-param": 106,
-    "readability-braces-around-statements": 11997,
+    "performance-unnecessary-value-param": 103,
+    "readability-braces-around-statements": 8121,
     "readability-inconsistent-declaration-parameter-name": 22
   },
   "files": {
-    "GameModules/SparkGame/Source/Core/GameplayShowcase.cpp": {
-      "bugprone-unchecked-optional-access": 1,
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 19
-    },
-    "GameModules/SparkGame/Source/Core/Main.cpp": {
-      "readability-braces-around-statements": 12
-    },
     "GameModules/SparkGameARPG/Source/Combat/ARPGCombatSystem.cpp": {
       "readability-braces-around-statements": 2
-    },
-    "GameModules/SparkGameARPG/Source/Core/Main.cpp": {
-      "readability-braces-around-statements": 21
-    },
-    "GameModules/SparkGameARPG/Source/Demo/ARPGDemoEncounter.cpp": {
-      "readability-braces-around-statements": 48
-    },
-    "GameModules/SparkGameARPG/Source/Dungeon/ARPGDungeonSystem.cpp": {
-      "modernize-use-auto": 1
     },
     "GameModules/SparkGameARPG/Source/Hero/ARPGHeroSystem.cpp": {
       "readability-braces-around-statements": 10
@@ -100,12 +83,9 @@
     "GameModules/SparkGameFPS/Source/Core/EngineWeatherAdapter.cpp": {
       "readability-braces-around-statements": 1
     },
-    "GameModules/SparkGameFPS/Source/Core/HeadlessArena.cpp": {
-      "readability-braces-around-statements": 1
-    },
     "GameModules/SparkGameFPS/Source/Core/Main.cpp": {
       "modernize-use-auto": 2,
-      "readability-braces-around-statements": 107
+      "readability-braces-around-statements": 99
     },
     "GameModules/SparkGameFPS/Source/Game/ClassAbilityState.cpp": {
       "readability-braces-around-statements": 2
@@ -117,8 +97,7 @@
     },
     "GameModules/SparkGameFPS/Source/Game/Enemy.cpp": {
       "google-build-using-namespace": 2,
-      "modernize-use-auto": 2,
-      "readability-braces-around-statements": 16
+      "modernize-use-auto": 2
     },
     "GameModules/SparkGameFPS/Source/Game/FPSAssetPaths.cpp": {
       "modernize-concat-nested-namespaces": 1,
@@ -135,8 +114,7 @@
     },
     "GameModules/SparkGameFPS/Source/Game/GameConsoleOps.cpp": {
       "bugprone-empty-catch": 3,
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 37
+      "google-build-using-namespace": 1
     },
     "GameModules/SparkGameFPS/Source/Game/GameEngineSystems.cpp": {
       "google-build-using-namespace": 1
@@ -156,8 +134,7 @@
       "readability-braces-around-statements": 13
     },
     "GameModules/SparkGameFPS/Source/Game/GameSetup.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 19
+      "google-build-using-namespace": 1
     },
     "GameModules/SparkGameFPS/Source/Game/GravitySystem.cpp": {
       "bugprone-branch-clone": 1,
@@ -166,8 +143,7 @@
       "readability-braces-around-statements": 10
     },
     "GameModules/SparkGameFPS/Source/Game/HUDSystem.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 3
+      "google-build-using-namespace": 1
     },
     "GameModules/SparkGameFPS/Source/Game/InteractiveObject.cpp": {
       "google-build-using-namespace": 1,
@@ -223,8 +199,7 @@
       "readability-braces-around-statements": 5
     },
     "GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 11
+      "google-build-using-namespace": 1
     },
     "GameModules/SparkGameFPS/Source/Projectiles/Rocket.cpp": {
       "readability-braces-around-statements": 5
@@ -236,39 +211,19 @@
       "readability-braces-around-statements": 18
     },
     "GameModules/SparkGameMMO/Source/Account/MMOAccountSystem.cpp": {
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 21
+      "modernize-use-auto": 1
     },
     "GameModules/SparkGameMMO/Source/Achievement/MMOAchievementSystem.cpp": {
-      "readability-braces-around-statements": 15
-    },
-    "GameModules/SparkGameMMO/Source/Character/MMOCharacterSystem.cpp": {
       "readability-braces-around-statements": 11
     },
-    "GameModules/SparkGameMMO/Source/Core/MMOEngineSystems.cpp": {
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 16
-    },
     "GameModules/SparkGameMMO/Source/Core/Main.cpp": {
-      "readability-braces-around-statements": 33
-    },
-    "GameModules/SparkGameMMO/Source/Gameplay/MMOGameplaySession.cpp": {
-      "readability-braces-around-statements": 39
-    },
-    "GameModules/SparkGameMMO/Source/Guild/MMOGuildSystem.cpp": {
-      "readability-braces-around-statements": 23
+      "readability-braces-around-statements": 2
     },
     "GameModules/SparkGameMMO/Source/Inventory/MMOInventorySystem.cpp": {
       "readability-braces-around-statements": 10
     },
     "GameModules/SparkGameMMO/Source/Party/MMOPartySystem.cpp": {
       "readability-braces-around-statements": 25
-    },
-    "GameModules/SparkGameMMO/Source/Persistence/MMOPersistenceSystem.cpp": {
-      "google-build-using-namespace": 1
-    },
-    "GameModules/SparkGameMMO/Source/Reputation/MMOReputationSystem.cpp": {
-      "readability-braces-around-statements": 11
     },
     "GameModules/SparkGameMMO/Source/WorldBoss/MMOWorldBossSystem.cpp": {
       "readability-braces-around-statements": 26
@@ -278,12 +233,11 @@
       "readability-braces-around-statements": 10
     },
     "GameModules/SparkGameMMOFPS/Source/Account/TFCrypto.cpp": {
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 11
+      "readability-braces-around-statements": 10
     },
     "GameModules/SparkGameMMOFPS/Source/Console/TFCommands.cpp": {
       "google-build-using-namespace": 2,
-      "readability-braces-around-statements": 26
+      "readability-braces-around-statements": 25
     },
     "GameModules/SparkGameMMOFPS/Source/Console/TFCommandsGameplay.cpp": {
       "google-build-using-namespace": 2,
@@ -300,17 +254,17 @@
     },
     "GameModules/SparkGameMMOFPS/Source/Core/Main.cpp": {
       "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 4
+      "readability-braces-around-statements": 3
     },
     "GameModules/SparkGameMMOFPS/Source/Core/MainFrame.cpp": {
-      "readability-braces-around-statements": 4
+      "readability-braces-around-statements": 1
     },
     "GameModules/SparkGameMMOFPS/Source/Core/SparkGameMMOFPS.h": {
       "readability-inconsistent-declaration-parameter-name": 2
     },
     "GameModules/SparkGameMMOFPS/Source/Data/TFDataTables.cpp": {
       "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 37
+      "readability-braces-around-statements": 34
     },
     "GameModules/SparkGameMMOFPS/Source/Data/TFDataTablesParseRoster.cpp": {
       "modernize-concat-nested-namespaces": 1,
@@ -324,7 +278,7 @@
       "readability-braces-around-statements": 37
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFAbilitySystemClient.cpp": {
-      "modernize-use-auto": 2,
+      "modernize-use-auto": 1,
       "readability-braces-around-statements": 26
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFAbilitySystemServer.cpp": {
@@ -332,7 +286,7 @@
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFAudioAmbience.cpp": {
       "modernize-use-std-numbers": 1,
-      "readability-braces-around-statements": 28
+      "readability-braces-around-statements": 23
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFAudioAmbienceWire.cpp": {
       "readability-braces-around-statements": 6
@@ -376,9 +330,6 @@
     "GameModules/SparkGameMMOFPS/Source/Game/TFChaosHarness.cpp": {
       "readability-braces-around-statements": 8
     },
-    "GameModules/SparkGameMMOFPS/Source/Game/TFColossusSystem.cpp": {
-      "readability-braces-around-statements": 12
-    },
     "GameModules/SparkGameMMOFPS/Source/Game/TFDamageSystem.cpp": {
       "readability-braces-around-statements": 25
     },
@@ -387,8 +338,8 @@
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFDeployableSystem.cpp": {
       "google-build-using-namespace": 1,
-      "modernize-use-auto": 5,
-      "readability-braces-around-statements": 19
+      "modernize-use-auto": 1,
+      "readability-braces-around-statements": 18
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFDeployableSystemNet.cpp": {
       "readability-braces-around-statements": 14
@@ -406,9 +357,6 @@
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFFootsteps.cpp": {
       "readability-braces-around-statements": 16
-    },
-    "GameModules/SparkGameMMOFPS/Source/Game/TFGrenadeSystem.cpp": {
-      "readability-braces-around-statements": 19
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFGrenadeSystemClient.cpp": {
       "google-build-using-namespace": 1,
@@ -432,8 +380,7 @@
       "readability-braces-around-statements": 25
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFLanDiscovery.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 13
+      "google-build-using-namespace": 1
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFLanDiscoveryScan.cpp": {
       "google-build-using-namespace": 1,
@@ -451,8 +398,7 @@
       "readability-braces-around-statements": 31
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFOpticsSystem.cpp": {
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 16
+      "modernize-use-auto": 1
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFOutfitSystem.cpp": {
       "modernize-use-auto": 1,
@@ -485,12 +431,11 @@
       "readability-braces-around-statements": 3
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFPlayerSystem.cpp": {
-      "modernize-use-auto": 8,
+      "modernize-use-auto": 4,
       "readability-braces-around-statements": 27
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFPlayerSystemClient.cpp": {
-      "modernize-use-auto": 4,
-      "readability-braces-around-statements": 17
+      "readability-braces-around-statements": 16
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFPlayerSystemSpawn.cpp": {
       "bugprone-branch-clone": 1,
@@ -562,8 +507,7 @@
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFTargetRange.cpp": {
       "modernize-return-braced-init-list": 1,
-      "modernize-use-auto": 3,
-      "readability-braces-around-statements": 18
+      "readability-braces-around-statements": 17
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFTransparentPass.cpp": {
       "google-build-using-namespace": 2,
@@ -579,20 +523,17 @@
       "google-build-using-namespace": 1
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFVehicleClient.cpp": {
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 21
+      "modernize-use-auto": 1
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFVehicleFx.cpp": {
       "google-build-using-namespace": 1,
       "readability-braces-around-statements": 13
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFVehicleNet.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 14
+      "google-build-using-namespace": 1
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFVehicleNetMirror.cpp": {
       "google-build-using-namespace": 1,
-      "modernize-use-auto": 3,
       "readability-braces-around-statements": 12
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFVehiclePhysics.cpp": {
@@ -604,13 +545,12 @@
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystemDamage.cpp": {
       "google-build-using-namespace": 1,
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 32
+      "readability-braces-around-statements": 29
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystemDrive.cpp": {
       "google-build-using-namespace": 1,
-      "modernize-use-auto": 8,
-      "readability-braces-around-statements": 13
+      "modernize-use-auto": 4,
+      "readability-braces-around-statements": 12
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystemSeats.cpp": {
       "google-build-using-namespace": 1,
@@ -618,12 +558,11 @@
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystemSpawn.cpp": {
       "google-build-using-namespace": 1,
-      "modernize-use-auto": 8,
-      "readability-braces-around-statements": 33
+      "modernize-use-auto": 1,
+      "readability-braces-around-statements": 31
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFVehicleTerminal.cpp": {
-      "modernize-use-auto": 4,
-      "readability-braces-around-statements": 14
+      "readability-braces-around-statements": 13
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFViewModel.cpp": {
       "google-build-using-namespace": 1,
@@ -650,8 +589,7 @@
       "readability-braces-around-statements": 10
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFWeaponSystem.cpp": {
-      "modernize-use-starts-ends-with": 1,
-      "readability-braces-around-statements": 51
+      "modernize-use-starts-ends-with": 1
     },
     "GameModules/SparkGameMMOFPS/Source/Game/TFWeaponSystemRemoteFire.cpp": {
       "readability-braces-around-statements": 8
@@ -659,35 +597,18 @@
     "GameModules/SparkGameMMOFPS/Source/Net/TFClientNet.cpp": {
       "readability-braces-around-statements": 23
     },
-    "GameModules/SparkGameMMOFPS/Source/Net/TFClientNetHandlers.cpp": {
-      "readability-braces-around-statements": 31
-    },
     "GameModules/SparkGameMMOFPS/Source/Net/TFClientNetInput.cpp": {
       "readability-braces-around-statements": 22
     },
-    "GameModules/SparkGameMMOFPS/Source/Net/TFClientNetLoopback.cpp": {
-      "readability-braces-around-statements": 12
-    },
     "GameModules/SparkGameMMOFPS/Source/Net/TFClientNetView.cpp": {
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 9
-    },
-    "GameModules/SparkGameMMOFPS/Source/Net/TFReplication.cpp": {
-      "readability-braces-around-statements": 17
+      "readability-braces-around-statements": 8
     },
     "GameModules/SparkGameMMOFPS/Source/Net/TFReplicationClient.cpp": {
       "modernize-use-auto": 1,
       "readability-braces-around-statements": 3
     },
-    "GameModules/SparkGameMMOFPS/Source/Net/TFServerSim.cpp": {
-      "readability-braces-around-statements": 18
-    },
     "GameModules/SparkGameMMOFPS/Source/Net/TFServerSimMovement.cpp": {
-      "modernize-use-auto": 2,
       "readability-braces-around-statements": 9
-    },
-    "GameModules/SparkGameMMOFPS/Source/Net/TFServerSimNet.cpp": {
-      "readability-braces-around-statements": 11
     },
     "GameModules/SparkGameMMOFPS/Source/Net/TFServerSimNetHandlers.cpp": {
       "bugprone-branch-clone": 1,
@@ -760,9 +681,6 @@
     "GameModules/SparkGameMMOFPS/Source/UI/TFNameplates.cpp": {
       "readability-braces-around-statements": 11
     },
-    "GameModules/SparkGameMMOFPS/Source/UI/TFOutfitPanel.cpp": {
-      "readability-braces-around-statements": 2
-    },
     "GameModules/SparkGameMMOFPS/Source/UI/TFPingUI.cpp": {
       "readability-braces-around-statements": 28
     },
@@ -787,7 +705,7 @@
       "readability-braces-around-statements": 32
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFAlertSystemNet.cpp": {
-      "readability-braces-around-statements": 7
+      "readability-braces-around-statements": 6
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFAlertSystemUi.cpp": {
       "google-build-using-namespace": 1,
@@ -801,8 +719,7 @@
       "readability-braces-around-statements": 4
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFRegionDecor.cpp": {
-      "modernize-return-braced-init-list": 2,
-      "readability-braces-around-statements": 9
+      "modernize-return-braced-init-list": 2
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFRegionDecorData.cpp": {
       "readability-braces-around-statements": 9
@@ -816,8 +733,7 @@
       "readability-braces-around-statements": 27
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFRegionDecorVisuals.cpp": {
-      "modernize-use-auto": 2,
-      "readability-braces-around-statements": 9
+      "readability-braces-around-statements": 8
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFRegionSystem.cpp": {
       "google-build-using-namespace": 1,
@@ -828,21 +744,15 @@
       "readability-braces-around-statements": 26
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFRegionSystemNet.cpp": {
-      "modernize-loop-convert": 1,
-      "readability-braces-around-statements": 18
+      "modernize-loop-convert": 1
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFRegionSystemUi.cpp": {
       "google-build-using-namespace": 1,
-      "modernize-use-auto": 6,
-      "readability-braces-around-statements": 18
+      "readability-braces-around-statements": 15
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFSanctuaryDecor.cpp": {
       "modernize-return-braced-init-list": 1,
-      "modernize-use-auto": 2,
       "readability-braces-around-statements": 11
-    },
-    "GameModules/SparkGameMMOFPS/Source/World/TFTravelSystem.cpp": {
-      "readability-braces-around-statements": 41
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFTravelSystemClient.cpp": {
       "google-build-using-namespace": 1,
@@ -858,13 +768,11 @@
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFWeatherFx.cpp": {
       "modernize-return-braced-init-list": 1,
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 11
+      "modernize-use-auto": 1
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFWeatherFxRender.cpp": {
       "google-build-using-namespace": 2,
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 7
+      "modernize-use-auto": 1
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFWorldCollision.cpp": {
       "google-build-using-namespace": 1,
@@ -877,32 +785,22 @@
     "GameModules/SparkGameMMOFPS/Source/World/TFWorldCollisionMove.cpp": {
       "readability-braces-around-statements": 7
     },
-    "GameModules/SparkGameMMOFPS/Source/World/TFWorldSetup.cpp": {
-      "readability-braces-around-statements": 7
-    },
     "GameModules/SparkGameMMOFPS/Source/World/TFWorldSetupDraw.cpp": {
       "bugprone-implicit-widening-of-multiplication-result": 2,
-      "google-build-using-namespace": 3,
-      "modernize-use-auto": 5,
-      "readability-braces-around-statements": 19
-    },
-    "GameModules/SparkGameMMOFPS/Source/World/TFWorldSetupNet.cpp": {
-      "readability-braces-around-statements": 9
+      "google-build-using-namespace": 3
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFWorldSetupRender.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 14
+      "google-build-using-namespace": 1
     },
     "GameModules/SparkGameMMOFPS/Source/World/TFWorldSetupUpdate.cpp": {
       "readability-braces-around-statements": 10
     },
     "GameModules/SparkGameOpenWorld/Source/Core/Main.cpp": {
       "modernize-use-auto": 6,
-      "readability-braces-around-statements": 16
+      "readability-braces-around-statements": 10
     },
     "GameModules/SparkGameOpenWorld/Source/Core/OWEngineSystems.cpp": {
-      "google-build-using-namespace": 2,
-      "readability-braces-around-statements": 20
+      "google-build-using-namespace": 2
     },
     "GameModules/SparkGameOpenWorld/Source/Events/OWDynamicEventSystem.cpp": {
       "modernize-use-emplace": 1
@@ -916,9 +814,6 @@
     "GameModules/SparkGameOpenWorld/Source/Player/OWPlayerSystem.cpp": {
       "bugprone-branch-clone": 1
     },
-    "GameModules/SparkGameOpenWorld/Source/World/OWWorldSetup.cpp": {
-      "modernize-use-emplace": 8
-    },
     "GameModules/SparkGamePlatformer/Source/Camera/PlatformerCameraSystem.cpp": {
       "readability-braces-around-statements": 2
     },
@@ -926,13 +821,10 @@
       "bugprone-branch-clone": 1
     },
     "GameModules/SparkGamePlatformer/Source/Core/Main.cpp": {
-      "readability-braces-around-statements": 11
+      "readability-braces-around-statements": 4
     },
     "GameModules/SparkGamePlatformer/Source/Core/PlatformerEngineSystems.cpp": {
-      "readability-braces-around-statements": 13
-    },
-    "GameModules/SparkGamePlatformer/Source/Core/PlatformerLevelFlow.cpp": {
-      "readability-braces-around-statements": 8
+      "readability-braces-around-statements": 5
     },
     "GameModules/SparkGamePlatformer/Source/Core/PlatformerProgress.cpp": {
       "readability-braces-around-statements": 32
@@ -955,20 +847,13 @@
     },
     "GameModules/SparkGameRPG/Source/Core/Main.cpp": {
       "performance-no-automatic-move": 1,
-      "readability-braces-around-statements": 14
+      "readability-braces-around-statements": 8
     },
     "GameModules/SparkGameRPG/Source/Core/RPGEngineSystems.cpp": {
-      "google-build-using-namespace": 2,
-      "readability-braces-around-statements": 26
+      "google-build-using-namespace": 2
     },
     "GameModules/SparkGameRPG/Source/Dialogue/RPGDialogueSystem.cpp": {
       "bugprone-branch-clone": 1,
-      "readability-braces-around-statements": 6
-    },
-    "GameModules/SparkGameRPG/Source/Gameplay/RPGDemoSession.cpp": {
-      "readability-braces-around-statements": 23
-    },
-    "GameModules/SparkGameRPG/Source/Gameplay/RPGGameplayBridge.cpp": {
       "readability-braces-around-statements": 6
     },
     "GameModules/SparkGameRPG/Source/Inventory/RPGInventorySystem.cpp": {
@@ -980,21 +865,11 @@
     "GameModules/SparkGameRTS/Source/Command/RTSCommandSystem.cpp": {
       "readability-braces-around-statements": 17
     },
-    "GameModules/SparkGameRTS/Source/Core/Main.cpp": {
-      "readability-braces-around-statements": 24
-    },
-    "GameModules/SparkGameRTS/Source/Core/RTSEngineSystems.cpp": {
-      "readability-braces-around-statements": 13
-    },
     "GameModules/SparkGameRTS/Source/Core/RTSPersistence.cpp": {
       "readability-braces-around-statements": 5
     },
     "GameModules/SparkGameRTS/Source/Core/RTSPersistenceCodec.cpp": {
       "readability-braces-around-statements": 46
-    },
-    "GameModules/SparkGameRTS/Source/Demo/RTSDemoPresentation.cpp": {
-      "modernize-use-auto": 2,
-      "readability-braces-around-statements": 24
     },
     "GameModules/SparkGameRTS/Source/FogOfWar/RTSFogOfWarSystem.cpp": {
       "bugprone-misplaced-widening-cast": 3,
@@ -1019,28 +894,17 @@
     "GameModules/SparkGameRacing/Source/AI/RacingAIDriver.cpp": {
       "modernize-use-std-numbers": 1
     },
-    "GameModules/SparkGameRacing/Source/Camera/RacingCameraSystem.cpp": {
-      "modernize-use-std-numbers": 1
-    },
     "GameModules/SparkGameRacing/Source/Core/Main.cpp": {
-      "readability-braces-around-statements": 25
-    },
-    "GameModules/SparkGameRacing/Source/Core/MainRaceFlow.cpp": {
-      "readability-braces-around-statements": 9
-    },
-    "GameModules/SparkGameRacing/Source/Core/RacingEngineSystems.cpp": {
-      "readability-braces-around-statements": 38
+      "readability-braces-around-statements": 19
     },
     "GameModules/SparkGameRacing/Source/Core/RacingRaceFlow.cpp": {
-      "bugprone-integer-division": 1,
-      "readability-braces-around-statements": 28
+      "bugprone-integer-division": 1
     },
     "GameModules/SparkGameRacing/Source/Track/RacingTrackColliders.cpp": {
       "modernize-use-emplace": 1,
       "readability-braces-around-statements": 18
     },
     "GameModules/SparkGameRacing/Source/Track/RacingTrackSystem.cpp": {
-      "modernize-use-auto": 1,
       "modernize-use-std-numbers": 3
     },
     "GameModules/SparkGameRacing/Source/Vehicle/RacingVehicleChassis.cpp": {
@@ -1052,113 +916,88 @@
     },
     "GameModules/SparkGameVisualScript/Source/Core/VisualScriptDemoWorld.cpp": {
       "modernize-loop-convert": 2,
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 9
+      "modernize-use-auto": 1
     },
     "SparkAutomation/src/main.cpp": {
       "bugprone-branch-clone": 1,
-      "bugprone-exception-escape": 1,
       "modernize-deprecated-headers": 1,
-      "performance-inefficient-vector-operation": 1,
-      "readability-braces-around-statements": 60
-    },
-    "SparkBuild/src/ArchiveExtraction.cpp": {
-      "readability-braces-around-statements": 32
+      "performance-inefficient-vector-operation": 1
     },
     "SparkBuild/src/Config.cpp": {
       "modernize-deprecated-headers": 1,
       "performance-faster-string-find": 2,
-      "performance-inefficient-string-concatenation": 1,
-      "readability-braces-around-statements": 39
+      "performance-inefficient-string-concatenation": 1
     },
     "SparkBuild/src/DownloadSecurity.cpp": {
       "bugprone-implicit-widening-of-multiplication-result": 1,
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 7
+      "modernize-use-auto": 1
     },
     "SparkBuild/src/Downloader.cpp": {
       "bugprone-implicit-widening-of-multiplication-result": 1,
-      "performance-unnecessary-value-param": 2,
-      "readability-braces-around-statements": 21
+      "performance-unnecessary-value-param": 2
     },
     "SparkBuild/src/ProcessRunner.cpp": {
       "modernize-deprecated-headers": 1,
       "modernize-use-equals-default": 1,
-      "performance-unnecessary-value-param": 3
+      "performance-unnecessary-value-param": 2
     },
     "SparkBuild/src/SparkBuild.cpp": {
-      "bugprone-empty-catch": 2,
+      "bugprone-empty-catch": 1,
       "bugprone-switch-missing-default-case": 4,
-      "performance-inefficient-string-concatenation": 1,
-      "readability-braces-around-statements": 35
+      "performance-inefficient-string-concatenation": 1
     },
     "SparkBuild/src/Terminal.cpp": {
       "bugprone-empty-catch": 1,
-      "modernize-concat-nested-namespaces": 1,
-      "readability-braces-around-statements": 12
+      "modernize-concat-nested-namespaces": 1
     },
     "SparkBuild/src/main.cpp": {
       "bugprone-exception-escape": 1,
       "readability-braces-around-statements": 19
     },
-    "SparkConsole/src/CommandParser.cpp": {
-      "readability-braces-around-statements": 1
-    },
     "SparkConsole/src/CommandRegistry.cpp": {
-      "modernize-use-equals-default": 2,
-      "performance-unnecessary-value-param": 1
+      "modernize-use-equals-default": 2
     },
     "SparkConsole/src/ConsoleApp.cpp": {
-      "performance-avoid-endl": 16,
-      "readability-braces-around-statements": 12
+      "performance-avoid-endl": 15
     },
     "SparkConsole/src/main.cpp": {
       "performance-avoid-endl": 6
     },
     "SparkCooker/src/main.cpp": {
-      "bugprone-exception-escape": 1,
-      "readability-braces-around-statements": 20
+      "readability-braces-around-statements": 17
     },
     "SparkCrashReporter/src/main.cpp": {
       "bugprone-exception-escape": 1
     },
     "SparkDaemon/src/AssetService.cpp": {
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 37
+      "readability-braces-around-statements": 35
     },
     "SparkDaemon/src/CollabServerMain.cpp": {
       "bugprone-exception-escape": 1,
       "readability-braces-around-statements": 2
     },
     "SparkDaemon/src/CollaborationService.cpp": {
-      "performance-move-const-arg": 1,
-      "readability-braces-around-statements": 41
+      "performance-move-const-arg": 1
     },
     "SparkDaemon/src/ControlService.cpp": {
       "readability-braces-around-statements": 2
     },
     "SparkDaemon/src/DaemonServer.cpp": {
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 23
+      "modernize-use-auto": 1
     },
     "SparkDaemon/src/OrchestrationJournal.cpp": {
       "bugprone-implicit-widening-of-multiplication-result": 2,
-      "readability-braces-around-statements": 35
+      "readability-braces-around-statements": 34
     },
     "SparkDaemon/src/OrchestrationService.cpp": {
       "bugprone-exception-escape": 1,
-      "modernize-use-auto": 2,
-      "readability-braces-around-statements": 78
+      "modernize-use-auto": 2
     },
     "SparkDaemon/src/OrchestratorIdentity.cpp": {
       "readability-braces-around-statements": 17
     },
     "SparkDaemon/src/OrchestratorMain.cpp": {
-      "bugprone-exception-escape": 1,
-      "readability-braces-around-statements": 8
-    },
-    "SparkDaemon/src/ShaderService.cpp": {
-      "readability-braces-around-statements": 33
+      "bugprone-exception-escape": 1
     },
     "SparkDaemon/src/main.cpp": {
       "bugprone-exception-escape": 1,
@@ -1170,9 +1009,7 @@
       "readability-braces-around-statements": 22
     },
     "SparkEditor/Source/AssetPipeline/AdvancedAssetPipelineUI.cpp": {
-      "bugprone-empty-catch": 4,
       "bugprone-implicit-widening-of-multiplication-result": 2,
-      "modernize-use-auto": 1,
       "modernize-use-starts-ends-with": 1,
       "readability-braces-around-statements": 4
     },
@@ -1183,15 +1020,9 @@
       "performance-enum-size": 1,
       "readability-braces-around-statements": 6
     },
-    "SparkEditor/Source/CommandHistory.h": {
-      "modernize-loop-convert": 1,
-      "modernize-pass-by-value": 3,
-      "readability-braces-around-statements": 11
-    },
     "SparkEditor/Source/Communication/CollaborativeEditSession.cpp": {
       "modernize-use-auto": 1,
-      "performance-unnecessary-value-param": 1,
-      "readability-braces-around-statements": 50
+      "performance-unnecessary-value-param": 1
     },
     "SparkEditor/Source/Communication/CollaborativeEditSessionBroker.cpp": {
       "bugprone-unused-return-value": 2,
@@ -1217,11 +1048,9 @@
       "modernize-use-using": 1
     },
     "SparkEditor/Source/Core/EditorApplicationLinux.cpp": {
-      "bugprone-switch-missing-default-case": 1,
-      "readability-braces-around-statements": 4
+      "bugprone-switch-missing-default-case": 1
     },
     "SparkEditor/Source/Core/EditorCrashHandler.cpp": {
-      "bugprone-unused-local-non-trivial-variable": 1,
       "modernize-use-starts-ends-with": 1,
       "performance-unnecessary-value-param": 2,
       "readability-braces-around-statements": 2
@@ -1296,7 +1125,7 @@
       "modernize-deprecated-headers": 1,
       "modernize-raw-string-literal": 2,
       "modernize-return-braced-init-list": 2,
-      "readability-braces-around-statements": 105
+      "readability-braces-around-statements": 102
     },
     "SparkEditor/Source/Core/TutorialSystem.h": {
       "modernize-use-equals-delete": 2
@@ -1368,11 +1197,10 @@
     },
     "SparkEditor/Source/Panels/AssetBrowserGrid.cpp": {
       "bugprone-empty-catch": 1,
-      "bugprone-implicit-widening-of-multiplication-result": 1,
-      "readability-braces-around-statements": 24
+      "bugprone-implicit-widening-of-multiplication-result": 1
     },
     "SparkEditor/Source/Panels/AssetBrowserPanel.cpp": {
-      "readability-braces-around-statements": 18
+      "readability-braces-around-statements": 2
     },
     "SparkEditor/Source/Panels/AssetBrowserPathUtils.h": {
       "modernize-return-braced-init-list": 1
@@ -1421,9 +1249,6 @@
     "SparkEditor/Source/Panels/CSGEditorPanel.h": {
       "readability-braces-around-statements": 6
     },
-    "SparkEditor/Source/Panels/CinematicSequencerPanel.cpp": {
-      "readability-braces-around-statements": 8
-    },
     "SparkEditor/Source/Panels/CollaborationPanel.cpp": {
       "modernize-loop-convert": 1,
       "readability-braces-around-statements": 10
@@ -1453,9 +1278,6 @@
     },
     "SparkEditor/Source/Panels/DecorLayoutEditorCanvas.cpp": {
       "readability-braces-around-statements": 4
-    },
-    "SparkEditor/Source/Panels/DecorLayoutEditorIO.cpp": {
-      "readability-braces-around-statements": 20
     },
     "SparkEditor/Source/Panels/DecorLayoutEditorInternal.h": {
       "readability-braces-around-statements": 3
@@ -1502,23 +1324,19 @@
     },
     "SparkEditor/Source/Panels/GameModuleSelectorPanel.cpp": {
       "modernize-raw-string-literal": 2,
-      "readability-braces-around-statements": 20
+      "readability-braces-around-statements": 19
     },
     "SparkEditor/Source/Panels/GameViewPanel.cpp": {
       "modernize-return-braced-init-list": 2,
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 15
+      "modernize-use-auto": 1
     },
     "SparkEditor/Source/Panels/GameViewPanel.h": {
-      "performance-enum-size": 2,
+      "performance-enum-size": 1,
       "readability-braces-around-statements": 2
     },
     "SparkEditor/Source/Panels/HierarchyPanel.cpp": {
       "bugprone-branch-clone": 1,
-      "bugprone-exception-escape": 2,
-      "modernize-use-auto": 1,
-      "modernize-use-equals-default": 1,
-      "readability-braces-around-statements": 73
+      "bugprone-exception-escape": 2
     },
     "SparkEditor/Source/Panels/InspectorComponentRenderers_Core3D.cpp": {
       "bugprone-exception-escape": 6,
@@ -1548,8 +1366,7 @@
       "bugprone-suspicious-memory-comparison": 15
     },
     "SparkEditor/Source/Panels/InspectorPanel.cpp": {
-      "modernize-use-auto": 2,
-      "readability-braces-around-statements": 65
+      "modernize-use-auto": 2
     },
     "SparkEditor/Source/Panels/InspectorPendingWorldEdit.h": {
       "performance-enum-size": 1,
@@ -1559,12 +1376,10 @@
       "readability-braces-around-statements": 12
     },
     "SparkEditor/Source/Panels/MaterialEditorPanel.cpp": {
-      "performance-inefficient-string-concatenation": 2,
       "readability-braces-around-statements": 6
     },
     "SparkEditor/Source/Panels/MaterialEditorPanel.h": {
-      "performance-enum-size": 7,
-      "readability-braces-around-statements": 2
+      "performance-enum-size": 5
     },
     "SparkEditor/Source/Panels/NetworkDebugPanel.h": {
       "readability-braces-around-statements": 16
@@ -1594,10 +1409,7 @@
       "readability-braces-around-statements": 4
     },
     "SparkEditor/Source/Panels/PlayControlLaunch.cpp": {
-      "readability-braces-around-statements": 9
-    },
-    "SparkEditor/Source/Panels/PlayControlPanel.cpp": {
-      "readability-braces-around-statements": 17
+      "readability-braces-around-statements": 8
     },
     "SparkEditor/Source/Panels/PlayControlPanel.h": {
       "performance-enum-size": 1
@@ -1609,20 +1421,14 @@
     "SparkEditor/Source/Panels/PrefabEditorPanel.cpp": {
       "modernize-use-auto": 1
     },
-    "SparkEditor/Source/Panels/ProjectBrowserPanel.cpp": {
-      "readability-braces-around-statements": 3
-    },
     "SparkEditor/Source/Panels/ProjectBrowserPanel.h": {
       "performance-enum-size": 1
-    },
-    "SparkEditor/Source/Panels/ProjectSettingsPanel.cpp": {
-      "readability-braces-around-statements": 311
     },
     "SparkEditor/Source/Panels/PrototypingPanel.cpp": {
       "readability-braces-around-statements": 11
     },
     "SparkEditor/Source/Panels/RegionMapDataSource.cpp": {
-      "readability-braces-around-statements": 9
+      "readability-braces-around-statements": 7
     },
     "SparkEditor/Source/Panels/RegionMapEditorCanvas.cpp": {
       "google-build-using-namespace": 1,
@@ -1660,20 +1466,15 @@
       "readability-braces-around-statements": 3
     },
     "SparkEditor/Source/Panels/SceneViewPanel.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 27
+      "readability-braces-around-statements": 12
     },
     "SparkEditor/Source/Panels/SceneViewPanel.h": {
-      "performance-enum-size": 2,
+      "performance-enum-size": 1,
       "readability-braces-around-statements": 2
     },
     "SparkEditor/Source/Panels/ScriptDebugPanel.cpp": {
       "modernize-loop-convert": 1,
       "readability-braces-around-statements": 18
-    },
-    "SparkEditor/Source/Panels/ScriptEditorPanel.cpp": {
-      "modernize-use-emplace": 2,
-      "readability-braces-around-statements": 4
     },
     "SparkEditor/Source/Panels/SearchPanel.cpp": {
       "modernize-loop-convert": 1
@@ -1687,8 +1488,7 @@
     },
     "SparkEditor/Source/Panels/SelectionManager.h": {
       "performance-enum-size": 1,
-      "performance-inefficient-vector-operation": 1,
-      "readability-braces-around-statements": 26
+      "performance-inefficient-vector-operation": 1
     },
     "SparkEditor/Source/Panels/ServiceTopologyController.cpp": {
       "bugprone-exception-escape": 1,
@@ -1731,7 +1531,7 @@
     },
     "SparkEditor/Source/Panels/UIDesignerPanel.cpp": {
       "performance-inefficient-string-concatenation": 1,
-      "readability-braces-around-statements": 8
+      "readability-braces-around-statements": 5
     },
     "SparkEditor/Source/Panels/UndoHistoryPanel.cpp": {
       "modernize-loop-convert": 1
@@ -1740,9 +1540,7 @@
       "readability-braces-around-statements": 1
     },
     "SparkEditor/Source/Panels/VisualScriptPanel.cpp": {
-      "bugprone-branch-clone": 5,
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 42
+      "google-build-using-namespace": 1
     },
     "SparkEditor/Source/Panels/WeaponEditorPanel.cpp": {
       "modernize-use-auto": 1
@@ -1759,11 +1557,8 @@
     "SparkEditor/Source/Prefabs/PrefabAsset.h": {
       "google-build-using-namespace": 1
     },
-    "SparkEditor/Source/Prefabs/PrefabManager.cpp": {
-      "readability-braces-around-statements": 4
-    },
     "SparkEditor/Source/Prefabs/PrefabManagerInstances.cpp": {
-      "readability-braces-around-statements": 16
+      "readability-braces-around-statements": 13
     },
     "SparkEditor/Source/Profiler/PerformanceProfiler.cpp": {
       "bugprone-assignment-in-if-condition": 6,
@@ -1772,7 +1567,7 @@
       "google-build-using-namespace": 1,
       "modernize-use-auto": 1,
       "modernize-use-equals-default": 1,
-      "readability-braces-around-statements": 51
+      "readability-braces-around-statements": 46
     },
     "SparkEditor/Source/Profiler/PerformanceProfiler.h": {
       "google-build-using-namespace": 1
@@ -1830,7 +1625,7 @@
     "SparkEditor/Source/Terrain/TerrainData.cpp": {
       "google-build-using-namespace": 1,
       "performance-unnecessary-value-param": 1,
-      "readability-braces-around-statements": 20
+      "readability-braces-around-statements": 14
     },
     "SparkEditor/Source/Terrain/TerrainData.h": {
       "google-build-using-namespace": 1,
@@ -1838,30 +1633,21 @@
     },
     "SparkEditor/Source/Terrain/TerrainEditor.cpp": {
       "google-build-using-namespace": 1,
-      "modernize-use-emplace": 1,
-      "readability-braces-around-statements": 30
+      "modernize-use-emplace": 1
     },
     "SparkEditor/Source/Terrain/TerrainEditorProperties.cpp": {
-      "readability-braces-around-statements": 7
+      "readability-braces-around-statements": 6
     },
     "SparkEditor/Source/Terrain/TerrainEditorTools.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 24
+      "google-build-using-namespace": 1
     },
     "SparkEditor/Source/Terrain/TerrainEditorUI.cpp": {
       "google-build-using-namespace": 1,
       "readability-braces-around-statements": 2
     },
-    "SparkEditor/Source/UIDesigner/UIDesignerSystem.cpp": {
-      "readability-braces-around-statements": 16
-    },
     "SparkEditor/Source/UndoRedo/EditorCommand.h": {
       "google-build-using-namespace": 1,
-      "modernize-loop-convert": 1,
       "modernize-pass-by-value": 1
-    },
-    "SparkEditor/Source/UndoRedo/UndoRedoManager.cpp": {
-      "readability-braces-around-statements": 5
     },
     "SparkEditor/Source/Utils/EditorConsoleBridge.cpp": {
       "performance-unnecessary-value-param": 1,
@@ -1937,8 +1723,7 @@
     "SparkEditor/Source/main.cpp": {
       "bugprone-exception-escape": 1,
       "modernize-use-starts-ends-with": 1,
-      "performance-avoid-endl": 34,
-      "readability-braces-around-statements": 4
+      "performance-avoid-endl": 34
     },
     "SparkEngine/Source/Audio/AudioBackendFactory.h": {
       "performance-enum-size": 1
@@ -1946,26 +1731,20 @@
     "SparkEngine/Source/Audio/AudioEngine.cpp": {
       "bugprone-exception-escape": 1,
       "google-build-using-namespace": 1,
-      "performance-unnecessary-value-param": 1,
-      "readability-braces-around-statements": 16
-    },
-    "SparkEngine/Source/Audio/AudioEngine.h": {
-      "modernize-use-default-member-init": 27
+      "performance-unnecessary-value-param": 1
     },
     "SparkEngine/Source/Audio/AudioMixer.h": {
       "performance-enum-size": 2
     },
     "SparkEngine/Source/Audio/HRTFProcessor.cpp": {
       "modernize-use-auto": 2,
-      "modernize-use-std-numbers": 1,
-      "readability-braces-around-statements": 6
+      "modernize-use-std-numbers": 1
     },
     "SparkEngine/Source/Audio/IAudioBackend.h": {
       "modernize-use-equals-delete": 4
     },
     "SparkEngine/Source/Audio/MusicManager.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 28
+      "google-build-using-namespace": 1
     },
     "SparkEngine/Source/Audio/MusicManager.h": {
       "performance-enum-size": 2
@@ -1982,20 +1761,18 @@
     },
     "SparkEngine/Source/Audio/SoundEffect.cpp": {
       "modernize-use-auto": 7,
-      "readability-braces-around-statements": 8
+      "readability-braces-around-statements": 1
     },
     "SparkEngine/Source/Audio/SoundEffect.h": {
       "modernize-use-default-member-init": 1,
       "readability-inconsistent-declaration-parameter-name": 4
     },
     "SparkEngine/Source/Camera/SparkEngineCamera.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 2
+      "google-build-using-namespace": 1
     },
     "SparkEngine/Source/Camera/SparkEngineCameraConsoleOps.cpp": {
       "google-build-using-namespace": 1,
-      "performance-unnecessary-value-param": 1,
-      "readability-braces-around-statements": 5
+      "performance-unnecessary-value-param": 1
     },
     "SparkEngine/Source/Camera/SparkEngineCameraInternal.h": {
       "modernize-return-braced-init-list": 1
@@ -2009,8 +1786,7 @@
       "readability-braces-around-statements": 18
     },
     "SparkEngine/Source/Core/AssetValidator.cpp": {
-      "modernize-return-braced-init-list": 1,
-      "readability-braces-around-statements": 16
+      "modernize-return-braced-init-list": 1
     },
     "SparkEngine/Source/Core/AssetValidator.h": {
       "modernize-use-equals-delete": 2
@@ -2030,8 +1806,7 @@
       "readability-braces-around-statements": 82
     },
     "SparkEngine/Source/Core/EngineConsoleCommands.cpp": {
-      "modernize-return-braced-init-list": 14,
-      "readability-braces-around-statements": 88
+      "modernize-return-braced-init-list": 14
     },
     "SparkEngine/Source/Core/EngineDiagnostics.cpp": {
       "readability-braces-around-statements": 6
@@ -2088,8 +1863,7 @@
     },
     "SparkEngine/Source/Core/Lifecycle/GameplayLifecycleShared.cpp": {
       "bugprone-exception-escape": 2,
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 27
+      "modernize-use-auto": 1
     },
     "SparkEngine/Source/Core/ModuleHotReload.cpp": {
       "readability-braces-around-statements": 14
@@ -2099,12 +1873,11 @@
     },
     "SparkEngine/Source/Core/ModuleManager.cpp": {
       "bugprone-exception-escape": 1,
-      "modernize-loop-convert": 2,
       "modernize-use-starts-ends-with": 4,
       "performance-inefficient-string-concatenation": 2,
       "performance-inefficient-vector-operation": 1,
       "performance-unnecessary-copy-initialization": 1,
-      "readability-braces-around-statements": 63
+      "readability-braces-around-statements": 54
     },
     "SparkEngine/Source/Core/ModuleManager.h": {
       "performance-enum-size": 1,
@@ -2140,9 +1913,6 @@
       "bugprone-exception-escape": 1,
       "readability-braces-around-statements": 13
     },
-    "SparkEngine/Source/Core/SparkEngineLinuxHeadless.cpp": {
-      "readability-braces-around-statements": 11
-    },
     "SparkEngine/Source/Core/SparkEngineLinuxInit.cpp": {
       "readability-braces-around-statements": 13
     },
@@ -2154,14 +1924,10 @@
       "readability-braces-around-statements": 16
     },
     "SparkEngine/Source/Core/SparkPak.cpp": {
-      "modernize-return-braced-init-list": 1,
-      "modernize-use-auto": 1,
-      "modernize-use-starts-ends-with": 1,
-      "readability-braces-around-statements": 34
+      "modernize-return-braced-init-list": 1
     },
     "SparkEngine/Source/Core/SparkPakWriter.cpp": {
-      "bugprone-not-null-terminated-result": 1,
-      "readability-braces-around-statements": 6
+      "bugprone-not-null-terminated-result": 1
     },
     "SparkEngine/Source/Core/StartupSplash.cpp": {
       "modernize-use-auto": 3,
@@ -2190,9 +1956,7 @@
       "readability-braces-around-statements": 1
     },
     "SparkEngine/Source/Engine/AI/AISystem.cpp": {
-      "google-build-using-namespace": 1,
-      "modernize-use-auto": 4,
-      "readability-braces-around-statements": 14
+      "google-build-using-namespace": 1
     },
     "SparkEngine/Source/Engine/AI/AISystem.h": {
       "performance-enum-size": 1
@@ -2209,32 +1973,26 @@
     },
     "SparkEngine/Source/Engine/AI/MovementSystem.cpp": {
       "modernize-use-auto": 1,
-      "readability-braces-around-statements": 22
+      "readability-braces-around-statements": 4
     },
     "SparkEngine/Source/Engine/AI/NavMesh.cpp": {
       "google-build-using-namespace": 1,
       "modernize-loop-convert": 1,
-      "modernize-use-auto": 4,
+      "modernize-use-auto": 3,
       "modernize-use-emplace": 1,
-      "modernize-use-transparent-functors": 2,
-      "readability-braces-around-statements": 34
+      "modernize-use-transparent-functors": 2
     },
     "SparkEngine/Source/Engine/AI/NavMeshLink.h": {
       "readability-braces-around-statements": 4
     },
     "SparkEngine/Source/Engine/AI/PerceptionSystem.h": {
-      "modernize-return-braced-init-list": 3,
-      "readability-braces-around-statements": 10
+      "modernize-return-braced-init-list": 3
     },
     "SparkEngine/Source/Engine/AI/RecastDetourBackend.cpp": {
-      "bugprone-implicit-widening-of-multiplication-result": 4,
-      "modernize-loop-convert": 4,
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 1
+      "bugprone-implicit-widening-of-multiplication-result": 2
     },
     "SparkEngine/Source/Engine/AI/SteeringBehaviors.h": {
-      "modernize-return-braced-init-list": 9,
-      "readability-braces-around-statements": 7
+      "modernize-return-braced-init-list": 3
     },
     "SparkEngine/Source/Engine/AI/TacticalPointSystem.cpp": {
       "performance-move-const-arg": 1
@@ -2245,58 +2003,39 @@
     "SparkEngine/Source/Engine/Accessibility/AccessibilitySystem.h": {
       "readability-braces-around-statements": 2
     },
-    "SparkEngine/Source/Engine/Animation/AnimNotify.h": {
-      "readability-braces-around-statements": 2
-    },
     "SparkEngine/Source/Engine/Animation/AnimationCompression.cpp": {
       "bugprone-branch-clone": 1,
-      "bugprone-incorrect-roundings": 2,
-      "modernize-use-auto": 5
+      "bugprone-incorrect-roundings": 2
     },
     "SparkEngine/Source/Engine/Animation/AnimationStateMachine.cpp": {
       "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 8
+      "readability-braces-around-statements": 1
     },
     "SparkEngine/Source/Engine/Animation/AnimationSystem.cpp": {
       "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 7
-    },
-    "SparkEngine/Source/Engine/Animation/AnimationTypes.h": {
-      "performance-enum-size": 2,
-      "readability-braces-around-statements": 2
+      "readability-braces-around-statements": 1
     },
     "SparkEngine/Source/Engine/Animation/BlendSpace.cpp": {
-      "modernize-pass-by-value": 1,
-      "readability-braces-around-statements": 5
+      "modernize-pass-by-value": 1
     },
     "SparkEngine/Source/Engine/Animation/BlendSpace.h": {
       "modernize-use-equals-delete": 2
     },
     "SparkEngine/Source/Engine/Animation/InverseKinematics.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 4
+      "google-build-using-namespace": 1
     },
     "SparkEngine/Source/Engine/Animation/InverseKinematicsFABRIK.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 3
+      "google-build-using-namespace": 1
     },
     "SparkEngine/Source/Engine/Animation/RagdollSystem.h": {
       "performance-enum-size": 2
     },
     "SparkEngine/Source/Engine/Animation/SkeletalAnimation.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 16
-    },
-    "SparkEngine/Source/Engine/Build/GamePackager.cpp": {
-      "readability-braces-around-statements": 16
+      "google-build-using-namespace": 1
     },
     "SparkEngine/Source/Engine/Build/GamePackager.h": {
       "modernize-use-emplace": 3,
-      "performance-enum-size": 1,
-      "readability-braces-around-statements": 18
-    },
-    "SparkEngine/Source/Engine/Cinematic/Sequencer.cpp": {
-      "readability-braces-around-statements": 45
+      "performance-enum-size": 1
     },
     "SparkEngine/Source/Engine/Cinematic/Sequencer.h": {
       "performance-enum-size": 2
@@ -2305,24 +2044,21 @@
       "readability-braces-around-statements": 10
     },
     "SparkEngine/Source/Engine/Coroutine/CoroutineScheduler.h": {
-      "modernize-loop-convert": 2,
       "readability-braces-around-statements": 5
     },
     "SparkEngine/Source/Engine/Coroutine/CoroutineTypes.h": {
       "modernize-pass-by-value": 2,
       "performance-enum-size": 1,
-      "readability-braces-around-statements": 10
+      "readability-braces-around-statements": 9
     },
     "SparkEngine/Source/Engine/Crafting/LootAndCraftingSystem.h": {
       "readability-braces-around-statements": 20
     },
     "SparkEngine/Source/Engine/DataTable/DataTableSystem.h": {
-      "modernize-pass-by-value": 1,
-      "readability-braces-around-statements": 73
+      "modernize-pass-by-value": 1
     },
     "SparkEngine/Source/Engine/Destruction/DestructionSystem.cpp": {
-      "bugprone-integer-division": 1,
-      "readability-braces-around-statements": 3
+      "bugprone-integer-division": 1
     },
     "SparkEngine/Source/Engine/Dialogue/DynamicResponseSystem.cpp": {
       "readability-braces-around-statements": 1
@@ -2330,7 +2066,7 @@
     "SparkEngine/Source/Engine/ECS/Components.h": {
       "bugprone-exception-escape": 1,
       "performance-enum-size": 1,
-      "readability-braces-around-statements": 12
+      "readability-braces-around-statements": 9
     },
     "SparkEngine/Source/Engine/ECS/Components/AIComponents.h": {
       "performance-enum-size": 1
@@ -2366,16 +2102,15 @@
       "readability-braces-around-statements": 8
     },
     "SparkEngine/Source/Engine/ECS/RuntimePrefab.h": {
-      "modernize-use-auto": 4,
       "modernize-use-equals-delete": 2
     },
     "SparkEngine/Source/Engine/ECS/Systems/ECSystems.cpp": {
       "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 16
+      "readability-braces-around-statements": 1
     },
     "SparkEngine/Source/Engine/ECS/Systems/ECSystems.h": {
       "performance-unnecessary-value-param": 2,
-      "readability-braces-around-statements": 3
+      "readability-braces-around-statements": 2
     },
     "SparkEngine/Source/Engine/ECS/Systems/PhaseSystemManager.h": {
       "bugprone-reserved-identifier": 1,
@@ -2383,8 +2118,7 @@
       "readability-braces-around-statements": 7
     },
     "SparkEngine/Source/Engine/ECS/Systems/TerrainSystem.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 3
+      "google-build-using-namespace": 1
     },
     "SparkEngine/Source/Engine/Editor/CoreComponentSerializers.cpp": {
       "readability-braces-around-statements": 15
@@ -2425,9 +2159,6 @@
     },
     "SparkEngine/Source/Engine/Gameplay/ConditionSystem.h": {
       "performance-enum-size": 1
-    },
-    "SparkEngine/Source/Engine/Gameplay/EventResponseSystem.cpp": {
-      "readability-braces-around-statements": 1
     },
     "SparkEngine/Source/Engine/Gameplay/EventResponseSystem.h": {
       "performance-enum-size": 2
@@ -2475,49 +2206,29 @@
       "readability-braces-around-statements": 17
     },
     "SparkEngine/Source/Engine/Networking/AreaServer.cpp": {
-      "bugprone-unused-local-non-trivial-variable": 1,
       "modernize-use-auto": 1,
-      "modernize-use-emplace": 1,
-      "readability-braces-around-statements": 2
+      "modernize-use-emplace": 1
     },
     "SparkEngine/Source/Engine/Networking/ConnectionScopeFilter.h": {
       "google-build-using-namespace": 1,
       "modernize-use-equals-delete": 2
     },
-    "SparkEngine/Source/Engine/Networking/DatablockRegistry.h": {
-      "readability-braces-around-statements": 21
-    },
     "SparkEngine/Source/Engine/Networking/DedicatedServer.cpp": {
       "bugprone-exception-escape": 1,
-      "modernize-use-auto": 2,
-      "readability-braces-around-statements": 36
+      "modernize-use-auto": 2
     },
     "SparkEngine/Source/Engine/Networking/EntityReplicator.h": {
       "readability-inconsistent-declaration-parameter-name": 1
     },
-    "SparkEngine/Source/Engine/Networking/InstabilitySimulator.cpp": {
-      "readability-braces-around-statements": 3
-    },
-    "SparkEngine/Source/Engine/Networking/LagCompensation.cpp": {
-      "readability-braces-around-statements": 21
-    },
-    "SparkEngine/Source/Engine/Networking/NetworkBindPolicy.h": {
-      "bugprone-exception-escape": 1,
-      "modernize-return-braced-init-list": 1,
-      "readability-braces-around-statements": 26
-    },
     "SparkEngine/Source/Engine/Networking/NetworkBuffer.cpp": {
       "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 11
+      "readability-braces-around-statements": 9
     },
     "SparkEngine/Source/Engine/Networking/NetworkConnection.cpp": {
       "bugprone-switch-missing-default-case": 1,
       "google-build-using-namespace": 1,
       "performance-unnecessary-value-param": 1,
-      "readability-braces-around-statements": 41
-    },
-    "SparkEngine/Source/Engine/Networking/NetworkEncryption.cpp": {
-      "readability-braces-around-statements": 14
+      "readability-braces-around-statements": 39
     },
     "SparkEngine/Source/Engine/Networking/NetworkEncryption.h": {
       "bugprone-implicit-widening-of-multiplication-result": 1
@@ -2539,37 +2250,27 @@
       "readability-braces-around-statements": 2
     },
     "SparkEngine/Source/Engine/Networking/NetworkReliable.cpp": {
-      "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 13
+      "google-build-using-namespace": 1
     },
     "SparkEngine/Source/Engine/Networking/NetworkReplication.cpp": {
       "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 22
-    },
-    "SparkEngine/Source/Engine/Networking/PacketValidator.cpp": {
-      "readability-braces-around-statements": 4
+      "readability-braces-around-statements": 20
     },
     "SparkEngine/Source/Engine/Networking/SubTickInput.cpp": {
       "performance-move-const-arg": 1,
       "performance-unnecessary-value-param": 1
     },
     "SparkEngine/Source/Engine/Networking/WorldServer.cpp": {
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 4
+      "modernize-use-auto": 1
     },
     "SparkEngine/Source/Engine/OnlineServices/OnlineServices.h": {
-      "performance-inefficient-vector-operation": 1,
-      "readability-braces-around-statements": 5
+      "performance-inefficient-vector-operation": 1
     },
     "SparkEngine/Source/Engine/Persistence/AsyncDatabase.cpp": {
-      "bugprone-branch-clone": 1,
       "bugprone-exception-escape": 1,
       "bugprone-use-after-move": 3,
       "performance-unnecessary-value-param": 1,
-      "readability-braces-around-statements": 7
-    },
-    "SparkEngine/Source/Engine/Procedural/ProceduralGenerator.h": {
-      "readability-braces-around-statements": 21
+      "readability-braces-around-statements": 6
     },
     "SparkEngine/Source/Engine/RemoteDebug/RemoteDebugAccessControl.h": {
       "bugprone-implicit-widening-of-multiplication-result": 1,
@@ -2584,20 +2285,17 @@
       "readability-braces-around-statements": 33
     },
     "SparkEngine/Source/Engine/Replay/ReplaySystem.cpp": {
-      "modernize-use-auto": 4,
-      "readability-braces-around-statements": 28
+      "modernize-use-auto": 4
     },
     "SparkEngine/Source/Engine/Replay/ReplaySystem.h": {
       "performance-enum-size": 2
     },
     "SparkEngine/Source/Engine/SaveSystem/FreezeSystem.h": {
       "modernize-use-auto": 3,
-      "performance-enum-size": 1,
-      "readability-braces-around-statements": 7
+      "performance-enum-size": 1
     },
     "SparkEngine/Source/Engine/SaveSystem/SaveSystem.cpp": {
-      "modernize-use-auto": 2,
-      "readability-braces-around-statements": 79
+      "readability-braces-around-statements": 73
     },
     "SparkEngine/Source/Engine/SaveSystem/SaveSystemTypes.h": {
       "readability-braces-around-statements": 1
@@ -2639,13 +2337,11 @@
       "modernize-use-equals-delete": 2
     },
     "SparkEngine/Source/Engine/Streaming/AreaAssetLoader.cpp": {
-      "performance-unnecessary-value-param": 1,
-      "readability-braces-around-statements": 15
+      "performance-unnecessary-value-param": 1
     },
     "SparkEngine/Source/Engine/Streaming/DirectStorageLoader.cpp": {
       "modernize-loop-convert": 1,
-      "modernize-use-auto": 1,
-      "readability-braces-around-statements": 10
+      "modernize-use-auto": 1
     },
     "SparkEngine/Source/Engine/Streaming/DirectStorageLoader.h": {
       "modernize-use-equals-delete": 2
@@ -2657,9 +2353,6 @@
     "SparkEngine/Source/Engine/Streaming/SeamlessAreaManager.h": {
       "google-build-using-namespace": 1
     },
-    "SparkEngine/Source/Engine/Streaming/SeamlessAreaManagerStreaming.cpp": {
-      "readability-braces-around-statements": 7
-    },
     "SparkEngine/Source/Engine/Streaming/SeamlessAreaManagerTypes.h": {
       "google-build-using-namespace": 1
     },
@@ -2668,8 +2361,7 @@
       "readability-braces-around-statements": 16
     },
     "SparkEngine/Source/Engine/Tween/TweenSystem.cpp": {
-      "modernize-use-std-numbers": 2,
-      "readability-braces-around-statements": 21
+      "modernize-use-std-numbers": 2
     },
     "SparkEngine/Source/Engine/Tween/TweenSystem.h": {
       "readability-inconsistent-declaration-parameter-name": 2
@@ -2693,14 +2385,10 @@
     "SparkEngine/Source/Engine/World/ProximityTriggerSystem.h": {
       "modernize-use-equals-delete": 2
     },
-    "SparkEngine/Source/Engine/World/SpatialGrid.cpp": {
-      "modernize-use-auto": 2
-    },
     "SparkEngine/Source/Engine/World/TimeOfDaySystem.cpp": {
       "google-build-using-namespace": 1,
       "modernize-return-braced-init-list": 1,
-      "modernize-use-std-numbers": 2,
-      "readability-braces-around-statements": 8
+      "modernize-use-std-numbers": 2
     },
     "SparkEngine/Source/Engine/World/TimeOfDaySystem.h": {
       "performance-enum-size": 1
@@ -2756,10 +2444,9 @@
       "performance-avoid-endl": 7
     },
     "SparkEngine/Source/Graphics/AdaptiveProbeVolumes.cpp": {
-      "modernize-use-auto": 8,
+      "modernize-use-auto": 6,
       "modernize-use-std-numbers": 1,
-      "performance-move-const-arg": 1,
-      "readability-braces-around-statements": 11
+      "performance-move-const-arg": 1
     },
     "SparkEngine/Source/Graphics/AssetMetadataLinux.cpp": {
       "bugprone-empty-catch": 1,
@@ -2797,9 +2484,9 @@
       "readability-braces-around-statements": 2
     },
     "SparkEngine/Source/Graphics/DDGIProbeSystem.cpp": {
-      "modernize-use-auto": 6,
+      "modernize-use-auto": 3,
       "modernize-use-std-numbers": 4,
-      "readability-braces-around-statements": 5
+      "readability-braces-around-statements": 3
     },
     "SparkEngine/Source/Graphics/DecalSystemLinux.cpp": {
       "readability-braces-around-statements": 13
@@ -2811,9 +2498,6 @@
     "SparkEngine/Source/Graphics/DrawSortKey.h": {
       "modernize-use-auto": 3,
       "readability-braces-around-statements": 2
-    },
-    "SparkEngine/Source/Graphics/DynamicQualityScaler.cpp": {
-      "readability-braces-around-statements": 10
     },
     "SparkEngine/Source/Graphics/DynamicQualityScaler.h": {
       "modernize-use-equals-delete": 2
@@ -2841,8 +2525,7 @@
     },
     "SparkEngine/Source/Graphics/FogSystem.h": {
       "modernize-concat-nested-namespaces": 1,
-      "performance-enum-size": 1,
-      "readability-braces-around-statements": 4
+      "performance-enum-size": 1
     },
     "SparkEngine/Source/Graphics/FoliageImpostorBaker.cpp": {
       "modernize-use-auto": 1,
@@ -2900,8 +2583,7 @@
     },
     "SparkEngine/Source/Graphics/GTAOEffect.h": {
       "bugprone-incorrect-roundings": 4,
-      "modernize-use-std-numbers": 1,
-      "readability-braces-around-statements": 7
+      "modernize-use-std-numbers": 1
     },
     "SparkEngine/Source/Graphics/GraphicsBenchmarkStats.h": {
       "readability-braces-around-statements": 5
@@ -2935,7 +2617,7 @@
     "SparkEngine/Source/Graphics/GraphicsEngineLinux.cpp": {
       "bugprone-exception-escape": 1,
       "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 20
+      "readability-braces-around-statements": 14
     },
     "SparkEngine/Source/Graphics/GraphicsEngineLinuxAccessors.cpp": {
       "google-build-using-namespace": 1
@@ -2955,35 +2637,20 @@
       "performance-enum-size": 5
     },
     "SparkEngine/Source/Graphics/GraphicsRenderPipelinesLinux.cpp": {
-      "google-build-using-namespace": 2,
-      "readability-braces-around-statements": 14
+      "google-build-using-namespace": 2
     },
     "SparkEngine/Source/Graphics/GraphicsStateAndSettingsLinux.cpp": {
       "google-build-using-namespace": 1,
       "readability-braces-around-statements": 8
     },
-    "SparkEngine/Source/Graphics/HybridRT/HybridRTManager.cpp": {
-      "modernize-use-auto": 2,
-      "readability-braces-around-statements": 20
-    },
     "SparkEngine/Source/Graphics/HybridRT/HybridRTManagerExecute.cpp": {
-      "bugprone-branch-clone": 1,
-      "readability-braces-around-statements": 3
+      "bugprone-branch-clone": 1
     },
     "SparkEngine/Source/Graphics/HybridRT/HybridRTTypes.h": {
       "performance-enum-size": 1
     },
-    "SparkEngine/Source/Graphics/HybridRT/ProbeSystem.cpp": {
-      "readability-braces-around-statements": 7
-    },
-    "SparkEngine/Source/Graphics/HybridRT/RTCompositor.cpp": {
-      "readability-braces-around-statements": 4
-    },
     "SparkEngine/Source/Graphics/HybridRT/RTSceneFeeder.cpp": {
       "readability-braces-around-statements": 4
-    },
-    "SparkEngine/Source/Graphics/HybridRT/SDFSceneManager.cpp": {
-      "readability-braces-around-statements": 9
     },
     "SparkEngine/Source/Graphics/LODGenerator.cpp": {
       "bugprone-implicit-widening-of-multiplication-result": 17,
@@ -3056,14 +2723,14 @@
       "readability-braces-around-statements": 9
     },
     "SparkEngine/Source/Graphics/MeshLinux.cpp": {
-      "modernize-use-auto": 3,
+      "modernize-use-auto": 2,
       "modernize-use-emplace": 1,
       "modernize-use-equals-default": 1,
-      "readability-braces-around-statements": 7
+      "readability-braces-around-statements": 2
     },
     "SparkEngine/Source/Graphics/MeshShaderPipeline.cpp": {
       "bugprone-branch-clone": 1,
-      "readability-braces-around-statements": 12
+      "readability-braces-around-statements": 1
     },
     "SparkEngine/Source/Graphics/MeshShaderPipeline.h": {
       "modernize-use-equals-delete": 2
@@ -3071,39 +2738,25 @@
     "SparkEngine/Source/Graphics/ModelLoading.cpp": {
       "readability-braces-around-statements": 11
     },
-    "SparkEngine/Source/Graphics/ModelLoadingLinux.cpp": {
-      "modernize-use-auto": 1
-    },
     "SparkEngine/Source/Graphics/Neural/CpuNeuralInference.cpp": {
-      "bugprone-implicit-widening-of-multiplication-result": 6
+      "bugprone-implicit-widening-of-multiplication-result": 3
     },
     "SparkEngine/Source/Graphics/Neural/CpuNeuralTraining.cpp": {
-      "bugprone-implicit-widening-of-multiplication-result": 9,
+      "bugprone-implicit-widening-of-multiplication-result": 7,
       "modernize-use-auto": 2
     },
     "SparkEngine/Source/Graphics/Neural/NeuralInference.h": {
       "modernize-use-equals-delete": 2
     },
-    "SparkEngine/Source/Graphics/Neural/NeuralPostProcessing.cpp": {
-      "bugprone-implicit-widening-of-multiplication-result": 8
-    },
     "SparkEngine/Source/Graphics/Neural/NeuralRadianceCache.cpp": {
-      "bugprone-implicit-widening-of-multiplication-result": 3,
-      "modernize-use-auto": 3
+      "bugprone-implicit-widening-of-multiplication-result": 1
     },
     "SparkEngine/Source/Graphics/Neural/NeuralTextureCompressor.cpp": {
-      "bugprone-implicit-widening-of-multiplication-result": 1,
       "bugprone-incorrect-roundings": 1,
       "modernize-use-std-numbers": 1
     },
-    "SparkEngine/Source/Graphics/Neural/NeuralWeights.cpp": {
-      "readability-braces-around-statements": 25
-    },
     "SparkEngine/Source/Graphics/Neural/NeuralWeights.h": {
       "performance-enum-size": 1
-    },
-    "SparkEngine/Source/Graphics/OBJStaticMeshLoader.cpp": {
-      "modernize-use-auto": 1
     },
     "SparkEngine/Source/Graphics/OcclusionCulling.h": {
       "modernize-use-equals-delete": 2
@@ -3127,10 +2780,6 @@
     "SparkEngine/Source/Graphics/PersistentMaterialCB.h": {
       "readability-braces-around-statements": 8
     },
-    "SparkEngine/Source/Graphics/PostProcessingPipeline.cpp": {
-      "modernize-use-std-numbers": 1,
-      "readability-braces-around-statements": 6
-    },
     "SparkEngine/Source/Graphics/PostProcessingTypes.h": {
       "performance-enum-size": 2
     },
@@ -3142,23 +2791,21 @@
       "readability-braces-around-statements": 17
     },
     "SparkEngine/Source/Graphics/RHI/NullRHIDevice.h": {
-      "modernize-concat-nested-namespaces": 1,
-      "readability-braces-around-statements": 6
+      "modernize-concat-nested-namespaces": 1
     },
     "SparkEngine/Source/Graphics/RHI/NullRHIResources.h": {
       "bugprone-exception-escape": 1,
       "modernize-concat-nested-namespaces": 1,
-      "modernize-pass-by-value": 1,
-      "readability-braces-around-statements": 3
+      "modernize-pass-by-value": 1
     },
     "SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.cpp": {
       "bugprone-branch-clone": 1,
       "bugprone-multi-level-implicit-pointer-conversion": 2,
       "modernize-concat-nested-namespaces": 1,
       "modernize-pass-by-value": 4,
-      "modernize-use-auto": 2,
+      "modernize-use-auto": 1,
       "performance-no-int-to-ptr": 4,
-      "readability-braces-around-statements": 52
+      "readability-braces-around-statements": 41
     },
     "SparkEngine/Source/Graphics/RHI/OpenGL/OpenGLDevice.h": {
       "modernize-concat-nested-namespaces": 1,
@@ -3173,7 +2820,7 @@
     "SparkEngine/Source/Graphics/RHI/RHIBridge.cpp": {
       "modernize-concat-nested-namespaces": 1,
       "modernize-use-auto": 1,
-      "readability-braces-around-statements": 40
+      "readability-braces-around-statements": 30
     },
     "SparkEngine/Source/Graphics/RHI/RHIBridge.h": {
       "modernize-concat-nested-namespaces": 1,
@@ -3210,13 +2857,6 @@
     "SparkEngine/Source/Graphics/RHI/RHITypes.h": {
       "modernize-concat-nested-namespaces": 1,
       "performance-enum-size": 14
-    },
-    "SparkEngine/Source/Graphics/RHI/TransientBufferAllocator.h": {
-      "readability-braces-around-statements": 7
-    },
-    "SparkEngine/Source/Graphics/RTHandleSystem.h": {
-      "modernize-use-auto": 4,
-      "readability-braces-around-statements": 1
     },
     "SparkEngine/Source/Graphics/ReflectionProbeCache.h": {
       "readability-braces-around-statements": 9
@@ -3265,16 +2905,14 @@
       "readability-braces-around-statements": 7
     },
     "SparkEngine/Source/Graphics/SSAOTemporal.h": {
-      "modernize-use-auto": 2,
-      "readability-braces-around-statements": 1
+      "modernize-use-auto": 2
     },
     "SparkEngine/Source/Graphics/ScreenCapture.h": {
       "readability-braces-around-statements": 7
     },
     "SparkEngine/Source/Graphics/ScreenSpaceEffects.h": {
       "modernize-concat-nested-namespaces": 1,
-      "performance-enum-size": 2,
-      "readability-braces-around-statements": 1
+      "performance-enum-size": 2
     },
     "SparkEngine/Source/Graphics/Shader.h": {
       "modernize-use-default-member-init": 14,
@@ -3310,8 +2948,7 @@
       "readability-braces-around-statements": 10
     },
     "SparkEngine/Source/Graphics/ShaderGraph/ShaderGraphCompiler.cpp": {
-      "modernize-use-emplace": 2,
-      "readability-braces-around-statements": 6
+      "modernize-use-emplace": 1
     },
     "SparkEngine/Source/Graphics/ShaderGraph/ShaderGraphCompiler.h": {
       "performance-enum-size": 1
@@ -3334,16 +2971,13 @@
     },
     "SparkEngine/Source/Graphics/ShaderVariantSystem.h": {
       "modernize-loop-convert": 1,
-      "readability-braces-around-statements": 11
+      "readability-braces-around-statements": 9
     },
     "SparkEngine/Source/Graphics/SkyAtmosphere.cpp": {
       "readability-braces-around-statements": 1
     },
     "SparkEngine/Source/Graphics/SkyAtmosphere.h": {
       "modernize-use-equals-delete": 2
-    },
-    "SparkEngine/Source/Graphics/TemporalEffects.h": {
-      "readability-braces-around-statements": 1
     },
     "SparkEngine/Source/Graphics/TemporalTypes.h": {
       "modernize-use-auto": 1,
@@ -3361,13 +2995,12 @@
       "readability-braces-around-statements": 5
     },
     "SparkEngine/Source/Graphics/TextureBlockCompression.cpp": {
-      "modernize-use-auto": 5,
-      "readability-braces-around-statements": 4
+      "modernize-use-auto": 5
     },
     "SparkEngine/Source/Graphics/TextureCompressor.cpp": {
       "bugprone-implicit-widening-of-multiplication-result": 3,
       "modernize-use-auto": 2,
-      "readability-braces-around-statements": 8
+      "readability-braces-around-statements": 3
     },
     "SparkEngine/Source/Graphics/TextureStreaming.cpp": {
       "performance-unnecessary-value-param": 1
@@ -3420,19 +3053,17 @@
       "modernize-use-equals-delete": 2
     },
     "SparkEngine/Source/Graphics/WeatherSystem.h": {
-      "performance-enum-size": 2,
-      "readability-braces-around-statements": 1
+      "performance-enum-size": 2
     },
     "SparkEngine/Source/Graphics/WorldBasicRenderer.cpp": {
       "bugprone-implicit-widening-of-multiplication-result": 1,
       "google-build-using-namespace": 1,
       "modernize-use-auto": 2,
-      "modernize-use-starts-ends-with": 1,
-      "readability-braces-around-statements": 22
+      "modernize-use-starts-ends-with": 1
     },
     "SparkEngine/Source/Input/GamepadInput.cpp": {
       "google-build-using-namespace": 1,
-      "readability-braces-around-statements": 32
+      "readability-braces-around-statements": 31
     },
     "SparkEngine/Source/Input/GamepadInput.h": {
       "performance-enum-size": 5
@@ -3440,7 +3071,7 @@
     "SparkEngine/Source/Input/InputActionSystem.h": {
       "modernize-loop-convert": 1,
       "performance-enum-size": 2,
-      "readability-braces-around-statements": 22
+      "readability-braces-around-statements": 13
     },
     "SparkEngine/Source/Input/InputBindings.h": {
       "performance-enum-size": 1
@@ -3448,33 +3079,28 @@
     "SparkEngine/Source/Input/InputManager.cpp": {
       "bugprone-switch-missing-default-case": 1,
       "modernize-loop-convert": 1,
-      "readability-braces-around-statements": 18
+      "readability-braces-around-statements": 17
     },
     "SparkEngine/Source/Input/InputManager.h": {
       "modernize-use-default-member-init": 14
     },
     "SparkEngine/Source/Physics/CharacterController.cpp": {
       "google-build-using-namespace": 1,
-      "modernize-return-braced-init-list": 6,
-      "readability-braces-around-statements": 13
+      "modernize-return-braced-init-list": 6
     },
     "SparkEngine/Source/Physics/CharacterController.h": {
       "performance-enum-size": 1
     },
     "SparkEngine/Source/Physics/ClothSimulation.cpp": {
-      "bugprone-misplaced-widening-cast": 2,
+      "bugprone-misplaced-widening-cast": 1,
       "modernize-use-auto": 2,
-      "modernize-use-std-numbers": 1,
-      "readability-braces-around-statements": 1
+      "modernize-use-std-numbers": 1
     },
     "SparkEngine/Source/Physics/ClothSimulation.h": {
       "performance-enum-size": 1
     },
     "SparkEngine/Source/Physics/CollisionSystem.cpp": {
-      "google-build-using-namespace": 1,
-      "modernize-loop-convert": 1,
-      "modernize-return-braced-init-list": 9,
-      "readability-braces-around-statements": 19
+      "google-build-using-namespace": 1
     },
     "SparkEngine/Source/Physics/CollisionSystem.h": {
       "modernize-loop-convert": 1,
@@ -3484,18 +3110,17 @@
     },
     "SparkEngine/Source/Physics/PhysicsBodyImpl.cpp": {
       "google-build-using-namespace": 1,
-      "modernize-return-braced-init-list": 5,
-      "modernize-use-auto": 2,
+      "modernize-use-auto": 1,
       "modernize-use-equals-default": 1,
-      "readability-braces-around-statements": 35
+      "readability-braces-around-statements": 12
     },
     "SparkEngine/Source/Physics/PhysicsConsoleOps.cpp": {
       "readability-braces-around-statements": 31
     },
     "SparkEngine/Source/Physics/PhysicsConstraints.cpp": {
       "google-build-using-namespace": 1,
-      "performance-unnecessary-value-param": 28,
-      "readability-braces-around-statements": 42
+      "performance-unnecessary-value-param": 27,
+      "readability-braces-around-statements": 30
     },
     "SparkEngine/Source/Physics/PhysicsMotorControl.cpp": {
       "performance-unnecessary-value-param": 5,
@@ -3509,18 +3134,15 @@
     },
     "SparkEngine/Source/Physics/PhysicsSpatialQueries.cpp": {
       "google-build-using-namespace": 1,
-      "performance-no-int-to-ptr": 4,
-      "readability-braces-around-statements": 6
+      "performance-no-int-to-ptr": 4
     },
     "SparkEngine/Source/Physics/PhysicsSpatialQueriesCasts.cpp": {
       "google-build-using-namespace": 1,
-      "performance-no-int-to-ptr": 1,
-      "readability-braces-around-statements": 1
+      "performance-no-int-to-ptr": 1
     },
     "SparkEngine/Source/Physics/PhysicsSpatialQueriesFiltered.cpp": {
       "google-build-using-namespace": 1,
-      "performance-no-int-to-ptr": 3,
-      "readability-braces-around-statements": 5
+      "performance-no-int-to-ptr": 3
     },
     "SparkEngine/Source/Physics/PhysicsSpatialQueriesInternal.h": {
       "performance-no-int-to-ptr": 1
@@ -3529,17 +3151,17 @@
       "google-build-using-namespace": 1,
       "modernize-return-braced-init-list": 1,
       "modernize-use-equals-default": 1,
-      "readability-braces-around-statements": 14
+      "readability-braces-around-statements": 6
     },
     "SparkEngine/Source/Physics/PhysicsSystem.h": {
       "performance-unnecessary-value-param": 2
     },
     "SparkEngine/Source/Physics/PhysicsSystemQueries.cpp": {
       "google-build-using-namespace": 1,
-      "modernize-use-auto": 5,
+      "modernize-use-auto": 3,
       "modernize-use-std-numbers": 9,
       "performance-unnecessary-value-param": 7,
-      "readability-braces-around-statements": 33
+      "readability-braces-around-statements": 29
     },
     "SparkEngine/Source/Physics/PhysicsTypes.h": {
       "performance-enum-size": 6
@@ -3553,11 +3175,8 @@
       "performance-enum-size": 1
     },
     "SparkEngine/Source/Physics/SoftBodyPhysics.cpp": {
-      "bugprone-implicit-widening-of-multiplication-result": 1,
       "google-build-using-namespace": 1,
-      "modernize-return-braced-init-list": 1,
-      "modernize-use-auto": 12,
-      "readability-braces-around-statements": 17
+      "modernize-use-auto": 7
     },
     "SparkEngine/Source/Physics/VehiclePhysics.cpp": {
       "google-build-using-namespace": 1,
@@ -3567,13 +3186,13 @@
       "readability-braces-around-statements": 12
     },
     "SparkEngine/Source/SceneManager/ReflectedScenePersistence.cpp": {
-      "readability-braces-around-statements": 7
+      "readability-braces-around-statements": 3
     },
     "SparkEngine/Source/SceneManager/ReflectedSceneSerializer.cpp": {
       "google-build-using-namespace": 1,
       "modernize-use-auto": 4,
       "performance-move-const-arg": 2,
-      "readability-braces-around-statements": 35
+      "readability-braces-around-statements": 33
     },
     "SparkEngine/Source/SceneManager/SceneConfigDatabase.h": {
       "readability-braces-around-statements": 4
@@ -3653,11 +3272,7 @@
     },
     "SparkEngine/Source/Utils/ConsoleVariable.h": {
       "performance-enum-size": 1,
-      "performance-unnecessary-copy-initialization": 1,
-      "readability-braces-around-statements": 4
-    },
-    "SparkEngine/Source/Utils/ContainerUtils.h": {
-      "readability-braces-around-statements": 2
+      "performance-unnecessary-copy-initialization": 1
     },
     "SparkEngine/Source/Utils/Cooldown.h": {
       "modernize-use-default-member-init": 1,
@@ -3753,8 +3368,7 @@
       "modernize-use-default-member-init": 1
     },
     "SparkEngine/Source/Utils/EntityEventBus.h": {
-      "bugprone-exception-escape": 2,
-      "readability-braces-around-statements": 14
+      "bugprone-exception-escape": 2
     },
     "SparkEngine/Source/Utils/FileUtils.h": {
       "modernize-concat-nested-namespaces": 1,
@@ -3771,8 +3385,7 @@
       "readability-braces-around-statements": 14
     },
     "SparkEngine/Source/Utils/FreezeDetector.cpp": {
-      "bugprone-branch-clone": 1,
-      "readability-braces-around-statements": 5
+      "bugprone-branch-clone": 1
     },
     "SparkEngine/Source/Utils/FreezeDetector.h": {
       "modernize-use-equals-delete": 2
@@ -3819,11 +3432,9 @@
       "modernize-use-equals-delete": 2
     },
     "SparkEngine/Source/Utils/JsonUtils.h": {
-      "bugprone-implicit-widening-of-multiplication-result": 1,
       "modernize-loop-convert": 1,
-      "modernize-return-braced-init-list": 12,
-      "modernize-use-default-member-init": 1,
-      "readability-braces-around-statements": 83
+      "modernize-return-braced-init-list": 7,
+      "readability-braces-around-statements": 10
     },
     "SparkEngine/Source/Utils/Logger.cpp": {
       "bugprone-empty-catch": 3,
@@ -3851,9 +3462,9 @@
       "readability-braces-around-statements": 11
     },
     "SparkEngine/Source/Utils/MemoryMonitor.cpp": {
-      "bugprone-implicit-widening-of-multiplication-result": 8,
+      "bugprone-implicit-widening-of-multiplication-result": 4,
       "modernize-use-auto": 1,
-      "readability-braces-around-statements": 34
+      "readability-braces-around-statements": 11
     },
     "SparkEngine/Source/Utils/MemoryMonitor.h": {
       "modernize-use-equals-delete": 2,
@@ -3904,20 +3515,13 @@
       "modernize-return-braced-init-list": 1,
       "readability-braces-around-statements": 3
     },
-    "SparkEngine/Source/Utils/ScopeGuard.h": {
-      "modernize-use-default-member-init": 3,
-      "readability-braces-around-statements": 3
-    },
-    "SparkEngine/Source/Utils/SecureMemory.h": {
-      "readability-braces-around-statements": 6
-    },
     "SparkEngine/Source/Utils/SecureRandom.cpp": {
       "bugprone-empty-catch": 1,
       "readability-braces-around-statements": 9
     },
     "SparkEngine/Source/Utils/Serializer.h": {
       "modernize-return-braced-init-list": 1,
-      "readability-braces-around-statements": 8
+      "readability-braces-around-statements": 7
     },
     "SparkEngine/Source/Utils/ShaderServiceClient.cpp": {
       "performance-unnecessary-value-param": 1,
@@ -3929,8 +3533,7 @@
     },
     "SparkEngine/Source/Utils/SparkConsole.cpp": {
       "google-build-using-namespace": 1,
-      "performance-unnecessary-copy-initialization": 1,
-      "readability-braces-around-statements": 22
+      "performance-unnecessary-copy-initialization": 1
     },
     "SparkEngine/Source/Utils/SparkConsole.h": {
       "modernize-use-equals-delete": 2,
@@ -3955,11 +3558,6 @@
     "SparkEngine/Source/Utils/StackTrace.h": {
       "bugprone-multi-level-implicit-pointer-conversion": 1,
       "readability-braces-around-statements": 14
-    },
-    "SparkEngine/Source/Utils/StringUtils.h": {
-      "bugprone-empty-catch": 2,
-      "modernize-concat-nested-namespaces": 1,
-      "readability-braces-around-statements": 11
     },
     "SparkEngine/Source/Utils/Telemetry.h": {
       "bugprone-implicit-widening-of-multiplication-result": 1,
@@ -4001,23 +3599,11 @@
       "bugprone-branch-clone": 1,
       "bugprone-exception-escape": 1,
       "modernize-raw-string-literal": 1,
-      "readability-braces-around-statements": 39
-    },
-    "SparkGateway/src/GatewayAreaControl.cpp": {
-      "readability-braces-around-statements": 84
-    },
-    "SparkGateway/src/GatewayCoordinator.cpp": {
-      "readability-braces-around-statements": 18
-    },
-    "SparkGateway/src/GatewaySecurity.cpp": {
-      "readability-braces-around-statements": 22
+      "readability-braces-around-statements": 38
     },
     "SparkGateway/src/main.cpp": {
       "bugprone-exception-escape": 1,
-      "readability-braces-around-statements": 3
-    },
-    "SparkInstaller/src/GitBootstrap.cpp": {
-      "readability-braces-around-statements": 23
+      "readability-braces-around-statements": 2
     },
     "SparkInstaller/src/InstallState.cpp": {
       "bugprone-implicit-widening-of-multiplication-result": 1,
@@ -4033,41 +3619,31 @@
       "bugprone-exception-escape": 1,
       "readability-braces-around-statements": 8
     },
-    "SparkInstaller/src/tui/WizardTui.cpp": {
-      "readability-braces-around-statements": 6
-    },
     "SparkLauncher/src/LauncherBackendLinux.cpp": {
-      "bugprone-branch-clone": 1,
-      "readability-braces-around-statements": 4
+      "bugprone-branch-clone": 1
     },
     "SparkLauncher/src/LauncherPaths.cpp": {
-      "modernize-return-braced-init-list": 1,
-      "readability-braces-around-statements": 3
+      "modernize-return-braced-init-list": 1
     },
     "SparkLauncher/src/LauncherProcess.cpp": {
       "performance-no-automatic-move": 1,
-      "readability-braces-around-statements": 41
-    },
-    "SparkServer/src/ServerApplication.cpp": {
-      "readability-braces-around-statements": 68
+      "readability-braces-around-statements": 37
     },
     "SparkServer/src/ServerHealth.cpp": {
       "modernize-raw-string-literal": 7,
       "modernize-use-auto": 1,
-      "readability-braces-around-statements": 11
+      "readability-braces-around-statements": 8
     },
     "SparkServer/src/main.cpp": {
       "bugprone-exception-escape": 1,
-      "readability-braces-around-statements": 3
+      "readability-braces-around-statements": 2
     },
     "SparkShaderCompiler/src/main.cpp": {
-      "bugprone-exception-escape": 1,
-      "performance-enum-size": 1,
-      "readability-braces-around-statements": 43
+      "performance-enum-size": 1
     },
     "SparkWorker/src/main.cpp": {
       "bugprone-exception-escape": 1,
-      "readability-braces-around-statements": 4
+      "readability-braces-around-statements": 2
     }
   }
 }

@@ -157,7 +157,7 @@ namespace Terrafront
         const auto e = static_cast<uint32_t>(local);
         if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
             return;
-        TFSeatComp& sc = Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFSeatComp>(*world, e, "TF::TFSeatComp");
+        auto& sc = Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFSeatComp>(*world, e, "TF::TFSeatComp");
         sc.vehicle = vehicle;
         sc.seatIdx = seatIdx;
     }

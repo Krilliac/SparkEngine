@@ -104,7 +104,7 @@ namespace Spark::Graphics::Neural
         constexpr uint32_t patchPixels = kDenoisePatchSize * kDenoisePatchSize;
 
         // Build all pixel inputs into a single contiguous batch buffer
-        std::vector<float> batchInput(patchPixels * inputSize);
+        std::vector<float> batchInput(static_cast<size_t>(patchPixels) * inputSize);
 
         for (uint32_t py = 0; py < kDenoisePatchSize; ++py)
         {
@@ -198,10 +198,10 @@ namespace Spark::Graphics::Neural
         uint32_t patchesY = 1 + (h - 1) / patchSize;
 
         uint32_t patchPixels = patchSize * patchSize;
-        std::vector<float> colorPatch(patchPixels * 3);
-        std::vector<float> albedoPatch(patchPixels * 3);
-        std::vector<float> normalPatch(patchPixels * 3);
-        std::vector<float> outputPatch(patchPixels * 3);
+        std::vector<float> colorPatch(static_cast<size_t>(patchPixels) * 3);
+        std::vector<float> albedoPatch(static_cast<size_t>(patchPixels) * 3);
+        std::vector<float> normalPatch(static_cast<size_t>(patchPixels) * 3);
+        std::vector<float> outputPatch(static_cast<size_t>(patchPixels) * 3);
 
         for (uint32_t py = 0; py < patchesY; ++py)
         {
@@ -214,7 +214,7 @@ namespace Spark::Graphics::Neural
                     {
                         uint32_t sx = std::min(px * patchSize + dx, w - 1);
                         uint32_t sy = std::min(py * patchSize + dy, h - 1);
-                        const size_t dstIdx = (dy * patchSize + dx) * 3;
+                        const size_t dstIdx = (static_cast<size_t>(dy) * patchSize + dx) * 3;
                         std::copy_n(pixel(m_colorInput, sx, sy), 3, &colorPatch[dstIdx]);
                         if (useAlbedo)
                         {
@@ -330,7 +330,7 @@ namespace Spark::Graphics::Neural
         constexpr uint32_t outPixels = kSROutputPatchSize * kSROutputPatchSize;
 
         // Build all output-pixel inputs into a single contiguous batch buffer
-        std::vector<float> batchInput(outPixels * inputSize);
+        std::vector<float> batchInput(static_cast<size_t>(outPixels) * inputSize);
 
         for (uint32_t oy = 0; oy < kSROutputPatchSize; ++oy)
         {
@@ -413,9 +413,9 @@ namespace Spark::Graphics::Neural
         uint32_t inPatchPixels = kSRInputPatchSize * kSRInputPatchSize;
         uint32_t outPatchPixels = kSROutputPatchSize * kSROutputPatchSize;
 
-        std::vector<float> inputPatch(inPatchPixels * 3);
+        std::vector<float> inputPatch(static_cast<size_t>(inPatchPixels) * 3);
         std::vector<float> depthPatch(inPatchPixels);
-        std::vector<float> outputPatch(outPatchPixels * 3);
+        std::vector<float> outputPatch(static_cast<size_t>(outPatchPixels) * 3);
 
         for (uint32_t py = 0; py < patchesY; ++py)
         {

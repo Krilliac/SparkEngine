@@ -76,7 +76,9 @@ namespace Terrafront
         if (ServerNetActive())
         {
             if (!m_serverHandlers)
+            {
                 ServerEnsureNetHandlers();
+            }
             ServerPollNewClients();
 
             m_updateAccum += fdt;
@@ -90,7 +92,9 @@ namespace Terrafront
         else
         {
             if (m_serverHandlers)
+            {
                 ServerReleaseNetHandlers();
+            }
             if (!m_knownClients.empty() || !m_lastSent.empty() || !m_lastAimSent.empty())
             {
                 m_knownClients.clear();
@@ -103,7 +107,9 @@ namespace Terrafront
         if (ClientNetActive())
         {
             if (!m_clientHandlers)
+            {
                 ClientEnsureHandlers();
+            }
         }
         else if (m_clientHandlers)
         {
@@ -192,9 +198,13 @@ namespace Terrafront
         {
             const auto id = info.id;
             if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
+            {
                 continue;
+            }
             if (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(id))
+            {
                 continue;
+            }
             const PlayerId joined = id;
             m_knownClients.insert(joined);
             // Late joiner: full vehicle set as reliable creates + seat tables
@@ -204,16 +214,22 @@ namespace Terrafront
                 ServerSendCreate(joined, v);
                 ServerSendSeats(joined, v);
                 if (TurretControllerSeat(DefOf(v.vehId)) >= 0)
+                {
                     ServerSendAim(joined, v, true);
+                }
             }
         }
         for (auto it = m_knownClients.begin(); it != m_knownClients.end();)
         {
             if (std::ranges::find(clients, *it, &Spark::Net::NativeClientInfo::id) == clients.end() ||
                 (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
+            {
                 it = m_knownClients.erase(it);
+            }
             else
+            {
                 ++it;
+            }
         }
     }
 
@@ -229,14 +245,22 @@ namespace Terrafront
         auto isVehicleRelevantTo = [this](PlayerId observer, PlayerId occupant, const float pos[3]) -> bool
         {
             if (!m_ctx || !m_ctx->serverSim)
+            {
                 return true;
+            }
             if (occupant != kInvalidPlayer)
+            {
                 return m_ctx->serverSim->IsRelevantTo(observer, occupant);
+            }
             if (!m_ctx->players)
+            {
                 return true;
+            }
             PawnInfo obs{};
             if (!m_ctx->players->GetPawnByPlayer(observer, obs) || !obs.alive)
+            {
                 return true;
+            }
             const float dx = obs.pos[0] - pos[0];
             const float dz = obs.pos[2] - pos[2];
             constexpr float r2 = TFServerSim::kInterestRadiusM * TFServerSim::kInterestRadiusM;
@@ -263,7 +287,9 @@ namespace Terrafront
 
             auto it = m_lastSent.find(v.entity);
             if (it != m_lastSent.end() && it->second == now)
+            {
                 continue; // unchanged — zero bandwidth (pawn-channel rule)
+            }
             m_lastSent[v.entity] = now;
 
             DirtyVehicleRecord entry{};
@@ -288,7 +314,9 @@ namespace Terrafront
             dirtyRecords.push_back(entry);
         }
         if (dirtyRecords.empty())
+        {
             return;
+        }
 
         const float serverTime = m_ctx->serverSim ? static_cast<float>(m_ctx->serverSim->ServerTime()) : 0.0f;
         if (m_ctx->serverSim)
@@ -301,16 +329,22 @@ namespace Terrafront
             {
                 const auto clientId = info.id;
                 if (info.state != Spark::Net::ConnectionState::Connected || !m_ctx->serverSim->IsEnteredWorld(clientId))
+                {
                     continue;
+                }
 
                 filtered.clear();
                 for (const DirtyVehicleRecord& entry : dirtyRecords)
                 {
                     if (isVehicleRelevantTo(clientId, entry.occupant, entry.pos))
+                    {
                         filtered.push_back(entry.rec);
+                    }
                 }
                 if (filtered.empty())
+                {
                     continue;
+                }
 
                 TF_RepUpdateHeader hdr{};
                 hdr.serverTime = serverTime;
@@ -328,7 +362,9 @@ namespace Terrafront
         std::vector<TF_RepVehicleUpdate> records;
         records.reserve(dirtyRecords.size());
         for (const DirtyVehicleRecord& entry : dirtyRecords)
+        {
             records.push_back(entry.rec);
+        }
 
         TF_RepUpdateHeader hdr{};
         hdr.serverTime = serverTime;
@@ -354,7 +390,9 @@ namespace Terrafront
         for (const VehicleRec& v : m_vehicles)
         {
             if (TurretControllerSeat(DefOf(v.vehId)) < 0)
+            {
                 continue; // no armed seat -> nothing aims
+            }
 
             const uint16_t yaw16 = QuantYaw16(v.aimYaw);
             const int8_t pitchDeg = QuantPitchDeg(v.aimPitch);
@@ -362,7 +400,9 @@ namespace Terrafront
             const bool changed = yaw16 != sent.yaw16 || pitchDeg != sent.pitchDeg;
             const double since = now - sent.lastSend;
             if (!(changed && since >= kActivePeriodSec) && since < kIdlePeriodSec)
+            {
                 continue;
+            }
             sent.yaw16 = yaw16;
             sent.pitchDeg = pitchDeg;
             sent.lastSend = now;
@@ -383,7 +423,9 @@ namespace Terrafront
                     const auto clientId = info.id;
                     if (info.state != Spark::Net::ConnectionState::Connected ||
                         !m_ctx->serverSim->IsEnteredWorld(clientId))
+                    {
                         continue;
+                    }
                     bool relevant = true;
                     if (occupant != kInvalidPlayer)
                     {
@@ -401,7 +443,9 @@ namespace Terrafront
                         }
                     }
                     if (relevant)
+                    {
                         ServerSendAim(clientId, v, false);
+                    }
                 }
             }
             else
@@ -441,7 +485,9 @@ namespace Terrafront
         TF_RepVehicleSeats s{};
         s.entityId = v.entity;
         for (int i = 0; i < 8; ++i)
+        {
             s.seats[i] = v.seats[i];
+        }
         s.seatCount = v.seatCount;
         s.deployed = v.deployed ? 1 : 0;
         SendNet(target, kTFRepMsg_VehSeats, &s, sizeof(s), true);
@@ -469,7 +515,9 @@ namespace Terrafront
                 {
                     const auto id = info.id;
                     if (info.state == Spark::Net::ConnectionState::Connected && m_ctx->serverSim->IsEnteredWorld(id))
+                    {
                         Spark::Net::NativeNetwork::InstanceSendToClient(nm, id, msg);
+                    }
                 }
                 return;
             }

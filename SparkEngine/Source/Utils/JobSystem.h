@@ -178,7 +178,9 @@ namespace Spark
             std::unique_lock<std::mutex> lifecycleLock(m_lifecycleMutex);
             m_lifecycleCondition.wait(lifecycleLock, [this] { return !m_shuttingDown; });
             if (m_initialized)
+            {
                 return;
+            }
 
             const uint32_t workerCount = ResolveWorkerCount(numThreads, std::thread::hardware_concurrency());
             if (numThreads > workerCount)
@@ -342,18 +344,24 @@ namespace Spark
                     while (f.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
                     {
                         if (!TryExecuteOneJob())
+                        {
                             f.wait_for(std::chrono::milliseconds(1));
+                        }
                     }
                     f.get();
                 }
                 catch (...)
                 {
                     if (!firstFailure)
+                    {
                         firstFailure = std::current_exception();
+                    }
                 }
             }
             if (firstFailure)
+            {
                 std::rethrow_exception(firstFailure);
+            }
         }
 
         /**
@@ -397,7 +405,9 @@ namespace Spark
             {
                 std::lock_guard<std::mutex> lock(m_queueMutex);
                 if (m_jobQueue.empty())
+                {
                     return false;
+                }
                 job = std::move(m_jobQueue.front());
                 m_jobQueue.pop();
                 ++m_activeJobs;
@@ -418,7 +428,9 @@ namespace Spark
                 std::lock_guard<std::mutex> lock(m_queueMutex);
                 --m_activeJobs;
                 if (m_activeJobs == 0 && m_jobQueue.empty())
+                {
                     m_idleCondition.notify_all();
+                }
             }
             return true;
         }

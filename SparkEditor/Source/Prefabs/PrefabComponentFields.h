@@ -61,7 +61,9 @@ namespace SparkEditor
         {
             XMFLOAT3 stored{};
             if (!Get(name, stored) || stored.z != 0.0f)
+            {
                 return false;
+            }
             value = XMFLOAT2{stored.x, stored.y};
             return true;
         }
@@ -87,10 +89,14 @@ namespace SparkEditor
         {
             const auto it = fields.find(Key(name));
             if (it == fields.end())
+            {
                 return false;
+            }
             const auto* field = std::get_if<T>(&it->second);
             if (!field)
+            {
                 return false;
+            }
             value = *field;
             return true;
         }
@@ -99,7 +105,9 @@ namespace SparkEditor
         {
             std::string text;
             if (!Get(name, text))
+            {
                 return false;
+            }
             const auto* end = text.data() + text.size();
             const auto result = std::from_chars(text.data(), end, value);
             return result.ec == std::errc{} && result.ptr == end;

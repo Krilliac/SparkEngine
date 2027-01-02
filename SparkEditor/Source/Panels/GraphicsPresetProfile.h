@@ -28,7 +28,9 @@ namespace SparkEditor
             {
                 const auto directory = Spark::UserPaths::NarrowSafeDirectory(Spark::UserPaths::GetUserConfigDir());
                 if (!directory.is_absolute())
+                {
                     return Fail("The per-user configuration folder is unavailable.");
+                }
 
                 m_target = directory / "settings.ini";
                 m_stamp = LastWrite();
@@ -58,13 +60,17 @@ namespace SparkEditor
                 // EngineSettings folds local values into the main file on Save. Refuse
                 // to copy private overrides into the user profile or expose their values.
                 if (HasOverrides(m_target) || HasOverrides(source))
+                {
                     return Fail("A settings.local.ini override is present. Edit the INI files directly to keep "
                                 "private overrides separate.");
+                }
 
                 if (std::filesystem::exists(source))
                 {
                     if (!std::filesystem::is_regular_file(source) || !settings.Load(source.string()))
+                    {
                         return Fail("Cannot read or parse " + source.string() + ". Repair it, then reload.");
+                    }
                 }
                 else
                 {
@@ -84,31 +90,43 @@ namespace SparkEditor
         bool Save(EngineSettings& settings)
         {
             if (!m_ready)
+            {
                 return false;
+            }
             try
             {
                 if (LastWrite() != m_stamp || HasOverrides(m_target))
+                {
                     return Fail("Settings changed on disk. Reload before saving.");
+                }
 
                 std::filesystem::create_directories(m_target.parent_path());
                 const std::string path = m_target.string();
                 if (settings.GetFilePath() == path)
                 {
                     if (!settings.Save())
+                    {
                         return Fail("Cannot save " + path);
+                    }
                 }
                 else
                 {
                     if (!settings.SaveAs(path))
+                    {
                         return Fail("Cannot create " + path);
+                    }
                     // SaveAs deliberately retains the source path. Bind subsequent saves
                     // to the new user file and check that the runtime can open it.
                     if (!settings.Load(path))
+                    {
                         return Fail("Saved the user file but could not reload it. Check " + path);
+                    }
                 }
                 m_stamp = LastWrite();
                 if (!m_stamp)
+                {
                     return Fail("The saved settings file could not be found. Reload before saving.");
+                }
                 m_error.clear();
                 return true;
             }
@@ -131,7 +149,9 @@ namespace SparkEditor
         [[nodiscard]] std::optional<std::filesystem::file_time_type> LastWrite() const
         {
             if (!std::filesystem::exists(m_target))
+            {
                 return std::nullopt;
+            }
             return std::filesystem::last_write_time(m_target);
         }
 

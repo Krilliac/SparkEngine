@@ -71,7 +71,9 @@ namespace SparkEditor
             [this](const SelectionChangedEvent& event)
             {
                 if (m_syncingFromSelectionManager)
+                {
                     return;
+                }
                 std::vector<ObjectID> incoming;
                 incoming.reserve(event.current.size());
                 for (auto entityId : event.current)
@@ -109,7 +111,9 @@ namespace SparkEditor
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         if (!IsVisible())
+        {
             return;
+        }
 
         if (BeginPanel())
         {
@@ -215,7 +219,7 @@ namespace SparkEditor
                 {
                     continue;
                 }
-                const ::EntityID entity = static_cast<::EntityID>(id);
+                const auto entity = static_cast<::EntityID>(id);
                 if (entity == entt::null || !m_world->GetRegistry().valid(entity))
                 {
                     continue;
@@ -232,7 +236,9 @@ namespace SparkEditor
     void HierarchyPanel::SelectObject(ObjectID objectID, bool addToSelection)
     {
         if (m_world && (objectID > UINT32_MAX || !m_world->GetRegistry().valid(static_cast<::EntityID>(objectID))))
+        {
             return;
+        }
         if (!addToSelection)
         {
             m_selectedObjects.clear();
@@ -281,10 +287,14 @@ namespace SparkEditor
     {
         // Expand all parents up to the root
         if (!m_scene)
+        {
             return;
+        }
         SceneObject* obj = m_scene->FindObject(objectID);
         if (!obj)
+        {
             return;
+        }
 
         ObjectID parentID = obj->transform.parentID;
         while (parentID != INVALID_OBJECT_ID)
@@ -292,7 +302,9 @@ namespace SparkEditor
             ExpandObject(parentID);
             SceneObject* parent = m_scene->FindObject(parentID);
             if (!parent)
+            {
                 break;
+            }
             parentID = parent->transform.parentID;
         }
 
@@ -324,7 +336,9 @@ namespace SparkEditor
     void HierarchyPanel::RenderToolbar()
     {
         if (!Spark::Ui::BeginPanelToolbar("##HierarchyToolbar"))
+        {
             return;
+        }
 
         if (Spark::Ui::IconButton("Create", ICON_FA_PLUS, "Create object"))
         {
@@ -375,21 +389,33 @@ namespace SparkEditor
             if (ImGui::BeginMenu(ICON_FA_CUBE " 3D Object"))
             {
                 if (ImGui::MenuItem("Cube"))
+                {
                     CreateObject("Cube");
+                }
                 if (ImGui::MenuItem("Sphere"))
+                {
                     CreateObject("Sphere");
+                }
                 if (ImGui::MenuItem("Plane"))
+                {
                     CreateObject("Plane");
+                }
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu(ICON_FA_LIGHTBULB " Light"))
             {
                 if (ImGui::MenuItem("Directional Light"))
+                {
                     CreateObject("Directional Light");
+                }
                 if (ImGui::MenuItem("Point Light"))
+                {
                     CreateObject("Point Light");
+                }
                 if (ImGui::MenuItem("Spot Light"))
+                {
                     CreateObject("Spot Light");
+                }
                 ImGui::EndMenu();
             }
             if (ImGui::MenuItem(ICON_FA_CAMERA " Camera"))
@@ -466,7 +492,9 @@ namespace SparkEditor
         for (auto* obj : rootObjects)
         {
             if (!m_searchFilter.empty() && !ObjectOrDescendantPassesFilter(obj))
+            {
                 continue;
+            }
             RenderObjectNode(obj, 0);
         }
 
@@ -553,44 +581,60 @@ namespace SparkEditor
             if (ImGui::MenuItem(ICON_FA_DOT_CIRCLE "  Empty Entity"))
             {
                 if (m_selectionSink)
+                {
                     m_selectionSink->CreateDocumentEntity("Empty");
+                }
             }
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_CUBE "  Cube"))
             {
                 if (m_selectionSink)
+                {
                     m_selectionSink->CreateDocumentEntity("Cube");
+                }
             }
             if (ImGui::MenuItem(ICON_FA_CIRCLE "  Sphere"))
             {
                 if (m_selectionSink)
+                {
                     m_selectionSink->CreateDocumentEntity("Sphere");
+                }
             }
             if (ImGui::MenuItem(ICON_FA_VECTOR_SQUARE "  Plane"))
             {
                 if (m_selectionSink)
+                {
                     m_selectionSink->CreateDocumentEntity("Plane");
+                }
             }
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_CAMERA "  Camera"))
             {
                 if (m_selectionSink)
+                {
                     m_selectionSink->CreateDocumentEntity("Camera");
+                }
             }
             if (ImGui::MenuItem(ICON_FA_SUN "  Directional Light"))
             {
                 if (m_selectionSink)
+                {
                     m_selectionSink->CreateDocumentEntity("Directional Light");
+                }
             }
             if (ImGui::MenuItem(ICON_FA_LIGHTBULB "  Point Light"))
             {
                 if (m_selectionSink)
+                {
                     m_selectionSink->CreateDocumentEntity("Point Light");
+                }
             }
             if (ImGui::MenuItem(ICON_FA_FLAG "  FPS Spawn Point"))
             {
                 if (m_selectionSink)
+                {
                     m_selectionSink->CreateDocumentEntity("FPS Spawn Point");
+                }
             }
             ImGui::EndPopup();
         }
@@ -600,7 +644,9 @@ namespace SparkEditor
     void HierarchyPanel::BeginWorldEntityRename(::EntityID entity)
     {
         if (!m_world || entity == entt::null || !m_world->GetRegistry().valid(entity))
+        {
             return;
+        }
         m_renamingWorldEntity = entity;
         // An explicit row action can target a contextual ancestor of a search hit.
         if (!Outliner::Filter{m_worldScope, m_searchFilter}.Matches(*m_world, entity))
@@ -775,7 +821,9 @@ namespace SparkEditor
     {
         entt::registry& registry = m_world->GetRegistry();
         if (!registry.valid(entity))
+        {
             return;
+        }
 
         const auto selected = m_selectionSink->GetSelectedEntity();
         const auto label = Outliner::Label(*m_world, entity);
@@ -803,9 +851,13 @@ namespace SparkEditor
         ImGuiTreeNodeFlags flags =
             ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen;
         if (!hasChildren)
+        {
             flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        }
         if (entity == selected)
+        {
             flags |= ImGuiTreeNodeFlags_Selected;
+        }
 
         if (m_renamingWorldEntity == entity)
         {
@@ -1011,7 +1063,7 @@ namespace SparkEditor
         if (m_pressedEye == entt::null && ImGui::BeginDragDropSource())
         {
             m_worldDragSource = entity;
-            const uint32_t raw = static_cast<uint32_t>(entity);
+            const auto raw = static_cast<uint32_t>(entity);
             ImGui::SetDragDropPayload(kWorldEntityPayload, &raw, sizeof(raw));
             ImGui::TextUnformatted(label.c_str());
             ImGui::EndDragDropSource();
@@ -1041,22 +1093,30 @@ namespace SparkEditor
                 view.toggle = entity;
             }
             if (!hasParent)
+            {
                 ImGui::BeginDisabled();
+            }
             if (ImGui::MenuItem(ICON_FA_LEVEL_UP_ALT " Unparent"))
             {
                 ReparentWorldEntity(entity, entt::null);
             }
             if (!hasParent)
+            {
                 ImGui::EndDisabled();
+            }
             const bool canParentToSelection = selected != entt::null && selected != entity && registry.valid(selected);
             if (!canParentToSelection)
+            {
                 ImGui::BeginDisabled();
+            }
             if (ImGui::MenuItem(ICON_FA_SITEMAP " Set Parent: Selected Entity"))
             {
                 ReparentWorldEntity(entity, selected);
             }
             if (!canParentToSelection)
+            {
                 ImGui::EndDisabled();
+            }
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_EDIT " Rename", "F2"))
             {
@@ -1085,7 +1145,9 @@ namespace SparkEditor
     {
         // Same undo surface as rename/duplicate; refuses cycles and no-ops.
         if (!m_world || !SceneEditTools::CommitEntityReparent(*m_world, child, newParent))
+        {
             return;
+        }
 
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Reparented ECS entity %u under %s", static_cast<uint32_t>(child),
                        newParent == entt::null ? "<root>" : std::to_string(static_cast<uint32_t>(newParent)).c_str());
@@ -1094,18 +1156,26 @@ namespace SparkEditor
     void HierarchyPanel::RenderObjectNode(SceneObject* object, int depth)
     {
         if (!object)
+        {
             return;
+        }
         if (!m_showInactiveObjects && !object->active)
+        {
             return;
+        }
 
         auto children = GetChildObjects(object->id);
         bool hasChildren = !children.empty();
 
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow;
         if (!hasChildren)
+        {
             flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        }
         if (IsObjectSelected(object->id))
+        {
             flags |= ImGuiTreeNodeFlags_Selected;
+        }
 
         const char* icon = GetObjectIcon(object);
 
@@ -1247,7 +1317,9 @@ namespace SparkEditor
     void HierarchyPanel::RenderObjectContextMenu(SceneObject* object)
     {
         if (!object)
+        {
             return;
+        }
 
         ImGui::Text("%s", object->name.c_str());
         ImGui::Separator();
@@ -1271,11 +1343,17 @@ namespace SparkEditor
         if (ImGui::BeginMenu(ICON_FA_PLUS " Create Child"))
         {
             if (ImGui::MenuItem("Empty"))
+            {
                 CreateObject("Empty", object->id);
+            }
             if (ImGui::MenuItem("Cube"))
+            {
                 CreateObject("Cube", object->id);
+            }
             if (ImGui::MenuItem("Sphere"))
+            {
                 CreateObject("Sphere", object->id);
+            }
             ImGui::EndMenu();
         }
 
@@ -1299,11 +1377,17 @@ namespace SparkEditor
             if (ImGui::BeginMenu(ICON_FA_CUBE " 3D Object"))
             {
                 if (ImGui::MenuItem("Cube"))
+                {
                     CreateObject("Cube");
+                }
                 if (ImGui::MenuItem("Sphere"))
+                {
                     CreateObject("Sphere");
+                }
                 if (ImGui::MenuItem("Plane"))
+                {
                     CreateObject("Plane");
+                }
                 ImGui::EndMenu();
             }
 
@@ -1350,21 +1434,29 @@ namespace SparkEditor
     bool HierarchyPanel::HandleObjectDragDrop(SceneObject* draggedObject, SceneObject* targetObject)
     {
         if (!draggedObject || !targetObject || !m_scene)
+        {
             return false;
+        }
 
         // Prevent parenting to self
         if (draggedObject->id == targetObject->id)
+        {
             return false;
+        }
 
         // Prevent circular parenting: walk up from target to ensure dragged isn't an ancestor
         ObjectID checkID = targetObject->transform.parentID;
         while (checkID != INVALID_OBJECT_ID)
         {
             if (checkID == draggedObject->id)
+            {
                 return false; // would create cycle
+            }
             SceneObject* parent = m_scene->FindObject(checkID);
             if (!parent)
+            {
                 break;
+            }
             checkID = parent->transform.parentID;
         }
 
@@ -1375,28 +1467,44 @@ namespace SparkEditor
     const char* HierarchyPanel::GetObjectIcon(const SceneObject* object) const
     {
         if (!object)
+        {
             return ICON_FA_CUBE;
+        }
 
         // Check component types first
         for (auto type : object->componentTypes)
         {
             if (type == ComponentType::CAMERA)
+            {
                 return ICON_FA_CAMERA;
+            }
             if (type == ComponentType::LIGHT)
+            {
                 return ICON_FA_LIGHTBULB;
+            }
             if (type == ComponentType::AUDIO_SOURCE)
+            {
                 return ICON_FA_VOLUME_UP;
+            }
             if (type == ComponentType::PARTICLE_SYSTEM)
+            {
                 return ICON_FA_FIRE;
+            }
         }
 
         // Fallback: check name for hints
         if (object->name.contains("Camera"))
+        {
             return ICON_FA_CAMERA;
+        }
         if (object->name.contains("Light"))
+        {
             return ICON_FA_LIGHTBULB;
+        }
         if (object->name.contains("Player"))
+        {
             return ICON_FA_CROSSHAIRS;
+        }
 
         return ICON_FA_CUBE;
     }
@@ -1405,7 +1513,9 @@ namespace SparkEditor
     {
         std::vector<SceneObject*> children;
         if (!m_scene)
+        {
             return children;
+        }
 
         for (auto& obj : m_scene->objects)
         {
@@ -1425,13 +1535,17 @@ namespace SparkEditor
     bool HierarchyPanel::ObjectOrDescendantPassesFilter(const SceneObject* object) const
     {
         if (PassesFilter(object))
+        {
             return true;
+        }
 
         auto children = GetChildObjects(object->id);
         for (auto* child : children)
         {
             if (ObjectOrDescendantPassesFilter(child))
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -1443,7 +1557,9 @@ namespace SparkEditor
     ObjectID HierarchyPanel::CreateObject(const std::string& name, ObjectID parentID)
     {
         if (!m_scene)
+        {
             return INVALID_OBJECT_ID;
+        }
 
         ObjectID newID = m_scene->GetNextObjectID();
         SceneFile* capturedScene = m_scene;
@@ -1499,11 +1615,15 @@ namespace SparkEditor
     ObjectID HierarchyPanel::DuplicateObject(ObjectID objectID)
     {
         if (!m_scene)
+        {
             return INVALID_OBJECT_ID;
+        }
 
         SceneObject* original = m_scene->FindObject(objectID);
         if (!original)
+        {
             return INVALID_OBJECT_ID;
+        }
 
         ObjectID newID = m_scene->GetNextObjectID();
         SceneObject copyData = *original;
@@ -1558,11 +1678,15 @@ namespace SparkEditor
     void HierarchyPanel::DeleteObject(ObjectID objectID)
     {
         if (!m_scene)
+        {
             return;
+        }
 
         SceneObject* obj = m_scene->FindObject(objectID);
         if (!obj)
+        {
             return;
+        }
 
         // Recursively collect objectID plus every descendant so none of them
         // are left behind with transform.parentID pointing at a deleted,
@@ -1573,7 +1697,9 @@ namespace SparkEditor
             subtreeIDs.push_back(id);
             SceneObject* current = m_scene->FindObject(id);
             if (!current)
+            {
                 return;
+            }
             for (ObjectID childID : current->transform.childIDs)
             {
                 collectSubtree(childID);
@@ -1646,7 +1772,9 @@ namespace SparkEditor
 
                 // Observers may inspect the scene synchronously, including during redo.
                 for (ObjectID id : subtreeIDs)
+                {
                     SelectionManager::GetInstance().PurgeEntity(id);
+                }
             },
             [capturedScene, savedObj, savedSubtree, savedComponents]()
             {
@@ -1685,10 +1813,14 @@ namespace SparkEditor
     void HierarchyPanel::RenameObject(ObjectID objectID, const std::string& newName)
     {
         if (!m_scene)
+        {
             return;
+        }
         SceneObject* obj = m_scene->FindObject(objectID);
         if (!obj)
+        {
             return;
+        }
 
         std::string oldName = obj->name;
         SceneFile* capturedScene = m_scene;
@@ -1699,13 +1831,17 @@ namespace SparkEditor
             {
                 SceneObject* o = capturedScene->FindObject(objectID);
                 if (o)
+                {
                     o->name = newName;
+                }
             },
             [capturedScene, objectID, oldName]()
             {
                 SceneObject* o = capturedScene->FindObject(objectID);
                 if (o)
+                {
                     o->name = oldName;
+                }
             },
             "Rename '" + oldName + "' to '" + newName + "'"));
 
@@ -1717,10 +1853,14 @@ namespace SparkEditor
     void HierarchyPanel::MoveObject(ObjectID objectID, ObjectID newParentID)
     {
         if (!m_scene)
+        {
             return;
+        }
         SceneObject* obj = m_scene->FindObject(objectID);
         if (!obj)
+        {
             return;
+        }
 
         // Prevent circular parenting
         if (newParentID != INVALID_OBJECT_ID)
@@ -1729,10 +1869,14 @@ namespace SparkEditor
             while (checkID != INVALID_OBJECT_ID)
             {
                 if (checkID == objectID)
+                {
                     return; // Would create a cycle
+                }
                 SceneObject* parent = m_scene->FindObject(checkID);
                 if (!parent)
+                {
                     break;
+                }
                 checkID = parent->transform.parentID;
             }
         }
@@ -1746,7 +1890,9 @@ namespace SparkEditor
             {
                 SceneObject* o = capturedScene->FindObject(objectID);
                 if (!o)
+                {
                     return;
+                }
 
                 // Remove from old parent's child list
                 if (oldParentID != INVALID_OBJECT_ID)
@@ -1776,7 +1922,9 @@ namespace SparkEditor
             {
                 SceneObject* o = capturedScene->FindObject(objectID);
                 if (!o)
+                {
                     return;
+                }
 
                 // Remove from new parent's child list
                 if (newParentID != INVALID_OBJECT_ID)

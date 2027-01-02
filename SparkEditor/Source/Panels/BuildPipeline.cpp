@@ -1280,6 +1280,8 @@ namespace SparkEditor
         }
         catch (...)
         {
+            // The original error could not be queued. Avoid allocating another log entry.
+            std::fprintf(stderr, "Build worker failed: %s\n", error.what());
         }
     }
     catch (...)
@@ -1392,6 +1394,8 @@ namespace SparkEditor
         }
         catch (...)
         {
+            // The original error could not be queued. Avoid allocating another log entry.
+            std::fprintf(stderr, "Build worker failed: %s\n", error.what());
         }
     }
     catch (...)

@@ -177,8 +177,9 @@ namespace Spark::Graphics
             APVProbeData& probe = brick.probes[i];
             float dist = geometryDistances[i];
 
-            if (!std::isfinite(dist) || !std::isfinite(geometryNormals[i * 3]) ||
-                !std::isfinite(geometryNormals[i * 3 + 1]) || !std::isfinite(geometryNormals[i * 3 + 2]) || dist < 0.0f)
+            if (!std::isfinite(dist) || !std::isfinite(geometryNormals[static_cast<size_t>(i) * 3]) ||
+                !std::isfinite(geometryNormals[static_cast<size_t>(i) * 3 + 1]) ||
+                !std::isfinite(geometryNormals[static_cast<size_t>(i) * 3 + 2]) || dist < 0.0f)
             {
                 // Probe is inside geometry: mark invalid
                 probe.valid = false;
@@ -192,9 +193,9 @@ namespace Spark::Graphics
             probe.offsetX = probe.offsetY = probe.offsetZ = 0.0f;
             if (dist < m_settings.virtualOffsetDistance)
             {
-                float nx = geometryNormals[i * 3 + 0];
-                float ny = geometryNormals[i * 3 + 1];
-                float nz = geometryNormals[i * 3 + 2];
+                float nx = geometryNormals[static_cast<size_t>(i) * 3 + 0];
+                float ny = geometryNormals[static_cast<size_t>(i) * 3 + 1];
+                float nz = geometryNormals[static_cast<size_t>(i) * 3 + 2];
                 if (!ProbeMath::Normalize(nx, ny, nz))
                 {
                     probe.valid = false;

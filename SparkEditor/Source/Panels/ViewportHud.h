@@ -2,6 +2,7 @@
 /// Pure labels and shared snapping increments for the Scene View toolbar and gizmos.
 #pragma once
 
+#include <cstdint>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -12,7 +13,7 @@
 
 namespace SparkEditor
 {
-    enum class ViewportTool
+    enum class ViewportTool : std::uint8_t
     {
         Move,
         Rotate,
@@ -22,7 +23,7 @@ namespace SparkEditor
     inline constexpr float kRotationSnapDegrees = 15.0f;
     inline constexpr float kScaleSnap = 0.1f;
 
-    enum class GridSeries
+    enum class GridSeries : std::uint8_t
     {
         Binary,
         Decimal

@@ -21,9 +21,13 @@ namespace SparkEditor::MaterialPreview
                 const float area = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
                 // Poles and the cap center collapse to one point. Emit only the nonzero half-cell.
                 if (std::abs(area) <= 1e-10f)
+                {
                     return;
+                }
                 if (area > 0.0f)
+                {
                     std::swap(b, c);
+                }
                 mesh.indices.push_back(static_cast<std::uint16_t>(a));
                 mesh.indices.push_back(static_cast<std::uint16_t>(b));
                 mesh.indices.push_back(static_cast<std::uint16_t>(c));
@@ -35,7 +39,9 @@ namespace SparkEditor::MaterialPreview
                     mesh.vertices.push_back(
                         sample(static_cast<float>(column) / columns, static_cast<float>(row) / rows));
                     if (column == 0 || row == 0)
+                    {
                         continue;
+                    }
                     const int corner = first + row * stride + column;
                     triangle(corner - stride - 1, corner - stride, corner);
                     triangle(corner - stride - 1, corner, corner - 1);
@@ -110,13 +116,17 @@ namespace SparkEditor::MaterialPreview
                  });
 
             if (!cube)
+            {
                 return;
+            }
             for (int side = 0; side < 4; ++side)
             {
                 const float angle = theta + side * (0.5f * kPi);
                 const float nx = std::sin(angle), nz = std::cos(angle);
                 if (nz <= 1e-6f)
+                {
                     continue;
+                }
                 const auto normal = view.Tilt({nx, 0, nz});
                 Grid(mesh, steps, steps,
                      [&](float u, float v)
@@ -135,7 +145,9 @@ namespace SparkEditor::MaterialPreview
         out.vertices.clear();
         out.indices.clear();
         if (!std::isfinite(yawRadians))
+        {
             return;
+        }
         out.vertices.reserve(6000);
         out.indices.reserve(34000);
         const Detail::Surface surface(material, lighting, yawRadians, albedo);

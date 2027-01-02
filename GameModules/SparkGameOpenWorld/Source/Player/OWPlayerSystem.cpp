@@ -45,7 +45,9 @@ namespace OpenWorld
     void OWPlayerSystem::Update(float deltaTime)
     {
         if (!m_initialized || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return;
+        }
 
         // Retain subsecond time across frames and saves. One-second ticks keep threshold
         // crossings (starvation, thirst and regeneration) independent of render cadence.
@@ -55,15 +57,21 @@ namespace OpenWorld
         // Bound catch-up work after a long suspension, accounting for the excess in one step.
         constexpr int maxTicks = 60;
         for (int i = 0; i < ticks && i < maxTicks; ++i)
+        {
             UpdateSurvival(1.0f);
+        }
         if (ticks > maxTicks)
+        {
             UpdateSurvival(static_cast<float>(ticks - maxTicks));
+        }
     }
 
     void OWPlayerSystem::FixedUpdate(float fixedDeltaTime)
     {
         if (!m_initialized || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+        {
             return;
+        }
 
         // Stamina recovery/drain
         if (m_worldState.isSprinting)

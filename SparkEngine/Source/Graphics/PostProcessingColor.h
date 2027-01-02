@@ -1,6 +1,7 @@
 // Shared parameter contracts and linear-light CPU references for post-processing.
 #pragma once
 
+#include <numbers>
 #include "PostProcessingTypes.h"
 
 #include <algorithm>
@@ -173,7 +174,7 @@ namespace Spark::Graphics::PostProcessColor
         {
             const float angle = s.hueShift * 0.01745329252f;
             const float a = std::cos(angle);
-            const float b = std::sin(angle) * 0.57735027f;
+            const float b = std::sin(angle) * std::numbers::inv_sqrt3_v<float>;
             const float d = (1.0f - a) * (c.x + c.y + c.z) / 3.0f;
             c = {c.x * a + (c.z - c.y) * b + d, c.y * a + (c.x - c.z) * b + d, c.z * a + (c.y - c.x) * b + d};
         }

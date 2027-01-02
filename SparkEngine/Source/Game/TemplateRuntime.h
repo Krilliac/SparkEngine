@@ -39,6 +39,7 @@
 #include <initializer_list>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -60,11 +61,15 @@ namespace Spark::Templates
     {
         const char* enabled = std::getenv("SPARK_TEMPLATE_LIVE_SMOKE_EVIDENCE");
         if (!enabled || std::string_view(enabled) != "1")
+        {
             return;
+        }
 
         std::ofstream evidence(projectRoot / ".spark-template-live-smoke.log", std::ios::out | std::ios::trunc);
         if (!evidence)
+        {
             return;
+        }
         const std::u8string utf8 = candidate.generic_u8string();
         evidence << moduleName << " loaded scene '"
                  << std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size()) << "' with "
@@ -72,7 +77,7 @@ namespace Spark::Templates
     }
 
     /** Outcome of the most recent TemplateRuntimeScene::Load call. */
-    enum class TemplateLoadResult
+    enum class TemplateLoadResult : int
     {
         Deterministic, ///< No engine context: construction-only test seam, nothing was loaded.
         Loaded,        ///< A candidate scene deserialized, appended, and satisfied the contract.
@@ -110,7 +115,9 @@ namespace Spark::Templates
             m_context = context;
             m_moduleName.assign(moduleName);
             if (!context)
+            {
                 return true;
+            }
 
             m_graphics = context->GetGraphics();
             m_input = context->GetInput();
@@ -138,15 +145,21 @@ namespace Spark::Templates
             for (const std::filesystem::path& relative : relativeCandidates)
             {
                 if (!IsSafeRelativePath(relative))
+                {
                     continue;
+                }
                 const std::filesystem::path candidate = m_projectRoot / relative;
                 ec.clear();
                 if (!std::filesystem::is_regular_file(candidate, ec) || ec)
+                {
                     continue;
+                }
 
                 World stagedWorld;
                 if (!LoadWorld(stagedWorld, PathUtf8(candidate)))
+                {
                     continue;
+                }
                 if (!AppendStagedWorld(stagedWorld))
                 {
                     CleanupOwnedEntities();
@@ -159,7 +172,9 @@ namespace Spark::Templates
                 }
 
                 if (m_graphics)
+                {
                     m_meshCache = std::make_unique<WorldMeshCache>();
+                }
                 m_runtimeActive = true;
                 m_lastLoadResult = TemplateLoadResult::Loaded;
                 Spark::Templates::EmitLiveSmokeEvidence(m_moduleName, m_projectRoot, candidate, m_ownedEntities.size());
@@ -189,7 +204,9 @@ namespace Spark::Templates
         void Render(uint32_t cameraEntity)
         {
             if (!m_graphics)
+            {
                 return;
+            }
 
             m_graphics->BeginFrame();
             if (m_runtimeActive && m_world && m_meshCache)
@@ -219,9 +236,13 @@ namespace Spark::Templates
         void Resize(int width, int height)
         {
             if (width > 0)
+            {
                 m_viewportWidth = width;
+            }
             if (height > 0)
+            {
                 m_viewportHeight = height;
+            }
         }
 
         [[nodiscard]] bool IsActive() const { return m_runtimeActive; }
@@ -235,15 +256,21 @@ namespace Spark::Templates
         [[nodiscard]] uint32_t Find(std::string_view name) const
         {
             if (!m_world)
+            {
                 return InvalidEntity;
+            }
             for (uint32_t rawEntity : m_ownedEntities)
             {
                 const EntityID entity = ToEntity(rawEntity);
                 if (!m_world->GetRegistry().valid(entity))
+                {
                     continue;
+                }
                 const NameComponent* named = m_world->GetComponent<NameComponent>(entity);
                 if (named && named->name == name)
+                {
                     return rawEntity;
+                }
             }
             return InvalidEntity;
         }
@@ -251,14 +278,18 @@ namespace Spark::Templates
         template <typename T> [[nodiscard]] T* Get(uint32_t rawEntity)
         {
             if (!m_world || rawEntity == InvalidEntity || !m_world->GetRegistry().valid(ToEntity(rawEntity)))
+            {
                 return nullptr;
+            }
             return m_world->GetComponent<T>(ToEntity(rawEntity));
         }
 
         template <typename T> [[nodiscard]] const T* Get(uint32_t rawEntity) const
         {
             if (!m_world || rawEntity == InvalidEntity || !m_world->GetRegistry().valid(ToEntity(rawEntity)))
+            {
                 return nullptr;
+            }
             return m_world->GetComponent<T>(ToEntity(rawEntity));
         }
 
@@ -267,12 +298,14 @@ namespace Spark::Templates
                                             const DirectX::XMFLOAT4& color = {1.0f, 1.0f, 1.0f, 1.0f})
         {
             if (!m_world)
+            {
                 return InvalidEntity;
+            }
             const EntityID entity = m_world->CreateEntity(std::string(name));
             const uint32_t rawEntity = ToRawEntity(entity);
             m_ownedEntities.push_back(rawEntity);
             m_world->AddComponent<Transform>(entity);
-            SpriteRenderer& sprite = m_world->AddComponent<SpriteRenderer>(entity);
+            auto& sprite = m_world->AddComponent<SpriteRenderer>(entity);
             sprite.texturePath = std::move(texturePath);
             sprite.sourceRect = sourceRect;
             sprite.color = color;
@@ -295,8 +328,10 @@ namespace Spark::Templates
         /** [game thread] Flag an entity's MeshRenderer (if any) so WorldBasicRenderer rebuilds its world matrix. */
         void MarkTransformDirty(uint32_t rawEntity)
         {
-            if (MeshRenderer* mesh = Get<MeshRenderer>(rawEntity))
+            if (auto* mesh = Get<MeshRenderer>(rawEntity))
+            {
                 mesh->worldMatrixDirty = true;
+            }
         }
 
         void MarkTransformDirty(EntityID entity) { MarkTransformDirty(ToRawEntity(entity)); }
@@ -305,14 +340,20 @@ namespace Spark::Templates
         bool SetTransform(uint32_t rawEntity, const DirectX::XMFLOAT3& position,
                           const DirectX::XMFLOAT3* rotation = nullptr, const DirectX::XMFLOAT3* scale = nullptr)
         {
-            Transform* transform = Get<Transform>(rawEntity);
+            auto* transform = Get<Transform>(rawEntity);
             if (!transform)
+            {
                 return false;
+            }
             transform->position = position;
             if (rotation)
+            {
                 transform->rotation = *rotation;
+            }
             if (scale)
+            {
                 transform->scale = *scale;
+            }
             MarkTransformDirty(rawEntity);
             return true;
         }
@@ -351,7 +392,9 @@ namespace Spark::Templates
         {
             const Transform* camera = Get<Transform>(cameraEntity);
             if (!camera || !Get<Transform>(spriteEntity))
+            {
                 return;
+            }
 
             const DirectX::XMFLOAT3 forward = Forward(camera->rotation.y, camera->rotation.x);
             const DirectX::XMFLOAT3 right = Right(camera->rotation.y);
@@ -370,7 +413,9 @@ namespace Spark::Templates
         [[nodiscard]] static bool IsSafeRelativePath(const std::filesystem::path& path)
         {
             if (path.empty() || path.is_absolute() || path.has_root_name() || path.has_root_directory())
+            {
                 return false;
+            }
             return std::ranges::none_of(path, [](const std::filesystem::path& part) { return part == ".."; });
         }
 
@@ -400,7 +445,9 @@ namespace Spark::Templates
             std::vector<EntityID> sourceEntities;
             sourceEntities.reserve(sourceStorage.size());
             for (auto&& [entity] : sourceStorage.each())
+            {
                 sourceEntities.push_back(entity);
+            }
 
             std::unordered_map<uint32_t, uint32_t> entityRemap;
             entityRemap.reserve(sourceEntities.size());
@@ -420,26 +467,36 @@ namespace Spark::Templates
             {
                 const auto destinationIt = entityRemap.find(ToRawEntity(sourceEntity));
                 if (destinationIt == entityRemap.end())
+                {
                     return false;
+                }
                 const uint32_t sourceRaw = ToRawEntity(sourceEntity);
                 const uint32_t destinationRaw = destinationIt->second;
 
                 for (const std::string& type : componentTypes)
                 {
                     if (type == "NameComponent" || !factory.HasComponent(type, &stagedWorld, sourceRaw))
+                    {
                         continue;
+                    }
                     if (!factory.AddComponent(type, m_world, destinationRaw))
+                    {
                         return false;
+                    }
 
                     const void* sourceComponent = factory.GetComponentRaw(type, &stagedWorld, sourceRaw);
                     void* destinationComponent = factory.GetComponentRaw(type, m_world, destinationRaw);
                     const TypeInfo* typeInfo = TypeRegistry::Get().FindTypeByName(type);
                     if (!sourceComponent || !destinationComponent || !typeInfo)
+                    {
                         continue;
+                    }
                     for (const FieldInfo& field : typeInfo->fields)
                     {
                         if (!field.serialized)
+                        {
                             continue;
+                        }
                         if (!IsReflectedSceneFieldType(field.type))
                         {
                             // A silently partial copy is indistinguishable from a faithful one, so
@@ -470,13 +527,17 @@ namespace Spark::Templates
                 const Transform* sourceTransform = stagedWorld.GetComponent<Transform>(sourceEntity);
                 if (!sourceTransform || sourceTransform->parent == entt::null ||
                     !sourceRegistry.valid(sourceTransform->parent))
+                {
                     continue;
+                }
 
                 const auto childIt = entityRemap.find(ToRawEntity(sourceEntity));
                 const auto parentIt = entityRemap.find(ToRawEntity(sourceTransform->parent));
                 if (childIt == entityRemap.end() || parentIt == entityRemap.end() ||
                     !m_world->SetParent(ToEntity(childIt->second), ToEntity(parentIt->second)))
+                {
                     return false;
+                }
             }
             return true;
         }
@@ -485,11 +546,13 @@ namespace Spark::Templates
         {
             if (m_world)
             {
-                for (auto it = m_ownedEntities.rbegin(); it != m_ownedEntities.rend(); ++it)
+                for (const auto owned : std::views::reverse(m_ownedEntities))
                 {
-                    const EntityID entity = ToEntity(*it);
+                    const EntityID entity = ToEntity(owned);
                     if (m_world->GetRegistry().valid(entity))
+                    {
                         m_world->DestroyEntity(entity);
+                    }
                 }
             }
             m_ownedEntities.clear();
@@ -515,9 +578,13 @@ namespace Spark::Templates
             if (m_graphics)
             {
                 if (m_graphics->GetWindowWidth() > 0)
+                {
                     width = static_cast<int>(m_graphics->GetWindowWidth());
+                }
                 if (m_graphics->GetWindowHeight() > 0)
+                {
                     height = static_cast<int>(m_graphics->GetWindowHeight());
+                }
             }
             return height > 0 ? static_cast<float>(width) / static_cast<float>(height) : 16.0f / 9.0f;
         }

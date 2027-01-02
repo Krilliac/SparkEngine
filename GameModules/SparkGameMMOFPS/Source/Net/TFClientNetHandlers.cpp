@@ -82,7 +82,9 @@ namespace Terrafront
 
         // Accepted-but-unrouted W2 broadcasts (no "unknown message" warnings):
         for (TFMsg id : {TFMsg::RegionState, TFMsg::CaptureTick, TFMsg::SquadMsg})
+        {
             route(id, [](const NetworkMessage&) {});
+        }
 
         // W5 onboarding (Task 4): login/register/char-CRUD replies. TF_WorldWelcome
         // (already routed above) is the enter-world reply — no separate message id.
@@ -145,7 +147,9 @@ namespace Terrafront
             break;
         case TFMsg::ContinentHopReply:
             if (m_ctx && m_ctx->travel)
+            {
                 m_ctx->travel->DeliverContinentHopReply(data, size);
+            }
             break;
         case TFMsg::UnlockReply:
             OnUnlockReply(data, size);
@@ -202,15 +206,21 @@ namespace Terrafront
     void TFClientNet::OnChatMsg(const void* data, size_t size)
     {
         if (size != sizeof(TF_ChatMsg))
+        {
             return;
+        }
         TF_ChatMsg msg{};
         std::memcpy(&msg, data, sizeof(msg));
         if (!IsValidChatChannel(msg.channel))
+        {
             return;
+        }
 
         char normalized[sizeof(msg.text)]{};
         if (!NormalizeChatText(msg.text, sizeof(msg.text), normalized, sizeof(normalized)))
+        {
             return;
+        }
         m_chatHistory.push_back(ChatLine{
             msg.fromPlayer,
             static_cast<ChatChannel>(msg.channel),
@@ -218,20 +228,26 @@ namespace Terrafront
             kTFChatVisibleSec,
         });
         while (m_chatHistory.size() > kTFChatHistoryMax)
+        {
             m_chatHistory.pop_front();
+        }
     }
 
     void TFClientNet::OnWorldWelcome(const void* data, size_t size)
     {
         if (size != sizeof(TF_WorldWelcome))
+        {
             return;
+        }
         TF_WorldWelcome w;
         std::memcpy(&w, data, sizeof(w));
 
         m_localPlayer = w.yourPlayerId;
         m_ctx->localPlayer = w.yourPlayerId;
         if (w.yourFaction != 0)
+        {
             m_ctx->localFaction = static_cast<FactionId>(w.yourFaction);
+        }
 
         Spark::ModuleLog::Info("[TF] WorldWelcome: player {}, faction {}, {} regions, server t={}ms", w.yourPlayerId,
                                FactionTag(static_cast<FactionId>(w.yourFaction)), static_cast<unsigned>(w.regionCount),
@@ -252,7 +268,9 @@ namespace Terrafront
         // it can leave its EnteringWorld splash for InWorld.
         m_ctx->inWorld = true;
         if (m_ctx->loginFlow)
+        {
             m_ctx->loginFlow->OnEnteredWorld();
+        }
     }
 
     void TFClientNet::OnContinentIdentity(const void* data, size_t size)
@@ -296,26 +314,34 @@ namespace Terrafront
     void TFClientNet::OnSpawnReply(const void* data, size_t size)
     {
         if (size != sizeof(TF_SpawnReply))
+        {
             return;
+        }
         TF_SpawnReply rep;
         std::memcpy(&rep, data, sizeof(rep));
 
         if (m_ctx->players)
+        {
             m_ctx->players->ClientOnSpawnReply(rep);
+        }
 
         if (rep.accepted)
         {
             const float pos[3] = {rep.posX, rep.posY, rep.posZ};
             SeedPredictionAt(pos);
             if (m_ctx->hud)
+            {
                 m_ctx->hud->SetRespawnState(false, 0.0f);
+            }
             Spark::ModuleLog::Info("[TF] spawn accepted: entity {} at ({:.0f} {:.0f} {:.0f})", rep.entityId, rep.posX,
                                    rep.posY, rep.posZ);
         }
         else if (m_ctx->hud)
         {
             if (rep.reason == 2) // respawn timer running
+            {
                 m_ctx->hud->SetRespawnState(true, rep.respawnDelay);
+            }
             Spark::ModuleLog::Info("[TF] spawn rejected (reason {})", static_cast<unsigned>(rep.reason));
         }
     }
@@ -323,22 +349,30 @@ namespace Terrafront
     void TFClientNet::OnHitConfirm(const void* data, size_t size)
     {
         if (size != sizeof(TF_HitConfirm))
+        {
             return;
+        }
         TF_HitConfirm hc;
         std::memcpy(&hc, data, sizeof(hc));
         if (m_ctx->hud)
+        {
             m_ctx->hud->ShowHitmarker(hc.killed != 0);
+        }
     }
 
     void TFClientNet::OnDamageEvent(const void* data, size_t size)
     {
         if (size != sizeof(TF_DamageEvent))
+        {
             return;
+        }
         TF_DamageEvent de;
         std::memcpy(&de, data, sizeof(de));
 
         if (m_ctx->hud)
+        {
             m_ctx->hud->ShowDamageFrom(de.dirOctant);
+        }
 
         if (m_events && m_ctx->players)
         {
@@ -351,29 +385,39 @@ namespace Terrafront
     void TFClientNet::OnKillEvent(const void* data, size_t size)
     {
         if (size != sizeof(TF_KillEvent))
+        {
             return;
+        }
         TF_KillEvent ke;
         std::memcpy(&ke, data, sizeof(ke));
 
         PushKillfeedEntry(ke.killerPlayer, ke.victimPlayer, ke.weaponId, static_cast<FactionId>(ke.killerFaction),
                           static_cast<FactionId>(ke.victimFaction), ke.headshot != 0);
         if (m_ctx->scoreboard)
+        {
             m_ctx->scoreboard->ClientNoteKill(ke);
+        }
 
         if (ke.victimPlayer == m_ctx->localPlayer && m_events)
+        {
             m_events->Fire(EvLocalPlayerDied{m_ctx->localPlayer, kTFRespawnDelaySec});
+        }
     }
 
     void TFClientNet::OnXPEvent(const void* data, size_t size)
     {
         if (size != sizeof(TF_XPEvent))
+        {
             return;
+        }
         TF_XPEvent xp;
         std::memcpy(&xp, data, sizeof(xp));
         m_lastRank = xp.newRank;
         m_lastXPTotal = xp.newTotalXP; // TF-W2: progression screen consumes this
         if (m_ctx->hud)
+        {
             m_ctx->hud->SetRank(xp.newRank);
+        }
     }
 
     // --- W5 onboarding (Task 4) reply handlers ---------------------------------
@@ -411,7 +455,9 @@ namespace Terrafront
     void TFClientNet::OnLoginReply(const void* data, size_t size)
     {
         if (size != sizeof(TF_AuthReply))
+        {
             return;
+        }
         TF_AuthReply rep;
         std::memcpy(&rep, data, sizeof(rep));
         // Mutual authentication: a success only counts if the server proved it holds this
@@ -428,26 +474,34 @@ namespace Terrafront
         Spark::ModuleLog::Info("[TF] login reply: ok={} err={} account={}", rep.ok, static_cast<unsigned>(rep.err),
                                static_cast<unsigned long long>(rep.accountId));
         if (m_ctx->loginFlow)
+        {
             m_ctx->loginFlow->OnLoginReply(rep.ok != 0, rep.err, rep.accountId);
+        }
     }
 
     void TFClientNet::OnRegisterReply(const void* data, size_t size)
     {
         if (size != sizeof(TF_AuthReply))
+        {
             return;
+        }
         TF_AuthReply rep;
         std::memcpy(&rep, data, sizeof(rep));
         m_session.lastAuthError = static_cast<TFAuthErr>(rep.err);
         Spark::ModuleLog::Info("[TF] register reply: ok={} err={} account={}", rep.ok, static_cast<unsigned>(rep.err),
                                static_cast<unsigned long long>(rep.accountId));
         if (m_ctx->loginFlow)
+        {
             m_ctx->loginFlow->OnRegisterReply(rep.ok != 0, rep.err);
+        }
     }
 
     void TFClientNet::OnCharListReply(const void* data, size_t size)
     {
         if (size != sizeof(TF_CharListReply))
+        {
             return;
+        }
         TF_CharListReply rep;
         std::memcpy(&rep, data, sizeof(rep));
         // Trust boundary: a malformed reply (count > 5 or an unterminated name)
@@ -461,13 +515,17 @@ namespace Terrafront
         }
         Spark::ModuleLog::Info("[TF] char list reply: {} character(s)", static_cast<unsigned>(rep.count));
         if (m_ctx->loginFlow)
+        {
             m_ctx->loginFlow->OnCharList(rep);
+        }
     }
 
     void TFClientNet::OnCharCreateReply(const void* data, size_t size)
     {
         if (size != sizeof(TF_CharOpReply))
+        {
             return;
+        }
         TF_CharOpReply rep;
         std::memcpy(&rep, data, sizeof(rep));
         m_session.lastCharacterError = static_cast<TFCharErr>(rep.err);
@@ -475,13 +533,17 @@ namespace Terrafront
         Spark::ModuleLog::Info("[TF] char create reply: ok={} err={} charId={}", rep.ok, static_cast<unsigned>(rep.err),
                                static_cast<unsigned long long>(rep.charId));
         if (m_ctx->loginFlow)
+        {
             m_ctx->loginFlow->OnCharOpReply(rep.ok != 0, rep.err, rep.charId);
+        }
     }
 
     void TFClientNet::OnCharDeleteReply(const void* data, size_t size)
     {
         if (size != sizeof(TF_CharOpReply))
+        {
             return;
+        }
         TF_CharOpReply rep;
         std::memcpy(&rep, data, sizeof(rep));
         m_session.lastCharacterError = static_cast<TFCharErr>(rep.err);
@@ -489,13 +551,17 @@ namespace Terrafront
         Spark::ModuleLog::Info("[TF] char delete reply: ok={} err={} charId={}", rep.ok, static_cast<unsigned>(rep.err),
                                static_cast<unsigned long long>(rep.charId));
         if (m_ctx->loginFlow)
+        {
             m_ctx->loginFlow->OnCharOpReply(rep.ok != 0, rep.err, rep.charId);
+        }
     }
 
     void TFClientNet::OnUnlockReply(const void* data, size_t size)
     {
         if (size != sizeof(TF_UnlockReply))
+        {
             return;
+        }
         TF_UnlockReply rep{};
         std::memcpy(&rep, data, sizeof(rep));
         rep.unlockKey[sizeof(rep.unlockKey) - 1] = '\0';

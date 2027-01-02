@@ -110,7 +110,9 @@ namespace Spark::AI
                 // Pick a deterministic pseudo-random point tethered within radius of the true home origin
                 ++sampleStep;
                 const float goldenAngle = 2.39996323f;
-                float angle = std::fmod(static_cast<float>(sampleStep) * goldenAngle + waitTimer * 1.6180339f,
+                // Preserve the replay coefficient exactly across standard libraries.
+                constexpr float wanderTimeScale = 0x1.9e3778p+0f;
+                float angle = std::fmod(static_cast<float>(sampleStep) * goldenAngle + waitTimer * wanderTimeScale,
                                         Spark::AngleUtils::TWO_PI);
                 float radialFrac = 0.35f + 0.65f * std::fmod(static_cast<float>(sampleStep) * 0.75487766f, 1.0f);
                 float r = radius * radialFrac;

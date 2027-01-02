@@ -40,7 +40,9 @@ namespace Terrafront
         {
             const auto resolved = ResolveContentAssetPath(root, declaredPath);
             if (!resolved)
+            {
                 return nullptr;
+            }
             const auto u8 = resolved->nativePath.u8string();
             return ngfx.GetOrLoadTextureSRV(std::string(reinterpret_cast<const char*>(u8.data()), u8.size()));
         }
@@ -54,11 +56,13 @@ namespace Terrafront
     {
         GraphicsEngine* gfx = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetGraphics() : nullptr;
         if (!gfx)
+        {
             return; // headless / dedicated server: no camera, RenderWorld no-ops
+        }
 
         const Spark::NativeGraphics ngfx(*gfx);
-        const float w = static_cast<float>(ngfx.GetWindowWidth());
-        const float h = static_cast<float>(ngfx.GetWindowHeight());
+        const auto w = static_cast<float>(ngfx.GetWindowWidth());
+        const auto h = static_cast<float>(ngfx.GetWindowHeight());
         m_camera = std::make_unique<SparkEngineCamera>();
         m_camera->Initialize((w > 0.0f && h > 0.0f) ? (w / h) : (16.0f / 9.0f));
         // 4 km continent: the 1000 m default far plane clips most of the map.
@@ -104,8 +108,8 @@ namespace Terrafront
                 if (GraphicsEngine* gfx = m_ctx->engine ? m_ctx->engine->GetGraphics() : nullptr)
                 {
                     const Spark::NativeGraphics ngfx(*gfx);
-                    const float w = static_cast<float>(ngfx.GetWindowWidth());
-                    const float h = static_cast<float>(ngfx.GetWindowHeight());
+                    const auto w = static_cast<float>(ngfx.GetWindowWidth());
+                    const auto h = static_cast<float>(ngfx.GetWindowHeight());
                     if (w > 0.0f && h > 0.0f)
                     {
                         aspect = w / h;
@@ -133,8 +137,8 @@ namespace Terrafront
         if (GraphicsEngine* gfx = m_ctx && m_ctx->engine ? m_ctx->engine->GetGraphics() : nullptr)
         {
             const Spark::NativeGraphics ngfx(*gfx);
-            const float w = static_cast<float>(ngfx.GetWindowWidth());
-            const float h = static_cast<float>(ngfx.GetWindowHeight());
+            const auto w = static_cast<float>(ngfx.GetWindowWidth());
+            const auto h = static_cast<float>(ngfx.GetWindowHeight());
             if (w > 0.0f && h > 0.0f)
             {
                 aspect = w / h;
@@ -146,21 +150,31 @@ namespace Terrafront
     Mesh* TFWorldSetup::GetOrLoadEcsMesh(const std::string& meshPath)
     {
         if (meshPath.empty() || !m_ctx || !m_ctx->engine)
+        {
             return nullptr;
+        }
         if (auto it = m_ecsMeshCache.find(meshPath); it != m_ecsMeshCache.end())
+        {
             return it->second.get();
+        }
 
         GraphicsEngine* gfx = m_ctx->engine->GetGraphics();
         if (!gfx)
+        {
             return nullptr;
+        }
         const Spark::NativeGraphics ngfx(*gfx);
         if (!ngfx.GetDevice() || !ngfx.GetContext())
+        {
             return nullptr;
+        }
 
         auto mesh = std::make_unique<Mesh>();
         const auto resolvedMesh = ResolveContentAssetPath(ContentRoot(), meshPath);
         if (!resolvedMesh)
+        {
             return nullptr;
+        }
         // Same tinyobjloader path the scene geometry uses (device-direct); falls
         // back to a unit cube if the OBJ is missing/unparseable.
         Spark::NativeGraphics::LoadOrPlaceholderMesh(*mesh, ngfx.GetDevice(), ngfx.GetContext(),
@@ -174,13 +188,19 @@ namespace Terrafront
     {
         using namespace DirectX;
         if (!m_ctx || !m_ctx->engine || !m_camera)
+        {
             return;
+        }
         GraphicsEngine* gfx = m_ctx->engine->GetGraphics();
         if (!gfx)
+        {
             return;
+        }
         const Spark::NativeGraphics ngfx(*gfx);
         if (!ngfx.GetDevice() || !ngfx.GetContext())
+        {
             return;
+        }
 
         if (!m_skyMesh)
         {
@@ -206,7 +226,7 @@ namespace Terrafront
             inds.reserve(36);
             for (const Face& f : faces)
             {
-                const unsigned base = static_cast<unsigned>(verts.size());
+                const auto base = static_cast<unsigned>(verts.size());
                 verts.push_back(Vertex(f.a, f.n, {0.0f, 1.0f}));
                 verts.push_back(Vertex(f.b, f.n, {0.0f, 0.0f}));
                 verts.push_back(Vertex(f.c, f.n, {1.0f, 0.0f}));
@@ -225,7 +245,9 @@ namespace Terrafront
             m_skyMesh->CreateFromVertices(verts, inds);
         }
         if (!m_skyMesh || m_skyMesh->GetIndexCount() < 36)
+        {
             return;
+        }
 
         // Centered on the camera, huge but inside the far plane (corner ~5000 < 6000).
         const XMFLOAT3 cam = m_camera->GetPosition();
@@ -255,13 +277,19 @@ namespace Terrafront
     {
         using namespace DirectX;
         if (!m_ctx || !m_ctx->engine)
+        {
             return;
+        }
         GraphicsEngine* gfx = m_ctx->engine->GetGraphics();
         if (!gfx)
+        {
             return;
+        }
         const Spark::NativeGraphics ngfx(*gfx);
         if (!ngfx.GetDevice() || !ngfx.GetContext())
+        {
             return;
+        }
 
         if (!m_terrainMesh)
         {
@@ -303,6 +331,7 @@ namespace Terrafront
             const auto idx = [&](int i, int j) { return static_cast<unsigned>(j * (N + 1) + i); };
             inds.reserve(N * N * 6);
             for (int j = 0; j < N; ++j)
+            {
                 for (int i = 0; i < N; ++i)
                 {
                     inds.push_back(idx(i, j));
@@ -312,12 +341,15 @@ namespace Terrafront
                     inds.push_back(idx(i + 1, j + 1));
                     inds.push_back(idx(i + 1, j));
                 }
+            }
             m_terrainMesh = std::make_unique<Mesh>();
             m_terrainMesh->Initialize(ngfx.GetDevice(), ngfx.GetContext());
             m_terrainMesh->CreateFromVertices(verts, inds);
         }
         if (!m_terrainMesh || m_terrainMesh->GetIndexCount() < 6)
+        {
             return;
+        }
 
         ID3D11DeviceContext* dc = ngfx.GetContext();
         ngfx.SetBasicShaders();
@@ -334,13 +366,19 @@ namespace Terrafront
         // the additive sanctuary scene share ONE draw path — behavior for the
         // continent scene is byte-identical to the previous inline loop.
         if (!sm || !m_ctx || !m_ctx->engine)
+        {
             return;
+        }
         GraphicsEngine* gfx = m_ctx->engine->GetGraphics();
         if (!gfx)
+        {
             return;
+        }
         const Spark::NativeGraphics ngfx(*gfx);
         if (!ngfx.GetDevice() || !ngfx.GetContext())
+        {
             return;
+        }
 
         ID3D11DeviceContext* dc = ngfx.GetContext();
         ngfx.SetBasicShaders();
@@ -350,11 +388,15 @@ namespace Terrafront
         {
             const auto& obj = objects[objIdx];
             if (!obj || !obj->IsActive() || !obj->IsVisible())
+            {
                 continue;
+            }
             // Skip the flat ground plane (Terrain_Rock material) — the
             // procedural heightfield mesh replaces it.
             if (obj->GetMaterialPath().find("Terrain_Rock") != std::string::npos)
+            {
                 continue;
+            }
             Mesh* mesh = obj->GetMesh();
             if (mesh && mesh->IsPlaceholder())
             {
@@ -371,7 +413,9 @@ namespace Terrafront
                 }
             }
             if (!mesh || mesh->GetVertexCount() == 0 || mesh->GetIndexCount() == 0)
+            {
                 continue;
+            }
 
             // Scene material (material= key): albedo texture + UV tiling.
             const Spark::NativeBasicMaterialView sceneMat =

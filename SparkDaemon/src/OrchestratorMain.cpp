@@ -90,7 +90,9 @@ int main(int argc, char** argv)
             return 0;
         }
         else
+        {
             break;
+        }
     }
     if (position >= argc)
     {
@@ -124,13 +126,17 @@ int main(int argc, char** argv)
     if (command == "daemon-shutdown")
     {
         if (position != argc)
+        {
             return 2;
+        }
         daemonShutdown = true;
     }
     else if (command == "list")
     {
         if (position != argc)
+        {
             return 2;
+        }
         Spark::Daemon::Wire::Writer writer;
         Spark::Daemon::Wire::WriteVersion(writer);
         payload = writer.Take();
@@ -148,7 +154,9 @@ int main(int argc, char** argv)
         definition.executable = argv[position++];
         definition.workingDirectory = argv[position++];
         while (position < argc)
+        {
             definition.arguments.emplace_back(argv[position++]);
+        }
         if (!Spark::Daemon::EncodeProcessDefinition(mutation, definition, payload))
         {
             std::fprintf(stderr, "SparkOrchestrator: definition exceeds protocol bounds\n");
@@ -181,15 +189,25 @@ int main(int argc, char** argv)
                 return 2;
             }
             if (command == "start")
+            {
                 requestType = Spark::Daemon::OrchestrationMessage::StartRequest;
+            }
             else if (command == "stop")
+            {
                 requestType = Spark::Daemon::OrchestrationMessage::StopRequest;
+            }
             else if (command == "drain")
+            {
                 requestType = Spark::Daemon::OrchestrationMessage::DrainRequest;
+            }
             else if (command == "restart")
+            {
                 requestType = Spark::Daemon::OrchestrationMessage::RestartRequest;
+            }
             else if (command == "undefine")
+            {
                 requestType = Spark::Daemon::OrchestrationMessage::UndefineRequest;
+            }
             else
             {
                 PrintUsage();
@@ -226,10 +244,12 @@ int main(int argc, char** argv)
             return 1;
         }
         for (const auto& status : statuses)
+        {
             std::printf("%s\t%s\tpid=%lld\thealth=%u\texit=%d\trestarts=%u\tcrashes=%u\n", status.id.c_str(),
                         StateName(status.state), static_cast<long long>(status.processId),
                         static_cast<unsigned>(status.health), status.exitCode, status.restartCount,
                         status.crashLoopCount);
+        }
     }
     else
     {

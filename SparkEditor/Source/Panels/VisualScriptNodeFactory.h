@@ -13,7 +13,10 @@ namespace SparkEditor
     inline Spark::Scripting::ScriptNode MakeVisualScriptNode(Spark::Scripting::ScriptNodeType type, uint32_t id,
                                                              float x, float y)
     {
-        using namespace Spark::Scripting;
+        using Spark::Scripting::PinKind;
+        using Spark::Scripting::ScriptNode;
+        using Spark::Scripting::ScriptNodeType;
+        using Spark::Scripting::ScriptPin;
         ScriptNode node;
         node.id = id;
         node.type = type;
@@ -90,24 +93,16 @@ namespace SparkEditor
 
         // Getters
         case ScriptNodeType::GetPosition:
-            addInput(PinKind::Entity);
-            addOutput(PinKind::Vector3);
-            break;
         case ScriptNodeType::GetRotation:
             addInput(PinKind::Entity);
             addOutput(PinKind::Vector3);
             break;
         case ScriptNodeType::GetHealth:
-            addInput(PinKind::Entity);
-            addOutput(PinKind::Float);
-            break;
         case ScriptNodeType::GetSpeed:
             addInput(PinKind::Entity);
             addOutput(PinKind::Float);
             break;
         case ScriptNodeType::GetEntityByName:
-            addOutput(PinKind::Entity);
-            break;
         case ScriptNodeType::GetSelf:
             addOutput(PinKind::Entity);
             break;
@@ -121,11 +116,6 @@ namespace SparkEditor
 
         // Actions (all have Exec in → Exec out)
         case ScriptNodeType::SetPosition:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Entity);
-            addInput(PinKind::Vector3);
-            addOutput(PinKind::Execution);
-            break;
         case ScriptNodeType::SetRotation:
             addInput(PinKind::Execution);
             addInput(PinKind::Entity);
@@ -145,9 +135,6 @@ namespace SparkEditor
             addOutput(PinKind::Execution);
             break;
         case ScriptNodeType::PlaySound:
-            addInput(PinKind::Execution);
-            addOutput(PinKind::Execution);
-            break;
         case ScriptNodeType::PlayAnimation:
             addInput(PinKind::Execution);
             addOutput(PinKind::Execution);

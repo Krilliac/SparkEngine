@@ -55,15 +55,21 @@ namespace SparkEditor
         std::optional<CinematicCameraPose> Sample(float seconds) const
         {
             if (keys.empty() || !std::isfinite(seconds))
+            {
                 return std::nullopt;
+            }
 
             const auto next = std::upper_bound(keys.begin(), keys.end(), seconds,
                                                [](float t, const auto& key) { return t < key.time; });
             if (next == keys.begin())
+            {
                 return next->pose;
+            }
             const auto& prev = *(next - 1);
             if (next == keys.end() || next->cut || prev.time == seconds)
+            {
                 return prev.pose;
+            }
 
             const auto& a = prev.pose;
             const auto& b = next->pose;
@@ -79,13 +85,19 @@ namespace SparkEditor
         std::optional<std::size_t> SetCameraKey(float time, const CinematicCameraPose& pose)
         {
             if (!(time >= 0 && time <= duration) || !pose.IsValid())
+            {
                 return std::nullopt;
+            }
             auto it =
                 std::lower_bound(keys.begin(), keys.end(), time, [](const auto& key, float t) { return key.time < t; });
             if (it != keys.end() && it->time == time)
+            {
                 it->pose = pose;
+            }
             else
+            {
                 it = keys.insert(it, {time, pose, false});
+            }
             return static_cast<std::size_t>(it - keys.begin());
         }
 
@@ -97,7 +109,9 @@ namespace SparkEditor
             for (auto it = first; it != cues.end() && it->time <= end; ++it)
             {
                 if (includeStart || it->time > start)
+                {
                     play(*it);
+                }
             }
         }
     };

@@ -166,25 +166,33 @@ namespace SparkEditor::PrefabTools::Detail
         {
             const auto* number = std::get_if<int>(&property);
             if (!number)
+            {
                 return false;
+            }
             value = static_cast<T>(*number);
         }
         else if constexpr (std::is_same_v<T, XMFLOAT2>)
         {
             const auto* pair = std::get_if<XMFLOAT3>(&property);
             if (!pair || pair->z != 0.f)
+            {
                 return false;
+            }
             value = XMFLOAT2{pair->x, pair->y};
         }
         else
         {
             const auto* typed = std::get_if<T>(&property);
             if (!typed)
+            {
                 return false;
+            }
             if constexpr (std::is_same_v<T, std::string>)
             {
                 if (!Spark::FileUtils::IsValidUtf8(*typed) || Spark::SaveFileDurability::HasControlOrNullChars(*typed))
+                {
                     return false;
+                }
             }
             value = *typed;
         }
@@ -203,7 +211,9 @@ namespace SparkEditor::PrefabTools::Detail
                 {
                     node.key() = current;
                     if (!props.insert(std::move(node)).inserted)
+                    {
                         return false;
+                    }
                 }
             }
         }
@@ -211,7 +221,9 @@ namespace SparkEditor::PrefabTools::Detail
         {
             const auto* flag = std::get_if<bool>(&props.at("isKinematic"));
             if (!flag || props.contains("type"))
+            {
                 return false;
+            }
             const auto mode = *flag ? ::RigidBodyComponent::Type::Kinematic : ::RigidBodyComponent::Type::Dynamic;
             props.erase("isKinematic");
             props.emplace("type", static_cast<int>(mode));
@@ -222,7 +234,9 @@ namespace SparkEditor::PrefabTools::Detail
             {
                 const auto* name = std::get_if<std::string>(&node.mapped());
                 if (!name || (*name != "Box" && *name != "Capsule") || props.contains("shape"))
+                {
                     return false;
+                }
                 const auto shape =
                     *name == "Box" ? ::ColliderComponent::Shape::Box : ::ColliderComponent::Shape::Capsule;
                 props.emplace("shape", static_cast<int>(shape));
@@ -231,7 +245,9 @@ namespace SparkEditor::PrefabTools::Detail
             {
                 const auto* trigger = std::get_if<bool>(&node.mapped());
                 if (!trigger || (parts.body && parts.body->isTrigger != *trigger))
+                {
                     return false;
+                }
                 if (*trigger && !parts.body)
                 {
                     auto& body = parts.body.emplace();
@@ -246,14 +262,18 @@ namespace SparkEditor::PrefabTools::Detail
     template <class C> bool Decode(SerializedComponent record, C& value, EntityParts& parts)
     {
         if (!TranslateSampleFields(record, parts))
+        {
             return false;
+        }
         size_t applied = 0;
         Fields(value,
                [&](const char* key, auto& field)
                {
                    auto it = record.properties.find(key);
                    if (it != record.properties.end() && DecodeValue(it->second, field))
+                   {
                        ++applied;
+                   }
                });
         // Missing fields retain defaults for empty components and partial samples.
         // Unknown fields (including legacy SceneFile payloads) must never vanish silently.

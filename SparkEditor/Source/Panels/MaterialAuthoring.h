@@ -49,7 +49,8 @@ namespace SparkEditor
                 break;
             }
             query.remove_prefix(start);
-            const auto word = query.substr(0, query.find_first_of(spaces));
+            const auto end = query.find_first_of(spaces);
+            const auto word = end == std::string_view::npos ? query : std::string_view(query.data(), end);
             if (!Spark::Ui::ContainsIgnoreCase(material.name, word) &&
                 !Spark::Ui::ContainsIgnoreCase(material.shaderPath, word) &&
                 !Spark::Ui::ContainsIgnoreCase(material.filePath, word))

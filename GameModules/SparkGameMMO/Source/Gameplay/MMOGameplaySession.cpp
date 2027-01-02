@@ -112,12 +112,16 @@ namespace MMO
     std::string MMOGameplaySession::ResetDemo()
     {
         if (!m_playerSystem)
+        {
             return "MMO gameplay session is not initialized";
+        }
 
         m_accountId = 0;
         m_characterId = 1;
         if (!m_playerSystem->ConfigureLocalPlayer("Player", 1, 100.0f, 1, 0.0f, 1.0f, 0.0f))
+        {
             return "Local player is unavailable";
+        }
 
         InitializePlayerProgress();
         m_active = true;
@@ -132,9 +136,13 @@ namespace MMO
         if (!m_playerSystem || accountId == 0 || characterId == 0 || name.empty() || level < 1 ||
             !std::isfinite(maxHealth) || maxHealth <= 0.0f || !std::isfinite(x) || !std::isfinite(y) ||
             !std::isfinite(z))
+        {
             return "Invalid character selection";
+        }
         if (!m_playerSystem->ConfigureLocalPlayer(name, level, maxHealth, areaId, x, y, z))
+        {
             return "Unable to activate character";
+        }
 
         m_accountId = accountId;
         m_characterId = characterId;
@@ -153,13 +161,17 @@ namespace MMO
     {
         const auto* area = m_worldSetup ? m_worldSetup->GetArea(areaId) : nullptr;
         if (!area)
+        {
             return "Unknown area ID " + std::to_string(areaId);
+        }
 
         const float x = SpawnCoordinate(area->boundsMinX, area->boundsMaxX);
         const float y = std::clamp(1.0f, area->boundsMinY, area->boundsMaxY);
         const float z = SpawnCoordinate(area->boundsMinZ, area->boundsMaxZ);
         if (!m_playerSystem->TeleportLocalPlayer(areaId, x, y, z))
+        {
             return "Travel failed";
+        }
 
         m_visitedAreas.insert(areaId);
         m_achievementSystem->SetStat(m_achievements, "areas_visited",
@@ -172,15 +184,21 @@ namespace MMO
     {
         const auto* item = m_inventorySystem ? m_inventorySystem->GetItem(itemId) : nullptr;
         if (!item || item->category != ItemCategory::Material || count <= 0)
+        {
             return "Usage: mmo_gather <material-item-id> [count]";
+        }
 
         const int added = m_inventorySystem->AddItem(m_inventory, itemId, count);
         if (added <= 0)
+        {
             return "Inventory cannot hold more " + item->name;
+        }
 
         const uint32_t areaId = m_playerSystem->GetLocalPlayer() ? m_playerSystem->GetLocalPlayer()->currentAreaId : 1;
         if (m_reputationSystem->GetFaction(areaId))
+        {
             m_reputationSystem->AddReputation(m_reputation, areaId, added);
+        }
         m_lastEvent = "Gathered " + item->name + " x" + std::to_string(added);
         return m_lastEvent;
     }
@@ -189,9 +207,13 @@ namespace MMO
     {
         const auto* recipe = m_craftingSystem ? m_craftingSystem->GetRecipe(recipeId) : nullptr;
         if (!recipe)
+        {
             return "Unknown recipe ID " + std::to_string(recipeId);
+        }
         if (!m_craftingSystem->StartCraft(m_crafting, m_inventory, recipeId))
+        {
             return "Cannot craft " + recipe->name + " (check recipe, skill, station, materials, and bag space)";
+        }
 
         m_lastEvent = "Crafting " + recipe->name;
         return m_lastEvent;
@@ -200,18 +222,28 @@ namespace MMO
     std::string MMOGameplaySession::UseItem(uint32_t itemId)
     {
         if (!m_inventorySystem || !m_inventorySystem->HasItem(m_inventory, itemId))
+        {
             return "Item is not in the active inventory";
+        }
 
         float healAmount = 0.0f;
         if (itemId == 1)
+        {
             healAmount = 50.0f;
+        }
         else if (itemId == 5 || itemId == 51)
+        {
             healAmount = 20.0f;
+        }
         else
+        {
             return "That item has no demo-use action";
+        }
 
         if (!m_playerSystem->HealLocalPlayer(healAmount))
+        {
             return "Healing item cannot be used at full health or while defeated";
+        }
         m_inventorySystem->RemoveItem(m_inventory, itemId, 1);
         m_lastEvent = "Used " + m_inventorySystem->GetItem(itemId)->name;
         return m_lastEvent;
@@ -220,22 +252,32 @@ namespace MMO
     void MMOGameplaySession::AwardLoot(const std::string& lootTable, int rolls)
     {
         for (const auto& stack : m_inventorySystem->RollLootTable(lootTable, rolls))
+        {
             m_inventorySystem->AddItem(m_inventory, stack.itemDefId, stack.count);
+        }
     }
 
     std::string MMOGameplaySession::AttackWorldBoss(uint32_t bossId)
     {
         const auto* definition = m_worldBossSystem ? m_worldBossSystem->GetBossDef(bossId) : nullptr;
         if (!definition)
+        {
             return "Unknown world boss ID " + std::to_string(bossId);
+        }
         if (!m_worldBossSystem->IsBossActive(bossId) && !m_worldBossSystem->SpawnBoss(bossId))
+        {
             return "World boss is unavailable";
+        }
 
         const auto* player = m_playerSystem->GetLocalPlayer();
         if (!player || player->health <= 0.0f)
+        {
             return "The local player is defeated";
+        }
         if (!m_worldBossSystem->DamageBoss(bossId, m_characterId, player->name, DEMO_BOSS_DAMAGE))
+        {
             return "World boss attack failed";
+        }
 
         const auto* instance = m_worldBossSystem->GetBossInstance(bossId);
         if (instance && !instance->IsAlive())
@@ -257,17 +299,25 @@ namespace MMO
     std::string MMOGameplaySession::EnterDungeon(uint32_t dungeonId)
     {
         if (m_dungeonState.InDungeon())
+        {
             return "Already inside dungeon instance " + std::to_string(m_dungeonState.currentInstanceId);
+        }
         const auto* dungeon = m_dungeonSystem ? m_dungeonSystem->GetDungeon(dungeonId) : nullptr;
         if (!dungeon)
+        {
             return "Unknown dungeon ID " + std::to_string(dungeonId);
+        }
         if (!dungeon->IsEnterable())
+        {
             return dungeon->name + " is not enterable: its scene has not been authored";
+        }
 
         const uint32_t instanceId =
             m_dungeonSystem->CreateInstance(dungeonId, DungeonDifficulty::Normal, {m_characterId});
         if (instanceId == 0)
+        {
             return "Unable to create dungeon instance";
+        }
         m_dungeonState.currentInstanceId = instanceId;
         m_lastEvent = "Entered " + dungeon->name + " (instance " + std::to_string(instanceId) + ")";
         return m_lastEvent;
@@ -276,7 +326,9 @@ namespace MMO
     std::string MMOGameplaySession::DefeatNextDungeonBoss()
     {
         if (!m_dungeonState.InDungeon())
+        {
             return "Enter a dungeon first";
+        }
         const auto* instance = m_dungeonSystem->GetInstance(m_dungeonState.currentInstanceId);
         if (!instance)
         {
@@ -294,7 +346,9 @@ namespace MMO
             }
         }
         if (bossId == 0 || !m_dungeonSystem->DefeatBoss(instance->instanceId, bossId))
+        {
             return "No active dungeon boss remains";
+        }
 
         ++m_dungeonState.bossesKilled;
         m_achievementSystem->IncrementStat(m_achievements, "bosses_killed");
@@ -322,7 +376,9 @@ namespace MMO
     std::string MMOGameplaySession::TakeDamage(float amount)
     {
         if (!m_playerSystem->DamageLocalPlayer(amount))
+        {
             return "Damage must be positive and the player must be alive";
+        }
         if (const auto* player = m_playerSystem->GetLocalPlayer(); player && player->health <= 0.0f)
         {
             m_respawnTimer = RESPAWN_DELAY;
@@ -339,9 +395,13 @@ namespace MMO
     {
         const auto* town = m_worldSetup ? m_worldSetup->GetArea(1) : nullptr;
         if (!town)
+        {
             return "Respawn area unavailable";
+        }
         if (!m_playerSystem->RespawnLocalPlayer(1, 0.0f, 1.0f, 0.0f))
+        {
             return "Respawn is only available while defeated";
+        }
         m_respawnTimer = 0.0f;
         m_lastEvent = "Respawned in " + town->name;
         return m_lastEvent;
@@ -350,7 +410,9 @@ namespace MMO
     void MMOGameplaySession::Update(float deltaTime)
     {
         if (!m_active)
+        {
             return;
+        }
 
         const float safeDelta = std::max(deltaTime, 0.0f);
         m_playTime += safeDelta;
@@ -380,7 +442,9 @@ namespace MMO
         {
             m_respawnTimer -= safeDelta;
             if (m_respawnTimer <= 0.0f)
+            {
                 Respawn();
+            }
         }
     }
 
@@ -415,7 +479,9 @@ namespace MMO
         if (!m_playerSystem || data.characterId == 0 || data.name.empty() || !std::isfinite(data.maxHealth) ||
             data.maxHealth <= 0.0f || !std::isfinite(data.health) || !std::isfinite(data.posX) ||
             !std::isfinite(data.posY) || !std::isfinite(data.posZ))
+        {
             return false;
+        }
         if (!m_playerSystem->ConfigureLocalPlayer(data.name, std::max(data.level, 1), data.maxHealth, data.areaId,
                                                   data.posX, data.posY, data.posZ))
         {
@@ -423,7 +489,9 @@ namespace MMO
         }
 
         if (data.health < data.maxHealth)
+        {
             m_playerSystem->DamageLocalPlayer(data.maxHealth - std::max(data.health, 0.0f));
+        }
         m_accountId = data.accountId;
         m_characterId = data.characterId;
         m_playTime = std::max(data.playTime, 0.0f);
@@ -431,19 +499,29 @@ namespace MMO
         m_crafting = data.craftingState;
         m_achievements = data.achievementState;
         if (m_achievementSystem)
+        {
             m_achievementSystem->SyncPlayerState(m_achievements);
+        }
         m_reputation = data.reputationState;
         m_dungeonState = data.dungeonState;
         m_lastPlayerX = data.posX;
         m_lastPlayerZ = data.posZ;
         if (const auto it = m_achievements.stats.find("distance_traveled"); it != m_achievements.stats.end())
+        {
             m_distanceTraveled = static_cast<float>(std::max(it->second, 0));
+        }
         else
+        {
             m_distanceTraveled = 0.0f;
+        }
         if (const auto it = m_achievements.stats.find("areas_visited"); it != m_achievements.stats.end())
+        {
             m_areaVisitCountFloor = std::max(it->second, 0);
+        }
         else
+        {
             m_areaVisitCountFloor = 0;
+        }
         m_visitedAreas.clear();
         m_visitedAreas.insert(data.areaId);
         m_respawnTimer = data.health <= 0.0f ? RESPAWN_DELAY : 0.0f;
@@ -464,7 +542,9 @@ namespace MMO
                << " bosses defeated\n";
         status << "Achievement points: " << m_achievements.totalPoints << "\n";
         if (!m_lastEvent.empty())
+        {
             status << "Last event: " << m_lastEvent << "\n";
+        }
         return status.str();
     }
 

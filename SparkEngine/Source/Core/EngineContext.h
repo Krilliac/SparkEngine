@@ -365,7 +365,9 @@ class EngineContext : public Spark::IEngineContext
         if constexpr (std::is_same_v<T, ::World>)
         {
             if (m_templateSceneService && GetSystem<::World>() != system)
+            {
                 m_templateSceneService->DetachWorld();
+            }
         }
         const auto key = SystemKey<T>();
         std::unique_lock<std::shared_mutex> lock(m_systemsMutex);

@@ -222,12 +222,12 @@ namespace Spark::Graphics::Neural
         AlignedWeightLayout layout;
         if (!weights || !desc.IsValid())
         {
-            return AlignedWeightLayout();
+            return {};
         }
         if (!std::all_of(weights, weights + desc.GetTotalParameters(),
                          [](float value) { return std::isfinite(value); }))
         {
-            return AlignedWeightLayout();
+            return {};
         }
         layout.layerCount = static_cast<uint32_t>(desc.layers.size());
 
@@ -238,7 +238,7 @@ namespace Spark::Graphics::Neural
             const auto& layer = desc.layers[l];
             if (layer.inputSize > kMaxNeuronsPerLayer || !layer.outputSize || layer.outputSize > kMaxNeuronsPerLayer)
             {
-                return AlignedWeightLayout();
+                return {};
             }
             uint32_t paddedInput = (layer.inputSize + 7u) & ~7u; // Round up to 8
             uint32_t weightCount = layer.outputSize * paddedInput;

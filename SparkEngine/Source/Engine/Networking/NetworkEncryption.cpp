@@ -47,14 +47,18 @@ namespace Spark::Net
         void StoreLE64(uint8_t* p, uint64_t v)
         {
             for (size_t i = 0; i < 8; ++i)
+            {
                 p[i] = static_cast<uint8_t>(v >> (i * 8));
+            }
         }
 
         uint64_t LoadLE64(const uint8_t* p)
         {
             uint64_t v = 0;
             for (size_t i = 0; i < 8; ++i)
+            {
                 v |= static_cast<uint64_t>(p[i]) << (i * 8);
+            }
             return v;
         }
 
@@ -214,7 +218,9 @@ namespace Spark::Net
     {
         outPacket.clear();
         if (payload.size() > SECURE_MAX_PAYLOAD)
+        {
             return false;
+        }
 
         // Nonce uniqueness is structural: every sequence value is used at most once per epoch key.
         if (m_nextSendSequence == UINT64_MAX)
@@ -248,23 +254,33 @@ namespace Spark::Net
     {
         outPayload.clear();
         if (packet.size() < SECURE_PACKET_OVERHEAD || packet.size() > SECURE_PACKET_OVERHEAD + SECURE_MAX_PAYLOAD)
+        {
             return OpenResult::Malformed;
+        }
         if (packet[0] != SECURE_TRANSPORT_VERSION)
+        {
             return OpenResult::UnsupportedVersion;
+        }
 
         const uint8_t epoch = packet[1];
         const uint64_t sequence = LoadLE64(packet.data() + 2);
         if (sequence == 0)
+        {
             return OpenResult::Malformed;
+        }
 
         // Only the current epoch or the immediately following rotation is accepted.
         const bool isNextEpoch = m_recvEpoch != UINT8_MAX && epoch == static_cast<uint8_t>(m_recvEpoch + 1);
         if (epoch != m_recvEpoch && !isNextEpoch)
+        {
             return OpenResult::UnknownKeyEpoch;
+        }
 
         // Cheap pre-check; the window is only committed after authentication.
         if (!isNextEpoch && !m_replay.IsFresh(sequence))
+        {
             return OpenResult::Replayed;
+        }
 
         SessionKey candidateKey = isNextEpoch ? NextEpochKey(m_recvKey) : m_recvKey;
 
@@ -296,7 +312,9 @@ namespace Spark::Net
     bool SecureChannel::RotateSendKey()
     {
         if (m_sendEpoch == UINT8_MAX)
+        {
             return false;
+        }
         SessionKey next = NextEpochKey(m_sendKey);
         m_sendKey = next;
         sodium_memzero(next.data(), next.size());
@@ -321,7 +339,9 @@ namespace Spark::Net
         if (it == m_clients.end())
         {
             if (m_clients.size() >= kMaxTrackedClients)
+            {
                 ResetClient(m_windows.begin()->second);
+            }
             it = m_clients.emplace(addressHash, ClientRateInfo{0, now}).first;
             m_windows.emplace(now, addressHash);
         }
@@ -374,18 +394,26 @@ namespace Spark::Net
     bool ReplayProtection::IsFresh(uint64_t sequence) const
     {
         if (sequence == 0)
+        {
             return false;
+        }
         if (sequence > m_maxSequence)
+        {
             return true;
+        }
         if (m_maxSequence - sequence >= WINDOW_SIZE)
+        {
             return false;
+        }
         return !m_window[sequence % WINDOW_SIZE];
     }
 
     bool ReplayProtection::Accept(uint64_t sequence)
     {
         if (!IsFresh(sequence))
+        {
             return false;
+        }
 
         if (sequence > m_maxSequence)
         {
@@ -398,7 +426,9 @@ namespace Spark::Net
             else
             {
                 for (uint64_t i = 0; i < diff; ++i)
+                {
                     m_window[(m_maxSequence + 1 + i) % WINDOW_SIZE] = false;
+                }
             }
             m_maxSequence = sequence;
         }

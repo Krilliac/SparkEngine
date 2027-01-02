@@ -59,7 +59,7 @@ static RaycastHit PerformShapeCast(JPH::PhysicsSystem* joltSystem, const JPH::Sh
         return hit;
     }
 
-    const float sweepLength = static_cast<float>(std::sqrt(lenSq));
+    const auto sweepLength = static_cast<float>(std::sqrt(lenSq));
     if (!std::isfinite(sweepLength) || sweepLength <= 0.0f)
     {
         return hit;

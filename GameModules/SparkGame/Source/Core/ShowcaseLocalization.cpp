@@ -35,7 +35,9 @@ namespace ShowcaseLocalization
 
         std::array<const char*, std::size(kShowcaseStrings)> keys{};
         for (size_t i = 0; i < keys.size(); ++i)
+        {
             keys[i] = kShowcaseStrings[i].key;
+        }
         for (const auto& language : kShowcaseLanguageFiles)
         {
             const std::string path = PathUtf8(root / language[1]);
@@ -43,7 +45,9 @@ namespace ShowcaseLocalization
             if (!Spark::NativeDiagnostics::ValidateStringTableKeys(path, keys.data(), keys.size(), missingKey))
             {
                 if (missingKey.empty())
+                {
                     return fail(std::string("cannot load showcase strings from ") + language[1]);
+                }
                 return fail(std::string(language[1]) + " is missing key " + missingKey);
             }
         }

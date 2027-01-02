@@ -525,7 +525,7 @@ namespace SparkLauncher
             }
             m_viewState.focusProjectName = !validation.nameError.empty();
             m_viewState.focusProjectLocation = !m_viewState.focusProjectName && !validation.locationError.empty();
-            m_viewState.projectError = task.error.empty() ? validation.templateError : std::move(task.error);
+            m_viewState.projectError = task.error.empty() ? validation.templateError : task.error;
         }
         catch (const std::exception& exception)
         {

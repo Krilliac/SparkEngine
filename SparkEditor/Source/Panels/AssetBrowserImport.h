@@ -30,7 +30,9 @@ namespace SparkEditor::AssetBrowserDetail
         const auto ext = PathToUtf8(leaf.extension());
         for (int i = 0; i < 10000; ++i)
         {
-            const auto path = directory / (i == 0 ? leaf : PathFromUtf8(stem + "_" + std::to_string(i) + ext));
+            auto path =
+                directory /
+                (i == 0 ? leaf : PathFromUtf8(std::string(stem).append("_").append(std::to_string(i)).append(ext)));
             auto sidecar = path;
             sidecar += ".meta";
             // symlink_status treats a dangling link as occupied too.
@@ -144,7 +146,9 @@ namespace SparkEditor::AssetBrowserDetail
     inline bool CompatibleDropNames(const fs::path& directory, const std::vector<std::string>& paths)
     {
         if (paths.size() < 2)
+        {
             return true;
+        }
         std::vector<std::pair<std::string, std::string>> groups;
         std::vector<std::string> names;
         bool linked = false, renamed = false;
@@ -153,29 +157,43 @@ namespace SparkEditor::AssetBrowserDetail
             const auto file = PathFromUtf8(raw);
             const auto extension = PathToUtf8(file.extension());
             if (!CanDropAsset(extension))
+            {
                 continue;
+            }
             const auto target = NewAssetPath(directory, file.filename());
             if (target.empty())
+            {
                 return false;
+            }
             const auto name = PathToUtf8(file.filename());
             linked |= EqualAssetWord(extension, ".gltf") || EqualAssetWord(extension, ".glb") ||
                       EqualAssetWord(extension, ".mtl") || EqualAssetWord(extension, ".bin") ||
                       EqualAssetWord(extension, ".json") || EqualAssetWord(extension, ".spkmat");
             renamed |= target.filename() != file.filename();
             for (const auto& previous : names)
+            {
                 renamed |= EqualAssetWord(previous, name);
+            }
             names.push_back(name);
             const auto kind = ClassifyAssetKind(extension);
             if (kind != AssetKind::Mesh && kind != AssetKind::Texture)
+            {
                 continue;
+            }
             auto group = PathToUtf8(file.stem());
             auto result = PathToUtf8(target.stem());
             MaterialDraft unused;
             if (kind == AssetKind::Texture && (!MatchTextureSlot(unused, group) || !MatchTextureSlot(unused, result)))
+            {
                 continue;
+            }
             for (const auto& [source, destination] : groups)
+            {
                 if (EqualAssetWord(source, group) != EqualAssetWord(destination, result))
+                {
                     return false;
+                }
+            }
             groups.emplace_back(group, result);
         }
         return !(linked && renamed);

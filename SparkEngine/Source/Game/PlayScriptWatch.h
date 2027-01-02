@@ -24,7 +24,9 @@ namespace Spark::Templates
         {
             namespace fs = std::filesystem;
             if (now < m_next)
+            {
                 return;
+            }
             m_next = now + std::chrono::milliseconds(350);
             const auto dir = scene.parent_path();
             std::error_code ec;
@@ -47,14 +49,18 @@ namespace Spark::Templates
                     if (relative.empty() || relative.is_absolute() || *relative.begin() == ".." ||
                         path.extension() != ".as" || SaveFileDurability::HasUnsafePathComponents(path, true) ||
                         SaveFileDurability::PathContainsLinkOrReparseEscape(path))
+                    {
                         continue;
+                    }
                     ++watched;
                     auto& state = m_modules[name];
                     const auto stamp = fs::last_write_time(path, ec);
                     if (ec || !fs::is_regular_file(path, ec))
                     {
                         if (!state.missing)
+                        {
                             Failure("File missing: " + name + ". Restore it to resume.");
+                        }
                         state.missing = true;
                         continue;
                     }
@@ -71,7 +77,9 @@ namespace Spark::Templates
                         continue;
                     }
                     if (!state.changed || vm->GetModuleFilePath(name) != source)
+                    {
                         continue;
+                    }
                     // Two consecutive polls agree. Retry failed compiles only after a new save.
                     state.changed = false;
                     if (vm->HotReloadModule(name))
@@ -80,7 +88,9 @@ namespace Spark::Templates
                         m_message = "Reloaded " + name;
                     }
                     else
+                    {
                         Failure(name + ": " + vm->GetLastError());
+                    }
                 }
             }
             const auto report = std::to_string(watched) + " " + std::to_string(m_reloads) + " " +
@@ -88,7 +98,9 @@ namespace Spark::Templates
             const auto status = dir / "Reload.status";
             if (report != m_lastReport && !SaveFileDurability::PathContainsLinkOrReparseEscape(status) &&
                 SaveFileDurability::PublishFileAtomically(status, report, ec))
+            {
                 m_lastReport = report;
+            }
         }
 
       private:

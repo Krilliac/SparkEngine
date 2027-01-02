@@ -67,21 +67,29 @@ namespace SparkEditor
             const std::string card = it->path().filename().string();
             if (!card.starts_with("card") || card.size() <= 4 ||
                 card.find_first_not_of("0123456789", 4) != std::string::npos)
+            {
                 continue;
+            }
             const auto device = it->path() / "device";
             std::string vendorId;
             std::string deviceId;
             if (!(std::ifstream(device / "vendor") >> vendorId) || !(std::ifstream(device / "device") >> deviceId))
+            {
                 continue;
+            }
 
             std::string name;
             std::getline(std::ifstream(device / "product_name"), name);
             if (name.empty())
-                name = "PCI " + vendorId + ":" + deviceId;
-            GraphicsPresetAdapter adapter{name + " (" + card + ")", std::nullopt};
+            {
+                name = std::string("PCI ").append(vendorId).append(":").append(deviceId);
+            }
+            GraphicsPresetAdapter adapter{std::string(name).append(" (").append(card).append(")"), std::nullopt};
             std::uint64_t capacity = 0;
             if (std::ifstream(device / "mem_info_vram_total") >> capacity)
+            {
                 adapter.dedicatedBytes = capacity;
+            }
             adapters.push_back(std::move(adapter));
         }
 #endif

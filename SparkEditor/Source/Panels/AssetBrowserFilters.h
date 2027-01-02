@@ -203,10 +203,18 @@ namespace SparkEditor::AssetBrowserDetail
         [[nodiscard]] bool Matches(std::string_view filename, AssetHealth health) const noexcept
         {
             const auto separator = filename.find_last_of("/\\");
-            const auto leaf = separator == std::string_view::npos ? filename : filename.substr(separator + 1);
+            auto leaf = filename;
+            if (separator != std::string_view::npos)
+            {
+                leaf.remove_prefix(separator + 1);
+            }
             const auto dot = leaf.find_last_of('.');
-            const auto extension =
-                dot == 0 || dot == std::string_view::npos ? std::string_view{} : leaf.substr(dot + 1);
+            std::string_view extension;
+            if (dot != 0 && dot != std::string_view::npos)
+            {
+                extension = leaf;
+                extension.remove_prefix(dot + 1);
+            }
             const auto kind = ClassifyAssetKind(extension);
             return (m_typeMask == 0 || (m_typeMask & AssetKindBit(kind)) != 0) &&
                    MatchesTerms(filename, AssetKindLabel(kind), extension, AssetHealthLabel(health));
@@ -246,7 +254,7 @@ namespace SparkEditor::AssetBrowserDetail
             const auto split = text.find_first_of(":\" \t\r\n");
             if (split != std::string_view::npos && text[split] == ':')
             {
-                const auto field = text.substr(0, split);
+                const std::string_view field(text.data(), split);
                 if (EqualAssetWord(field, "type"))
                 {
                     term.field = Field::Type;
@@ -274,7 +282,7 @@ namespace SparkEditor::AssetBrowserDetail
                 {
                     return "Close the quoted search phrase.";
                 }
-                term.value = text.substr(0, end);
+                term.value = std::string_view(text.data(), end);
                 text.remove_prefix(end + 1);
                 if (!text.empty() && kSpaces.find(text.front()) == std::string_view::npos)
                 {
@@ -283,7 +291,8 @@ namespace SparkEditor::AssetBrowserDetail
             }
             else
             {
-                term.value = text.substr(0, text.find_first_of(kSpaces));
+                const auto end = text.find_first_of(kSpaces);
+                term.value = end == std::string_view::npos ? text : std::string_view(text.data(), end);
                 text.remove_prefix(term.value.size());
                 if (term.value.find('"') != std::string_view::npos)
                 {
@@ -325,7 +334,7 @@ namespace SparkEditor::AssetBrowserDetail
                         return nullptr;
                     }
                 }
-                return "Use Valid, Stale, Missing, \"Missing sidecar\", \"Zero byte\" or \"Unsafe path\".";
+                return R"(Use Valid, Stale, Missing, "Missing sidecar", "Zero byte" or "Unsafe path".)";
             }
             return nullptr;
         }

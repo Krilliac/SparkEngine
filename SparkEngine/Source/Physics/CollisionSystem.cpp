@@ -27,11 +27,11 @@ namespace
     {
         XMFLOAT4X4 stored{};
         XMStoreFloat4x4(&stored, m);
-        for (int r = 0; r < 4; ++r)
+        for (const auto& row : stored.m)
         {
-            for (int c = 0; c < 4; ++c)
+            for (float value : row)
             {
-                if (!std::isfinite(stored.m[r][c]))
+                if (!std::isfinite(value))
                 {
                     return false;
                 }
@@ -77,20 +77,20 @@ XMFLOAT3 BoundingBox::GetCenter() const
 {
     if (!IsFiniteVec3(Min) || !IsFiniteVec3(Max))
     {
-        return XMFLOAT3(0.0f, 0.0f, 0.0f);
+        return {0.0f, 0.0f, 0.0f};
     }
-    return XMFLOAT3(std::midpoint(Min.x, Max.x), std::midpoint(Min.y, Max.y), std::midpoint(Min.z, Max.z));
+    return {std::midpoint(Min.x, Max.x), std::midpoint(Min.y, Max.y), std::midpoint(Min.z, Max.z)};
 }
 
 XMFLOAT3 BoundingBox::GetExtents() const
 {
     if (!IsValidBox(*this))
     {
-        return XMFLOAT3(0.0f, 0.0f, 0.0f);
+        return {0.0f, 0.0f, 0.0f};
     }
-    return XMFLOAT3(static_cast<float>((static_cast<double>(Max.x) - Min.x) * 0.5),
-                    static_cast<float>((static_cast<double>(Max.y) - Min.y) * 0.5),
-                    static_cast<float>((static_cast<double>(Max.z) - Min.z) * 0.5));
+    return {static_cast<float>((static_cast<double>(Max.x) - Min.x) * 0.5),
+            static_cast<float>((static_cast<double>(Max.y) - Min.y) * 0.5),
+            static_cast<float>((static_cast<double>(Max.z) - Min.z) * 0.5)};
 }
 
 void BoundingBox::Transform(const XMMATRIX& transform)
@@ -107,9 +107,9 @@ void BoundingBox::Transform(const XMMATRIX& transform)
     XMFLOAT3 nextMin(FLT_MAX, FLT_MAX, FLT_MAX);
     XMFLOAT3 nextMax(-FLT_MAX, -FLT_MAX, -FLT_MAX);
 
-    for (int i = 0; i < 8; ++i)
+    for (const auto& corner : corners)
     {
-        XMVECTOR v = XMLoadFloat3(&corners[i]);
+        XMVECTOR v = XMLoadFloat3(&corner);
         v = XMVector3Transform(v, transform);
         XMFLOAT3 t{};
         XMStoreFloat3(&t, v);
@@ -182,7 +182,7 @@ XMFLOAT3 Ray::GetPoint(float t) const
     {
         return Origin;
     }
-    return XMFLOAT3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+    return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
 }
 
 // Sphere-vs-Sphere
@@ -593,8 +593,7 @@ XMFLOAT3 CollisionSystem::ClosestPointOnBox(const XMFLOAT3& pt, const BoundingBo
     {
         return IsValidBox(b) ? b.GetCenter() : XMFLOAT3(0.0f, 0.0f, 0.0f);
     }
-    return XMFLOAT3(std::clamp(pt.x, b.Min.x, b.Max.x), std::clamp(pt.y, b.Min.y, b.Max.y),
-                    std::clamp(pt.z, b.Min.z, b.Max.z));
+    return {std::clamp(pt.x, b.Min.x, b.Max.x), std::clamp(pt.y, b.Min.y, b.Max.y), std::clamp(pt.z, b.Min.z, b.Max.z)};
 }
 
 XMFLOAT3 CollisionSystem::ClosestPointOnSphere(const XMFLOAT3& pt, const BoundingSphere& s)
@@ -609,10 +608,10 @@ XMFLOAT3 CollisionSystem::ClosestPointOnSphere(const XMFLOAT3& pt, const Boundin
     const float lenSq = dx * dx + dy * dy + dz * dz;
     if (!std::isfinite(lenSq) || lenSq < kMinVectorLengthSq)
     {
-        return XMFLOAT3(s.Center.x + s.Radius, s.Center.y, s.Center.z);
+        return {s.Center.x + s.Radius, s.Center.y, s.Center.z};
     }
     const float invLen = s.Radius / sqrtf(lenSq);
-    return XMFLOAT3(s.Center.x + dx * invLen, s.Center.y + dy * invLen, s.Center.z + dz * invLen);
+    return {s.Center.x + dx * invLen, s.Center.y + dy * invLen, s.Center.z + dz * invLen};
 }
 
 float CollisionSystem::DistancePointToPlane(const XMFLOAT3& pt, const XMFLOAT3& pp, const XMFLOAT3& pn)
@@ -683,7 +682,7 @@ XMFLOAT3 CollisionSystem::Vector3Normalize(const XMFLOAT3& v)
     {
         return unit;
     }
-    return XMFLOAT3(0.0f, 0.0f, 0.0f);
+    return {0.0f, 0.0f, 0.0f};
 }
 
 float CollisionSystem::Vector3Dot(const XMFLOAT3& a, const XMFLOAT3& b)
@@ -699,19 +698,19 @@ XMFLOAT3 CollisionSystem::Vector3Cross(const XMFLOAT3& a, const XMFLOAT3& b)
 {
     if (!IsFiniteVec3(a) || !IsFiniteVec3(b))
     {
-        return XMFLOAT3(0.0f, 0.0f, 0.0f);
+        return {0.0f, 0.0f, 0.0f};
     }
-    return XMFLOAT3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 
 XMFLOAT3 CollisionSystem::Vector3Reflect(const XMFLOAT3& i, const XMFLOAT3& n)
 {
     if (!IsFiniteVec3(i) || !IsFiniteVec3(n))
     {
-        return XMFLOAT3(0.0f, 0.0f, 0.0f);
+        return {0.0f, 0.0f, 0.0f};
     }
     float d = Vector3Dot(i, n);
-    return XMFLOAT3(i.x - 2.0f * d * n.x, i.y - 2.0f * d * n.y, i.z - 2.0f * d * n.z);
+    return {i.x - 2.0f * d * n.x, i.y - 2.0f * d * n.y, i.z - 2.0f * d * n.z};
 }
 
 XMFLOAT3 CollisionSystem::Vector3Lerp(const XMFLOAT3& a, const XMFLOAT3& b, float t)

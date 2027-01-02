@@ -36,11 +36,17 @@ namespace Terrafront
         void PlayerLabel(PlayerId id, char out[16])
         {
             if (id == kInvalidPlayer)
+            {
                 std::snprintf(out, 16, "-");
+            }
             else if (id == kTFLocalHostPlayer)
+            {
                 std::snprintf(out, 16, "HOST");
+            }
             else
+            {
                 std::snprintf(out, 16, "P%u", id);
+            }
         }
 
     } // namespace
@@ -62,13 +68,17 @@ namespace Terrafront
         if (IsServerRoutedClientMsg(id))
         {
             if (m_ctx->serverSim)
+            {
                 m_ctx->serverSim->RouteClientMessage(me, id, payload, size);
+            }
             return;
         }
         if (static_cast<uint16_t>(id) == kTFVehMsg_Purchase)
         {
             if (m_ctx->vehicles)
+            {
                 m_ctx->vehicles->ServerHandlePurchaseRaw(me, payload, size);
+            }
             return;
         }
         return;
@@ -138,7 +148,9 @@ namespace Terrafront
                                         FactionId victimF, bool headshot)
     {
         if (!m_ctx->hud)
+        {
             return;
+        }
         char killerName[16], victimName[16];
         PlayerLabel(killer, killerName);
         PlayerLabel(victim, victimName);
@@ -153,7 +165,9 @@ namespace Terrafront
         if (m_ctx->data && m_ctx->data->IsLoaded())
         {
             if (const WeaponDef* wd = m_ctx->data->GetWeapon(weapon))
+            {
                 weaponName = wd->name.c_str();
+            }
         }
         // W6 combat HUD: extended overload — headshot marker + player ids for the
         // local-row highlight and the pure-client death panel.
@@ -165,7 +179,9 @@ namespace Terrafront
         // Only the in-process authority player needs the bus mirror; connected
         // clients get TFMsg::KillEvent from the server instead.
         if (!m_ctx || !m_ctx->IsAuthority() || !m_ctx->HasLocalPlayer())
+        {
             return;
+        }
 
         FactionId killerF = FactionId::None;
         FactionId victimF = FactionId::None;
@@ -177,21 +193,31 @@ namespace Terrafront
         PushKillfeedEntry(ev.killer, ev.victim, ev.weapon, killerF, victimF, ev.headshot);
 
         if (ev.killer == m_ctx->localPlayer && m_ctx->hud)
+        {
             m_ctx->hud->ShowHitmarker(true);
+        }
     }
 
     void TFClientNet::OnBusPlayerDamaged(const EvPlayerDamaged& ev)
     {
         if (!m_ctx || !m_ctx->IsAuthority() || !m_ctx->HasLocalPlayer() || !m_ctx->hud || !m_ctx->players)
+        {
             return;
+        }
 
         PawnInfo pawn{};
         if (!m_ctx->players->GetPawnByPlayer(m_ctx->localPlayer, pawn))
+        {
             return;
+        }
         if (ev.attacker == pawn.entity && ev.victim != pawn.entity)
+        {
             m_ctx->hud->ShowHitmarker(false);
+        }
         if (ev.victim == pawn.entity)
+        {
             m_ctx->hud->ShowDamageFrom(0);
+        }
     }
 
 } // namespace Terrafront

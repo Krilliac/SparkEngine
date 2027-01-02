@@ -567,7 +567,7 @@ namespace Spark::AI
             {
                 return {0.0f, 0.0f, 0.0f};
             }
-            const double divisor = static_cast<double>(count);
+            const auto divisor = static_cast<double>(count);
             const XMFLOAT3 average{static_cast<float>(x / divisor), static_cast<float>(y / divisor),
                                    static_cast<float>(z / divisor)};
             return SteeringDetail::Sub(average, velocity);
@@ -613,7 +613,7 @@ namespace Spark::AI
             {
                 return {0.0f, 0.0f, 0.0f};
             }
-            const double divisor = static_cast<double>(count);
+            const auto divisor = static_cast<double>(count);
             const XMFLOAT3 centroid{static_cast<float>(x / divisor), static_cast<float>(y / divisor),
                                     static_cast<float>(z / divisor)};
             return SteeringDetail::Sub(centroid, position);

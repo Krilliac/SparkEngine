@@ -56,7 +56,7 @@ namespace Spark::Graphics
         uint64_t handle = 0;
         uint32_t lastUsedFrame = 0;
         bool inUse = false;
-        enum class Kind
+        enum class Kind : int
         {
             Metadata,
             Texture,

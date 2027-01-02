@@ -253,7 +253,9 @@ namespace Spark::OnlineServices
         {
             m_lastError.clear();
             if (settings.IsExpired())
+            {
                 return false;
+            }
             m_currentSession = settings;
             m_currentSession.sessionId = "local_" + std::to_string(m_nextSessionId++);
             m_sessions.push_back(m_currentSession);
@@ -296,7 +298,9 @@ namespace Spark::OnlineServices
             std::stable_sort(board.begin(), board.end(),
                              [](const auto& a, const auto& b) { return a.score > b.score; });
             for (uint32_t i = 0; i < board.size(); ++i)
+            {
                 board[i].rank = i + 1;
+            }
             return true;
         }
 
@@ -305,7 +309,9 @@ namespace Spark::OnlineServices
             m_lastError.clear();
             auto it = m_leaderboards.find(boardName);
             if (it == m_leaderboards.end())
+            {
                 return {};
+            }
             auto& board = it->second;
             uint32_t count = std::min(maxResults, static_cast<uint32_t>(board.size()));
             return {board.begin(), board.begin() + count};
@@ -380,7 +386,9 @@ namespace Spark::OnlineServices
             m_lastError.clear();
             std::vector<CloudSaveInfo> result;
             for (const auto& [name, data] : m_cloudSaves)
+            {
                 result.push_back({name, data.size(), ""});
+            }
             return result;
         }
 
@@ -797,7 +805,9 @@ namespace Spark::OnlineServices
         {
             std::lock_guard lock(m_mutex);
             if (deadline && (token.empty() || *deadline <= std::chrono::system_clock::now()))
+            {
                 return false;
+            }
             const bool loggedIn =
                 GuardBool(OnlineCapability::Authentication, "Login", [&] { return m_target->Login(username, token); });
             RedactFromGuardError(token);
@@ -835,7 +845,9 @@ namespace Spark::OnlineServices
         bool CreateSession(const SessionInfo& settings) override
         {
             if (settings.IsExpired())
+            {
                 return false;
+            }
             return GuardBool(OnlineCapability::Sessions, "CreateSession",
                              [&] { return m_target->CreateSession(settings); });
         }
@@ -845,9 +857,13 @@ namespace Spark::OnlineServices
                              [&]
                              {
                                  if (!m_target->JoinSession(sessionId))
+                                 {
                                      return false;
+                                 }
                                  if (!m_target->GetCurrentSession().IsExpired())
+                                 {
                                      return true;
+                                 }
                                  m_target->LeaveSession();
                                  return false;
                              });
@@ -1033,7 +1049,9 @@ namespace Spark::OnlineServices
         {
             std::lock_guard lock(m_mutex);
             if (!m_target)
+            {
                 return false;
+            }
             m_guardError.clear();
             if ((capability != OnlineCapability::Authentication && TokenExpired()) ||
                 RejectIfOpen(capability, operation))
@@ -1053,7 +1071,9 @@ namespace Spark::OnlineServices
         {
             std::lock_guard lock(m_mutex);
             if (!m_target)
+            {
                 return {};
+            }
             m_guardError.clear();
             decltype(call()) result{};
             if ((capability != OnlineCapability::Authentication && TokenExpired()) ||
@@ -1078,7 +1098,9 @@ namespace Spark::OnlineServices
         {
             std::lock_guard lock(m_mutex);
             if (!m_target)
+            {
                 return;
+            }
             m_guardError.clear();
             InvokeAdapter(operation, std::forward<Call>(call));
         }
@@ -1175,7 +1197,9 @@ namespace Spark::OnlineServices
             std::lock_guard lock(m_guard.m_mutex);
             SPARK_LOG_INFO(Spark::LogCategory::Core, "OnlineServiceManager shutting down");
             if (m_activePlatform)
+            {
                 m_guard.Logout(); // Guarded: a throwing adapter cannot abort shutdown
+            }
             m_guard.Attach(nullptr, false);
             m_activePlatform = nullptr;
             m_customPlatform.reset();
@@ -1249,7 +1273,9 @@ namespace Spark::OnlineServices
         {
             std::lock_guard lock(m_guard.m_mutex);
             if (!m_initialized)
+            {
                 return "[OnlineServices] Not initialized";
+            }
             std::string status = "[OnlineServices] Platform: ";
             status += m_activePlatform ? m_guard.GetPlatformName() : "None";
             if (m_activePlatform)

@@ -75,10 +75,14 @@ namespace Spark::Daemon
         {
             const int probe = ::socket(AF_UNIX, SOCK_STREAM, 0);
             if (probe < 0)
+            {
                 return true;
+            }
             const int flags = ::fcntl(probe, F_GETFL, 0);
             if (flags >= 0)
+            {
                 (void)::fcntl(probe, F_SETFL, flags | O_NONBLOCK);
+            }
             sockaddr_un address{};
             address.sun_family = AF_UNIX;
             std::memcpy(address.sun_path, endpoint.data(), endpoint.size());
@@ -95,7 +99,9 @@ namespace Spark::Daemon
                 {
                     socklen_t length = sizeof(connectError);
                     if (::getsockopt(probe, SOL_SOCKET, SO_ERROR, &connectError, &length) != 0)
+                    {
                         connectError = errno;
+                    }
                 }
                 else
                 {
@@ -113,7 +119,9 @@ namespace Spark::Daemon
             };
             if (::lstat(endpoint.c_str(), &current) == 0 && S_ISSOCK(current.st_mode) && current.st_dev == device &&
                 current.st_ino == inode)
+            {
                 (void)::unlink(endpoint.c_str());
+            }
         }
 #else
         class OwnerOnlySecurity final
@@ -213,17 +221,23 @@ namespace Spark::Daemon
         for (auto& worker : toJoin)
         {
             if (worker.thread.joinable())
+            {
                 worker.thread.join();
+            }
         }
     }
 
     void DaemonServer::AddService(std::unique_ptr<ServiceBase> service)
     {
         if (!service)
+        {
             return;
+        }
         std::lock_guard lock(m_stateMutex);
         if (m_running)
+        {
             throw std::logic_error("DaemonServer: cannot register a service while running");
+        }
         uint16_t key = static_cast<uint16_t>(service->GetServiceId());
         m_services[key] = std::move(service);
     }
@@ -240,9 +254,13 @@ namespace Spark::Daemon
     {
         std::unique_lock runLock(m_runMutex, std::try_to_lock);
         if (!runLock.owns_lock())
+        {
             return Unexpected<std::string>("DaemonServer: Run is already active");
+        }
         if (socketPath.find('\0') != std::string::npos)
+        {
             return Unexpected<std::string>("DaemonServer: endpoint contains a NUL byte");
+        }
         {
             std::lock_guard lock(m_stateMutex);
             m_running = true;
@@ -417,9 +435,13 @@ namespace Spark::Daemon
         return {};
 #else
         if (socketPath.empty())
+        {
             return Unexpected<std::string>("DaemonServer: socket path is empty");
+        }
         if (socketPath.size() >= sizeof(sockaddr_un{}.sun_path))
+        {
             return Unexpected<std::string>("DaemonServer: socket path exceeds sockaddr_un capacity");
+        }
 
         struct stat existing
         {
@@ -427,11 +449,17 @@ namespace Spark::Daemon
         if (::lstat(socketPath.c_str(), &existing) == 0)
         {
             if (!S_ISSOCK(existing.st_mode) || existing.st_uid != ::geteuid())
+            {
                 return Unexpected<std::string>("DaemonServer: endpoint exists but is not an owner-controlled socket");
+            }
             if (EndpointIsActive(socketPath))
+            {
                 return Unexpected<std::string>("DaemonServer: endpoint is already active");
+            }
             if (::unlink(socketPath.c_str()) != 0)
+            {
                 return Unexpected<std::string>("DaemonServer: could not remove stale endpoint");
+            }
         }
         else if (errno != ENOENT)
         {
@@ -440,7 +468,9 @@ namespace Spark::Daemon
 
         int listenFd = ::socket(AF_UNIX, SOCK_STREAM, 0);
         if (listenFd < 0)
+        {
             return Unexpected<std::string>(std::string("DaemonServer: socket() failed: ") + std::strerror(errno));
+        }
 
         sockaddr_un addr{};
         addr.sun_family = AF_UNIX;
@@ -484,7 +514,9 @@ namespace Spark::Daemon
         // another thread is blocked on.
         int flags = ::fcntl(listenFd, F_GETFL, 0);
         if (flags >= 0)
+        {
             ::fcntl(listenFd, F_SETFL, flags | O_NONBLOCK);
+        }
 
         m_listenFd = FromNative(static_cast<NativeSocket>(listenFd));
         m_boundPath = socketPath;
@@ -500,7 +532,9 @@ namespace Spark::Daemon
             if (pn < 0)
             {
                 if (errno == EINTR)
+                {
                     continue;
+                }
                 // Non-recoverable poll() error. Record, exit the loop, surface
                 // as unexpected() to the caller so upstream recovery logic can
                 // distinguish from a clean shutdown.
@@ -520,7 +554,9 @@ namespace Spark::Daemon
             if (connFd < 0)
             {
                 if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
+                {
                     continue;
+                }
                 fatalError = std::string("DaemonServer: accept() failed: ") + std::strerror(errno);
                 break;
             }
@@ -567,7 +603,9 @@ namespace Spark::Daemon
             catch (...)
             {
                 if (addedWorker)
+                {
                     m_clientWorkers.pop_back();
+                }
                 ::close(connFd);
                 fatalError = "DaemonServer: could not start client worker";
                 m_shouldStop.store(true, std::memory_order_release);
@@ -586,7 +624,9 @@ namespace Spark::Daemon
         for (auto& worker : toJoin)
         {
             if (worker.thread.joinable())
+            {
                 worker.thread.join();
+            }
         }
 
         auto s = ToNative(m_listenFd);
@@ -602,7 +642,9 @@ namespace Spark::Daemon
         // and worker teardown completes; only a completed Run() re-arms them.
         m_shouldStop.store(false, std::memory_order_release);
         if (!fatalError.empty())
+        {
             return Unexpected<std::string>(std::move(fatalError));
+        }
         return {};
 #endif
     }
@@ -650,7 +692,9 @@ namespace Spark::Daemon
         }
         stats.registeredIds.reserve(m_services.size());
         for (const auto& [id, service] : m_services)
+        {
             stats.registeredIds.push_back(id);
+        }
         std::sort(stats.registeredIds.begin(), stats.registeredIds.end());
         return stats;
     }
@@ -674,7 +718,9 @@ namespace Spark::Daemon
                 FrameHeader header{};
                 std::vector<uint8_t> payload;
                 if (!RecvFrame(s, header, payload, m_shouldStop))
+                {
                     break;
+                }
 
                 std::optional<ServiceResponse> response;
                 auto it = m_services.find(header.serviceId);
@@ -687,13 +733,17 @@ namespace Spark::Daemon
                     // Error responses are always returned under the Control service ID
                     // so clients can detect them uniformly.
                     if (!SendFrame(s, ServiceId::Control, r.messageType, r.payload, m_shouldStop))
+                    {
                         break;
+                    }
                     continue;
                 }
 
                 response = it->second->HandleMessage(header.messageType, payload);
                 if (!response)
+                {
                     continue; // one-way message, no reply
+                }
 
                 // ControlService flips the shared stop flag while constructing its
                 // ShutdownAck. Attempt that bounded response before closing.
@@ -702,7 +752,9 @@ namespace Spark::Daemon
                 std::atomic<bool> responseCancellation{false};
                 const std::atomic<bool>& cancellation = isShutdownAck ? responseCancellation : m_shouldStop;
                 if (!SendFrame(s, it->second->GetServiceId(), response->messageType, response->payload, cancellation))
+                {
                     break;
+                }
                 if (isShutdownAck)
                 {
 #if defined(_WIN32)

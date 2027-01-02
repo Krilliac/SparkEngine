@@ -29,13 +29,17 @@ namespace RPG
     RPGEngineSystems::~RPGEngineSystems()
     {
         if (m_initialized)
+        {
             Shutdown();
+        }
     }
 
     bool RPGEngineSystems::Initialize(Spark::IEngineContext* context)
     {
         if (!context)
+        {
             return false;
+        }
 
         m_context = context;
 
@@ -55,7 +59,9 @@ namespace RPG
     void RPGEngineSystems::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
 
         // Release event subscriptions (RAII handles auto-unsubscribe)
         m_eventHandles.clear();
@@ -83,12 +89,16 @@ namespace RPG
     {
         auto* saveSystem = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         if (!saveSystem)
+        {
             return;
+        }
 
         // Keep the configured slot directory, including a host's isolated test directory.
         auto* scene = m_context->GetTemplateSceneService();
         if (scene && scene->ConfigureSaveSystem(saveSystem->GetSaveDirectory(), 3))
+        {
             Spark::ModuleLog::Info(m_context, "[RPG] Save integration configured (3 rotating autosaves)");
+        }
     }
 
     std::string RPGEngineSystems::SaveGame(const std::string& slotName, const std::string& demoState)
@@ -96,9 +106,13 @@ namespace RPG
         auto* saveSystem = m_context ? Spark::NativeDiagnostics::ResolveSaveService(m_context) : nullptr;
         auto* world = m_context ? m_context->GetWorld() : nullptr;
         if (!saveSystem)
+        {
             return "Save system not available";
+        }
         if (!world)
+        {
             return "World not available for saving";
+        }
 
         Spark::SaveMetadata metadata;
         metadata.saveName = "Oakhollow - " + slotName;
@@ -107,7 +121,9 @@ namespace RPG
         metadata.playTime = static_cast<float>(m_context->GetElapsedTime());
 
         if (demoState.empty())
+        {
             return "Failed to snapshot RPG demo session";
+        }
         const std::unordered_map<std::string, std::string> customState = {{"SparkGameRPG.demo.v1", demoState}};
         return saveSystem->Save(slotName, *world, metadata, customState)
                    ? "Saved RPG world to slot '" + slotName + "'"
@@ -121,12 +137,18 @@ namespace RPG
         auto* saveSystem = m_context ? Spark::NativeDiagnostics::ResolveSaveService(m_context) : nullptr;
         auto* world = m_context ? m_context->GetWorld() : nullptr;
         if (!saveSystem)
+        {
             return "Save system not available";
+        }
         if (!world)
+        {
             return "World not available for loading";
+        }
 
         if (!saveSystem->SaveExists(slotName))
+        {
             return "No save found in slot '" + slotName + "'";
+        }
 
         std::unordered_map<std::string, std::string> customState;
         const auto validateCustomState = [&](const std::unordered_map<std::string, std::string>& candidate)
@@ -135,7 +157,9 @@ namespace RPG
             return demoState != candidate.end() && validateDemoState && validateDemoState(demoState->second);
         };
         if (!saveSystem->Load(slotName, *world, customState, validateCustomState))
+        {
             return "Failed to validate or load RPG state from slot '" + slotName + "'";
+        }
 
         const auto demoState = customState.find("SparkGameRPG.demo.v1");
         outDemoState = demoState->second;
@@ -150,7 +174,9 @@ namespace RPG
     {
         auto* aiSystem = m_context->GetAI();
         if (!aiSystem)
+        {
             return;
+        }
 
         using namespace Spark::AI;
         bool registered = true;
@@ -193,10 +219,14 @@ namespace RPG
         }
 
         if (registered)
+        {
             Spark::ModuleLog::Info(m_context,
                                    "[RPG] Registered 4 NPC behavior trees (villager, merchant, guard, companion)");
+        }
         else
+        {
             Spark::ModuleLog::Warn(m_context, "[RPG] Host refused one or more NPC behavior trees");
+        }
     }
 
     // =========================================================================
@@ -207,7 +237,9 @@ namespace RPG
     {
         auto* cinematic = m_context->GetSequenceService();
         if (!cinematic)
+        {
             return;
+        }
 
         using namespace Spark::Cinematic;
         bool registered = true;
@@ -287,9 +319,13 @@ namespace RPG
         }
 
         if (registered)
+        {
             Spark::ModuleLog::Info(m_context, "[RPG] Registered 3 cinematic sequences (intro, boss, ending)");
+        }
         else
+        {
             Spark::ModuleLog::Warn(m_context, "[RPG] Host refused one or more cinematic sequences");
+        }
     }
 
     // =========================================================================
@@ -302,14 +338,18 @@ namespace RPG
         auto* timeOfDay = m_context ? m_context->GetTemplateSceneService() : nullptr;
 
         if (weather && !weather->SetWeather(Spark::WeatherPreset::Clear, 0.0f, 0.0f))
+        {
             Spark::ModuleLog::Warn(m_context, "[RPG] Could not set clear weather");
+        }
 
         if (timeOfDay)
         {
             const bool morning = timeOfDay->SetTimeOfDay(8.0f);
             const bool running = timeOfDay->SetTimeOfDayScale(60.0f, false); // 1 real second = 1 game minute
             if (!morning || !running)
+            {
                 Spark::ModuleLog::Warn(m_context, "[RPG] Could not configure the morning clock");
+            }
         }
     }
 
@@ -317,24 +357,40 @@ namespace RPG
     {
         auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
         if (!weather)
+        {
             return "Weather system not available";
+        }
 
         Spark::WeatherPreset type = Spark::WeatherPreset::Clear;
         if (weatherName == "clear")
+        {
             type = Spark::WeatherPreset::Clear;
+        }
         else if (weatherName == "rain")
+        {
             type = Spark::WeatherPreset::Rain;
+        }
         else if (weatherName == "snow")
+        {
             type = Spark::WeatherPreset::Snow;
+        }
         else if (weatherName == "fog")
+        {
             type = Spark::WeatherPreset::Fog;
+        }
         else if (weatherName == "storm")
+        {
             type = Spark::WeatherPreset::Storm;
+        }
         else
+        {
             return "Unknown weather: " + weatherName + " (use: clear/rain/snow/fog/storm)";
+        }
 
         if (!weather->SetWeather(type, -1.0f, 5.0f))
+        {
             return "Weather system not available";
+        }
         return "Weather set to " + weatherName + " (5s transition)";
     }
 
@@ -342,16 +398,24 @@ namespace RPG
     {
         auto* timeOfDay = m_context ? m_context->GetTemplateSceneService() : nullptr;
         if (!timeOfDay)
+        {
             return "Time-of-day system not available";
+        }
 
         if (!std::isfinite(hour) || hour < 0.0f || hour >= 24.0f)
+        {
             return "Hour must be in [0, 24)";
+        }
 
         if (!timeOfDay->SetTimeOfDay(hour))
+        {
             return "Time-of-day system not available";
+        }
         const float current = timeOfDay->GetTimeOfDay();
         if (!std::isfinite(current) || current < 0.0f || current > 24.0f)
+        {
             return "Time-of-day system not available";
+        }
         const int hours = static_cast<int>(current);
         const int minutes = static_cast<int>((current - static_cast<float>(hours)) * 60.0f);
         return std::format("Time set to {:02}:{:02}", hours, minutes);
@@ -365,7 +429,9 @@ namespace RPG
     {
         auto* music = Spark::NativeDiagnostics::ResolveMusicService(m_context);
         if (!music)
+        {
             return;
+        }
 
         // Village / exploration
         music->RegisterTrack({"village_theme", "Assets/Audio/RPG/Music/rpg_village.wav", 95.0f, 0.0f, -1.0f, true, ""});
@@ -403,7 +469,9 @@ namespace RPG
     {
         auto* eventBus = m_context->GetEventBus();
         if (!eventBus)
+        {
             return;
+        }
 
         // Quest completed: log and trigger celebration effects
         m_eventHandles.push_back(eventBus->Subscribe<Spark::QuestCompletedEvent>(

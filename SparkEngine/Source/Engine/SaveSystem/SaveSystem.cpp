@@ -65,7 +65,7 @@ namespace Spark
         // Keep save paths strictly UTF-8 on Windows, with no legacy code-page fallback.
         fs::path NativeSavePath(const std::string& path)
         {
-            return fs::path(std::u8string(path.begin(), path.end()));
+            return {std::u8string(path.begin(), path.end())};
         }
 
         bool IsAsciiSlotChar(char c) noexcept
@@ -195,7 +195,7 @@ namespace Spark
                     }
                 }
 
-                const uint32_t rawId = static_cast<uint32_t>(entity);
+                const auto rawId = static_cast<uint32_t>(entity);
                 for (const std::string& typeName : componentFactory.GetRegisteredNames())
                 {
                     if (typeName == "NameComponent" || saveSys.IsComponentTransient(typeName) ||
@@ -1747,7 +1747,7 @@ namespace Spark
             for (size_t entityIndex = 0; entityIndex < migratedData.entities.size(); ++entityIndex)
             {
                 const auto& serializedEntity = migratedData.entities[entityIndex];
-                const uint32_t entity = static_cast<uint32_t>(incomingEntities[entityIndex]);
+                const auto entity = static_cast<uint32_t>(incomingEntities[entityIndex]);
                 if (!serializedEntity.name.empty())
                 {
                     stageComponentType("NameComponent");
@@ -1795,7 +1795,7 @@ namespace Spark
                     throw std::runtime_error("candidate component type '" + storage.typeName + "' was not declared");
                 for (const EntityID entity : incomingEntities)
                 {
-                    const uint32_t rawEntity = static_cast<uint32_t>(entity);
+                    const auto rawEntity = static_cast<uint32_t>(entity);
                     const bool expected = declared->second.contains(rawEntity);
                     const bool actual = storage.has(&candidateWorld, rawEntity);
                     if (actual != expected)

@@ -3,6 +3,7 @@
  * @brief Implementation of the simplified ORCA collision avoidance system
  */
 
+#include <numbers>
 #include "CollisionAvoidance.h"
 #include "../../Utils/Validate.h"
 
@@ -158,8 +159,8 @@ namespace Spark::AI
             {
                 return 0;
             }
-            constexpr double kMinCell = static_cast<double>(std::numeric_limits<int32_t>::min() + 1);
-            constexpr double kMaxCell = static_cast<double>(std::numeric_limits<int32_t>::max() - 1);
+            constexpr auto kMinCell = static_cast<double>(std::numeric_limits<int32_t>::min() + 1);
+            constexpr auto kMaxCell = static_cast<double>(std::numeric_limits<int32_t>::max() - 1);
             return static_cast<int32_t>(std::clamp(scaled, kMinCell, kMaxCell));
         };
         auto packCell = [](int32_t cx, int32_t cz) -> uint64_t
@@ -227,8 +228,8 @@ namespace Spark::AI
                         {
                             const uint32_t first = std::min(self.entityID, other.entityID);
                             const uint32_t second = std::max(self.entityID, other.entityID);
-                            const float angle =
-                                static_cast<float>((first ^ (second * 2654435761u)) & 0xFFu) * (3.14159265f / 128.0f);
+                            const float angle = static_cast<float>((first ^ (second * 2654435761u)) & 0xFFu) *
+                                                (std::numbers::pi_v<float> / 128.0f);
                             const float sign = (self.entityID < other.entityID) ? -1.0f : 1.0f;
                             const float pushStrength = combinedRadius * 2.0f;
                             safeVx += sign * std::cos(angle) * pushStrength;

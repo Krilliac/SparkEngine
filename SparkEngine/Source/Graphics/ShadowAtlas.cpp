@@ -150,7 +150,7 @@ namespace Spark::Graphics
         tile.active = true;
 
         // Reuse an empty tombstone slot from a previously freed tile before growing m_tiles.
-        uint32_t slotIndex = static_cast<uint32_t>(m_tiles.size());
+        auto slotIndex = static_cast<uint32_t>(m_tiles.size());
         for (uint32_t idx = 0; idx < static_cast<uint32_t>(m_tiles.size()); ++idx)
         {
             if (m_tiles[idx].size == 0)

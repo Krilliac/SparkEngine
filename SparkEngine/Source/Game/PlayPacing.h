@@ -31,10 +31,14 @@ namespace Spark::Templates
                 !next.sequence || !next.count || next.count > 600 || !std::isfinite(next.longest) ||
                 !(next.average > 0 && next.average <= next.longest) ||
                 !(next.median > 0 && next.median <= next.p95 && next.p95 <= next.p99 && next.p99 <= next.longest))
+            {
                 return false;
+            }
             stream >> std::ws;
             if (!stream.eof())
+            {
                 return false;
+            }
             *this = next;
             return true;
         }
@@ -42,14 +46,22 @@ namespace Spark::Templates
         const char* Recommendation(unsigned target) const
         {
             if (count < 30 || target == 0)
+            {
                 return "Gathering a longer sample.";
+            }
             const double budget = 1000.0 / target;
             if (median > budget * 1.05)
+            {
                 return "Most updates exceed budget. Try a smaller window and compare the median. Check the frame cap.";
+            }
             if (p95 > budget * 1.10)
+            {
                 return "Frame times vary. Compare the same route with fewer visible objects or lower shadow quality.";
+            }
             if (longest > budget * 2)
+            {
                 return "Isolated hitch. Repeat the route after loading to check for one-time asset work.";
+            }
             return "Within budget. Try higher detail and compare the 95th percentile.";
         }
     };
@@ -78,19 +90,25 @@ namespace Spark::Templates
                 }
             }
             if (!m_active || now <= m_previous)
+            {
                 return;
+            }
             m_ms[m_cursor] = std::chrono::duration<double, std::milli>(now - m_previous).count();
             m_previous = now;
             m_cursor = (m_cursor + 1) % m_ms.size();
             m_count = std::min(m_count + 1, m_ms.size());
             if (now < m_publish)
+            {
                 return;
+            }
             m_publish = now + std::chrono::seconds(1);
             auto sorted = m_ms;
             std::sort(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(m_count));
             double sum = 0.0;
             for (std::size_t i = 0; i < m_count; ++i)
+            {
                 sum += sorted[i];
+            }
             const auto percentile = [&](std::size_t p) { return sorted[(p * m_count - 1) / 100]; };
             std::ostringstream out;
             out << ++m_sequence << ' ' << m_count << ' ' << sum / static_cast<double>(m_count) << ' ' << percentile(50)
@@ -98,7 +116,9 @@ namespace Spark::Templates
             std::error_code ec;
             const auto status = scene.parent_path() / "Pacing.status";
             if (!SaveFileDurability::PathContainsLinkOrReparseEscape(status))
+            {
                 (void)SaveFileDurability::PublishFileAtomically(status, out.str(), ec);
+            }
         }
 
       private:

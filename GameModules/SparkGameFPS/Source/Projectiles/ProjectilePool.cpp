@@ -58,9 +58,13 @@ HRESULT ProjectilePool::Initialize(ID3D11Device* device, ID3D11DeviceContext* co
             auto p = TypeFactory();
             FPS_REQUIRE_MSG(p != nullptr, "Failed to create projectile");
             if (!p)
+            {
                 continue;
+            }
             if (m_hasRenderResources && FAILED(p->Initialize(m_device, m_context)))
+            {
                 continue;
+            }
             m_availableProjectiles.push(p.get());
             m_projectiles.push_back(std::move(p));
         }
@@ -87,7 +91,9 @@ void ProjectilePool::Update(float deltaTime)
         {
             up->Update(deltaTime);
             if (!up->IsActive())
+            {
                 ReturnProjectile(up.get());
+            }
         }
     }
 }
@@ -97,12 +103,16 @@ void ProjectilePool::Render(const DirectX::XMMATRIX& view, const DirectX::XMMATR
     // **FIXED: Remove per-frame logging completely**
     // Device-less pools carry no projectile mesh, so there is nothing to draw.
     if (!m_hasRenderResources)
+    {
         return;
+    }
 
     for (auto& up : m_projectiles)
     {
         if (up->IsActive())
+        {
             up->Render(view, projection);
+        }
     }
 }
 
@@ -147,7 +157,9 @@ Projectile* ProjectilePool::GetProjectile(ProjectileType type)
                              (type == ProjectileType::ROCKET && dynamic_cast<Rocket*>(projectile)) ||
                              (type == ProjectileType::GRENADE && dynamic_cast<Grenade*>(projectile));
         if (matches)
+        {
             return projectile;
+        }
 
         m_availableProjectiles.push(projectile);
     }
@@ -212,7 +224,9 @@ void ProjectilePool::FireProjectile(ProjectileType type, const XMFLOAT3& pos, co
 
     Projectile* projectile = GetProjectile(type);
     if (!projectile)
+    {
         return;
+    }
 
     float defaultDamage = 15.0f;
     switch (type)
@@ -253,13 +267,17 @@ size_t ProjectilePool::ResolveEnemyHits(const std::vector<Enemy*>& enemies, Spar
     auto recordEnemyDamage = [&](Enemy* enemy, float damage, bool isCritical, const char* cause, const XMFLOAT3& hitPos)
     {
         if (!enemy || !enemy->IsAlive() || damage <= 0.0f)
+        {
             return;
+        }
 
         enemy->TakeDamage(damage);
         const bool killed = !enemy->IsAlive();
         ++m_lastHitSummary.hits;
         if (isCritical)
+        {
             ++m_lastHitSummary.criticalHits;
+        }
         m_lastHitSummary.totalDamage += damage;
         m_lastHitSummary.lastHitPosition = hitPos;
 
@@ -267,7 +285,9 @@ size_t ProjectilePool::ResolveEnemyHits(const std::vector<Enemy*>& enemies, Spar
         {
             ++m_lastHitSummary.kills;
             if (isCritical)
+            {
                 ++m_lastHitSummary.criticalKills;
+            }
             m_lastHitSummary.lastKillPosition = enemy->GetPosition();
             m_lastHitSummary.hasKillPosition = true;
             if (eventBus)
@@ -297,7 +317,9 @@ size_t ProjectilePool::ResolveEnemyHits(const std::vector<Enemy*>& enemies, Spar
             for (Enemy* enemy : enemies)
             {
                 if (!enemy || !enemy->IsAlive())
+                {
                     continue;
+                }
 
                 const XMFLOAT3 enemyPosition = enemy->GetPosition();
                 float interpolation = 0.0f;
@@ -321,7 +343,9 @@ size_t ProjectilePool::ResolveEnemyHits(const std::vector<Enemy*>& enemies, Spar
                     (std::max)(0.75f, (std::max)({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}));
                 const float combinedRadius = enemyRadius + projectile->GetBoundingSphere().Radius;
                 if (dx * dx + dy * dy + dz * dz > combinedRadius * combinedRadius)
+                {
                     continue;
+                }
 
                 const bool isBullet = !isRocket && !isGrenade;
                 const bool isCritical = isBullet && (closestY >= enemyPosition.y + enemyHalfHeight * 0.45f);
@@ -349,7 +373,9 @@ size_t ProjectilePool::ResolveEnemyHits(const std::vector<Enemy*>& enemies, Spar
                 for (Enemy* enemy : enemies)
                 {
                     if (!enemy || !enemy->IsAlive() || enemy == directHitEnemy)
+                    {
                         continue;
+                    }
 
                     const XMFLOAT3 enemyPos = enemy->GetPosition();
                     const auto& scale = enemy->GetScale();
@@ -360,11 +386,15 @@ size_t ProjectilePool::ResolveEnemyHits(const std::vector<Enemy*>& enemies, Spar
                     const float centerDist = std::sqrt(dx * dx + dy * dy + dz * dz);
                     const float effectiveDist = std::max(0.0f, centerDist - enemyRadius);
                     if (effectiveDist >= blastRadius)
+                    {
                         continue;
+                    }
 
                     float falloff = 1.0f - std::clamp(effectiveDist / blastRadius, 0.0f, 1.0f);
                     if (quadratic)
+                    {
                         falloff *= falloff;
+                    }
                     const float splashDamage = baseDamage * falloff;
                     if (splashDamage > 1.0f)
                     {
@@ -382,7 +412,9 @@ void ProjectilePool::SetPhysicsSystem(PhysicsSystem* ps)
 {
     m_physicsSystem = ps;
     for (auto& p : m_projectiles)
+    {
         p->SetPhysicsSystem(ps);
+    }
 }
 
 size_t ProjectilePool::GetActiveCount() const

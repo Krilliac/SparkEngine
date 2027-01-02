@@ -471,7 +471,7 @@ namespace Spark
                     continue;
                 }
                 walkPath.clear();
-                long long current = static_cast<long long>(start);
+                auto current = static_cast<long long>(start);
                 while (current >= 0 && walkStates[static_cast<size_t>(current)] == WalkState::Unvisited)
                 {
                     const auto idx = static_cast<size_t>(current);

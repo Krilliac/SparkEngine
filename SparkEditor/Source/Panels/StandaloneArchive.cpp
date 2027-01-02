@@ -59,7 +59,9 @@ namespace SparkEditor::StandaloneArchive
         std::vector<Member> Inventory(const fs::path& root)
         {
             if (root == root.root_path() || IsRedirected(root) || !fs::is_directory(root))
+            {
                 throw std::runtime_error("Choose a standalone export directory, not a link or drive root.");
+            }
 
             bool foundPlayer = false;
             bool foundMarker = false;
@@ -77,11 +79,15 @@ namespace SparkEditor::StandaloneArchive
                 // Keep member names relative and unambiguous to Windows and Unix extractors.
                 if (IsRedirected(path) || Spark::SaveFileDurability::HasUnsafePathComponents(path.filename(), true) ||
                     !Spark::FileUtils::IsValidUtf8(name) || name.find_first_of("\\:*?\"<>|") != std::string::npos)
+                {
                     throw std::runtime_error("Linked or non-portable archive entry: " + name);
+                }
 
                 const bool directory = entry.is_directory();
                 if (!directory && (!entry.is_regular_file() || entry.hard_link_count() != 1))
+                {
                     throw std::runtime_error("Expected an independent regular file: " + name);
+                }
 
                 const auto relative = path.lexically_relative(root);
                 const auto size = directory ? 0 : entry.file_size();
@@ -97,7 +103,9 @@ namespace SparkEditor::StandaloneArchive
                 members.push_back({relative, size, directory});
             }
             if (!(foundPlayer && foundMarker) && !(foundLinuxPlayer && foundLinuxMarker))
+            {
                 throw std::runtime_error("Export the standalone player and SparkStandalone.json before packaging.");
+            }
 
             std::sort(members.begin(), members.end(),
                       [](const Member& a, const Member& b) { return a.relative < b.relative; });
@@ -112,7 +120,9 @@ namespace SparkEditor::StandaloneArchive
             std::replace(name.begin(), name.end(), '\\', '/');
 #endif
             if (member.directory)
+            {
                 name += '/';
+            }
             return name;
         }
 
@@ -122,10 +132,14 @@ namespace SparkEditor::StandaloneArchive
             // the inventory before promoting the file, without decompressing a second copy.
             mz_zip_archive reader{};
             if (!mz_zip_reader_init_file(&reader, Utf8(output).c_str(), 0))
+            {
                 throw std::runtime_error("Cannot reopen the completed ZIP.");
+            }
             auto close = Spark::MakeScopeExit([&] { mz_zip_reader_end(&reader); });
             if (mz_zip_reader_get_num_files(&reader) != members.size())
+            {
                 throw std::runtime_error("Incomplete ZIP inventory.");
+            }
 
 #ifndef _WIN32
             std::streamoff playerHeader = -1;
@@ -141,13 +155,15 @@ namespace SparkEditor::StandaloneArchive
                 if (!mz_zip_reader_file_stat(&reader, i, &info) || info.m_uncomp_size != members[i].size ||
                     length != expected.size() + 1 ||
                     mz_zip_reader_get_filename(&reader, i, name.data(), length) != length || name.c_str() != expected)
+                {
                     throw std::runtime_error("Incomplete ZIP entry: " + Utf8(members[i].relative));
+                }
 #ifndef _WIN32
                 if (members[i].relative == "SparkGame" || members[i].relative == nativePlayer)
                 {
                     playerIndex = i;
-                    playerHeader =
-                        static_cast<std::streamoff>(reader.m_central_directory_file_ofs + info.m_central_dir_ofs);
+                    playerHeader = static_cast<std::streamoff>(reader.m_central_directory_file_ofs) +
+                                   static_cast<std::streamoff>(info.m_central_dir_ofs);
                 }
 #endif
             }
@@ -156,25 +172,35 @@ namespace SparkEditor::StandaloneArchive
             // miniz has no mode parameter. ZIP APPNOTE 4.3.12 stores the host ID at
             // byte 5 and the Unix mode in the high word of external attributes (40).
             if (playerHeader < 0)
+            {
                 return; // A Windows game can also be archived on Unix.
+            }
             close.Dismiss();
             if (!mz_zip_reader_end(&reader))
+            {
                 throw std::runtime_error("Cannot close the ZIP inventory.");
+            }
             std::fstream zip(output, std::ios::in | std::ios::out | std::ios::binary);
             zip.seekp(playerHeader + 5).put('\x03');
             zip.seekp(playerHeader + 40).write("\xed\x81", 2); // regular file, 0755
             zip.close();
             if (!zip)
+            {
                 throw std::runtime_error("Cannot preserve the player's executable mode.");
+            }
 
             mz_zip_archive checked{};
             if (!mz_zip_reader_init_file(&checked, Utf8(output).c_str(), 0))
+            {
                 throw std::runtime_error("Cannot inspect the saved ZIP executable mode.");
+            }
             auto closeChecked = Spark::MakeScopeExit([&] { mz_zip_reader_end(&checked); });
             mz_zip_archive_file_stat executable{};
             if (!mz_zip_reader_file_stat(&checked, playerIndex, &executable) ||
                 (executable.m_version_made_by >> 8) != 3 || (executable.m_external_attr >> 16) != 0100755)
+            {
                 throw std::runtime_error("ZIP player must be a regular Unix executable with mode 0755.");
+            }
 #endif
         }
 
@@ -182,7 +208,9 @@ namespace SparkEditor::StandaloneArchive
         {
             mz_zip_archive writer{};
             if (!mz_zip_writer_init_file(&writer, Utf8(output).c_str(), 0))
+            {
                 throw std::runtime_error("Cannot create a temporary ZIP.");
+            }
             auto close = Spark::MakeScopeExit([&] { mz_zip_writer_end(&writer); });
             for (const auto& member : members)
             {
@@ -192,13 +220,19 @@ namespace SparkEditor::StandaloneArchive
                                                                              Utf8(root / member.relative).c_str(),
                                                                              nullptr, 0, MZ_BEST_SPEED);
                 if (!added)
+                {
                     throw std::runtime_error("Cannot add ZIP entry: " + name);
+                }
             }
             if (!mz_zip_writer_finalize_archive(&writer))
+            {
                 throw std::runtime_error("Cannot finalize the ZIP. Check available disk space.");
+            }
             close.Dismiss();
             if (!mz_zip_writer_end(&writer))
+            {
                 throw std::runtime_error("Cannot close the ZIP.");
+            }
             CheckZip(output, members);
         }
 #endif
@@ -325,22 +359,30 @@ namespace SparkEditor::StandaloneArchive
             if (Spark::SaveFileDurability::HasUnsafePathComponents(directory, true) ||
                 Utf8(directory.relative_path()).find(':') != std::string::npos ||
                 Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(directory))
+            {
                 throw std::runtime_error("Choose an exported game directory without traversal or links.");
+            }
             auto root = fs::absolute(directory).lexically_normal();
             if (root != root.root_path() && !root.has_filename())
+            {
                 root = root.parent_path();
+            }
 
             auto destination = root;
             destination += installer ? "-Setup.exe" : ".zip";
             if (fs::exists(fs::symlink_status(destination)))
+            {
                 throw std::runtime_error("An artifact already exists: " + Utf8(destination));
+            }
             const auto members = Inventory(root);
             const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
             const auto staging = root.parent_path() / (".spark-archive-" + std::to_string(stamp));
             const auto package = staging / (installer ? "package.exe" : "package.zip");
             const auto script = staging / "package.nsi";
             if (!fs::create_directory(staging))
+            {
                 throw std::runtime_error("Cannot reserve a new archive staging directory.");
+            }
             auto cleanup = Spark::MakeScopeExit(
                 [&]
                 {
@@ -367,9 +409,11 @@ namespace SparkEditor::StandaloneArchive
 #endif
             }
             if (IsRedirected(package) || !fs::is_regular_file(package) || fs::file_size(package) == 0)
+            {
                 throw std::runtime_error("No complete archive was produced.");
+            }
 
-                // Recheck absence atomically at publication. POSIX rename would overwrite.
+            // Recheck absence atomically at publication. POSIX rename would overwrite.
 #ifdef _WIN32
             if (!MoveFileW(package.c_str(), destination.c_str()))
             {

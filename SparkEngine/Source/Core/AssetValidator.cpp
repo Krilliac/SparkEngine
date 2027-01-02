@@ -53,7 +53,9 @@ namespace Spark
         {
             std::ifstream input(path, std::ios::binary);
             if (!input)
+            {
                 return std::nullopt;
+            }
             std::string source;
             char buffer[4096];
             while (input)
@@ -61,13 +63,19 @@ namespace Spark
                 input.read(buffer, sizeof(buffer));
                 const auto count = static_cast<size_t>(input.gcount());
                 if (count > limit - source.size())
+                {
                     return std::nullopt;
+                }
                 source.append(buffer, count);
             }
             if (!input.eof())
+            {
                 return std::nullopt;
+            }
             if (source.starts_with("\xef\xbb\xbf"))
+            {
                 source.erase(0, 3);
+            }
             return source;
         }
 
@@ -85,32 +93,44 @@ namespace Spark
                                ValidationReport& report)
         {
             if (reference.empty() || reference.find("://") != std::string::npos)
+            {
                 return; // URI-based resources are resolved by their owning asset provider.
+            }
             const auto referencedPath = std::filesystem::u8path(reference);
             std::error_code ec;
             if (referencedPath.is_absolute())
             {
                 if (std::filesystem::is_regular_file(referencedPath, ec))
+                {
                     return;
+                }
             }
             else
             {
                 // Scene-local references and project-root Assets/... references are both supported.
                 if (std::filesystem::is_regular_file(scene.parent_path() / referencedPath, ec))
+                {
                     return;
+                }
                 for (auto root = scene.parent_path(); !root.empty();)
                 {
                     ec.clear();
                     if (std::filesystem::is_regular_file(root / referencedPath, ec))
+                    {
                         return;
+                    }
                     auto parent = root.parent_path();
                     if (parent == root)
+                    {
                         break;
+                    }
                     root = std::move(parent);
                 }
                 ec.clear();
                 if (std::filesystem::is_regular_file(referencedPath, ec))
+                {
                     return;
+                }
             }
             report.results.push_back({ValidationSeverity::Error, DisplayPath(scene),
                                       "Missing referenced asset: " + reference,
@@ -123,17 +143,23 @@ namespace Spark
             if (value.IsString())
             {
                 if (referenceField)
+                {
                     ValidateReference(scene, value.AsString(), report);
+                }
             }
             else if (value.IsArray())
             {
                 for (size_t i = 0; i < value.Size(); ++i)
+                {
                     ValidateJsonReferences(value[i], scene, report, referenceField);
+                }
             }
             else if (value.IsObject())
             {
                 for (const auto& key : value.GetKeys())
+                {
                     ValidateJsonReferences(value[key], scene, report, IsAssetReferenceKey(key));
+                }
             }
         }
 
@@ -150,7 +176,7 @@ namespace Spark
             std::vector<char> delimiters;
             for (size_t i = 0; i < source.size();)
             {
-                const unsigned char c = static_cast<unsigned char>(source[i]);
+                const auto c = static_cast<unsigned char>(source[i]);
                 if (std::isspace(c))
                 {
                     ++i;
@@ -160,14 +186,18 @@ namespace Spark
                 {
                     i = source.find('\n', i + 2);
                     if (i == std::string_view::npos)
+                    {
                         break;
+                    }
                     continue;
                 }
                 if (c == '/' && i + 1 < source.size() && source[i + 1] == '*')
                 {
                     const auto end = source.find("*/", i + 2);
                     if (end == std::string_view::npos)
+                    {
                         return false;
+                    }
                     i = end + 2;
                     continue;
                 }
@@ -178,7 +208,9 @@ namespace Spark
                     for (++i; i < source.size(); ++i)
                     {
                         if (source[i] == '\\')
+                        {
                             ++i;
+                        }
                         else if (source[i] == quote)
                         {
                             ++i;
@@ -187,7 +219,9 @@ namespace Spark
                         }
                     }
                     if (!closed)
+                    {
                         return false;
+                    }
                     continue;
                 }
                 if (std::isalpha(c) || c == '_')
@@ -195,28 +229,38 @@ namespace Spark
                     const auto begin = i++;
                     while (i < source.size() &&
                            (std::isalnum(static_cast<unsigned char>(source[i])) || source[i] == '_'))
+                    {
                         ++i;
+                    }
                     tokens.emplace_back(source.substr(begin, i - begin));
                     continue;
                 }
                 if (c == '{' || c == '(' || c == '[')
+                {
                     delimiters.push_back(static_cast<char>(c));
+                }
                 else if (c == '}' || c == ')' || c == ']')
                 {
                     const char expected = c == '}' ? '{' : c == ')' ? '(' : '[';
                     if (delimiters.empty() || delimiters.back() != expected)
+                    {
                         return false;
+                    }
                     delimiters.pop_back();
                 }
                 tokens.emplace_back(1, static_cast<char>(c));
                 ++i;
             }
             if (!delimiters.empty() || tokens.empty())
+            {
                 return false;
+            }
             for (size_t i = 1; i + 1 < tokens.size(); ++i)
             {
                 if (tokens[i] != "(")
+                {
                     continue;
+                }
                 const std::string& name = tokens[i - 1];
                 const bool returnsVoid = i >= 2 && tokens[i - 2] == "void";
                 size_t end = i + 1;
@@ -224,13 +268,19 @@ namespace Spark
                 while (end < tokens.size() && depth > 0)
                 {
                     if (tokens[end] == "(")
+                    {
                         ++depth;
+                    }
                     else if (tokens[end] == ")")
+                    {
                         --depth;
+                    }
                     ++end;
                 }
                 if (depth != 0)
+                {
                     return false;
+                }
                 // Parameter lists cannot contain entry definitions. Skip their nested
                 // parentheses so deeply nested expressions still take one linear pass.
                 i = end - 1;
@@ -239,27 +289,43 @@ namespace Spark
                 {
                     const auto& semantic = tokens[end + 1];
                     if (semantic.starts_with("SV_Target") || semantic == "SV_Depth")
+                    {
                         profile = "ps_5_0";
+                    }
                     else if (semantic == "SV_Position" || semantic == "SV_POSITION")
+                    {
                         profile = "vs_5_0";
+                    }
                     end += 2;
                 }
                 if (end >= tokens.size() || tokens[end] != "{")
+                {
                     continue;
+                }
                 if (!hlsl)
                 {
                     if (name == "main" && returnsVoid)
+                    {
                         entries.push_back({name, nullptr});
+                    }
                     continue;
                 }
                 if (name == "VSMain" || name == "VS" || name == "VertexMain")
+                {
                     profile = "vs_5_0";
+                }
                 else if (name == "PSMain" || name == "PS" || name == "PixelMain")
+                {
                     profile = "ps_5_0";
+                }
                 else if (name == "CSMain" || name == "CS" || name == "ComputeMain")
+                {
                     profile = "cs_5_0";
+                }
                 if (name == "main" || profile)
+                {
                     entries.push_back({name, profile});
+                }
             }
             return !entries.empty();
         }
@@ -268,7 +334,9 @@ namespace Spark
     void MaterialTextureValidator::ValidateAsset(const std::filesystem::path& path, ValidationReport& report)
     {
         if (path.extension() != ".mat")
+        {
             return;
+        }
 
         namespace fs = std::filesystem;
         std::error_code ec;
@@ -294,7 +362,9 @@ namespace Spark
             texturePath += "_diffuse";
             texturePath += ext;
             if (fs::exists(texturePath, ec))
+            {
                 return;
+            }
         }
 
         report.results.push_back({ValidationSeverity::Info, DisplayPath(path),
@@ -310,8 +380,10 @@ namespace Spark
     void SceneReferenceValidator::ValidateAsset(const std::filesystem::path& path, ValidationReport& report)
     {
         if (path.extension() != ".scene" && path.extension() != ".scn" && path.extension() != ".sparkscene")
+        {
             return;
-        const auto source = ReadValidationSource(path, 64u * 1024u * 1024u);
+        }
+        const auto source = ReadValidationSource(path, 64ULL * 1024u * 1024u);
         const auto fail = [&](const std::string& message)
         {
             report.results.push_back({ValidationSeverity::Error, DisplayPath(path), message,
@@ -332,7 +404,7 @@ namespace Spark
             Json::Value document;
             std::string error;
             Json::JsonLimits limits;
-            limits.maxBytes = 64u * 1024u * 1024u;
+            limits.maxBytes = 64ULL * 1024u * 1024u;
             limits.rejectDuplicateKeys = true;
             if (!Json::ParseBounded(*source, limits, &document, &error) ||
                 (!document.IsObject() && !document.IsArray()))
@@ -371,8 +443,12 @@ namespace Spark
             ValidateReference(path, node.modelPath, report);
             ValidateReference(path, node.materialPath, report);
             for (const auto& [key, value] : node.properties)
+            {
                 if (IsAssetReferenceKey(key))
+                {
                     ValidateReference(path, value, report);
+                }
+            }
         }
     }
 
@@ -386,8 +462,10 @@ namespace Spark
         static constexpr std::string_view kShaderExts[] = {".hlsl", ".glsl", ".vert", ".frag", ".comp"};
         if (std::none_of(std::begin(kShaderExts), std::end(kShaderExts),
                          [&path](auto ext) { return path.extension() == std::filesystem::path(ext); }))
+        {
             return;
-        const auto source = ReadValidationSource(path, 8u * 1024u * 1024u);
+        }
+        const auto source = ReadValidationSource(path, 8ULL * 1024u * 1024u);
         std::vector<ShaderEntry> entries;
         if (!source || !InspectShader(*source, path.extension() == ".hlsl", entries))
         {
@@ -569,18 +647,28 @@ namespace Spark
             for (size_t i = beforeCount; i < report.results.size(); ++i)
             {
                 if (report.results[i].severity >= ValidationSeverity::Error)
+                {
                     hasError = true;
+                }
                 else if (report.results[i].severity == ValidationSeverity::Warning)
+                {
                     hasWarning = true;
+                }
             }
         }
 
         if (hasError)
+        {
             report.failCount = 1;
+        }
         else if (hasWarning)
+        {
             report.warningCount = 1;
+        }
         else
+        {
             report.passCount = 1;
+        }
 
         auto endTime = std::chrono::steady_clock::now();
         report.durationMs = std::chrono::duration<float, std::milli>(endTime - startTime).count();
@@ -611,7 +699,9 @@ namespace Spark
         for (const auto& entry : fs::recursive_directory_iterator(dir, ec))
         {
             if (!entry.is_regular_file())
+            {
                 continue;
+            }
 
             ++report.totalAssets;
 
@@ -626,18 +716,28 @@ namespace Spark
                 for (size_t i = beforeCount; i < report.results.size(); ++i)
                 {
                     if (report.results[i].severity >= ValidationSeverity::Error)
+                    {
                         fileHasError = true;
+                    }
                     else if (report.results[i].severity == ValidationSeverity::Warning)
+                    {
                         fileHasWarning = true;
+                    }
                 }
             }
 
             if (fileHasError)
+            {
                 ++report.failCount;
+            }
             else if (fileHasWarning)
+            {
                 ++report.warningCount;
+            }
             else
+            {
                 ++report.passCount;
+            }
         }
 
         auto endTime = std::chrono::steady_clock::now();
@@ -740,7 +840,9 @@ namespace Spark
             [](const std::vector<std::string>& args) -> std::string
             {
                 if (args.empty())
+                {
                     return "Usage: assetvalidate.dir <directory>";
+                }
                 const ValidationReport report = AssetValidator::GetInstance().ValidateDirectory(args[0]);
                 return std::format("Validated {} asset(s) in {:.1f} ms: {} pass, {} fail, {} warning(s). "
                                    "Use assetvalidate.report for details.",

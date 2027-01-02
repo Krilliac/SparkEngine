@@ -44,9 +44,13 @@ namespace SparkEditor
         std::string_view Utf8Prefix(std::string_view text, size_t limit)
         {
             if (text.size() <= limit)
+            {
                 return text;
+            }
             while (limit > 0 && (static_cast<unsigned char>(text[limit]) & 0xc0) == 0x80)
+            {
                 --limit;
+            }
             return text.substr(0, limit);
         }
 
@@ -120,7 +124,9 @@ namespace SparkEditor
     bool ProjectBrowserPanel::RequestOpenProject(const std::string& projectPath)
     {
         if (m_openProjectRequestHandler)
+        {
             return m_openProjectRequestHandler(projectPath);
+        }
         return m_projectManager && m_projectManager->OpenProject(projectPath);
     }
 
@@ -128,7 +134,9 @@ namespace SparkEditor
                                                    ProjectTemplate templateType, const std::string& description)
     {
         if (m_createProjectRequestHandler)
+        {
             return m_createProjectRequestHandler(projectName, parentDirectory, templateType, description);
+        }
         return m_projectManager &&
                m_projectManager->CreateProject(projectName, parentDirectory, templateType, description);
     }
@@ -300,7 +308,9 @@ namespace SparkEditor
     {
         namespace Ui = Spark::Ui;
         if (!m_projectManager)
+        {
             return;
+        }
 
         const auto& recentProjects = m_projectManager->GetRecentProjects();
 
@@ -335,7 +345,9 @@ namespace SparkEditor
         for (const auto& rp : recentProjects)
         {
             if (!rp.valid)
+            {
                 ++missingCount;
+            }
         }
         if (missingCount > 0)
         {
@@ -381,7 +393,9 @@ namespace SparkEditor
                 for (const auto& rp : recentProjects)
                 {
                     if (!rp.valid)
+                    {
                         stalePaths.push_back(rp.path);
+                    }
                 }
                 for (const std::string& stale : stalePaths)
                 {
@@ -431,14 +445,18 @@ namespace SparkEditor
             {
                 const auto& rp = recentProjects[i];
                 if (m_hideMissingProjects && !rp.valid)
+                {
                     continue;
+                }
                 if (!needle.empty())
                 {
                     std::string hay = rp.name + " " + rp.path;
                     std::transform(hay.begin(), hay.end(), hay.begin(),
                                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                     if (hay.find(needle) == std::string::npos)
+                    {
                         continue;
+                    }
                 }
                 ++shownRows;
 
@@ -674,7 +692,9 @@ namespace SparkEditor
         const auto destination = ProjectManager::InspectProjectDestination(m_newProjectName, m_newProjectPath);
         ImGui::PushTextWrapPos(0.0f);
         if (!m_createError.empty())
+        {
             Ui::StatusText(Ui::Status::Error, "%s", m_createError.c_str());
+        }
         else if (!destination.IsValid())
         {
             Ui::StatusText(Ui::Status::Error, "%s", destination.FirstError().c_str());

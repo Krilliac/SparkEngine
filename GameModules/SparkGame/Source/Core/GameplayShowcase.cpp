@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
+#include <ranges>
 #include <string_view>
 
 #ifdef SPARK_HAS_IMGUI
@@ -469,20 +470,21 @@ void GameplayShowcase::DamageCoroutineTarget()
 {
     float health = 0, maxHealth = 0;
     bool dead = false;
-    if (!ReadCoroutineTargetHealth(health, maxHealth, dead))
+    if (!ReadCoroutineTargetHealth(health, maxHealth, dead) || !m_coroutineTarget)
     {
         AbortCoroutineSequence("target lost before damage");
         return;
     }
 
+    const auto target = *m_coroutineTarget;
     const float damage = std::min(CoroutineHealthDelta, health);
-    Spark::NativeDiagnostics::WorldSetHealth(*m_context->GetWorld(), *m_coroutineTarget, health - damage, maxHealth);
+    Spark::NativeDiagnostics::WorldSetHealth(*m_context->GetWorld(), target, health - damage, maxHealth);
     m_coroutineStage = "damaged target";
 
     if (auto* eventBus = m_context->GetEventBus())
     {
-        eventBus->Publish(Spark::EntityDamagedEvent{
-            .entityId = *m_coroutineTarget, .damage = damage, .damageSource = "ShowcaseCoroutine"});
+        eventBus->Publish(
+            Spark::EntityDamagedEvent{.entityId = target, .damage = damage, .damageSource = "ShowcaseCoroutine"});
     }
 }
 
@@ -490,14 +492,15 @@ void GameplayShowcase::HealCoroutineTarget()
 {
     float health = 0, maxHealth = 0;
     bool dead = false;
-    if (!ReadCoroutineTargetHealth(health, maxHealth, dead))
+    if (!ReadCoroutineTargetHealth(health, maxHealth, dead) || !m_coroutineTarget)
     {
         AbortCoroutineSequence("target lost before heal");
         return;
     }
 
+    const auto target = *m_coroutineTarget;
     health = std::min(maxHealth, health + CoroutineHealthDelta);
-    Spark::NativeDiagnostics::WorldSetHealth(*m_context->GetWorld(), *m_coroutineTarget, health, maxHealth);
+    Spark::NativeDiagnostics::WorldSetHealth(*m_context->GetWorld(), target, health, maxHealth);
     m_coroutineScheduled = false;
     m_coroutineStage = "complete";
     Spark::ModuleLog::Info(m_context, "[Showcase] Coroutine: target healed to {} HP — sequence complete",
@@ -1161,7 +1164,11 @@ void GameplayShowcase::SyncMeridianSky(bool visible)
 std::optional<ShowcaseMeridian::Calibration> GameplayShowcase::ReadCalibration() const
 {
     using Diagnostics = Spark::NativeDiagnostics;
-    using namespace ShowcaseMeridian;
+    using ShowcaseMeridian::Calibration;
+    using ShowcaseMeridian::Charts;
+    using ShowcaseMeridian::Degrees;
+    using ShowcaseMeridian::Dials;
+    using ShowcaseMeridian::Notches;
     const auto* world = GetOwnedWorld();
     if (!world || m_context->IsHeadless())
     {
@@ -1266,7 +1273,7 @@ void GameplayShowcase::WriteCalibration(const ShowcaseMeridian::Calibration& sta
 
 bool GameplayShowcase::AdvanceCalibration()
 {
-    using namespace ShowcaseMeridian;
+    using ShowcaseMeridian::Charts;
     auto state = ReadCalibration();
     if (!state || (state->chart != 0 && !state->Solved()))
     {
@@ -1741,9 +1748,9 @@ void GameplayShowcase::RenderDebugUI()
         {
             ImGui::Separator();
             ImGui::TextDisabled("Recent EventBus Traffic:");
-            for (auto it = m_eventLog.rbegin(); it != m_eventLog.rend(); ++it)
+            for (const auto& event : std::views::reverse(m_eventLog))
             {
-                ImGui::TextUnformatted(it->c_str());
+                ImGui::TextUnformatted(event.c_str());
             }
         }
     }

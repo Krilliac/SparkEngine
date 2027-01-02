@@ -6,6 +6,7 @@
  * NavMesh pathfinding, and SteeringBehaviors for agent locomotion.
  */
 
+#include <cstdint>
 #include "AISystem.h"
 #include "BehaviorTreeNodes.h"
 #include "CoverSystem.h"
@@ -151,7 +152,7 @@ namespace Spark::AI
 
         for (auto entity : view)
         {
-            const uint32_t entityKey = static_cast<uint32_t>(entity);
+            const auto entityKey = static_cast<uint32_t>(entity);
             auto& transform = view.get<Transform>(entity);
             auto& ai = view.get<AIComponent>(entity);
 
@@ -295,7 +296,7 @@ namespace Spark::AI
         }
 
         // Detect shared trees without allocating hash nodes every frame.
-        const std::less<const BehaviorTree*> less{};
+        const std::less<> less{};
         std::sort(m_behaviorScratch.begin(), m_behaviorScratch.end(), less);
         for (auto& agent : m_liveAgents)
         {
@@ -944,7 +945,7 @@ namespace Spark::AI
 
         namespace
         {
-            enum class BehaviorKind
+            enum class BehaviorKind : std::uint8_t
             {
                 Patrol,
                 Combat,
@@ -982,7 +983,7 @@ namespace Spark::AI
                 }
                 if (bb.Has("targetDistance"))
                 {
-                    const float distance = bb.Get<float>("targetDistance", -1.0f);
+                    const auto distance = bb.Get<float>("targetDistance", -1.0f);
                     if (!std::isfinite(distance) || distance < 0.0f)
                     {
                         return false;
@@ -993,7 +994,7 @@ namespace Spark::AI
                 {
                 case BehaviorKind::Patrol:
                 {
-                    const float radius =
+                    const auto radius =
                         bb.Get<float>("patrolRadius", bb.Has("patrolRadius") ? invalid : kWaypointArrivalRadius);
                     if (!std::isfinite(radius) || radius <= 0.0f)
                     {
@@ -1009,7 +1010,7 @@ namespace Spark::AI
                            (!bb.Has("distFromPost") || std::isfinite(bb.Get<float>("distFromPost", invalid)));
                 case BehaviorKind::Flee:
                 {
-                    const float distance = bb.Get<float>("fleeDistance", -1.0f);
+                    const auto distance = bb.Get<float>("fleeDistance", -1.0f);
                     return std::isfinite(distance) && distance > 0.0f && bb.Has("hasTarget") &&
                            (!hasTarget || bb.Has("targetDistance"));
                 }
@@ -1186,7 +1187,7 @@ namespace Spark::AI
                 [](float /*dt*/, Blackboard& bb)
                 {
                     bb.Set("requestedState", static_cast<int>(AIComponent::State::Alert));
-                    const XMFLOAT3 selfPos = bb.Get<XMFLOAT3>("selfPosition", XMFLOAT3{0, 0, 0});
+                    const auto selfPos = bb.Get<XMFLOAT3>("selfPosition", XMFLOAT3{0, 0, 0});
                     const XMFLOAT3 threatPos = TargetPosition(bb);
                     const auto covers = CoverSystem::GetInstance().FindCoverFromThreat(selfPos, threatPos, 25.0f, 1);
                     if (!covers.empty() && covers[0] != nullptr)
@@ -1310,7 +1311,7 @@ namespace Spark::AI
                 "ReachedSafeDistance",
                 [](const Blackboard& bb)
                 {
-                    const float desired = bb.Get<float>("fleeDistance", 30.0f);
+                    const auto desired = bb.Get<float>("fleeDistance", 30.0f);
                     return !bb.Get<bool>("hasTarget", false) || bb.Get<float>("targetDistance", 999.0f) >= desired;
                 }));
             safeSeq->AddChild(std::make_unique<ActionNode>("SafeIdle",

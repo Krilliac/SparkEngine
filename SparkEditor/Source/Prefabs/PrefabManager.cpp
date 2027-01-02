@@ -199,19 +199,25 @@ namespace SparkEditor
                     if (posIt != comp.properties.end())
                     {
                         if (auto* val = std::get_if<XMFLOAT3>(&posIt->second))
+                        {
                             obj.transform.position = *val;
+                        }
                     }
                     auto rotIt = comp.properties.find("rotation");
                     if (rotIt != comp.properties.end())
                     {
                         if (auto* val = std::get_if<XMFLOAT4>(&rotIt->second))
+                        {
                             obj.transform.rotation = *val;
+                        }
                     }
                     auto scaleIt = comp.properties.find("scale");
                     if (scaleIt != comp.properties.end())
                     {
                         if (auto* val = std::get_if<XMFLOAT3>(&scaleIt->second))
+                        {
                             obj.transform.scale = *val;
+                        }
                     }
                     continue;
                 }
@@ -225,7 +231,9 @@ namespace SparkEditor
                     continue;
                 }
                 if (Spark::ContainerUtils::Contains(obj.componentTypes, componentType))
+                {
                     return 0;
+                }
 
                 Component record;
                 record.objectID = newId;
@@ -235,7 +243,9 @@ namespace SparkEditor
                 {
                     const auto* flag = std::get_if<bool>(&enabled->second);
                     if (!flag)
+                    {
                         return 0;
+                    }
                     record.enabled = *flag;
                 }
                 if (auto schema = comp.properties.find("schema"); schema != comp.properties.end())
@@ -245,51 +255,75 @@ namespace SparkEditor
                     payload.fields = comp.properties;
                     if (!version || *version != static_cast<int>(SCENE_COMPONENT_SCHEMA_VERSION) ||
                         !DecodeSceneComponentPayload(componentType, payload, record, error))
+                    {
                         return 0;
+                    }
                 }
                 else
                 {
                     // Older templates (including samples) have only partial, unversioned fields.
                     if (!InitializeDefaultSceneComponentPayload(record, error))
+                    {
                         return 0;
+                    }
                     PrefabComponentFields defaults;
                     if (!EncodeSceneComponentPayload(record, defaults, error))
+                    {
                         return 0;
+                    }
                     defaults.fields["enabled"] = record.enabled;
                     defaults.fields["schema"] = static_cast<int>(SCENE_COMPONENT_SCHEMA_VERSION);
                     for (const auto& [key, value] : comp.properties)
                     {
                         if (key.starts_with("payload."))
+                        {
                             return 0;
+                        }
                         std::string name = key;
                         if (componentType == ComponentType::CAMERA)
                         {
                             if (key == "fov")
+                            {
                                 name = "fieldOfView";
+                            }
                             else if (key == "nearClip")
+                            {
                                 name = "nearPlane";
+                            }
                             else if (key == "farClip")
+                            {
                                 name = "farPlane";
+                            }
                         }
                         if (key == "meshPath")
+                        {
                             name = "meshAssetPath";
+                        }
                         if (componentType == ComponentType::COLLIDER && key == "type")
                         {
                             if (const auto* shape = std::get_if<std::string>(&value))
                             {
                                 if (*shape == "Capsule")
+                                {
                                     defaults.fields["payload.type"] = std::to_string(Collider::CAPSULE);
+                                }
                                 else if (*shape == "Box")
+                                {
                                     defaults.fields["payload.type"] = std::to_string(Collider::BOX);
+                                }
                             }
                             continue;
                         }
                         auto field = defaults.fields.find("payload." + name);
                         if (field != defaults.fields.end() && field->second.index() == value.index())
+                        {
                             field->second = value;
+                        }
                     }
                     if (!DecodeSceneComponentPayload(componentType, defaults, record, error))
+                    {
                         return 0;
+                    }
                 }
                 obj.componentTypes.push_back(componentType);
                 records.push_back(std::move(record));
@@ -522,7 +556,9 @@ namespace SparkEditor
         {
             const auto warning = "Kept unsaved edits to '" + name + "'. Save them before loading " + filePath;
             if (error)
+            {
                 *error = warning;
+            }
             SPARK_LOG_WARN(Spark::LogCategory::Editor, "%s", warning.c_str());
             return nullptr;
         }

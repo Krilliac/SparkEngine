@@ -722,6 +722,7 @@ bool ModuleManager::RegisterModuleInstance(Spark::IModule* instance, DestroyModu
             }
             catch (...)
             {
+                std::fputs("Module instance destruction failed while recovering from a load error.\n", stderr);
             }
         }
         m_lastLoadError = std::move(message);

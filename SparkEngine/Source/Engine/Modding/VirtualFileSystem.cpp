@@ -176,7 +176,7 @@ namespace Spark
             return {};
         }
 
-        const fs::path full = (m_root / fs::path(virtualPath)).lexically_normal();
+        fs::path full = (m_root / fs::path(virtualPath)).lexically_normal();
         if (!IsContainedIn(full, m_root))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Core, "VFS: rejected path escaping mount root '%s'",

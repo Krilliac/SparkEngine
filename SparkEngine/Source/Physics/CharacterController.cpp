@@ -49,7 +49,7 @@ namespace
         {
             return false;
         }
-        const float invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
+        const auto invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
         outUnit = JPH::Vec3(v.x * invLen, v.y * invLen, v.z * invLen);
         return true;
     }
@@ -66,7 +66,7 @@ namespace
         {
             return false;
         }
-        const float invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
+        const auto invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
         outQuat = JPH::Quat(q.x * invLen, q.y * invLen, q.z * invLen, q.w * invLen).Normalized();
         return true;
     }

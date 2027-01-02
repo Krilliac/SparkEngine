@@ -690,7 +690,7 @@ void PhysicsSystem::Update(float deltaTime)
             const float clampedDelta = std::min(deltaTime, maxAccumulator);
             m_accumulator = std::min(m_accumulator + clampedDelta, maxAccumulator);
 
-            const uint32_t maxSubsteps = static_cast<uint32_t>(effectiveMaxSubsteps);
+            const auto maxSubsteps = static_cast<uint32_t>(effectiveMaxSubsteps);
             while (m_accumulator >= m_timeStep && executedSubsteps < maxSubsteps)
             {
                 // Snapshot current state as previous before stepping

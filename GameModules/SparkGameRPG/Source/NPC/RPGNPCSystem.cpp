@@ -246,7 +246,7 @@ namespace RPG
         npc.route.reserve(path.size() / 3);
         for (std::size_t index = 0; index < path.size(); index += 3)
         {
-            npc.route.push_back({path[index], path[index + 1], path[index + 2]});
+            npc.route.emplace_back(path[index], path[index + 1], path[index + 2]);
         }
         return true;
     }

@@ -4,11 +4,12 @@
  */
 #pragma once
 
+#include <cstdint>
 #include "VisualScriptNodeFactory.h"
 
 namespace SparkEditor
 {
-    enum class VisualScriptStarter
+    enum class VisualScriptStarter : std::uint8_t
     {
         Blank,
         StartMessage,
@@ -19,7 +20,10 @@ namespace SparkEditor
     /// Editor commands only. The caller owns the returned graph and can edit every pin.
     inline Spark::Scripting::VisualScriptGraph MakeVisualScriptStarter(VisualScriptStarter starter)
     {
-        using namespace Spark::Scripting;
+        using Spark::Scripting::PinKind;
+        using Spark::Scripting::ScriptNode;
+        using Spark::Scripting::ScriptNodeType;
+        using Spark::Scripting::VisualScriptGraph;
         using Type = ScriptNodeType;
 
         VisualScriptGraph graph;

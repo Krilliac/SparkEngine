@@ -68,10 +68,14 @@ namespace Terrafront
                              const DirectX::XMMATRIX& proj)
     {
         if (!gfx || !ctx.HasLocalPlayer())
+        {
             return;
+        }
         const Spark::NativeGraphics ngfx(*gfx);
         if (!ngfx.GetDevice() || !ngfx.GetContext())
+        {
             return;
+        }
 
         const double nowReal = NowRealSec();
         float dt = (m_lastRealTime < 0.0) ? 0.0f : static_cast<float>(nowReal - m_lastRealTime);
@@ -79,7 +83,9 @@ namespace Terrafront
         dt = std::clamp(dt, 0.0f, kMaxFrameDtSec);
 
         if (m_intensity <= 0.003f && m_flakes.empty())
+        {
             return; // clear sky and nothing left to fade out
+        }
 
         if (!m_quad)
         {
@@ -88,11 +94,15 @@ namespace Terrafront
             m_quad->CreatePlane(1.0f, 1.0f); // XZ plane, +Y normal, 0..1 UVs
         }
         if (!m_quad || m_quad->GetIndexCount() == 0)
+        {
             return;
+        }
 
         UpdateAndDrawFlakes(ctx, gfx, view, proj, dt);
         if (m_intensity > 0.003f)
+        {
             DrawScreenTint(gfx, view, proj);
+        }
 
         // Restore the frame-baseline states for whoever draws next.
         ngfx.SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
@@ -151,7 +161,9 @@ namespace Terrafront
                       [&](const DustFlake& f)
                       {
                           if (f.age >= f.life)
+                          {
                               return true;
+                          }
                           const float dx = f.pos[0] - camX;
                           const float dz = f.pos[2] - camZ;
                           return dx * dx + dz * dz > kFlakeKillDistM * kFlakeKillDistM;
@@ -159,7 +171,9 @@ namespace Terrafront
         // Over-target population (intensity fading down) is not force-culled —
         // flakes simply age out, so the storm dissolves instead of popping.
         if (m_flakes.empty())
+        {
             return;
+        }
 
         // ------------------------------------------------------------ render
         const Spark::NativeGraphics ngfx(*gfx);
@@ -217,7 +231,9 @@ namespace Terrafront
         const float p00 = XMVectorGetX(proj.r[0]);
         const float p11 = XMVectorGetY(proj.r[1]);
         if (p00 <= 0.0f || p11 <= 0.0f)
+        {
             return; // not a perspective projection we understand — skip the tint
+        }
         const float fullW = 2.0f * (kTintDistM / p00) * kTintMargin;
         const float fullH = 2.0f * (kTintDistM / p11) * kTintMargin;
 

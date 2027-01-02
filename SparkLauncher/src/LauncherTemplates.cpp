@@ -28,7 +28,7 @@ namespace SparkLauncher
             {
                 return {};
             }
-            const std::string text = value.AsString();
+            const std::string& text = value.AsString();
             return std::none_of(text.begin(), text.end(),
                                 [](unsigned char character) { return character < 0x20 || character == 0x7f; })
                        ? text

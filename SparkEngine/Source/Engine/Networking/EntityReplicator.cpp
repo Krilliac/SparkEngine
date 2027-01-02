@@ -192,7 +192,7 @@ namespace Spark::Net
 
         auto& entry = it->second;
         const uint8_t fieldCount = entry.fieldSet.GetFieldCount();
-        size_t fieldsLeft = static_cast<size_t>(std::popcount(dirtyMask));
+        auto fieldsLeft = static_cast<size_t>(std::popcount(dirtyMask));
         if (fieldCount > MAX_REPLICATED_FIELDS || (fieldCount < MAX_REPLICATED_FIELDS && (dirtyMask >> fieldCount)) ||
             fieldsLeft > buffer.size() - cursor)
         {

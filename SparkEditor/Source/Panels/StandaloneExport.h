@@ -31,7 +31,7 @@ namespace SparkEditor::StandaloneExport
         std::string error;
     };
 
-    [[nodiscard]] Result Export(const Request& request);
+    [[nodiscard]] Result Export(const Request& job);
     /// Launch the verified player independently of F5 and the editor's process lifetime.
     [[nodiscard]] bool Launch(const Result& result, std::string& error);
 } // namespace SparkEditor::StandaloneExport

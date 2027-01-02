@@ -52,7 +52,9 @@ namespace Spark
     void HUDSystem::Update(float deltaTime)
     {
         if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
             return;
+        }
 
         UpdateDamageIndicators(deltaTime);
         UpdateKillFeed(deltaTime);
@@ -248,7 +250,9 @@ namespace Spark
         if (m_hitMarkerTimer > 0.0f && m_hitMarkerTier == HitMarkerTier::Kill)
         {
             if (headshot)
+            {
                 m_hitMarkerHeadshot = true;
+            }
             return;
         }
         m_hitMarkerHeadshot = headshot;
@@ -268,7 +272,9 @@ namespace Spark
     float HUDSystem::GetHitMarkerAlpha() const
     {
         if (m_hitMarkerTimer <= 0.0f || m_hitMarkerMaxDuration <= 0.0f)
+        {
             return 0.0f;
+        }
         return std::clamp(m_hitMarkerTimer / m_hitMarkerMaxDuration, 0.0f, 1.0f);
     }
 
@@ -277,7 +283,9 @@ namespace Spark
     void HUDSystem::TriggerDamageFlash(float intensity)
     {
         if (!std::isfinite(intensity) || intensity <= 0.0f)
+        {
             return;
+        }
         m_damageFlashIntensity =
             std::clamp(std::max(m_damageFlashIntensity * GetDamageFlashAlpha(), intensity), 0.15f, 1.0f);
         m_damageFlashTimer = DAMAGE_FLASH_DURATION;
@@ -286,7 +294,9 @@ namespace Spark
     float HUDSystem::GetDamageFlashAlpha() const
     {
         if (m_damageFlashTimer <= 0.0f)
+        {
             return 0.0f;
+        }
         return std::clamp((m_damageFlashTimer / DAMAGE_FLASH_DURATION) * m_damageFlashIntensity, 0.0f, 1.0f);
     }
 
@@ -338,7 +348,9 @@ namespace Spark
     float HUDSystem::GetWeaponSwitchAlpha() const
     {
         if (m_weaponSwitchTimer <= 0.0f)
+        {
             return 0.0f;
+        }
         if (m_weaponSwitchTimer > WEAPON_SWITCH_DURATION - 0.3f)
         {
             return (WEAPON_SWITCH_DURATION - m_weaponSwitchTimer) / 0.3f;
@@ -362,7 +374,9 @@ namespace Spark
     float HUDSystem::GetClassChangeAlpha() const
     {
         if (m_classChangeTimer <= 0.0f)
+        {
             return 0.0f;
+        }
         if (m_classChangeTimer > CLASS_CHANGE_DURATION - 0.5f)
         {
             return (CLASS_CHANGE_DURATION - m_classChangeTimer) / 0.5f;

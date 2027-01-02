@@ -35,7 +35,9 @@ namespace
     bool IsUncOrDevicePath(std::string_view raw)
     {
         if (raw.size() >= 2 && ((raw[0] == '\\' && raw[1] == '\\') || (raw[0] == '/' && raw[1] == '/')))
+        {
             return true;
+        }
         return false;
     }
 
@@ -56,11 +58,15 @@ namespace
     bool ContainsParentTraversal(std::string_view raw, const fs::path& parsed)
     {
         if (raw.find("..") != std::string_view::npos)
+        {
             return true;
+        }
         for (const auto& part : parsed)
         {
             if (part == "..")
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -72,11 +78,15 @@ namespace
         while (!current.empty())
         {
             if (fs::equivalent(current, canonicalDir, ec) && !ec)
+            {
                 return true;
+            }
             ec.clear();
             const fs::path parent = current.parent_path();
             if (parent == current)
+            {
                 break;
+            }
             current = parent;
         }
         return false;
@@ -173,9 +183,13 @@ bool GameModuleLoader::Load(const std::string& path)
     };
 
     if (path.empty())
+    {
         return failLoad("Game module path must not be empty");
+    }
     if (path.find('\0') != std::string::npos)
+    {
         return failLoad("Game module path rejected — contains embedded NUL byte");
+    }
 
     SPARK_LOG_INFO(Spark::LogCategory::Core, "Loading game module: %s", path.c_str());
 
@@ -188,22 +202,34 @@ bool GameModuleLoader::Load(const std::string& path)
 
     // Security: reject UNC/device paths, drive-relative paths, bare search-order filenames, and '..' traversal.
     if (IsUncOrDevicePath(path))
+    {
         return failLoad("Game module path rejected — UNC or device path is not permitted: " + path);
+    }
     if (IsDriveRelativeWindowsPath(path))
+    {
         return failLoad("Game module path rejected — drive-relative path is not permitted: " + path);
+    }
     if (HasBareFilenameOnly(path))
+    {
         return failLoad("Game module path rejected — bare search-order filename is not permitted: " + path);
+    }
 
     const fs::path inputPath = Spark::FileUtils::PathFromUtf8(path);
     if (inputPath.empty())
+    {
         return failLoad("Game module path could not be decoded: " + path);
+    }
     if (ContainsParentTraversal(path, inputPath))
+    {
         return failLoad("Game module path rejected — contains '..' traversal: " + path);
+    }
 
     std::error_code ec;
     const fs::path absoluteInput = fs::absolute(inputPath, ec);
     if (ec)
+    {
         return failLoad(std::format("Failed to resolve module path '{}': {}", path, ec.message()));
+    }
 
     // Resolve confinement directory (explicitly configured root, or the module's stated parent directory).
     const fs::path confinementBase = m_allowedDirectory.empty() ? absoluteInput.parent_path() : m_allowedDirectory;
@@ -216,11 +242,15 @@ bool GameModuleLoader::Load(const std::string& path)
     // Inspect symlink/reparse status before canonicalization, then verify canonical target stays inside allowed dir.
     const fs::file_status symStatus = fs::symlink_status(absoluteInput, ec);
     if (ec || !fs::exists(symStatus))
+    {
         return failLoad(std::format("Game module file not found: '{}'", path));
+    }
 
     const fs::path canonicalTarget = fs::canonical(absoluteInput, ec);
     if (ec || !fs::is_regular_file(canonicalTarget, ec))
+    {
         return failLoad(std::format("Game module path is not a regular file: '{}'", path));
+    }
 
     if (!IsStrictlyInsideDirectory(canonicalTarget, canonicalAllowedDir))
     {

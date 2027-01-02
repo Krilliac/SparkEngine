@@ -928,7 +928,8 @@ namespace MMO
         return true;
     }
 
-    std::optional<std::vector<std::string>> MMOPersistenceSystem::ListKeySuffixes(MMOStmtId listStmt, Params params,
+    std::optional<std::vector<std::string>> MMOPersistenceSystem::ListKeySuffixes(MMOStmtId listStmt,
+                                                                                  const Params& params,
                                                                                   const std::string& keyPrefix)
     {
         const Spark::NativeDbQueryResult keys = Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(listStmt), params);
@@ -950,7 +951,7 @@ namespace MMO
         return suffixes;
     }
 
-    std::optional<std::string> MMOPersistenceSystem::GetValue(MMOStmtId getStmt, Params params)
+    std::optional<std::string> MMOPersistenceSystem::GetValue(MMOStmtId getStmt, const Params& params)
     {
         const Spark::NativeDbQueryResult result = Spark::NativeDiagnostics::DbSyncQuery(m_db, Sid(getStmt), params);
         const std::string* text = FirstString(result);

@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <new>
+#include <stdexcept>
 
 using namespace DirectX;
 namespace Spark::Animation
@@ -26,11 +28,11 @@ namespace Spark::Animation
 
         bool IsFiniteIKMatrix(const XMFLOAT4X4& mat) noexcept
         {
-            for (int r = 0; r < 4; ++r)
+            for (const auto& row : mat.m)
             {
-                for (int c = 0; c < 4; ++c)
+                for (float value : row)
                 {
-                    if (!std::isfinite(mat.m[r][c]))
+                    if (!std::isfinite(value))
                     {
                         return false;
                     }
@@ -53,7 +55,7 @@ namespace Spark::Animation
             {
                 return XMQuaternionIdentity();
             }
-            const float invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
+            const auto invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
             return XMVectorSet(f.x * invLen, f.y * invLen, f.z * invLen, f.w * invLen);
         }
 
@@ -61,7 +63,20 @@ namespace Spark::Animation
         {
             const size_t boneCount = skeleton.bones.size();
             thread_local std::vector<uint8_t> visitState;
-            visitState.assign(boneCount, 0u);
+            // An unverified parent graph must not enter the solver. Limit recovery to
+            // allocation and size failures when growing the per-thread scratch space.
+            try
+            {
+                visitState.assign(boneCount, 0u);
+            }
+            catch (const std::bad_alloc&)
+            {
+                return true;
+            }
+            catch (const std::length_error&)
+            {
+                return true;
+            }
 
             for (size_t start = 0; start < boneCount; ++start)
             {

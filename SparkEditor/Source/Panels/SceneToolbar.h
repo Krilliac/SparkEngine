@@ -2,6 +2,7 @@
 /// Adaptive Scene View row. Only the view owns camera, selection and document mutations.
 #pragma once
 
+#include <cstdint>
 #include "../Core/EditorIcons.h"
 #include "SparkUI/Runtime.h"
 #include "SparkUI/Widgets.h"
@@ -14,7 +15,7 @@ namespace SparkEditor::SceneToolbar
 {
     namespace Ui = Spark::Ui;
 
-    enum class Action
+    enum class Action : std::uint8_t
     {
         NoAction,
         Frame,

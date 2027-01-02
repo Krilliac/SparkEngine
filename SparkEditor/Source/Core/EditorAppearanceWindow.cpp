@@ -53,7 +53,9 @@ namespace SparkEditor
             {
                 const auto word = query.substr(0, query.find(' '));
                 if (!Ui::ContainsIgnoreCase(label, word) && !Ui::ContainsIgnoreCase(keywords, word))
+                {
                     return false;
+                }
                 query.remove_prefix(std::min(query.size(), word.size() + 1));
             }
             return true;
@@ -200,14 +202,20 @@ namespace SparkEditor
             const bool escape = focused && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
             const bool hadSearch = m_search[0] != '\0';
             if (focused && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false))
+            {
                 ImGui::SetKeyboardFocusHere();
+            }
             Ui::ClearableSearchField("settings", m_search, sizeof(m_search), "Search settings and shortcuts (Ctrl+F)");
             if (escape)
             {
                 if (hadSearch)
+                {
                     m_search[0] = '\0';
+                }
                 else
+                {
                     m_open = false;
+                }
             }
 
             changed |= DrawSettings(prefs);
@@ -215,7 +223,9 @@ namespace SparkEditor
             ImGui::Separator();
             DrawAuditBadge();
             if (ImGui::GetContentRegionAvail().x > Ui::Em(28.0f))
+            {
                 ImGui::SameLine();
+            }
             if (Ui::SecondaryButton("Reset appearance"))
             {
                 // Workspace, startup and command bindings are independent of how the editor looks.
@@ -243,9 +253,13 @@ namespace SparkEditor
         const auto section = [&](const char* title, std::string_view keywords)
         {
             if (m_search[0] == '\0')
+            {
                 return Ui::SectionHeader(title);
+            }
             if (!MatchesSetting(m_search, title, keywords))
+            {
                 return false;
+            }
             // Reveal matches without overwriting the user's collapsed sections.
             matched = true;
             Ui::SubHeader(title);
@@ -254,21 +268,31 @@ namespace SparkEditor
 
         bool changed = false;
         if (section("Palette", "theme colors colours ember studio cobalt forge graphite signal"))
+        {
             changed |= DrawPaletteSection(prefs);
+        }
         if (section("Appearance", "theme dark light high contrast match windows system density compact standard"))
+        {
             changed |= DrawAppearanceSection(prefs);
+        }
         if (section("UI scale", "size dpi monitor display auto zoom font text"))
+        {
             changed |= DrawScaleSection(prefs);
+        }
         if (section("Accessibility and workspace", "always show keyboard focus reduce motion animations status bar "
                                                    "start page startup color blind colour blind colorblind "
                                                    "colourblind color-blind colour-blind severity labels words "
                                                    "patterns cues"))
+        {
             changed |= DrawAccessibilitySection(prefs);
+        }
         ImGui::PushID("secondaryShortcuts");
         changed |= DrawShortcutSection(prefs, matched);
         ImGui::PopID();
         if (m_search[0] != '\0' && !matched)
+        {
             Ui::SecondaryText("No matching settings. Press Esc to clear the search.");
+        }
         return changed;
     }
 
@@ -425,13 +449,19 @@ namespace SparkEditor
         {
             const char* label = kShortcutLabels[i];
             if (!MatchesSetting(m_search, label, "keyboard shortcuts secondary bindings hotkeys ctrl shift function"))
+            {
                 continue;
+            }
             if (!headerShown)
             {
                 if (m_search[0] != '\0')
+                {
                     Ui::SubHeader("Keyboard shortcuts");
+                }
                 else if (!Ui::SectionHeader("Keyboard shortcuts", nullptr, false))
+                {
                     return false;
+                }
                 matched = true;
                 headerShown = true;
                 ImGui::TextWrapped("Add a Ctrl+Shift+F1 to F12 shortcut. Built-in keys still work. "
@@ -441,25 +471,37 @@ namespace SparkEditor
             const int current = prefs.secondaryShortcuts[i];
             char preview[32] = "Unassigned";
             if (current >= 1 && current <= kMaxEditorFunctionKey)
+            {
                 std::snprintf(preview, sizeof(preview), "Ctrl+Shift+F%d", current);
+            }
             ImGui::SetNextItemWidth(Ui::Em(11.0f));
             if (!ImGui::BeginCombo(label, preview))
+            {
                 continue;
+            }
             for (int key = 0; key <= kMaxEditorFunctionKey; ++key)
             {
                 const auto owner = FindEditorShortcut(prefs, key);
                 const bool taken = owner && *owner != static_cast<EditorShortcut>(i);
                 char option[80] = "Unassigned";
                 if (taken)
+                {
                     std::snprintf(option, sizeof(option), "F%d - %s", key,
                                   kShortcutLabels[static_cast<std::size_t>(*owner)]);
+                }
                 else if (key != 0)
+                {
                     std::snprintf(option, sizeof(option), "Ctrl+Shift+F%d", key);
+                }
                 if (ImGui::Selectable(option, key == current, taken ? ImGuiSelectableFlags_Disabled : 0) &&
                     key != current && !taken)
+                {
                     changed |= SetEditorShortcut(prefs, static_cast<EditorShortcut>(i), key);
+                }
                 if (key == current)
+                {
                     ImGui::SetItemDefaultFocus();
+                }
             }
             ImGui::EndCombo();
         }

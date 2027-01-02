@@ -75,7 +75,9 @@ namespace Spark::RHI
         {
             Shutdown(nullptr);
             if (!device || !CreateBuffers(device, m_frames[0]))
+            {
                 return false;
+            }
             m_device = device;
             return true;
         }
@@ -92,15 +94,21 @@ namespace Spark::RHI
         void BeginFrame(IRHIDevice* device)
         {
             if (!device || device != m_device)
+            {
                 return;
+            }
             if (m_active)
+            {
                 EndFrame(device);
+            }
 
             auto& frame = m_frames[m_frameIndex];
             m_vertexOffset = m_indexOffset = 0;
             m_active = true;
             if (!frame.vertices && !CreateBuffers(device, frame))
+            {
                 return;
+            }
             frame.vertexBindings.ranges.clear();
             frame.indexBindings.ranges.clear();
             m_vertexMapped = static_cast<uint8_t*>(device->MapBuffer(frame.vertices.get()));
@@ -112,9 +120,13 @@ namespace Spark::RHI
         {
             auto& frame = m_frames[m_frameIndex];
             if (m_vertexMapped)
+            {
                 m_device->UnmapBuffer(frame.vertices.get());
+            }
             if (m_indexMapped)
+            {
                 m_device->UnmapBuffer(frame.indices.get());
+            }
             m_vertexMapped = m_indexMapped = nullptr;
         }
 
@@ -122,14 +134,18 @@ namespace Spark::RHI
         {
             FinalizeUploads();
             if (m_active)
+            {
                 m_frameIndex = (m_frameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
+            }
             m_active = false;
         }
 
         TransientAllocation AllocateVertices(uint32_t vertexCount, uint32_t vertexStride)
         {
             if (!HasVertexSpace(vertexCount, vertexStride))
+            {
                 return {};
+            }
             return Allocate(m_frames[m_frameIndex].vertices.get(), m_vertexMapped, m_vertexOffset, vertexCount,
                             vertexStride);
         }
@@ -137,7 +153,9 @@ namespace Spark::RHI
         TransientAllocation AllocateIndices(uint32_t indexCount, uint32_t indexStride = sizeof(uint32_t))
         {
             if (!HasIndexSpace(indexCount, indexStride))
+            {
                 return {};
+            }
             return Allocate(m_frames[m_frameIndex].indices.get(), m_indexMapped, m_indexOffset, indexCount,
                             indexStride);
         }
@@ -188,7 +206,9 @@ namespace Spark::RHI
             desc.debugName = "TransientIndexBuffer";
             auto indices = device->CreateBuffer(desc);
             if (!vertices || !indices)
+            {
                 return false;
+            }
             frame.vertexBindings.owner = frame.indexBindings.owner = this;
             vertices->m_bindings = &frame.vertexBindings;
             indices->m_bindings = &frame.indexBindings;
@@ -213,7 +233,9 @@ namespace Spark::RHI
             const auto size = static_cast<uint32_t>(uint64_t{count} * stride);
             auto& ranges = buffer->m_bindings->ranges;
             if (ranges.empty() || ranges.back().stride != stride)
+            {
                 ranges.push_back({start, stride});
+            }
             offset = start + size;
             return {buffer, mapped + start, start, size, true, stride};
         }

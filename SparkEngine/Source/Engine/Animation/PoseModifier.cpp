@@ -46,7 +46,7 @@ namespace Spark::Animation
             {
                 return {0.0f, 0.0f, 0.0f, 1.0f};
             }
-            const float inv = static_cast<float>(1.0 / std::sqrt(lenSq));
+            const auto inv = static_cast<float>(1.0 / std::sqrt(lenSq));
             return {q.x * inv, q.y * inv, q.z * inv, q.w * inv};
         }
 

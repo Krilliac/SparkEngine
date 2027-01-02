@@ -298,7 +298,9 @@ namespace OpenWorld
     void OWWorldSetup::ConfigureOriginRebasing()
     {
         if (auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr)
+        {
             scene->SetOriginRebasing(true, 4000.0f);
+        }
     }
 
     void OWWorldSetup::Update(float deltaTime)

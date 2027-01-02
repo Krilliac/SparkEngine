@@ -54,7 +54,9 @@ namespace Terrafront
     TFWorldSetup::~TFWorldSetup()
     {
         if (m_initialized)
+        {
             Shutdown();
+        }
         if (m_origin)
         {
             Spark::NativeDiagnostics::WorldOriginDestroy(m_origin);
@@ -88,7 +90,9 @@ namespace Terrafront
         m_contentRootUtf8 = ctx.contentRootUtf8;
 
         if (m_origin)
+        {
             Spark::NativeDiagnostics::WorldOriginDestroy(m_origin);
+        }
         m_origin = Spark::NativeDiagnostics::WorldOriginCreate();
         Spark::NativeDiagnostics::WorldOriginSetThreshold(m_origin, kOriginRebaseThreshold);
         Spark::NativeDiagnostics::WorldOriginSetEnabled(m_origin, true);
@@ -123,9 +127,13 @@ namespace Terrafront
     void TFWorldSetup::LoadSceneAndTerrain()
     {
         if (m_ctx->data && m_ctx->data->IsLoaded() && !m_ctx->data->GetContinent().scene.empty())
+        {
             m_scenePath = "Assets/" + m_ctx->data->GetContinent().scene;
+        }
         else
+        {
             m_scenePath = kFallbackScenePath;
+        }
 
         const std::filesystem::path resolvedSceneFile = ResolveContentFilesystemPath(m_contentRootUtf8, m_scenePath);
         if (resolvedSceneFile.empty())
@@ -168,7 +176,9 @@ namespace Terrafront
                                                          (m_sceneLoaded ? " loaded (" : " FAILED (") +
                                                          std::to_string(sm->GetObjects().size()) + " objects)");
             if (!m_sceneLoaded)
+            {
                 Spark::ModuleLog::Warn("[TF] Scene load failed: {} (headless or missing file?)", resolvedSceneUtf8);
+            }
         }
         else
         {
@@ -187,7 +197,9 @@ namespace Terrafront
         // comes from m_sanctuaryCollision, parsed straight from the file).
         GraphicsEngine* gfx = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetGraphics() : nullptr;
         if (!gfx)
+        {
             return;
+        }
         const std::string path = kSanctuaryScenePath;
         const std::filesystem::path resolvedSanctuaryFile = ResolveContentFilesystemPath(m_contentRootUtf8, path);
         if (resolvedSanctuaryFile.empty())
@@ -253,9 +265,13 @@ namespace Terrafront
         //    bodies are a second independent set (continents lane) — the sets are
         //    ~1.7 km apart, so resolving them sequentially never double-slides.
         if (m_collision)
+        {
             m_collision->ResolveMove(prevPos, pos, vel, grounded);
+        }
         if (m_sanctuaryCollision)
+        {
             m_sanctuaryCollision->ResolveMove(prevPos, pos, vel, grounded);
+        }
 
         // 2) Terrain backstop at the RESOLVED column: the slide can change the
         //    final XZ after TFMoveStep's own step-7 clamp ran, and this also keeps

@@ -54,8 +54,8 @@ namespace Spark::Net
             std::vector<FramedProperty> framedProps;
             const size_t candidates = delta ? delta->size() : entity.properties.size();
             framedProps.reserve((std::min)(candidates, size_t{256}));
-            constexpr size_t kMaxPropCount = static_cast<size_t>((std::numeric_limits<uint16_t>::max)());
-            constexpr size_t kMaxValueBytes = static_cast<size_t>((std::numeric_limits<uint16_t>::max)());
+            constexpr auto kMaxPropCount = static_cast<size_t>((std::numeric_limits<uint16_t>::max)());
+            constexpr auto kMaxValueBytes = static_cast<size_t>((std::numeric_limits<uint16_t>::max)());
 
             for (size_t i = 0; i < candidates && framedProps.size() < kMaxPropCount; ++i)
             {

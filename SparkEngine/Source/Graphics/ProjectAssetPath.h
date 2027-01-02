@@ -65,7 +65,7 @@ namespace Spark
         auto toUtf8 = [](const fs::path& p) -> std::string
         {
             const std::u8string u8 = p.generic_u8string();
-            return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+            return {reinterpret_cast<const char*>(u8.data()), u8.size()};
         };
 
         auto directoryHasEntries = [](const fs::path& dir) -> bool

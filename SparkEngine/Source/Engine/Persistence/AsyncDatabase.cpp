@@ -8,6 +8,7 @@
 #include "Utils/LogMacros.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cctype>
 #include <charconv>
 #include <cerrno>
@@ -167,8 +168,7 @@ namespace Spark::Persistence
     {
         std::filesystem::path PathFromUtf8DbPath(std::string_view utf8Path)
         {
-            return std::filesystem::path(
-                std::u8string_view(reinterpret_cast<const char8_t*>(utf8Path.data()), utf8Path.size()));
+            return {std::u8string_view(reinterpret_cast<const char8_t*>(utf8Path.data()), utf8Path.size())};
         }
 
         // The KV file stores one "key\tvalue\n" record per line, but SET supports values
@@ -1267,6 +1267,7 @@ namespace Spark::Persistence
             }
             catch (...)
             {
+                std::fputs("SyncQuery rollback failed while handling a query exception.\n", stderr);
             }
             QueryResult result;
             result.success = false;
@@ -1281,6 +1282,7 @@ namespace Spark::Persistence
             }
             catch (...)
             {
+                std::fputs("SyncQuery rollback failed while handling a query exception.\n", stderr);
             }
             QueryResult result;
             result.success = false;
@@ -1433,6 +1435,7 @@ namespace Spark::Persistence
                         }
                         catch (...)
                         {
+                            std::fputs("Database worker rollback failed while handling a query exception.\n", stderr);
                         }
                         transactionOpen = false;
                     }
@@ -1450,6 +1453,7 @@ namespace Spark::Persistence
                         }
                         catch (...)
                         {
+                            std::fputs("Database worker rollback failed while handling a query exception.\n", stderr);
                         }
                         transactionOpen = false;
                     }

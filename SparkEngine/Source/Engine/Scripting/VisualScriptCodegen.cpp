@@ -44,7 +44,9 @@ namespace Spark::Scripting::Detail
                     for (size_t i = 1; i < kReservedWords.size(); ++i)
                     {
                         if (!(kReservedWords[i - 1] < kReservedWords[i]))
+                        {
                             return false;
+                        }
                     }
                     return true;
                 }(),

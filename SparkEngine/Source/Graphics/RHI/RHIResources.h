@@ -61,7 +61,9 @@ namespace Spark
             uint32_t GetBindingStride(uint32_t offset) const
             {
                 if (!m_bindings)
+                {
                     return GetStride();
+                }
                 const auto& ranges = m_bindings->ranges;
                 auto it =
                     std::upper_bound(ranges.begin(), ranges.end(), offset,
@@ -72,7 +74,9 @@ namespace Spark
             void FinalizeTransientUploads()
             {
                 if (m_bindings)
+                {
                     m_bindings->FinalizeUploads();
+                }
             }
 
           private:

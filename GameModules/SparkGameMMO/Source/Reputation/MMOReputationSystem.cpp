@@ -31,19 +31,33 @@ namespace MMO
     ReputationTier FactionStanding::GetTierForValue(int rep)
     {
         if (rep >= TIER_REVERED)
+        {
             return ReputationTier::Exalted;
+        }
         if (rep >= TIER_HONORED)
+        {
             return ReputationTier::Revered;
+        }
         if (rep >= TIER_FRIENDLY)
+        {
             return ReputationTier::Honored;
+        }
         if (rep >= TIER_NEUTRAL)
+        {
             return ReputationTier::Friendly;
+        }
         if (rep >= TIER_UNFRIENDLY)
+        {
             return ReputationTier::Neutral;
+        }
         if (rep >= TIER_HOSTILE)
+        {
             return ReputationTier::Unfriendly;
+        }
         if (rep >= TIER_HATED)
+        {
             return ReputationTier::Hostile;
+        }
         return ReputationTier::Hated;
     }
 
@@ -89,7 +103,9 @@ namespace MMO
         }
         int range = tierEnd - tierStart;
         if (range <= 0)
+        {
             return 1.0f;
+        }
         return static_cast<float>(reputation - tierStart) / range;
     }
 
@@ -202,7 +218,9 @@ namespace MMO
     {
         const auto* def = GetFaction(factionId);
         if (!def)
+        {
             return;
+        }
 
         auto& standing = state.standings[factionId];
         standing.factionId = factionId;
@@ -211,7 +229,9 @@ namespace MMO
         const auto apply = [amount](int& value, double multiplier)
         {
             if (!std::isfinite(multiplier))
+            {
                 return;
+            }
             constexpr int64_t low = std::numeric_limits<int>::min();
             constexpr int64_t high = std::numeric_limits<int>::max();
             const auto delta = static_cast<int64_t>(std::clamp<double>(amount * multiplier, low - high, high - low));
@@ -266,13 +286,17 @@ namespace MMO
         std::vector<const ReputationReward*> result;
         const auto* def = GetFaction(factionId);
         if (!def)
+        {
             return result;
+        }
 
         ReputationTier currentTier = state.GetTier(factionId);
         for (const auto& reward : def->rewards)
         {
             if (static_cast<int>(currentTier) >= static_cast<int>(reward.requiredTier))
+            {
                 result.push_back(&reward);
+            }
         }
         return result;
     }

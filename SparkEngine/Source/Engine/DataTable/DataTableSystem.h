@@ -110,7 +110,7 @@ namespace Spark::Data
             }
             catch (const std::logic_error&)
             {
-                // Invalid argument or out of range.
+                return std::nullopt;
             }
             return std::nullopt;
         }
@@ -132,7 +132,7 @@ namespace Spark::Data
             }
             catch (const std::logic_error&)
             {
-                // Invalid argument or out of range.
+                return std::nullopt;
             }
             return std::nullopt;
         }

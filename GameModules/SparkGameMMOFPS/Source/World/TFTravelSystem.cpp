@@ -64,7 +64,9 @@ namespace Terrafront
     TFTravelSystem::~TFTravelSystem()
     {
         if (m_initialized)
+        {
             Shutdown();
+        }
     }
 
     bool TFTravelSystem::Initialize(TFGameContext& ctx, TFEventBus& events)
@@ -85,7 +87,9 @@ namespace Terrafront
                 PawnInfo pawn{};
                 if (ctx.players && ctx.players->GetPawnByPlayer(player, pawn) && pawn.alive &&
                     TFTravel_IsInSanctuary(pawn.pos[0], pawn.pos[2]))
+                {
                     return kTFRedeployBlocked; // use the travel terminal instead
+                }
                 return kTFRedeployOk;
             });
 
@@ -116,7 +120,9 @@ namespace Terrafront
     void TFTravelSystem::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
         // tutorial-flow lane (W12): the tutorial detaches its TFTargetRange
         // hit observer in Shutdown, so it must go down BEFORE the range.
         if (m_tutorial)
@@ -138,20 +144,30 @@ namespace Terrafront
         }
         Spark::IEngineContext* engine = m_ctx ? m_ctx->engine : nullptr;
         if (m_travelCommandRegistered)
+        {
             Spark::NativeDiagnostics::ConsoleUnregisterCommand(engine, "tf_travel", this);
+        }
         if (m_hopCommandRegistered)
+        {
             Spark::NativeDiagnostics::ConsoleUnregisterCommand(engine, "tf_travel_hop", this);
+        }
         if (m_debugCommandRegistered)
+        {
             Spark::NativeDiagnostics::ConsoleUnregisterCommand(engine, "tf_travel_debug", this);
+        }
         m_travelCommandRegistered = false;
         m_hopCommandRegistered = false;
         m_debugCommandRegistered = false;
         TFRedeployRules::SetExtraRule({}); // capture-less, but clear for symmetry
 #ifdef ENABLE_NETWORKING
         if (m_serverHandlers)
+        {
             ServerReleaseNetHandlers();
+        }
         if (m_clientHandlers)
+        {
             ClientReleaseNetHandlers();
+        }
 #endif
         m_mapOf.clear();
         m_pendingPlace.clear();
@@ -208,11 +224,15 @@ namespace Terrafront
         {
             const Spark::Json::Value& o = arr[i];
             if (!o.IsObject() || !o.HasKey("mapId"))
+            {
                 continue;
+            }
             const int mapId = o["mapId"].AsInt(-1);
             const std::string name = o.HasKey("name") ? o["name"].AsString("") : std::string();
             if (name.empty())
+            {
                 continue;
+            }
             if (mapId == kTFMapSanctuary)
             {
                 m_sanctuaryDisplayName = name;
@@ -247,15 +267,21 @@ namespace Terrafront
                          [](const ContinentMeta& c) { return c.active; }))
         {
             for (ContinentMeta& c : m_continentList)
+            {
                 c.active = (c.mapId == kTFMapCindralWastes);
+            }
         }
         for (const ContinentMeta& c : m_continentList)
         {
             if (!c.active)
+            {
                 continue;
+            }
             m_continentDisplayName = c.name;
             if (!c.blurb.empty())
+            {
                 m_continentBlurb = c.blurb;
+            }
             break;
         }
     }
@@ -270,17 +296,27 @@ namespace Terrafront
             {
                 auto* self = static_cast<TFTravelSystem*>(userData);
                 if (!self || !self->m_initialized)
+                {
                     return "[TF] travel system not ready";
+                }
                 if (args.empty())
+                {
                     return "usage: tf_travel <sanctuary|cindral>";
+                }
                 const std::string& a = args[0];
                 uint8_t dest;
                 if (a == "sanctuary" || a == "haven" || a == "0")
+                {
                     dest = kTFMapSanctuary;
+                }
                 else if (a == "cindral" || a == "wastes" || a == "continent" || a == "1")
+                {
                     dest = kTFMapCindralWastes;
+                }
                 else
+                {
                     return "usage: tf_travel <sanctuary|cindral>";
+                }
                 self->ClientRequestTravel(dest);
                 return std::string("[TF] travel requested -> ") + TFTravel_MapName(dest) +
                        " (server validates; see reply in log/menu)";
@@ -300,13 +336,19 @@ namespace Terrafront
             {
                 auto* self = static_cast<TFTravelSystem*>(userData);
                 if (!self || !self->m_initialized)
+                {
                     return "[TF] travel system not ready";
+                }
                 if (args.empty())
+                {
                     return "usage: tf_travel_hop <continent key>";
+                }
                 for (const ContinentMeta& c : self->m_continentList)
                 {
                     if (c.active || c.key != args[0])
+                    {
                         continue;
+                    }
                     self->ClientRequestContinentHop(c);
                     return std::string("[TF] ") + self->m_lastTravelMsg;
                 }
@@ -322,7 +364,9 @@ namespace Terrafront
             {
                 auto* self = static_cast<TFTravelSystem*>(userData);
                 if (self)
+                {
                     self->ToggleDebugUI();
+                }
                 return "[TF] travel debug panel toggled (needs tf_debug panels on)";
             },
             this, "Toggle the TF Travel debug panel", "TERRAFRONT", "tf_travel_debug", false, this);
@@ -344,32 +388,44 @@ namespace Terrafront
         float pos[3];
         bool alive = false;
         if (!LocalPawn(pos, alive))
+        {
             return kTFMapCindralWastes;
+        }
         return TFTravel_MapIdAt(pos[0], pos[2]);
     }
 
     bool TFTravelSystem::CanRedeployTo(RegionId region) const
     {
         if (!m_ctx || !m_ctx->regions)
+        {
             return false;
+        }
 
         // In the sanctuary there is no redeploy at all — the terminal is the way out.
         float pos[3];
         bool alive = false;
         if (LocalPawn(pos, alive) && TFTravel_IsInSanctuary(pos[0], pos[2]))
+        {
             return false;
+        }
 
         // On the continent: friendly AND non-contested regions only.
         const FactionId myFaction = m_ctx->localFaction;
         if (myFaction == FactionId::None)
+        {
             return false;
+        }
         if (m_ctx->regions->OwnerOf(region) != myFaction)
+        {
             return false;
+        }
         FactionId capturing = FactionId::None;
         bool contested = false;
         const float progress = m_ctx->regions->CaptureProgress(region, capturing, contested);
         if (contested || (capturing != FactionId::None && progress > 0.0f))
+        {
             return false;
+        }
         return true;
     }
 
@@ -380,14 +436,18 @@ namespace Terrafront
     void TFTravelSystem::Update(float deltaTime)
     {
         if (!m_initialized || !m_ctx)
+        {
             return;
+        }
 
         // server-authoritative continent-hop follow-up (W13): apply any
         // TF_ContinentHopReply that arrived since the last tick BEFORE
         // anything below reads ctx->role/localPlayer/clientNet — a positive
         // reply disconnects and reconnects, changing all three.
         if (m_hopReplyPending)
+        {
             ApplyPendingContinentHop();
+        }
 
         m_clock += deltaTime;
         m_interactDebounce = std::max(0.0f, m_interactDebounce - deltaTime);
@@ -396,34 +456,52 @@ namespace Terrafront
         // system's client-UX early returns — they gate themselves internally
         // (HasLocalPlayer, open menus, pawn state).
         if (m_sanctuaryDecor)
+        {
             m_sanctuaryDecor->Update(deltaTime);
+        }
         if (m_targetRange)
+        {
             m_targetRange->Update(deltaTime);
+        }
         if (m_tutorial) // tutorial-flow lane (W12): gates itself internally
+        {
             m_tutorial->Update(deltaTime);
+        }
 
 #ifdef ENABLE_NETWORKING
         // Late registration polls (region-system pattern: roles appear after
         // Initialize, once tf_host/tf_connect runs).
         const bool serverUp = ServerNetActive();
         if (serverUp && !m_serverHandlers)
+        {
             ServerEnsureNetHandlers();
+        }
         else if (!serverUp && m_serverHandlers)
+        {
             ServerReleaseNetHandlers();
+        }
         const bool clientUp = ClientNetActive();
         if (clientUp && !m_clientHandlers)
+        {
             ClientEnsureNetHandlers();
+        }
         else if (!clientUp && m_clientHandlers)
+        {
             ClientReleaseNetHandlers();
+        }
 #endif
 
         if (m_ctx->IsAuthority())
+        {
             ServerPruneStale(deltaTime);
+        }
 
         // ---- client-side terminal UX (all roles with a local player) ----------
         m_nearTerminal = false;
         if (!m_ctx->HasLocalPlayer())
+        {
             return;
+        }
         // Fullscreen UIs own the keys (vehicle-shop pattern).
         if ((m_ctx->map && m_ctx->map->IsOpen()) || (m_ctx->spawnUI && m_ctx->spawnUI->IsOpen()))
         {
@@ -450,11 +528,15 @@ namespace Terrafront
                 SetMenuOpen(!m_menuOpen);
                 TFUiSounds_Play(m_ctx, m_menuOpen ? TFUiBleep::Open : TFUiBleep::Close); // W10 audio-wave-2
                 if (m_menuOpen)
+                {
                     ClientRequestInfo();
+                }
             }
             // Periodic population refresh while the menu is up.
             if (m_menuOpen && m_clock - m_infoRequestedAt >= kInfoRefreshSec)
+            {
                 ClientRequestInfo();
+            }
         }
         else
         {
@@ -466,7 +548,9 @@ namespace Terrafront
     {
         (void)fixedDeltaTime;
         if (!m_initialized || !m_ctx || !m_ctx->IsAuthority())
+        {
             return;
+        }
         ServerPlacePending();
     }
 

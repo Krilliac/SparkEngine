@@ -33,7 +33,9 @@ namespace SparkEditor
         {
             if (existing->scriptPath == path && existing->className == name && existing->enabled &&
                 (existing->moduleName.empty() || existing->moduleName == name))
+            {
                 return true;
+            }
             error = "This object already has a Script. Select another object or review the existing Script.";
             return false;
         }
@@ -43,7 +45,9 @@ namespace SparkEditor
         {
             registry.emplace<::Script>(id, ::Script{path, name, name, true, false});
             if (document.RecordApplied(before, "Attach visual script"))
+            {
                 return true;
+            }
             registry.remove<::Script>(id);
         }
         error = "Could not record the change. The scene is unchanged.";

@@ -31,7 +31,7 @@ namespace SparkBuild
 
         bool RunAsync(const std::string& command, const std::string& workingDir, OutputCallback onOutput,
                       CompletionCallback onComplete);
-        bool RunAsyncArgs(const std::string& program, const std::vector<std::string>& args,
+        bool RunAsyncArgs(const std::string& program, const std::vector<std::string>& arguments,
                           const std::string& workingDir, OutputCallback onOutput, CompletionCallback onComplete);
 
         static std::vector<std::string> SplitCommandLine(const std::string& command);

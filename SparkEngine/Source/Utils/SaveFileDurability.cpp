@@ -3,6 +3,7 @@
  * @brief Exclusive staging writes, atomic replace, atomic copy and whole-document writes.
  */
 
+#include <type_traits>
 #include "SaveFileDurability.h"
 
 #include <algorithm>
@@ -621,7 +622,7 @@ namespace Spark::SaveFileDurability
     {
         for (char raw : text)
         {
-            const unsigned char c = static_cast<unsigned char>(raw);
+            const auto c = static_cast<unsigned char>(raw);
             if (c < 0x20u || c == 0x7Fu)
             {
                 return true;
@@ -634,7 +635,7 @@ namespace Spark::SaveFileDurability
     {
         for (wchar_t raw : text)
         {
-            const auto c = static_cast<std::uint32_t>(raw);
+            const auto c = static_cast<std::uint32_t>(static_cast<std::make_unsigned_t<decltype(raw)>>(raw));
             if (c < 0x20u || c == 0x7Fu)
             {
                 return true;
@@ -646,9 +647,16 @@ namespace Spark::SaveFileDurability
     bool IsWindowsReservedDeviceName(std::string_view filename) noexcept
     {
         const std::size_t slash = filename.find_last_of("/\\");
-        std::string_view leaf = (slash == std::string_view::npos) ? filename : filename.substr(slash + 1);
-        const std::size_t dot = leaf.find('.');
-        std::string_view stem = (dot == std::string_view::npos) ? leaf : leaf.substr(0, dot);
+        std::string_view stem = filename;
+        if (slash != std::string_view::npos)
+        {
+            stem.remove_prefix(slash + 1);
+        }
+        const std::size_t dot = stem.find('.');
+        if (dot != std::string_view::npos)
+        {
+            stem.remove_suffix(stem.size() - dot);
+        }
         while (!stem.empty() && (stem.back() == ' ' || stem.back() == '.'))
         {
             stem.remove_suffix(1);
@@ -666,7 +674,7 @@ namespace Spark::SaveFileDurability
             const char a = AsciiUpper(stem[0]);
             const char b = AsciiUpper(stem[1]);
             const char c = AsciiUpper(stem[2]);
-            const unsigned char d = static_cast<unsigned char>(stem[3]);
+            const auto d = static_cast<unsigned char>(stem[3]);
             const bool isComOrLpt = (a == 'C' && b == 'O' && c == 'M') || (a == 'L' && b == 'P' && c == 'T');
             if (isComOrLpt && ((d >= '0' && d <= '9') || d == 0xB9u || d == 0xB2u || d == 0xB3u))
             {
@@ -678,8 +686,8 @@ namespace Spark::SaveFileDurability
             const char a = AsciiUpper(stem[0]);
             const char b = AsciiUpper(stem[1]);
             const char c = AsciiUpper(stem[2]);
-            const unsigned char u0 = static_cast<unsigned char>(stem[3]);
-            const unsigned char u1 = static_cast<unsigned char>(stem[4]);
+            const auto u0 = static_cast<unsigned char>(stem[3]);
+            const auto u1 = static_cast<unsigned char>(stem[4]);
             const bool isComOrLpt = (a == 'C' && b == 'O' && c == 'M') || (a == 'L' && b == 'P' && c == 'T');
             if (isComOrLpt && u0 == 0xC2u && (u1 == 0xB9u || u1 == 0xB2u || u1 == 0xB3u))
             {
@@ -703,9 +711,16 @@ namespace Spark::SaveFileDurability
     bool IsWindowsReservedDeviceName(std::wstring_view filename) noexcept
     {
         const std::size_t slash = filename.find_last_of(L"/\\");
-        std::wstring_view leaf = (slash == std::wstring_view::npos) ? filename : filename.substr(slash + 1);
-        const std::size_t dot = leaf.find(L'.');
-        std::wstring_view stem = (dot == std::wstring_view::npos) ? leaf : leaf.substr(0, dot);
+        std::wstring_view stem = filename;
+        if (slash != std::wstring_view::npos)
+        {
+            stem.remove_prefix(slash + 1);
+        }
+        const std::size_t dot = stem.find(L'.');
+        if (dot != std::wstring_view::npos)
+        {
+            stem.remove_suffix(stem.size() - dot);
+        }
         while (!stem.empty() && (stem.back() == L' ' || stem.back() == L'.'))
         {
             stem.remove_suffix(1);
@@ -757,47 +772,56 @@ namespace Spark::SaveFileDurability
             return true;
         }
 
-        const std::filesystem::path rootName = path.root_name();
-        const std::filesystem::path rootDir = path.root_directory();
-        bool sawComponent = false;
-        for (const auto& component : path)
+        // Root decomposition and path comparisons may allocate. Refuse a path
+        // whose components could not be validated, including on allocation failure.
+        try
         {
-            if (component.empty() || component == rootName || component == rootDir)
+            const std::filesystem::path rootName = path.root_name();
+            const std::filesystem::path rootDir = path.root_directory();
+            bool sawComponent = false;
+            for (const auto& component : path)
             {
-                continue;
-            }
-            if (component == "..")
-            {
-                if (rejectTraversalSegments)
+                if (component.empty() || component == rootName || component == rootDir)
+                {
+                    continue;
+                }
+                if (component == "..")
+                {
+                    if (rejectTraversalSegments)
+                    {
+                        return true;
+                    }
+                    continue;
+                }
+                if (component == ".")
+                {
+                    continue;
+                }
+                sawComponent = true;
+
+                const auto& compNative = component.native();
+                if (IsWindowsReservedDeviceName(compNative))
                 {
                     return true;
                 }
-                continue;
-            }
-            if (component == ".")
-            {
-                continue;
-            }
-            sawComponent = true;
-
-            const auto& compNative = component.native();
-            if (IsWindowsReservedDeviceName(compNative))
-            {
-                return true;
-            }
 #if defined(_WIN32)
-            if (!compNative.empty() && (compNative.back() == L' ' || compNative.back() == L'.'))
-            {
-                return true;
-            }
+                if (!compNative.empty() && (compNative.back() == L' ' || compNative.back() == L'.'))
+                {
+                    return true;
+                }
 #else
-            if (!compNative.empty() && (compNative.back() == ' ' || compNative.back() == '.'))
-            {
-                return true;
-            }
+                if (!compNative.empty() && (compNative.back() == ' ' || compNative.back() == '.'))
+                {
+                    return true;
+                }
 #endif
+            }
+            return !sawComponent;
         }
-        return !sawComponent;
+        catch (...)
+        {
+            return true;
+        }
     }
 
     bool IsLinkOrReparsePoint(const std::filesystem::path& path) noexcept

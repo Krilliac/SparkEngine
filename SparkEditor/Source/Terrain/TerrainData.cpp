@@ -92,8 +92,8 @@ namespace SparkEditor
         x0 = std::clamp(x0, 0, width - 1);
         y0 = std::clamp(y0, 0, height - 1);
 
-        float fx = static_cast<float>(u - std::floor(u));
-        float fy = static_cast<float>(v - std::floor(v));
+        auto fx = static_cast<float>(u - std::floor(u));
+        auto fy = static_cast<float>(v - std::floor(v));
 
         float h00 = GetHeight(x0, y0);
         float h10 = GetHeight(x1, y0);
@@ -279,7 +279,7 @@ namespace SparkEditor
             const size_t end = std::min(size_t{4}, textureLayers.size());
             for (size_t start = 0; start + 3 < splatmaps.size(); start += 4)
             {
-                for (size_t channel = static_cast<size_t>(index); channel < end - 1; ++channel)
+                for (auto channel = static_cast<size_t>(index); channel < end - 1; ++channel)
                 {
                     splatmaps[start + channel] = splatmaps[start + channel + 1];
                 }

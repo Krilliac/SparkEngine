@@ -71,7 +71,7 @@ namespace Spark::World
         {
             return false;
         }
-        const float dist = static_cast<float>(distance);
+        const auto dist = static_cast<float>(distance);
         if (dist > m_stats.maxDistanceFromOrigin)
         {
             m_stats.maxDistanceFromOrigin = dist;

@@ -52,7 +52,7 @@ namespace Spark::Animation
             {
                 return {0.0f, 0.0f, 0.0f, 1.0f};
             }
-            const float invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
+            const auto invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
             return {q.x * invLen, q.y * invLen, q.z * invLen, q.w * invLen};
         }
 
@@ -66,11 +66,11 @@ namespace Spark::Animation
 
         bool IsFiniteFloat4x4(const XMFLOAT4X4& mat) noexcept
         {
-            for (int r = 0; r < 4; ++r)
+            for (const auto& row : mat.m)
             {
-                for (int c = 0; c < 4; ++c)
+                for (float value : row)
                 {
-                    if (!std::isfinite(mat.m[r][c]))
+                    if (!std::isfinite(value))
                     {
                         return false;
                     }
@@ -182,7 +182,7 @@ namespace Spark::Animation
 
                 const auto upperIt = std::upper_bound(keys.begin(), keys.end(), safeTime,
                                                       [](float t, const KeyT& key) { return t < key.time; });
-                const size_t hi = static_cast<size_t>(upperIt - keys.begin());
+                const auto hi = static_cast<size_t>(upperIt - keys.begin());
                 const size_t lo = (hi > 0) ? (hi - 1) : 0;
                 outIdx0 = lo;
                 outIdx1 = (hi < keys.size()) ? hi : lo;
@@ -678,7 +678,7 @@ namespace Spark::Animation
                 const XMFLOAT4X4 safeLocal = SanitizeMatrixOrIdentity(
                     b < localTransforms.size() ? localTransforms[b] : skeleton.bones[b].localBindPose);
                 const XMMATRIX local = XMLoadFloat4x4(&safeLocal);
-                const size_t parent = static_cast<size_t>(skeleton.bones[b].parentIndex);
+                const auto parent = static_cast<size_t>(skeleton.bones[b].parentIndex);
                 globalTransforms[b] =
                     (parent < boneCount && state[parent] == 2) ? local * globalTransforms[parent] : local;
                 state[b] = 2;

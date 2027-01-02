@@ -23,8 +23,8 @@ namespace Spark::World
                 return 0;
             }
             const double scaled = std::floor(coordinate / cellSize);
-            constexpr double kMinCell = static_cast<double>(std::numeric_limits<int32_t>::min() + 1);
-            constexpr double kMaxCell = static_cast<double>(std::numeric_limits<int32_t>::max() - 1);
+            constexpr auto kMinCell = static_cast<double>(std::numeric_limits<int32_t>::min() + 1);
+            constexpr auto kMaxCell = static_cast<double>(std::numeric_limits<int32_t>::max() - 1);
             return static_cast<int32_t>(std::clamp(scaled, kMinCell, kMaxCell));
         }
     } // namespace
@@ -327,8 +327,8 @@ namespace Spark::World
             return snapshot;
         }
 
-        const uint64_t width = static_cast<uint64_t>(static_cast<int64_t>(maxCell.x) - minCell.x + 1);
-        const uint64_t depth = static_cast<uint64_t>(static_cast<int64_t>(maxCell.z) - minCell.z + 1);
+        const auto width = static_cast<uint64_t>(static_cast<int64_t>(maxCell.x) - minCell.x + 1);
+        const auto depth = static_cast<uint64_t>(static_cast<int64_t>(maxCell.z) - minCell.z + 1);
         // Compare without multiplying: the full int32 coordinate rectangle can contain 2^64 cells.
         if (width > m_cells.size() || depth > m_cells.size() / width)
         {

@@ -38,27 +38,39 @@ namespace SparkBuild
         {
             pid_t pid = fork();
             if (pid == -1)
+            {
                 return false;
+            }
 
             if (pid == 0)
             {
                 if (setsid() == -1)
+                {
                     _exit(127);
+                }
 
                 const pid_t detachedPid = fork();
                 if (detachedPid == -1)
+                {
                     _exit(127);
+                }
                 if (detachedPid != 0)
+                {
                     _exit(0);
+                }
 
                 if (!workingDir.empty() && chdir(workingDir.c_str()) != 0)
+                {
                     _exit(127);
+                }
 
                 std::vector<char*> argv;
                 argv.reserve(arguments.size() + 2);
                 argv.push_back(const_cast<char*>(executable.c_str()));
                 for (const auto& argument : arguments)
+                {
                     argv.push_back(const_cast<char*>(argument.c_str()));
+                }
                 argv.push_back(nullptr);
 
                 execvp(executable.c_str(), argv.data());
@@ -69,7 +81,9 @@ namespace SparkBuild
             while (waitpid(pid, &status, 0) == -1)
             {
                 if (errno == EINTR)
+                {
                     continue;
+                }
                 // A process-wide SIGCHLD policy may already reap children.
                 return errno == ECHILD;
             }
@@ -209,7 +223,9 @@ namespace SparkBuild
             {
                 const auto cwd = std::filesystem::current_path(ec);
                 if (!ec)
+                {
                     enginePath = cwd.string();
+                }
             }
         }
 
@@ -235,7 +251,9 @@ namespace SparkBuild
             auto pos = output.find("git version ");
             std::string ver = (pos != std::string::npos) ? output.substr(pos + 12) : output;
             while (!ver.empty() && (ver.back() == '\r' || ver.back() == '\n' || ver.back() == ' '))
+            {
                 ver.pop_back();
+            }
             Term::PrintStatus("Git", true, ver);
         }
         else
@@ -273,7 +291,9 @@ namespace SparkBuild
                 ver = output.substr(pos + 14);
                 auto nl = ver.find_first_of("\r\n");
                 if (nl != std::string::npos)
+                {
                     ver = ver.substr(0, nl);
+                }
             }
             Term::PrintStatus("CMake", true, ver);
         }
@@ -318,7 +338,9 @@ namespace SparkBuild
             auto pos = output.find('\n');
             std::string firstLine = (pos != std::string::npos) ? output.substr(0, pos) : output;
             while (!firstLine.empty() && (firstLine.back() == '\r' || firstLine.back() == '\n'))
+            {
                 firstLine.pop_back();
+            }
             Term::PrintStatus("C++ Compiler", true, firstLine);
             return;
         }
@@ -330,7 +352,9 @@ namespace SparkBuild
             auto pos = output.find('\n');
             std::string firstLine = (pos != std::string::npos) ? output.substr(0, pos) : output;
             while (!firstLine.empty() && (firstLine.back() == '\r' || firstLine.back() == '\n'))
+            {
                 firstLine.pop_back();
+            }
             Term::PrintStatus("C++ Compiler", true, firstLine);
             return;
         }
@@ -363,12 +387,18 @@ namespace SparkBuild
         while (std::getline(stream, line))
         {
             if (line.empty())
+            {
                 continue;
+            }
             total++;
             if (line[0] == '-')
+            {
                 missing++;
+            }
             else
+            {
                 initialized++;
+            }
         }
 
         if (total == 0)
@@ -392,7 +422,9 @@ namespace SparkBuild
     {
         std::string destPath = Term::ReadLine("Clone destination directory (or press Enter for current dir): ");
         if (destPath.empty())
+        {
             destPath = ".";
+        }
 
         std::cout << "\n"
                   << Term::Yellow("Cloning SparkEngine to: " + destPath + SPARK_PATH_SEP + "SparkEngine ...") << "\n";
@@ -556,9 +588,13 @@ namespace SparkBuild
             std::cout << "  Current: " << Term::Cyan(GeneratorDisplayName(m_config.config.generator)) << " | "
                       << Term::Yellow(BuildTypeToString(m_config.config.buildType)) << "\n";
             if (!m_config.config.enginePath.empty())
+            {
                 std::cout << "  Engine:  " << Term::Dim(m_config.config.enginePath) << "\n";
+            }
             if (!m_config.config.buildPath.empty())
+            {
                 std::cout << "  Build:   " << Term::Dim(m_config.config.buildPath) << "\n";
+            }
             std::cout << "\n";
 
             std::cout << "  " << Term::Bold("1") << "  Select Generator\n";
@@ -617,7 +653,9 @@ namespace SparkBuild
                         size_t consumed = 0;
                         const int jobs = std::stoi(js, &consumed);
                         if (consumed != js.size() || jobs < 0)
+                        {
                             throw std::invalid_argument("invalid jobs");
+                        }
                         m_config.config.parallelJobs = jobs;
                     }
                     catch (...)
@@ -704,18 +742,24 @@ namespace SparkBuild
                     }
                 }
                 if (!hasAny)
+                {
                     continue;
+                }
 
                 std::cout << "  " << Term::Bold(Term::Yellow(CategoryDisplayName(cat))) << "\n";
                 for (int i = 0; i < (int)m_config.config.options.size(); i++)
                 {
                     if (m_config.config.options[i].category != cat)
+                    {
                         continue;
+                    }
                     const auto& opt = m_config.config.options[i];
                     std::string state = opt.currentValue ? Term::Green("[ON] ") : Term::Red("[OFF]");
                     std::string num = std::to_string(idx);
                     if (idx < 10)
+                    {
                         num = " " + num;
+                    }
                     std::cout << "   " << Term::Bold(num) << "  " << state << " " << opt.displayName << " "
                               << Term::Dim("(" + opt.cmakeVar + ")") << "\n";
                     indexMap.push_back(i);
@@ -799,7 +843,9 @@ namespace SparkBuild
             {
                 const char* home = std::getenv("HOME");
                 if (home)
+                {
                     path = std::string(home) + path.substr(1);
+                }
             }
 #endif
             if (std::filesystem::exists(path))
@@ -1020,7 +1066,9 @@ namespace SparkBuild
     {
         std::string buildDir = m_config.config.buildPath;
         if (buildDir.empty())
+        {
             buildDir = "build";
+        }
 
         if (!std::filesystem::path(buildDir).is_absolute() && !m_config.config.enginePath.empty())
         {
@@ -1052,7 +1100,9 @@ namespace SparkBuild
     {
         std::string buildDir = m_config.config.buildPath;
         if (buildDir.empty())
+        {
             buildDir = "build";
+        }
         if (!std::filesystem::path(buildDir).is_absolute() && !m_config.config.enginePath.empty())
         {
             buildDir = (std::filesystem::path(m_config.config.enginePath) / buildDir).string();
@@ -1078,7 +1128,9 @@ namespace SparkBuild
     {
         std::string buildDir = m_config.config.buildPath;
         if (buildDir.empty())
+        {
             buildDir = "build";
+        }
         if (!std::filesystem::path(buildDir).is_absolute() && !m_config.config.enginePath.empty())
         {
             buildDir = (std::filesystem::path(m_config.config.enginePath) / buildDir).string();
@@ -1092,16 +1144,22 @@ namespace SparkBuild
             for (const auto& entry : std::filesystem::recursive_directory_iterator(binDir))
             {
                 if (!entry.is_regular_file())
+                {
                     continue;
+                }
 #ifdef SPARK_PLATFORM_WINDOWS
                 if (entry.path().filename() != "SparkEngine.exe")
                     continue;
 #else
                 if (entry.path().filename() != "SparkEngine")
+                {
                     continue;
+                }
                 auto perms = std::filesystem::status(entry.path()).permissions();
                 if ((perms & std::filesystem::perms::owner_exec) == std::filesystem::perms::none)
+                {
                     continue;
+                }
 #endif
                 candidates.push_back(entry.path());
             }
@@ -1118,10 +1176,14 @@ namespace SparkBuild
         for (const auto& candidate : candidates)
         {
             if (std::find(candidate.begin(), candidate.end(), std::filesystem::path(configuration)) != candidate.end())
+            {
                 configuredCandidates.push_back(candidate);
+            }
         }
         if (!configuredCandidates.empty())
+        {
             candidates = std::move(configuredCandidates);
+        }
 
         if (candidates.empty())
         {
@@ -1134,7 +1196,9 @@ namespace SparkBuild
                                    "remove stale build outputs or choose a dedicated build directory.")
                       << "\n";
             for (const auto& candidate : candidates)
+            {
                 std::cout << "  " << candidate.string() << "\n";
+            }
             return;
         }
 
@@ -1197,20 +1261,30 @@ namespace SparkBuild
                 }
             }
             if (!hasAny)
+            {
                 continue;
+            }
 
             std::cout << "    " << Term::Bold(CategoryDisplayName(cat)) << ": ";
             bool first = true;
             for (const auto& opt : m_config.config.options)
             {
                 if (opt.category != cat)
+                {
                     continue;
+                }
                 if (!first)
+                {
                     std::cout << ", ";
+                }
                 if (opt.currentValue)
+                {
                     std::cout << Term::Green(opt.displayName);
+                }
                 else
+                {
                     std::cout << Term::Red(opt.displayName);
+                }
                 first = false;
             }
             std::cout << "\n";

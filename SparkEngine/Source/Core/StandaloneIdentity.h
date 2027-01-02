@@ -24,7 +24,9 @@ namespace Spark::Standalone
     inline bool ParseMarker(std::string_view text, std::string& id, bool& scripts)
     {
         if (!text.starts_with(MarkerPrefix))
+        {
             return false;
+        }
         id = text.substr(MarkerPrefix.size(), 32);
         scripts = text.ends_with("true}");
         return ValidGameId(id) && text == Marker(id, scripts);

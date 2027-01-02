@@ -54,7 +54,9 @@ namespace MMO
         for (const auto& m : guild.members)
         {
             if (m.playerId == playerId)
+            {
                 return &m;
+            }
         }
         return nullptr;
     }
@@ -69,7 +71,9 @@ namespace MMO
                                          const std::string& founderName)
     {
         if (name.empty() || static_cast<int>(m_guilds.size()) >= MAX_GUILDS || FindByName(name))
+        {
             return 0;
+        }
 
         Guild guild;
         guild.id = m_nextGuildId++;
@@ -97,7 +101,9 @@ namespace MMO
     {
         auto it = m_guilds.find(guildId);
         if (it == m_guilds.end() || it->second.leaderId != requesterId)
+        {
             return false;
+        }
         m_guilds.erase(it);
         return true;
     }
@@ -107,10 +113,14 @@ namespace MMO
     {
         auto* guild = GetGuildMut(guildId);
         if (!guild || guild->IsFull() || !HasPerm(guildId, inviterId, GuildPermission::Invite))
+        {
             return false;
+        }
 
         if (FindMember(*guild, newMemberId))
+        {
             return false;
+        }
 
         GuildMember m;
         m.playerId = newMemberId;
@@ -127,12 +137,16 @@ namespace MMO
     {
         auto* guild = GetGuildMut(guildId);
         if (!guild || targetId == guild->leaderId || !HasPerm(guildId, requesterId, GuildPermission::Kick))
+        {
             return false;
+        }
 
         auto it = std::find_if(guild->members.begin(), guild->members.end(),
                                [targetId](const GuildMember& m) { return m.playerId == targetId; });
         if (it == guild->members.end())
+        {
             return false;
+        }
 
         AppendLog(*guild, it->name + " was removed");
         guild->members.erase(it);
@@ -143,7 +157,9 @@ namespace MMO
     {
         auto* guild = GetGuildMut(guildId);
         if (!guild || !HasPerm(guildId, requesterId, GuildPermission::Promote))
+        {
             return false;
+        }
 
         for (auto& m : guild->members)
         {
@@ -161,7 +177,9 @@ namespace MMO
     {
         auto* guild = GetGuildMut(guildId);
         if (!guild || targetId == guild->leaderId || !HasPerm(guildId, requesterId, GuildPermission::Promote))
+        {
             return false;
+        }
 
         for (auto& m : guild->members)
         {
@@ -179,21 +197,29 @@ namespace MMO
     {
         auto* guild = GetGuildMut(guildId);
         if (!guild)
+        {
             return false;
+        }
 
         if (playerId == guild->leaderId && guild->members.size() > 1)
+        {
             return false; // Must transfer leadership first
+        }
 
         auto it = std::find_if(guild->members.begin(), guild->members.end(),
                                [playerId](const GuildMember& m) { return m.playerId == playerId; });
         if (it == guild->members.end())
+        {
             return false;
+        }
 
         AppendLog(*guild, it->name + " left");
         guild->members.erase(it);
 
         if (guild->members.empty())
+        {
             m_guilds.erase(guildId);
+        }
 
         return true;
     }
@@ -202,7 +228,9 @@ namespace MMO
     {
         auto* guild = GetGuildMut(guildId);
         if (!guild || !HasPerm(guildId, requesterId, GuildPermission::EditMotd))
+        {
             return false;
+        }
         guild->motd = motd;
         return true;
     }
@@ -211,14 +239,18 @@ namespace MMO
     {
         guild.log.push_back(std::move(entry));
         if (guild.log.size() > MAX_LOG)
+        {
             guild.log.erase(guild.log.begin(), guild.log.end() - MAX_LOG);
+        }
     }
 
     bool MMOGuildSystem::DepositCurrency(uint32_t guildId, int amount)
     {
         auto* guild = GetGuildMut(guildId);
         if (!guild || amount <= 0)
+        {
             return false;
+        }
         guild->bankCurrency = static_cast<int>(
             std::min<int64_t>(static_cast<int64_t>(guild->bankCurrency) + amount, std::numeric_limits<int>::max()));
         return true;
@@ -228,9 +260,13 @@ namespace MMO
     {
         auto* guild = GetGuildMut(guildId);
         if (!guild || amount <= 0 || !HasPerm(guildId, requesterId, GuildPermission::WithdrawBank))
+        {
             return false;
+        }
         if (guild->bankCurrency < amount)
+        {
             return false;
+        }
         guild->bankCurrency -= amount;
         return true;
     }
@@ -246,7 +282,9 @@ namespace MMO
         for (const auto& [id, g] : m_guilds)
         {
             if (g.name == name)
+            {
                 return &g;
+            }
         }
         return nullptr;
     }
@@ -255,10 +293,14 @@ namespace MMO
     {
         const auto* guild = GetGuild(guildId);
         if (!guild)
+        {
             return false;
+        }
         const auto* member = FindMember(*guild, playerId);
         if (!member)
+        {
             return false;
+        }
         return MMO::HasPermission(GetRankPerms(*guild, member->rank), perm);
     }
 
@@ -325,7 +367,9 @@ namespace MMO
                 return fail(label + ": leader " + std::to_string(guild.leaderId) + " is not its Leader-rank member");
             }
             if (guild.log.size() > MAX_LOG)
+            {
                 guild.log.erase(guild.log.begin(), guild.log.end() - MAX_LOG);
+            }
             SetDefaultPermissions(guild);
             next = std::max(next, guild.id + 1);
             const uint32_t id = guild.id;
@@ -342,14 +386,18 @@ namespace MMO
     {
         const auto* g = GetGuild(guildId);
         if (!g)
+        {
             return "Guild not found";
+        }
         std::ostringstream ss;
         ss << "Guild: " << g->name << " [" << g->tag << "]\n";
         ss << "MOTD: " << g->motd << "\n";
         ss << "Members: " << g->GetMemberCount() << "/" << g->maxMembers << "\n";
         ss << "Bank: " << g->bankCurrency << "g\n";
         for (const auto& m : g->members)
+        {
             ss << "  " << m.name << " (Rank " << static_cast<int>(m.rank) << ")\n";
+        }
         return ss.str();
     }
 
@@ -358,7 +406,9 @@ namespace MMO
         std::ostringstream ss;
         ss << "Guilds (" << m_guilds.size() << "):\n";
         for (const auto& [id, g] : m_guilds)
+        {
             ss << "  [" << id << "] " << g.name << " - " << g.GetMemberCount() << " members\n";
+        }
         return ss.str();
     }
 

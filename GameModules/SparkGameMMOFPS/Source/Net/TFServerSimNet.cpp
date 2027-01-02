@@ -64,7 +64,9 @@ namespace Terrafront
                   { RouteClientMessage(m.senderID, id, m.payload.data(), m.payload.size()); });
         };
         for (const TFMsg id : kTFEnteredWorldGatedMsgs)
+        {
             routeToChokePoint(id);
+        }
         for (const TFMsg id : kTFOnboardingMsgs)
         {
             routeToChokePoint(id);
@@ -115,14 +117,18 @@ namespace Terrafront
         std::vector<PlayerId> additionalSessions;
         additionalSessions.reserve(m_enteredWorld.size() + m_activeCharacter.size() + 1);
         for (const PlayerId player : m_enteredWorld)
+        {
             additionalSessions.push_back(player);
+        }
         for (const auto& [player, character] : m_activeCharacter)
         {
             (void)character;
             additionalSessions.push_back(player);
         }
         if (m_ctx && m_ctx->IsAuthority())
+        {
             additionalSessions.push_back(m_ctx->localPlayer);
+        }
 
         StopNetworkSessionLifecycle(
             m_knownClients, m_handlersRegistered, additionalSessions,
@@ -140,7 +146,9 @@ namespace Terrafront
         for (const auto& info : clients)
         {
             if (info.state != Spark::Net::ConnectionState::Connected)
+            {
                 continue;
+            }
             const auto id = info.id;
             connected.insert(id);
             if (!m_knownClients.contains(id))
@@ -178,10 +186,14 @@ namespace Terrafront
         for (const auto& [player, ms] : m_move)
         {
             if (TFServerValidation::Get().ShouldKick(player))
+            {
                 toKick.push_back(player);
+            }
         }
         if (toKick.empty())
+        {
             return;
+        }
 
         auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (PlayerId player : toKick)
@@ -201,7 +213,9 @@ namespace Terrafront
     {
         auto mv = m_move.find(id);
         if (mv != m_move.end() && m_ctx->players)
+        {
             m_ctx->players->ServerKillPawn(mv->second.pawn, kInvalidPlayer, kInvalidWeapon, false);
+        }
         m_move.erase(id);
         m_inputs.erase(id);
         m_factions.erase(id);
@@ -251,7 +265,9 @@ namespace Terrafront
         // onto a different account's character. It also flushes (or parks)
         // the character's meta.
         if (m_ctx->progression)
+        {
             m_ctx->progression->ClearPlayer(id, progressDurable);
+        }
         // TF-120: release the character's residency only once its final progress and meta are durable, so the
         // next continent starts from them. Otherwise it stays resident here: a parked meta row is released by
         // the progression sweep that resolves it (only if the progress was durable), and a lost progress flush
@@ -264,12 +280,18 @@ namespace Terrafront
         }
         // W6 directives: same recycled-PlayerId hygiene for directive progress.
         if (m_ctx->directives)
+        {
             m_ctx->directives->ClearPlayer(id);
+        }
         // Outfits lane: drop the player->charId binding + roster/tag interest.
         if (m_ctx->outfits)
+        {
             m_ctx->outfits->ServerOnPlayerLeft(id);
+        }
         if (m_ctx->account)
+        {
             m_ctx->account->ClearSession(id);
+        }
     }
 
     void TFServerSim::DebugSimulateDisconnect(PlayerId player)
@@ -319,7 +341,9 @@ namespace Terrafront
         for (const auto& [player, ms] : m_move)
         {
             if (!m_knownClients.contains(player))
+            {
                 continue; // e.g. listen-host local player is not a network client
+            }
 
             TF_MoveState st{};
             st.lastAckedSeq = ms.lastSeq;

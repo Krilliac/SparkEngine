@@ -1091,7 +1091,9 @@ namespace SparkLauncher
             }
             const bool selectionMoved = nav.selected != previousSelection;
             if (nav.selected >= 0)
+            {
                 app.SelectTemplate(visible[static_cast<std::size_t>(nav.selected)]);
+            }
             if (refiltered)
             {
                 state.templateGrid = {};

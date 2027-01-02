@@ -3,6 +3,7 @@
  * @brief Preserve engine assertion behavior for the public native Vertex constructor.
  */
 
+#include <numbers>
 #include "MeshTypes.h"
 #include "Utils/Assert.h"
 
@@ -29,11 +30,11 @@ namespace Spark::Graphics
         slices = std::max(slices, 3);
         stacks = std::max(stacks, 2);
 
-        constexpr float kPi = 3.14159265358979323846f;
+        constexpr float kPi = std::numbers::pi_v<float>;
         constexpr float kTwoPi = 6.28318530717958647692f;
 
-        const size_t interiorRings = static_cast<size_t>(stacks - 1);
-        const size_t ringStride = static_cast<size_t>(slices + 1);
+        const auto interiorRings = static_cast<size_t>(stacks - 1);
+        const size_t ringStride = static_cast<size_t>(slices) + 1;
         const size_t totalVertices = static_cast<size_t>(slices) * 2 + interiorRings * ringStride;
         const size_t totalIndices =
             static_cast<size_t>(slices) * 6 + static_cast<size_t>(stacks - 2) * static_cast<size_t>(slices) * 6;
@@ -50,7 +51,7 @@ namespace Spark::Graphics
         }
 
         // Interior latitude rings (1 .. stacks - 1).
-        const unsigned int firstRingBase = static_cast<unsigned int>(data.vertices.size());
+        const auto firstRingBase = static_cast<unsigned int>(data.vertices.size());
         for (int i = 1; i < stacks; ++i)
         {
             const float v = static_cast<float>(i) / static_cast<float>(stacks);
@@ -85,14 +86,14 @@ namespace Spark::Graphics
         }
 
         // South-pole fan vertices: exact -Y analytical normal.
-        const unsigned int southPoleBase = static_cast<unsigned int>(data.vertices.size());
+        const auto southPoleBase = static_cast<unsigned int>(data.vertices.size());
         for (int j = 0; j < slices; ++j)
         {
             const float u = (static_cast<float>(j) + 0.5f) / static_cast<float>(slices);
             data.vertices.emplace_back(XMFLOAT3{0.0f, -radius, 0.0f}, XMFLOAT3{0.0f, -1.0f, 0.0f}, XMFLOAT2{u, 1.0f});
         }
 
-        const unsigned int stride = static_cast<unsigned int>(slices + 1);
+        const auto stride = static_cast<unsigned int>(slices + 1);
 
         // North-pole cap fan (outward clockwise winding in left-handed D3D11 coordinates).
         for (int j = 0; j < slices; ++j)

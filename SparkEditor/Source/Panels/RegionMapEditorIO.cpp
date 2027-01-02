@@ -50,7 +50,7 @@ namespace SparkEditor
 
     namespace
     {
-        constexpr size_t kMaxDocumentBytes = 32u * 1024u * 1024u;
+        constexpr size_t kMaxDocumentBytes = 32ULL * 1024u * 1024u;
         constexpr const char* kDefaultDataFile = "regions.json";
 
         void AppendEscaped(std::string& out, const std::string& in)

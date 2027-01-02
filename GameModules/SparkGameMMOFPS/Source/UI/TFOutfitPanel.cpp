@@ -23,7 +23,9 @@ namespace Terrafront
     TFOutfitPanel::~TFOutfitPanel()
     {
         if (m_initialized)
+        {
             Shutdown();
+        }
     }
 
     bool TFOutfitPanel::Initialize(TFGameContext& ctx, TFEventBus& events, TFOutfitSystem& outfits)
@@ -41,7 +43,9 @@ namespace Terrafront
                 {
                     auto* self = static_cast<TFOutfitPanel*>(userData);
                     if (!self)
+                    {
                         return "[TF] outfit panel not ready";
+                    }
                     self->Toggle();
                     return self->m_open ? "[TF] outfit panel opened" : "[TF] outfit panel closed";
                 },
@@ -59,7 +63,9 @@ namespace Terrafront
     void TFOutfitPanel::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
         if (m_cmdRegistered)
         {
             Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_outfit", this);

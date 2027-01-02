@@ -219,7 +219,7 @@ namespace Spark::AssetPipeline::Detail
             const size_t stride = static_cast<size_t>(width) * bpp;
             const size_t expected = (stride + 1) * height;
             std::vector<uint8_t> raw(expected);
-            mz_ulong rawSize = static_cast<mz_ulong>(expected);
+            auto rawSize = static_cast<mz_ulong>(expected);
             if (mz_uncompress(raw.data(), &rawSize, compressed.data(), static_cast<mz_ulong>(compressed.size())) !=
                     MZ_OK ||
                 rawSize != expected)

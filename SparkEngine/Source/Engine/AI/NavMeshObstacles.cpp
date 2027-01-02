@@ -668,10 +668,11 @@ namespace Spark::AI
 
     void NavMeshObstacleManager::RebuildOverlay()
     {
-        if (m_navMesh == nullptr)
+        if (m_navMesh == nullptr || !m_query)
         {
             return;
         }
+        auto& query = *m_query;
         const auto& base = m_original ? *m_original : *m_navMesh;
         if (!std::isfinite(base.agentRadius) || base.agentRadius < 0.0f || !std::isfinite(base.agentHeight) ||
             base.agentHeight <= 0.0f || !std::isfinite(base.agentMaxClimb) || base.agentMaxClimb < 0.0f)
@@ -694,7 +695,7 @@ namespace Spark::AI
             {
                 *m_navMesh = std::move(*m_original);
                 m_original.reset();
-                m_query->ClearPathCache();
+                query.ClearPathCache();
                 ++m_revision;
             }
             return;
@@ -707,7 +708,7 @@ namespace Spark::AI
             m_original.emplace(std::move(*m_navMesh));
         }
         *m_navMesh = std::move(overlay);
-        m_query->ClearPathCache();
+        query.ClearPathCache();
         ++m_revision;
     }
 } // namespace Spark::AI

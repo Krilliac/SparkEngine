@@ -222,7 +222,9 @@ namespace Terrafront
     void TFWeatherFx::EnsureConsoleCommand()
     {
         if (m_debugCmd)
+        {
             return;
+        }
         Spark::IEngineContext* engine = m_ctx ? m_ctx->engine : nullptr;
         Spark::NativeDiagnostics::ConsoleRegisterCommand(
             engine, "tf_weather",
@@ -230,22 +232,36 @@ namespace Terrafront
             {
                 auto* self = static_cast<TFWeatherFx*>(userData);
                 if (!self)
+                {
                     return "[TF] weather not ready";
+                }
                 if (!args.empty())
                 {
                     if (!self->m_ctx || !self->m_ctx->IsAuthority())
+                    {
                         return "[TF] weather is server-owned — phase can only be forced on the host";
+                    }
                     Phase p;
                     if (args[0] == "clear")
+                    {
                         p = Phase::Clear;
+                    }
                     else if (args[0] == "building")
+                    {
                         p = Phase::Building;
+                    }
                     else if (args[0] == "storm")
+                    {
                         p = Phase::Storm;
+                    }
                     else if (args[0] == "clearing")
+                    {
                         p = Phase::Clearing;
+                    }
                     else
+                    {
                         return "[TF] usage: tf_weather [clear|building|storm|clearing]";
+                    }
                     self->EnterPhase(p);
                     self->ServerMaybeBroadcast(true);
                 }
@@ -271,9 +287,13 @@ namespace Terrafront
     {
         auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
+        {
             return;
+        }
         if (!transition && m_netClock < m_nextBeat)
+        {
             return;
+        }
         m_nextBeat = m_netClock + kWeatherSyncSec;
 
         TF_WeatherState st{};
@@ -320,11 +340,15 @@ namespace Terrafront
     void TFWeatherFx::OnNetWeatherState(const void* data, size_t size)
     {
         if (size != sizeof(TF_WeatherState))
+        {
             return; // malformed — drop
+        }
         TF_WeatherState st;
         std::memcpy(&st, data, sizeof(st));
         if (st.phase >= static_cast<uint8_t>(Phase::COUNT))
+        {
             return; // future/bad phase — drop, keep extrapolating
+        }
         m_phase = static_cast<Phase>(st.phase);
         m_elapsedSec = static_cast<float>(st.elapsedDs) * 0.1f;
         m_durationSec = std::max(0.1f, static_cast<float>(st.durationDs) * 0.1f);

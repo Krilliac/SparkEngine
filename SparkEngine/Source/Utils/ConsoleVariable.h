@@ -205,14 +205,18 @@ namespace Spark
                 std::lock_guard<std::recursive_mutex> lock(m_mutex);
                 names.reserve(m_cvars.size());
                 for (const auto& pair : m_cvars)
+                {
                     names.push_back(pair.first);
+                }
             }
             for (const auto& name : names)
             {
                 std::lock_guard<std::recursive_mutex> lock(m_mutex);
                 auto it = m_cvars.find(name);
                 if (it != m_cvars.end() && !(it->second->GetFlags() & CVarFlags::ReadOnly))
+                {
                     it->second->ResetToDefault();
+                }
             }
         }
 
@@ -306,7 +310,9 @@ namespace Spark
                 if constexpr (std::is_floating_point_v<T>)
                 {
                     if (!std::isfinite(newValue))
+                    {
                         return;
+                    }
                 }
                 if (m_hasRange)
                 {
@@ -320,12 +326,16 @@ namespace Spark
                 std::lock_guard<std::mutex> lock(m_valueMutex);
                 oldValue = m_value;
                 if (oldValue == clamped)
+                {
                     return;
+                }
                 m_value = clamped;
                 callback = m_onChange;
             }
             if (callback)
+            {
                 callback(oldValue, clamped);
+            }
         }
 
         /** @brief Register a callback invoked whenever the value changes */
@@ -344,13 +354,21 @@ namespace Spark
         CVarType GetType() const override
         {
             if constexpr (std::is_same_v<T, int>)
+            {
                 return CVarType::Int;
+            }
             else if constexpr (std::is_same_v<T, float>)
+            {
                 return CVarType::Float;
+            }
             else if constexpr (std::is_same_v<T, bool>)
+            {
                 return CVarType::Bool;
+            }
             else
+            {
                 return CVarType::String;
+            }
         }
 
         std::string GetValueString() const override { return ToString(Get()); }
@@ -377,7 +395,9 @@ namespace Spark
             if constexpr (std::is_floating_point_v<T>)
             {
                 if (!std::isfinite(parsed))
+                {
                     return false;
+                }
             }
 
             Set(parsed);
@@ -392,12 +412,16 @@ namespace Spark
                 std::lock_guard<std::mutex> lock(m_valueMutex);
                 oldValue = m_value;
                 if (oldValue == m_defaultValue)
+                {
                     return;
+                }
                 m_value = m_defaultValue;
                 callback = m_onChange;
             }
             if (callback)
+            {
                 callback(oldValue, m_defaultValue);
+            }
         }
 
         bool IsModified() const override { return !(Get() == m_defaultValue); }

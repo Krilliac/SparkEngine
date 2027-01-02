@@ -13,6 +13,7 @@
 #include "../../Utils/Validate.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -30,7 +31,14 @@ namespace Spark::Net
 
     WorldServer::~WorldServer()
     {
-        Stop();
+        try
+        {
+            Stop();
+        }
+        catch (...)
+        {
+            std::fputs("World server teardown failed during destruction.\n", stderr);
+        }
     }
 
     // ============================================================================
@@ -68,7 +76,15 @@ namespace Spark::Net
 
     void WorldServer::Stop()
     {
-        SPARK_TRACE_ENTER(Spark::LogCategory::Network);
+        // A failed trace sink must not prevent the worker threads from joining.
+        try
+        {
+            SPARK_TRACE_ENTER(Spark::LogCategory::Network);
+        }
+        catch (...)
+        {
+            std::fputs("World server shutdown trace failed.\n", stderr);
+        }
         const bool wasRunning = m_running.exchange(false, std::memory_order_acq_rel);
         if (m_tickThread.joinable())
         {

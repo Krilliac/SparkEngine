@@ -43,7 +43,9 @@ namespace Spark::Net
         void TrackBridgeEntity(const NetworkManager& net, uint32_t id)
         {
             if (id == 0)
+            {
                 return;
+            }
             auto& index = EntityIndex();
             std::lock_guard lock(index.mutex);
             index.ids[&net].insert(id);
@@ -155,7 +157,9 @@ namespace Spark::Net
         const bool wasInitialized = net.IsInitialized();
         const bool initialized = net.Initialize();
         if (initialized && !wasInitialized)
+        {
             ClearBridgeEntities(net);
+        }
         return initialized;
     }
 
@@ -188,7 +192,9 @@ namespace Spark::Net
         const bool wasServer = net.GetRole() == NetworkRole::Server;
         net.StopServer();
         if (wasServer)
+        {
             ClearBridgeEntities(net);
+        }
     }
 
     void NativeNetwork::InstanceDisconnect(NetworkManager& net)
@@ -196,7 +202,9 @@ namespace Spark::Net
         const bool wasConnected = net.GetConnectionState() != ConnectionState::Disconnected;
         net.Disconnect();
         if (wasConnected)
+        {
             ClearBridgeEntities(net);
+        }
     }
 
     void NativeNetwork::InstanceShutdown(NetworkManager& net)
@@ -249,7 +257,9 @@ namespace Spark::Net
         std::vector<NativeClientInfo> result;
         result.reserve(clients.size());
         for (const auto& [id, client] : clients)
+        {
             result.push_back({id, client.name, client.state, client.stats});
+        }
         return result;
     }
 
@@ -346,7 +356,9 @@ namespace Spark::Net
         {
             found->second.erase(networkID);
             if (found->second.empty())
+            {
                 index.ids.erase(found);
+            }
         }
     }
 
@@ -356,15 +368,25 @@ namespace Spark::Net
     {
         ReplicatedEntityUpdate update;
         if (position)
+        {
             update.position = *position;
+        }
         if (rotation)
+        {
             update.rotation = *rotation;
+        }
         if (velocity)
+        {
             update.velocity = *velocity;
+        }
         if (areaId)
+        {
             update.areaId = *areaId;
+        }
         if (net.UpdateReplicatedEntity(networkID, update))
+        {
             TrackBridgeEntity(net, networkID);
+        }
     }
 
     std::vector<NativeReplicatedEntityInfo> NativeNetwork::InstanceGetReplicatedEntities(const NetworkManager& net)
@@ -375,7 +397,9 @@ namespace Spark::Net
             std::lock_guard lock(index.mutex);
             const auto found = index.ids.find(&net);
             if (found == index.ids.end())
+            {
                 return {};
+            }
             ids.assign(found->second.begin(), found->second.end());
         }
 
@@ -433,7 +457,9 @@ namespace Spark::Net
     {
 #ifdef ENABLE_NETWORKING
         if (!server)
+        {
             return false;
+        }
         WorldServerConfig native;
         native.worldName = config.worldName;
         native.port = config.port;
@@ -455,7 +481,9 @@ namespace Spark::Net
     {
 #ifdef ENABLE_NETWORKING
         if (server)
+        {
             server->Stop();
+        }
 #else
         (void)server;
 #endif
@@ -516,7 +544,9 @@ namespace Spark::Net
     {
 #ifdef ENABLE_NETWORKING
         if (server)
+        {
             server->HandlePlayerDisconnect(clientId);
+        }
 #else
         (void)server;
         (void)clientId;
@@ -578,7 +608,9 @@ namespace Spark::Net
     {
 #ifdef ENABLE_NETWORKING
         if (server)
+        {
             server->Stop();
+        }
 #else
         (void)server;
 #endif
@@ -598,7 +630,9 @@ namespace Spark::Net
     {
 #ifdef ENABLE_NETWORKING
         if (server)
+        {
             server->SetSimulation(simulation);
+        }
 #else
         (void)server;
         (void)simulation;

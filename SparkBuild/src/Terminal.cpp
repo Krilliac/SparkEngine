@@ -100,25 +100,35 @@ namespace SparkBuild
         void PrintDivider(int width)
         {
             if (width <= 0)
+            {
                 width = GetTermWidth();
+            }
             if (width > 120)
+            {
                 width = 120;
+            }
             std::cout << Dim(std::string(width, '-')) << "\n";
         }
 
         void PrintHeader(const std::string& title, int width)
         {
             if (width <= 0)
+            {
                 width = GetTermWidth();
+            }
             if (width > 120)
+            {
                 width = 120;
+            }
 
             std::cout << "\n";
             std::cout << Bold(Cyan(std::string(width, '='))) << "\n";
 
             int pad = (width - (int)title.size() - 2) / 2;
             if (pad < 0)
+            {
                 pad = 0;
+            }
             std::string line = std::string(pad, ' ') + " " + title + " ";
             std::cout << Bold(Cyan(line)) << "\n";
 
@@ -143,13 +153,17 @@ namespace SparkBuild
         {
             std::string input = ReadLine(prompt);
             if (!std::cin)
+            {
                 return min <= 0 && max >= 0 ? 0 : -1;
+            }
             try
             {
                 size_t consumed = 0;
                 int val = std::stoi(input, &consumed);
                 if (consumed == input.size() && val >= min && val <= max)
+                {
                     return val;
+                }
             }
             catch (...)
             {
@@ -163,24 +177,36 @@ namespace SparkBuild
             std::string input = ReadLine(prompt + defStr);
 
             if (!std::cin)
+            {
                 return false;
+            }
 
             if (input.empty())
+            {
                 return defaultYes;
+            }
             char c = input[0];
             if (c == 'y' || c == 'Y')
+            {
                 return true;
+            }
             if (c == 'n' || c == 'N')
+            {
                 return false;
+            }
             return defaultYes;
         }
 
         void PrintProgress(const std::string& label, int percent)
         {
             if (percent < 0)
+            {
                 percent = 0;
+            }
             if (percent > 100)
+            {
                 percent = 100;
+            }
 
             int barWidth = 30;
             int filled = (barWidth * percent) / 100;
@@ -194,7 +220,9 @@ namespace SparkBuild
 
             std::cout << "\r  " << label << " " << Green(bar) << " " << percent << "%" << std::flush;
             if (percent == 100)
+            {
                 std::cout << "\n";
+            }
         }
 
         void PrintStatus(const std::string& name, bool ok, const std::string& detail)

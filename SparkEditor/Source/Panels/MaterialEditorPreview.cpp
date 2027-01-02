@@ -159,14 +159,18 @@ namespace SparkEditor
         {
             if (mesh.indices.empty() || (sizeof(ImDrawIdx) == 2 && !(draw.Flags & ImDrawListFlags_AllowVtxOffset) &&
                                          draw._VtxCurrentIdx + mesh.vertices.size() >= 65536))
+            {
                 return false;
+            }
 
             const auto white = ImGui::GetFontTexUvWhitePixel();
             const float alpha = ImGui::GetStyle().Alpha;
             draw.PrimReserve(static_cast<int>(mesh.indices.size()), static_cast<int>(mesh.vertices.size()));
             const auto base = draw._VtxCurrentIdx;
             for (const auto index : mesh.indices)
+            {
                 draw.PrimWriteIdx(static_cast<ImDrawIdx>(base + index));
+            }
             for (const auto& v : mesh.vertices)
             {
                 const ImVec2 position(origin.x + v.x * radius, origin.y - v.y * radius);
@@ -180,13 +184,17 @@ namespace SparkEditor
     {
         const auto* selected = GetSelectedMaterial();
         if (!selected)
+        {
             return;
+        }
 
         ImGui::TextUnformatted(ICON_FA_EYE " Material Preview");
         ImGui::Separator();
         const float size = std::min(ImGui::GetContentRegionAvail().x, Spark::Ui::Px(280.0f));
         if (size <= 0.0f)
+        {
             return;
+        }
         const ImVec2 start = ImGui::GetCursorScreenPos();
         ImGui::InvisibleButton("##Turntable", ImVec2(size, size));
         if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
@@ -196,16 +204,22 @@ namespace SparkEditor
             m_previewYaw = std::fmod(m_previewYaw + turn * ImGui::GetIO().MouseDelta.x / size, turn);
         }
         if (ImGui::IsItemHovered())
+        {
             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        }
 
         const auto* slot = MaterialPreview::AlbedoSlot(*selected);
         const bool hasTexture = slot && !slot->texturePath.empty();
         if (ImGui::IsItemVisible())
         {
             if (hasTexture && selected->projectAssetsRoot == m_textureRoot)
+            {
                 MaterialPreview::RefreshAlbedo(m_previewAlbedo, m_textureRoot, slot->texturePath, ImGui::GetTime());
+            }
             else
+            {
                 m_previewAlbedo = {};
+            }
 
             MaterialPreview::BuildMesh(m_previewMesh, *selected, m_previewShape, m_previewLighting, m_previewYaw,
                                        &m_previewAlbedo.image);
@@ -234,7 +248,9 @@ namespace SparkEditor
                 }
             }
             if (!DrawPreviewMesh(draw, m_previewMesh, center, radius))
+            {
                 Spark::Ui::StatusText(Spark::Ui::Status::Warning, "Preview unavailable");
+            }
         }
 
         ImGui::Spacing();
@@ -245,19 +261,25 @@ namespace SparkEditor
         {
             Spark::Ui::StatusText(Spark::Ui::Status::Warning, "Albedo unavailable");
             if (ImGui::IsItemHovered())
+            {
                 ImGui::SetTooltip(
                     "Using base color. Preview requires an image in this project up to 8 MiB and 2048 x 2048.");
+            }
         }
         else
         {
             Spark::Ui::SecondaryText("%s", hasTexture ? "CPU preview with albedo" : "CPU preview");
             if (ImGui::IsItemHovered())
+            {
                 ImGui::SetTooltip("PBR values and albedo only. Custom shaders and other maps are not evaluated.");
+            }
         }
 
 
         if (Spark::Ui::ReduceMotion())
+        {
             Spark::Ui::SecondaryText("Drag to rotate");
+        }
         else
         {
             const float width = std::max(Spark::Ui::Em(4.0f), ImGui::GetContentRegionAvail().x - Spark::Ui::Em(5.2f));

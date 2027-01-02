@@ -26,7 +26,7 @@ namespace SparkLauncher
         namespace fs = std::filesystem;
         namespace Files = Spark::SaveFileDurability;
 
-        constexpr std::size_t kPreviewByteLimit = 512u * 1024u;
+        constexpr std::size_t kPreviewByteLimit = 512ULL * 1024u;
         constexpr std::size_t kMaxPreviewEntities = 256;
 
         // Resolve one package-local regular file, refusing links in the relative path.

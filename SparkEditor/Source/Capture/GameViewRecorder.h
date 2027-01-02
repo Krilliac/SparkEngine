@@ -12,7 +12,7 @@
 
 namespace SparkEditor
 {
-    enum class CaptureFormat
+    enum class CaptureFormat : std::uint8_t
     {
         Png,
         Gif,
@@ -67,7 +67,7 @@ namespace SparkEditor
         GameViewRecorder& operator=(const GameViewRecorder&) = delete;
 
         /// True means the job was queued. Check Status after completion for codec or file errors.
-        bool Start(CaptureSettings settings);
+        bool Start(const CaptureSettings& requested);
         bool CanSubmit() const;
         /// Strictly increasing capture-relative seconds. The first frame covers any initial gap.
         /// PNG stops after its first frame. A timestamp at or beyond maxSeconds stops without enqueueing.

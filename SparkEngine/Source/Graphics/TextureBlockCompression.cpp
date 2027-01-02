@@ -41,7 +41,9 @@ namespace Spark::Graphics
 
         // Ensure color0 > color1 for 4-color mode
         if (color0 < color1)
+        {
             std::swap(color0, color1);
+        }
 
         // Write endpoint colors
         output[0] = static_cast<uint8_t>(color0 & 0xFF);
@@ -83,7 +85,9 @@ namespace Spark::Graphics
             }
             // Equal quantized endpoints select BC1's transparent palette. Use opaque index zero.
             if (color0 != color1)
+            {
                 indices |= bestIdx << (i * 2);
+            }
         }
 
         output[4] = static_cast<uint8_t>((indices >> 0) & 0xFF);
@@ -161,10 +165,14 @@ namespace Spark::Graphics
         if (indices[0] >= 8)
         {
             for (uint32_t channel = 0; channel < 4; ++channel)
+            {
                 std::swap(endpoints[0][channel], endpoints[1][channel]);
+            }
             std::swap(pbits[0], pbits[1]);
             for (auto& index : indices)
+            {
                 index = static_cast<uint8_t>(15 - index);
+            }
         }
 
         std::memset(output, 0, 16);
@@ -187,7 +195,9 @@ namespace Spark::Graphics
         writeBits(pbits[1], 1);
         writeBits(indices[0], 3);
         for (uint32_t texel = 1; texel < indices.size(); ++texel)
+        {
             writeBits(indices[texel], 4);
+        }
     }
 
     namespace
@@ -198,7 +208,9 @@ namespace Spark::Graphics
             std::array<uint8_t, 8> palette{a, b, 0, 0, 0, 0, 0, 255};
             const int steps = a > b ? 7 : 5;
             for (int i = 1; i < steps; ++i)
+            {
                 palette[i + 1] = static_cast<uint8_t>(((steps - i) * a + i * b) / steps);
+            }
             return palette;
         }
 
@@ -207,9 +219,13 @@ namespace Spark::Graphics
             const auto palette = ChannelPalette(block[0], block[1]);
             uint64_t indices = 0;
             for (int i = 0; i < 6; ++i)
+            {
                 indices |= static_cast<uint64_t>(block[2 + i]) << (8 * i);
+            }
             for (int i = 0; i < 16; ++i)
-                pixels[i * 4] = palette[(indices >> (3 * i)) & 7];
+            {
+                pixels[static_cast<size_t>(i) * 4] = palette[(indices >> (3 * i)) & 7];
+            }
         }
 
         void DecodeColors(const uint8_t* block, uint8_t* pixels, bool allowTransparency)
@@ -231,7 +247,7 @@ namespace Spark::Graphics
                 const int index = (block[4 + i / 4] >> (2 * (i % 4))) & 3;
                 if (threeColors && index == 3)
                 {
-                    std::fill_n(pixels + i * 4, 4, 0);
+                    std::fill_n(pixels + static_cast<size_t>(i) * 4, 4, 0);
                     continue;
                 }
                 for (int c = 0; c < 3; ++c)
@@ -239,7 +255,9 @@ namespace Spark::Graphics
                     const int x = c0[c], y = c1[c];
                     int value = index == 0 ? x : y;
                     if (index >= 2)
+                    {
                         value = threeColors ? (x + y) / 2 : ((4 - index) * x + (index - 1) * y) / 3;
+                    }
                     pixels[i * 4 + c] = static_cast<uint8_t>(value);
                 }
             }
@@ -248,13 +266,17 @@ namespace Spark::Graphics
         bool DecodeMode6(const uint8_t* block, uint8_t* pixels)
         {
             if ((block[0] & 0x7f) != 0x40)
+            {
                 return false;
+            }
             int bit = 7;
             auto readBits = [&](int count)
             {
                 int value = 0;
                 for (int i = 0; i < count; ++i, ++bit)
+                {
                     value |= ((block[bit / 8] >> (bit % 8)) & 1) << i;
+                }
                 return value;
             };
             int endpoints[2][4];
@@ -267,15 +289,19 @@ namespace Spark::Graphics
             {
                 const int pbit = readBits(1);
                 for (int& component : endpoint)
+                {
                     component |= pbit;
+                }
             }
             constexpr int weights[] = {0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64};
             for (int i = 0; i < 16; ++i)
             {
                 const int w = weights[readBits(i == 0 ? 3 : 4)];
                 for (int c = 0; c < 4; ++c)
+                {
                     pixels[i * 4 + c] =
                         static_cast<uint8_t>(((64 - w) * endpoints[0][c] + w * endpoints[1][c] + 32) >> 6);
+                }
             }
             return true;
         }
@@ -286,8 +312,8 @@ namespace Spark::Graphics
         uint8_t low = 255, high = 0;
         for (int i = 0; i < 16; ++i)
         {
-            low = std::min(low, pixels[4 * i]);
-            high = std::max(high, pixels[4 * i]);
+            low = std::min(low, pixels[4 * static_cast<size_t>(i)]);
+            high = std::max(high, pixels[4 * static_cast<size_t>(i)]);
         }
         output[0] = high;
         output[1] = low;
@@ -299,7 +325,7 @@ namespace Spark::Graphics
             uint64_t best = 0;
             for (size_t j = 0; j < palette.size(); ++j)
             {
-                const int error = std::abs(pixels[4 * i] - palette[j]);
+                const int error = std::abs(pixels[4 * static_cast<size_t>(i)] - palette[j]);
                 if (error < bestError)
                 {
                     bestError = error;
@@ -309,7 +335,9 @@ namespace Spark::Graphics
             indices |= best << (3 * i);
         }
         for (int i = 0; i < 6; ++i)
+        {
             output[2 + i] = static_cast<uint8_t>(indices >> (8 * i));
+        }
     }
 
     void TextureCompressor::CompressBlockBC3(const uint8_t* pixels, uint8_t* output)
@@ -327,7 +355,9 @@ namespace Spark::Graphics
     bool TextureCompressor::DecodeBlock(TextureCompressionFormat format, const uint8_t* block, uint8_t* pixels)
     {
         for (int i = 0; i < 16; ++i)
+        {
             pixels[4 * i + 3] = 255;
+        }
         switch (format)
         {
         case TextureCompressionFormat::BC1:

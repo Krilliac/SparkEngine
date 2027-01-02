@@ -55,7 +55,7 @@ namespace Spark::Graphics
                     return static_cast<uint16_t>(sign);
                 }
                 mantissa |= 0x00800000u;
-                const uint32_t shift = static_cast<uint32_t>(14 - exp);
+                const auto shift = static_cast<uint32_t>(14 - exp);
                 const uint32_t halfMantissa = (mantissa + (1u << (shift - 1))) >> shift;
                 return static_cast<uint16_t>(sign | halfMantissa);
             }
@@ -97,7 +97,7 @@ namespace Spark::Graphics
         }
         total64 *= settings.gridDepth;
 
-        uint32_t total = static_cast<uint32_t>(total64);
+        auto total = static_cast<uint32_t>(total64);
         // Allocate before changing live settings, preserving the old grid on failure.
         try
         {

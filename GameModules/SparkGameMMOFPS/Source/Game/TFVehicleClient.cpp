@@ -61,9 +61,13 @@ namespace Terrafront
     PlayerId TFVehicleSystem::LocalPlayerId() const
     {
         if (!m_ctx)
+        {
             return kInvalidPlayer;
+        }
         if (m_ctx->localPlayer != kInvalidPlayer)
+        {
             return m_ctx->localPlayer;
+        }
         return m_ctx->clientNet ? m_ctx->clientNet->LocalPlayerId() : kInvalidPlayer;
     }
 
@@ -78,13 +82,17 @@ namespace Terrafront
             return true;
         }
         for (const auto& [entity, seats] : m_mirrorSeats)
+        {
             for (uint8_t i = 0; i < seats.seatCount && i < 8; ++i)
+            {
                 if (seats.seats[i] == player)
                 {
                     outVehicle = entity;
                     outSeatIdx = i;
                     return true;
                 }
+            }
+        }
         return false;
     }
 
@@ -93,10 +101,14 @@ namespace Terrafront
         outAlive = false;
         const PlayerId pid = LocalPlayerId();
         if (pid == kInvalidPlayer || !m_ctx->players)
+        {
             return false;
+        }
         PawnInfo pawn{};
         if (!m_ctx->players->GetPawnByPlayer(pid, pawn))
+        {
             return false;
+        }
         outPos[0] = pawn.pos[0];
         outPos[1] = pawn.pos[1];
         outPos[2] = pawn.pos[2];
@@ -125,13 +137,17 @@ namespace Terrafront
             // populated), so don't apply it to builds without networking.
 #ifdef ENABLE_NETWORKING
             if (!m_ctx->serverSim || !m_ctx->serverSim->IsEnteredWorld(LocalPlayerId()))
+            {
                 return;
+            }
 #endif
             ServerHandleSeatOp(LocalPlayerId(), op, enter);
             return;
         }
         if (m_ctx->clientNet && m_ctx->clientNet->IsConnected())
+        {
             m_ctx->clientNet->SendMsg(enter ? TFMsg::VehicleEnter : TFMsg::VehicleExit, &op, sizeof(op));
+        }
     }
 
     void TFVehicleSystem::ClientRequestDeploy(EntityId vehicle, bool deploy)
@@ -147,13 +163,17 @@ namespace Terrafront
             // is held to (ENABLE_NETWORKING-only; see the comment above).
 #ifdef ENABLE_NETWORKING
             if (!m_ctx->serverSim || !m_ctx->serverSim->IsEnteredWorld(LocalPlayerId()))
+            {
                 return;
+            }
 #endif
             ServerHandleAegisDeploy(LocalPlayerId(), msg);
             return;
         }
         if (m_ctx->clientNet && m_ctx->clientNet->IsConnected())
+        {
             m_ctx->clientNet->SendMsg(TFMsg::AegisDeploy, &msg, sizeof(msg));
+        }
     }
 
     void TFVehicleSystem::ClientRequestPurchase(VehicleId vehId)
@@ -162,7 +182,9 @@ namespace Terrafront
         {
 #ifdef ENABLE_NETWORKING
             if (!m_ctx->serverSim || !m_ctx->serverSim->IsEnteredWorld(LocalPlayerId()))
+            {
                 return;
+            }
 #endif
             ServerPurchaseVehicle(LocalPlayerId(), vehId);
             return;
@@ -180,24 +202,32 @@ namespace Terrafront
     void TFVehicleSystem::SetShopOpen(bool open)
     {
         if (m_shopOpen == open)
+        {
             return;
+        }
         m_shopOpen = open;
         // TFMapScreen pattern: the menu owns the mouse while open.
         InputManager* input = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetInput() : nullptr;
         if (!input)
+        {
             return;
+        }
         const Spark::NativeInput controls(*input);
         if (open)
         {
             if (controls.IsMouseCaptured())
+            {
                 controls.CaptureMouse(false);
+            }
         }
         else
         {
             bool alive = false;
             float pos[3];
             if (LocalPlayerPawn(pos, alive) && alive)
+            {
                 controls.CaptureMouse(true);
+            }
         }
     }
 
@@ -211,7 +241,9 @@ namespace Terrafront
         m_promptVehicle = 0;
 
         if (!m_ctx->data || !m_ctx->data->IsLoaded())
+        {
             return;
+        }
         // Fullscreen UIs own the keys.
         if ((m_ctx->map && m_ctx->map->IsOpen()) || (m_ctx->spawnUI && m_ctx->spawnUI->IsOpen()))
         {
@@ -251,7 +283,9 @@ namespace Terrafront
                 TFVehicleInfo info;
                 const VehicleDef* def = nullptr;
                 if (GetVehicleInfo(myVeh, info))
+                {
                     def = DefOf(info.vehId);
+                }
                 if (def && def->hasDeploySpawn)
                 {
                     m_interactDebounce = kInteractDebounceSec;
@@ -274,9 +308,13 @@ namespace Terrafront
                 {
                     int want = -1;
                     for (uint8_t i = 0; i < info.seatCount && i < 8; ++i)
+                    {
                         if (i != mySeat && info.seats[i] == kInvalidPlayer &&
                             controls.WasKeyPressed('1' + static_cast<int>(i)))
+                        {
                             want = i;
+                        }
+                    }
                     if (want < 0 && controls.WasKeyPressed('F'))
                     {
                         for (uint8_t step = 1; step < info.seatCount; ++step)
@@ -306,16 +344,22 @@ namespace Terrafront
             [&](const TFVehicleInfo& info)
             {
                 if (info.hp <= 0.0f || info.faction != myFaction)
+                {
                     return;
+                }
                 int freeSeat = -1;
                 for (uint8_t i = 0; i < info.seatCount && i < 8; ++i)
+                {
                     if (info.seats[i] == kInvalidPlayer)
                     {
                         freeSeat = i;
                         break;
                     }
+                }
                 if (freeSeat < 0)
+                {
                     return;
+                }
                 const float reach = VehicleRadius(info.vehId) + kTFVehEnterRangeM;
                 const float dx = info.pos[0] - pawnPos[0];
                 const float dz = info.pos[2] - pawnPos[2];

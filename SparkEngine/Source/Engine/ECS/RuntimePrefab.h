@@ -307,8 +307,8 @@ namespace Spark::ECS
             }
             return false;
         };
-        const uint32_t magic = reader.Read<uint32_t>();
-        const uint32_t version = reader.Read<uint32_t>();
+        const auto magic = reader.Read<uint32_t>();
+        const auto version = reader.Read<uint32_t>();
         if (reader.HasError())
         {
             return reject("Runtime prefab header is truncated; restore a complete prefab file.");
@@ -327,7 +327,7 @@ namespace Spark::ECS
         }
 
         std::string name = reader.ReadString();
-        const uint32_t compCount = reader.Read<uint32_t>();
+        const auto compCount = reader.Read<uint32_t>();
         std::vector<PrefabComponentData> components;
         // The count is untrusted: stop at the first failed read instead of reserving or
         // looping over a corrupt value.
@@ -335,7 +335,7 @@ namespace Spark::ECS
         {
             PrefabComponentData comp;
             comp.typeName = reader.ReadString();
-            const uint32_t propCount = reader.Read<uint32_t>();
+            const auto propCount = reader.Read<uint32_t>();
             for (uint32_t j = 0; j < propCount && !reader.HasError(); ++j)
             {
                 std::string key = reader.ReadString();
@@ -592,7 +592,7 @@ namespace Spark::ECS
             }
 
             BinaryReader reader(bytes);
-            const uint32_t magic = reader.Read<uint32_t>();
+            const auto magic = reader.Read<uint32_t>();
             if (reader.HasError())
             {
                 return;
@@ -615,8 +615,8 @@ namespace Spark::ECS
                 return;
             }
 
-            const uint32_t version = reader.Read<uint32_t>();
-            const uint32_t count = reader.Read<uint32_t>();
+            const auto version = reader.Read<uint32_t>();
+            const auto count = reader.Read<uint32_t>();
             if (reader.HasError() || magic != kRegistryMagic || version != kRegistryVersion)
             {
                 return;

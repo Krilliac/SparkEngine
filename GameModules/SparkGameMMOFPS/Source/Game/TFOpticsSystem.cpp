@@ -80,13 +80,21 @@ namespace Terrafront
         bool ParseOpticName(const std::string& name, TFOpticKind& out)
         {
             if (name == "irons")
+            {
                 out = TFOpticKind::Irons;
+            }
             else if (name == "reddot")
+            {
                 out = TFOpticKind::RedDot;
+            }
             else if (name == "x4")
+            {
                 out = TFOpticKind::X4;
+            }
             else
+            {
                 return false;
+            }
             return true;
         }
 
@@ -94,8 +102,12 @@ namespace Terrafront
         {
             int n = 0;
             for (int b = 0; b < 3; ++b)
+            {
                 if (mask & (1u << b))
+                {
                     ++n;
+                }
+            }
             return n;
         }
 
@@ -126,14 +138,18 @@ namespace Terrafront
     void TFOpticsSystem::SetContentRoot(std::string_view contentRootUtf8)
     {
         if (contentRootUtf8.empty() || m_contentRootUtf8 == contentRootUtf8)
+        {
             return;
+        }
         m_contentRootUtf8.assign(contentRootUtf8);
     }
 
     void TFOpticsSystem::EnsureTable()
     {
         if (m_tableLoaded)
+        {
             return;
+        }
 
         if (m_contentRootUtf8.empty())
         {
@@ -180,10 +196,14 @@ namespace Terrafront
         {
             const Spark::Json::Value& w = weapons[i];
             if (!w.IsObject() || !w.HasKey("key") || !w.HasKey("optics") || !w["optics"].IsArray())
+            {
                 continue;
+            }
             const std::string key = w["key"].AsString({});
             if (key.empty())
+            {
                 continue;
+            }
 
             OpticList list{};
             list.mask = 0;
@@ -207,7 +227,9 @@ namespace Terrafront
                 }
             }
             if (list.mask == 0) // authored-but-empty/bogus list: keep irons
+            {
                 list = OpticList{};
+            }
             m_allowed.emplace(key, list);
         }
         Spark::ModuleLog::Info("[TF] optics: {} weapons with sight lists", m_allowed.size());
@@ -227,7 +249,9 @@ namespace Terrafront
         const auto it = m_allowed.find(key);
         const uint8_t mask = it != m_allowed.end() ? it->second.mask : OpticList{}.mask;
         if ((mask & (1u << static_cast<uint8_t>(kind))) == 0)
+        {
             return; // not an allowed sight for this weapon
+        }
         m_selected[key] = static_cast<uint8_t>(kind);
     }
 
@@ -243,9 +267,13 @@ namespace Terrafront
     {
         float scale = 1.0f;
         if (m_optic == TFOpticKind::RedDot)
+        {
             scale = kRedDotFovScale;
+        }
         else if (m_optic == TFOpticKind::X4)
+        {
             scale = kX4FovScale;
+        }
         return 1.0f + (scale - 1.0f) * Smooth(m_blend);
     }
 
@@ -254,7 +282,9 @@ namespace Terrafront
         outYawRad = 0.0f;
         outPitchRad = 0.0f;
         if (m_optic != TFOpticKind::X4 || m_blend <= kSwayBlendStart)
+        {
             return;
+        }
         const float gain = Clamp01((m_blend - kSwayBlendStart) / (1.0f - kSwayBlendStart));
         const float t = static_cast<float>(m_clock);
         outYawRad = kSwayAmpRad * gain *
@@ -300,11 +330,15 @@ namespace Terrafront
 
         OpticList list{};
         if (auto it = m_allowed.find(m_activeKey); it != m_allowed.end())
+        {
             list = it->second;
+        }
 
         uint8_t sel = list.defaultSel;
         if (auto it = m_selected.find(m_activeKey); it != m_selected.end() && (list.mask & (1u << it->second)) != 0)
+        {
             sel = it->second;
+        }
 
         // B cycles the sight while holding the weapon (on-foot only here; the
         // seated Aegis deploy 'B' is unreachable from this call site).

@@ -83,8 +83,10 @@ namespace Racing
     {
         auto summary = std::format("Lap {}/{} | {:.3f} s", currentLap, totalLaps, lapTime);
         if (lastLapTime >= 0.0f && bestLapTime >= 0.0f)
+        {
             summary += std::format(" | Last {:.3f} s | Best {:.3f} s | Split {:+.3f} s", lastLapTime, bestLapTime,
                                    lastLapTime - bestLapTime);
+        }
         return summary;
     }
 
@@ -326,9 +328,13 @@ namespace Racing
         const ImVec2 nitroSize(RacingPx(210.0f), RacingPx(15.0f));
         char nitroLabel[40];
         if (boosting)
+        {
             std::snprintf(nitroLabel, sizeof(nitroLabel), "NITRO BOOSTING (%.1fs)", m_data.boostActive);
+        }
         else
+        {
             std::snprintf(nitroLabel, sizeof(nitroLabel), "NITRO %d%% [N]", static_cast<int>(nitroFraction * 100.0f));
+        }
         ImGui::ProgressBar(nitroFraction, nitroSize, nitroLabel);
         ImGui::PopStyleColor();
 #endif

@@ -51,7 +51,7 @@ namespace SparkEditor
 
     namespace
     {
-        constexpr size_t kMaxDocumentBytes = 32u * 1024u * 1024u;
+        constexpr size_t kMaxDocumentBytes = 32ULL * 1024u * 1024u;
         constexpr const char* kDataRelPath = "Assets/MMOFPS/Data/decor.json";
 
         bool IsSafeDecorPath(const fs::path& path)
@@ -82,9 +82,13 @@ namespace SparkEditor
             std::snprintf(buf, sizeof(buf), "%.3f", v);
             std::string s = buf;
             while (!s.empty() && s.back() == '0')
+            {
                 s.pop_back();
+            }
             if (!s.empty() && s.back() == '.')
+            {
                 s.pop_back();
+            }
             return s;
         }
 
@@ -174,7 +178,9 @@ namespace SparkEditor
         m_schemaNote.clear();
         m_clearanceM = 8.0f;
         for (TierTemplate& t : m_tiers)
+        {
             t = TierTemplate{};
+        }
         m_boundsCache.clear(); // a Reload should also pick up fixed/added OBJs
         m_selPiece = -1;
         m_selPart = -1;
@@ -225,7 +231,9 @@ namespace SparkEditor
             for (int ti = 0; ti < kTierCount; ++ti)
             {
                 if (!templates.HasKey(kTierNames[ti]) || !templates[kTierNames[ti]].IsObject())
+                {
                     continue;
+                }
                 const Spark::Json::Value& t = templates[kTierNames[ti]];
                 TierTemplate& out = m_tiers[static_cast<size_t>(ti)];
                 out.present = true;
@@ -237,7 +245,9 @@ namespace SparkEditor
                     {
                         const Spark::Json::Value& p = pieces[i];
                         if (!p.IsObject())
+                        {
                             continue;
+                        }
                         Piece piece;
                         piece.model = GetStr(p, "model");
                         piece.material = GetStr(p, "material");
@@ -258,19 +268,31 @@ namespace SparkEditor
                             {
                                 const Spark::Json::Value& pv = parts[k];
                                 if (!pv.IsObject())
+                                {
                                     continue;
+                                }
                                 CollidePart part;
                                 if (pv.HasKey("offset") && pv["offset"].IsArray() && pv["offset"].Size() >= 3)
+                                {
                                     for (size_t a = 0; a < 3; ++a)
+                                    {
                                         part.off[a] = static_cast<float>(pv["offset"][a].AsNumber(0.0));
+                                    }
+                                }
                                 if (pv.HasKey("size") && pv["size"].IsArray() && pv["size"].Size() >= 3)
+                                {
                                     for (size_t a = 0; a < 3; ++a)
+                                    {
                                         part.size[a] = static_cast<float>(pv["size"][a].AsNumber(1.0));
+                                    }
+                                }
                                 part.yawDeg = GetNum(pv, "yawDeg", 0.0f);
                                 piece.collideParts.push_back(part);
                             }
                             if (!piece.collideParts.empty())
+                            {
                                 piece.collide = true; // loader rule: parts imply collide
+                            }
                         }
                         out.pieces.push_back(std::move(piece));
                         ++pieceTotal;
@@ -282,8 +304,12 @@ namespace SparkEditor
                     const Spark::Json::Value& s = t["scatter"];
                     Scatter& sc = out.scatter;
                     if (s.HasKey("models") && s["models"].IsArray())
+                    {
                         for (size_t i = 0; i < s["models"].Size(); ++i)
+                        {
                             sc.models.push_back(s["models"][i].AsString(std::string()));
+                        }
+                    }
                     if (s.HasKey("count") && s["count"].IsArray() && s["count"].Size() >= 2)
                     {
                         sc.countMin = s["count"][0].AsInt(0);
@@ -324,8 +350,12 @@ namespace SparkEditor
         out += "    \"templates\": {\n";
         std::vector<int> present;
         for (int ti = 0; ti < kTierCount; ++ti)
+        {
             if (m_tiers[static_cast<size_t>(ti)].present)
+            {
                 present.push_back(ti);
+            }
+        }
         for (size_t pi = 0; pi < present.size(); ++pi)
         {
             const int ti = present[pi];
@@ -342,20 +372,28 @@ namespace SparkEditor
                 out += "                { \"model\": ";
                 AppendEscaped(out, p.model);
                 if (p.collide && p.collideParts.empty())
+                {
                     out += ", \"collide\": true";
+                }
                 out += ", \"offset\": [" + FormatNum(p.offX) + ", " + FormatNum(p.offZ) + "]";
                 out += ", \"yaw\": " + FormatNum(p.yawDeg);
                 if (!p.terrainAlign)
+                {
                     out += ", \"terrainAlign\": false";
+                }
                 if (!p.material.empty())
                 {
                     out += ", \"material\": ";
                     AppendEscaped(out, p.material);
                 }
                 if (p.emissive != 0.0f)
+                {
                     out += ", \"emissive\": " + FormatNum(p.emissive);
+                }
                 if (!p.castShadows)
+                {
                     out += ", \"castShadows\": false";
+                }
                 if (!p.collideParts.empty())
                 {
                     out += ", \"collideParts\": [\n";
@@ -367,7 +405,9 @@ namespace SparkEditor
                                FormatNum(part.size[0]) + ", " + FormatNum(part.size[1]) + ", " +
                                FormatNum(part.size[2]) + "]";
                         if (part.yawDeg != 0.0f)
+                        {
                             out += ", \"yawDeg\": " + FormatNum(part.yawDeg);
+                        }
                         out += " }";
                         out += (k + 1 < p.collideParts.size()) ? ",\n" : "\n";
                     }
@@ -455,9 +495,13 @@ namespace SparkEditor
             if (hadOld)
             {
                 if (IsSafeDecorPath(path) && Spark::SaveFileDurability::WriteFileAtomically(path, oldBytes, false, ec))
+                {
                     outError += " - original restored";
+                }
                 else
+                {
                     outError += " - restore failed, original retained in backup";
+                }
             }
             return false;
         }

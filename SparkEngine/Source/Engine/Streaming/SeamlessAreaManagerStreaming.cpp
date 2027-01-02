@@ -119,7 +119,7 @@ namespace Spark::Streaming
             return rawDistance;
         }
 
-        const float dot =
+        const auto dot =
             static_cast<float>((snap.direction.x * vx + snap.direction.y * vy + snap.direction.z * vz) / vlen);
         if (dot < m_config.directionalDotThreshold)
         {

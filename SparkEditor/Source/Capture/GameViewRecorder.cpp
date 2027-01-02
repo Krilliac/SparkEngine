@@ -1,3 +1,4 @@
+#include <cstdint>
 #include "GameViewRecorder.h"
 #include "CaptureWriter.h"
 
@@ -231,7 +232,7 @@ namespace SparkEditor
         Wait();
     }
 
-    bool GameViewRecorder::Start(CaptureSettings settings)
+    bool GameViewRecorder::Start(const CaptureSettings& requested)
     {
         auto& state = *m_impl;
         std::lock_guard lock(state.mutex);
@@ -245,10 +246,11 @@ namespace SparkEditor
             state.worker.join();
         }
         state.status = {};
-        state.status.output = settings.output;
+        state.status.output = requested.output;
 #ifdef _WIN32
         try
         {
+            CaptureSettings settings = requested;
             Validate(settings);
             settings.output = fs::absolute(settings.output);
             if (!settings.cues.empty())

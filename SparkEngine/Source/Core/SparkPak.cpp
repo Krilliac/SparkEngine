@@ -38,14 +38,18 @@ namespace Spark
         bool PakTell(FILE* file, uint64_t& outOffset)
         {
             if (!file)
+            {
                 return false;
+            }
 #ifdef _WIN32
             const int64_t pos = _ftelli64(file);
 #else
             const long pos = std::ftell(file);
 #endif
             if (pos < 0)
+            {
                 return false;
+            }
             outOffset = static_cast<uint64_t>(pos);
             return true;
         }
@@ -94,7 +98,9 @@ namespace Spark
         bool WithinDecompressionBudget(const PakEntry& entry, const std::string& virtualPath)
         {
             if (entry.compression == PakCompression::Stored)
+            {
                 return true;
+            }
 
             if (static_cast<uint64_t>(entry.originalSize) > kMaxDecompressedEntryBytes)
             {
@@ -275,7 +281,9 @@ namespace Spark
     bool SparkPakReader::ReadHeader()
     {
         if (std::fread(&m_header, sizeof(PakHeader), 1, m_file) != 1)
+        {
             return false;
+        }
 
         return m_header.magic == kSparkPakMagic && m_header.version == kSparkPakVersion;
     }
@@ -292,18 +300,28 @@ namespace Spark
         // on a corrupted or truncated archive (tocSize/tocRawSize/fileCount are all
         // untrusted inputs from disk).
         if (PAK_FSEEK(m_file, 0, SEEK_END) != 0)
+        {
             return false;
+        }
         uint64_t fileSize = 0;
         if (!PakTell(m_file, fileSize))
+        {
             return false;
+        }
 
         // Hard upper bounds to reject pathological headers early.
         if (m_header.tocSize == 0 || m_header.tocSize > kMaxTocBytes)
+        {
             return false;
+        }
         if (m_header.tocRawSize == 0 || m_header.tocRawSize > kMaxTocBytes)
+        {
             return false;
+        }
         if (m_header.fileCount > kMaxFileCount)
+        {
             return false;
+        }
         // A declared count the raw TOC cannot physically hold is corrupt; refusing
         // it here keeps the reserve and parse loop below proportional to real data.
         if (static_cast<uint64_t>(m_header.fileCount) * kMinTocEntryBytes > m_header.tocRawSize)
@@ -311,21 +329,31 @@ namespace Spark
             return false;
         }
         if (m_header.tocOffset < sizeof(PakHeader) || m_header.tocOffset >= fileSize)
+        {
             return false;
+        }
         if (m_header.tocSize > fileSize - m_header.tocOffset)
+        {
             return false;
+        }
         if (m_header.tocSize != m_header.tocRawSize &&
             static_cast<uint64_t>(m_header.tocRawSize) > static_cast<uint64_t>(m_header.tocSize) * kMaxDeflateExpansion)
+        {
             return false;
+        }
 
         // Seek to TOC
         if (PAK_FSEEK(m_file, m_header.tocOffset, SEEK_SET) != 0)
+        {
             return false;
+        }
 
         // Read compressed TOC blob
         std::vector<uint8_t> tocCompressed(m_header.tocSize);
         if (std::fread(tocCompressed.data(), 1, m_header.tocSize, m_file) != m_header.tocSize)
+        {
             return false;
+        }
 
         // Decompress TOC
         std::vector<uint8_t> tocRaw;
@@ -340,11 +368,15 @@ namespace Spark
             tocRaw.resize(m_header.tocRawSize);
             mz_ulong destLen = m_header.tocRawSize;
             if (mz_uncompress(tocRaw.data(), &destLen, tocCompressed.data(), m_header.tocSize) != MZ_OK)
+            {
                 return false;
+            }
             // A stream that ends short of the declared size would leave a
             // zero-filled tail that the entry parser below would read as TOC data.
             if (destLen != m_header.tocRawSize)
+            {
                 return false;
+            }
 #else
             return false;
 #endif
@@ -362,7 +394,9 @@ namespace Spark
             // Need at least: pathHash(8) + dataOffset(8) + compressedSize(4) + originalSize(4) + compression(1) +
             // pathLength(2) = 27 bytes
             if (static_cast<size_t>(end - ptr) < 27)
+            {
                 return false;
+            }
 
             PakEntry entry;
             std::memcpy(&entry.pathHash, ptr, 8);
@@ -381,7 +415,9 @@ namespace Spark
             ptr += 2;
 
             if (static_cast<size_t>(end - ptr) < pathLen)
+            {
                 return false;
+            }
 
             entry.virtualPath.assign(reinterpret_cast<const char*>(ptr), pathLen);
             ptr += pathLen;
@@ -415,13 +451,21 @@ namespace Spark
                 return false;
             }
             if (entry.compressedSize > kMaxEntryBytes || entry.originalSize > kMaxEntryBytes)
+            {
                 return false;
+            }
             if (entry.dataOffset < sizeof(PakHeader) || entry.dataOffset > m_header.tocOffset)
+            {
                 return false;
+            }
             if (entry.compressedSize > m_header.tocOffset - entry.dataOffset)
+            {
                 return false;
+            }
             if (entry.compression == PakCompression::Stored && entry.compressedSize != entry.originalSize)
+            {
                 return false;
+            }
             // The decompression budget is deliberately NOT enforced here: it is a
             // per-entry refusal in ReadFile, so one over-compressible or hostile entry
             // cannot fail Open() and unmount every other asset in the archive.
@@ -448,7 +492,9 @@ namespace Spark
         m_entryList.clear();
         m_entryList.reserve(m_entries.size());
         for (auto& [hash, entry] : m_entries)
+        {
             m_entryList.push_back(&entry);
+        }
 
         return true;
     }
@@ -466,20 +512,26 @@ namespace Spark
     {
         auto it = m_entries.find(PakFNV1a(virtualPath));
         if (it == m_entries.end())
+        {
             return {};
+        }
 
         const auto& entry = it->second;
 
         // Refuse this entry before touching the file if its declared expansion is
         // outside the per-entry budget. Other entries in the archive stay readable.
         if (!WithinDecompressionBudget(entry, virtualPath))
+        {
             return {};
+        }
 
         // A zero-byte entry has nothing to read or inflate. Handing a codec the
         // data() of an empty vector passes it a null buffer, and miniz then does
         // pointer arithmetic on null (found by the SparkFuzzArchive target).
         if (entry.originalSize == 0)
+        {
             return {};
+        }
 
         // The declared sizes are attacker-controlled. ReadTOC bounds them, but the
         // allocations here still fail hard on a memory-starved machine, and a
@@ -501,25 +553,37 @@ namespace Spark
             // concurrent asset loads cannot redirect each other's reads.
             std::lock_guard<std::mutex> lock(m_fileMutex);
             if (PAK_FSEEK(m_file, entry.dataOffset, SEEK_SET) != 0)
+            {
                 return {};
+            }
             if (std::fread(compressed.data(), 1, entry.compressedSize, m_file) != entry.compressedSize)
+            {
                 return {};
+            }
         }
 
         if (entry.compression == PakCompression::Stored)
+        {
             return compressed;
+        }
 
         if (entry.compression == PakCompression::Deflate)
         {
 #ifdef SPARK_MINIZ_AVAILABLE
             std::vector<uint8_t> decompressed;
             if (!AllocateDecompressBuffer(decompressed, entry, virtualPath))
+            {
                 return {};
+            }
             mz_ulong destLen = entry.originalSize;
             if (mz_uncompress(decompressed.data(), &destLen, compressed.data(), entry.compressedSize) != MZ_OK)
+            {
                 return {};
+            }
             if (destLen != entry.originalSize)
+            {
                 return {};
+            }
             return decompressed;
 #else
             return {};
@@ -531,11 +595,15 @@ namespace Spark
 #ifdef SPARK_ZSTD_AVAILABLE
             std::vector<uint8_t> decompressed;
             if (!AllocateDecompressBuffer(decompressed, entry, virtualPath))
+            {
                 return {};
+            }
             size_t result =
                 ZSTD_decompress(decompressed.data(), entry.originalSize, compressed.data(), entry.compressedSize);
             if (ZSTD_isError(result) || result != entry.originalSize)
+            {
                 return {};
+            }
             return decompressed;
 #else
             return {};
@@ -564,16 +632,22 @@ namespace Spark
         for (const auto* entry : m_entryList)
         {
             if (!normalizedPrefix.empty() && !entry->virtualPath.starts_with(normalizedPrefix))
+            {
                 continue;
+            }
 
             if (!extension.empty())
             {
                 auto dotPos = entry->virtualPath.rfind('.');
                 if (dotPos == std::string::npos)
+                {
                     continue;
+                }
                 auto ext = entry->virtualPath.substr(dotPos);
                 if (ext != extension)
+                {
                     continue;
+                }
             }
 
             result.push_back(entry->virtualPath);

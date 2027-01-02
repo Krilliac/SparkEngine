@@ -96,7 +96,9 @@ namespace Terrafront
         if (m_netBooted)
         {
             if (m_ctx->clientNet)
+            {
                 m_ctx->clientNet->Disconnect();
+            }
             StopNetworking();
         }
 
@@ -132,7 +134,9 @@ namespace Terrafront
     bool TFWorldSetup::BootServer(uint16_t port, NetRole role)
     {
         if (m_netBooted || m_worldServer || m_areaServer)
+        {
             StopNetworking();
+        }
 
         auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         if (!Spark::Net::NativeNetwork::InstanceInitialize(nm))
@@ -176,13 +180,17 @@ namespace Terrafront
         ac.enablePhysics = true;
         ac.enableScripting = false;
         if (m_worldServer)
+        {
             Spark::Net::NativeNetwork::WorldServerRegisterAreaServer(m_worldServer, ac);
+        }
 
         m_areaServer = Spark::Net::NativeNetwork::CreateAreaServer();
         if (Spark::Net::NativeNetwork::AreaServerStart(m_areaServer, ac))
         {
             if (m_ctx->serverSim)
+            {
                 AttachSimulation(m_areaServer, m_ctx->serverSim);
+            }
         }
         else
         {
@@ -205,7 +213,9 @@ namespace Terrafront
     void TFWorldSetup::BridgeWorldServerSessions()
     {
         if (!m_worldServer || !Spark::Net::NativeNetwork::WorldServerIsRunning(m_worldServer))
+        {
             return;
+        }
 
         auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(nm);
@@ -213,8 +223,10 @@ namespace Terrafront
         for (const auto& info : clients)
         {
             if (m_knownClients.insert(info.id).second)
+            {
                 Spark::Net::NativeNetwork::WorldServerHandlePlayerConnect(m_worldServer, info.id, info.name,
                                                                           {0.0f, 0.0f, 0.0f});
+            }
         }
         for (auto it = m_knownClients.begin(); it != m_knownClients.end();)
         {
@@ -246,7 +258,9 @@ namespace Terrafront
         // handler table. This also resets handler registration for a same-process
         // stop -> host restart.
         if (m_ctx && m_ctx->serverSim)
+        {
             m_ctx->serverSim->PrepareNetworkStop();
+        }
         if (m_worldServer)
         {
             Spark::Net::NativeNetwork::WorldServerStop(m_worldServer);
@@ -257,15 +271,21 @@ namespace Terrafront
         {
             auto& nm = Spark::Net::NativeNetwork::GlobalManager();
             if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server)
+            {
                 Spark::Net::NativeNetwork::InstanceStopServer(nm);
+            }
             else
+            {
                 Spark::Net::NativeNetwork::InstanceDisconnect(nm);
+            }
             Spark::Net::NativeNetwork::InstanceShutdown(nm);
             m_netBooted = false;
         }
         m_knownClients.clear();
         if (m_ctx)
+        {
             m_ctx->role = NetRole::Standalone;
+        }
     }
 
 #endif // ENABLE_NETWORKING

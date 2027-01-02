@@ -17,7 +17,9 @@ namespace SparkEditor
     void BuildCookPanel::StartStandaloneExport(ExportFormat format)
     {
         if (m_isBuildRunning || m_exportTask.valid())
+        {
             return;
+        }
 
         m_export = {};
         try
@@ -27,7 +29,9 @@ namespace SparkEditor
             if (!m_exportProvider || !m_exportProvider(request, m_export.error))
             {
                 if (m_export.error.empty())
+                {
                     m_export.error = "Open a project and save the current scene before exporting.";
+                }
                 return;
             }
             if (!LaunchContext::SamePath(request.projectRoot, LaunchContext::PathFromUtf8(m_exportProject)))
@@ -44,7 +48,9 @@ namespace SparkEditor
                                           ExportOutcome outcome;
                                           outcome.game = StandaloneExport::Export(request);
                                           if (!outcome.game.success)
+                                          {
                                               outcome.error = outcome.game.error;
+                                          }
                                           else if (format != ExportFormat::Folder &&
                                                    !StandaloneArchive::Create(outcome.game.directory,
                                                                               format == ExportFormat::Installer,
@@ -52,7 +58,9 @@ namespace SparkEditor
                                           {
                                               outcome.artifact.clear();
                                               if (outcome.error.empty())
+                                              {
                                                   outcome.error = "Packaging failed. The verified folder is available.";
+                                              }
                                           }
                                           return outcome;
                                       });
@@ -68,11 +76,15 @@ namespace SparkEditor
         const auto project = ProjectManager::GetActiveProjectPath();
         const bool changed = project != m_exportProject;
         if (changed)
+        {
             m_includeScripts = false;
+        }
         if (m_exportTask.valid())
         {
             if (m_exportTask.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            {
                 return;
+            }
             try
             {
                 m_export = m_exportTask.get();
@@ -109,13 +121,19 @@ namespace SparkEditor
             const Spark::Ui::ScopedDisabled disabled(m_isBuildRunning, "Wait for the active build to finish.");
             ImGui::Checkbox("Include and run attached scripts", &m_includeScripts);
             if (m_includeScripts)
+            {
                 ImGui::TextWrapped("This export will ship the attached .as source files and run them during "
                                    "verification. Only export scripts you trust.");
+            }
             if (Spark::Ui::PrimaryButton("Export game"))
+            {
                 StartStandaloneExport(ExportFormat::Folder);
+            }
             ImGui::SameLine();
             if (Spark::Ui::SecondaryButton("Export ZIP"))
+            {
                 StartStandaloneExport(ExportFormat::Zip);
+            }
 #ifdef _WIN32
             ImGui::SameLine();
             if (Spark::Ui::SecondaryButton("Installer"))
@@ -132,7 +150,9 @@ namespace SparkEditor
             ImGui::PopTextWrapPos();
         }
         if (!m_export.game.success)
+        {
             return;
+        }
 
         const auto& path = m_export.artifact.empty() ? m_export.game.directory : m_export.artifact;
         const auto display = LaunchContext::PathToUtf8(path);
@@ -141,10 +161,14 @@ namespace SparkEditor
         {
             m_export.error.clear();
             if (!StandaloneExport::Launch(m_export.game, m_export.error) && m_export.error.empty())
+            {
                 m_export.error = "Could not launch the exported player. Export again.";
+            }
         }
         ImGui::SameLine();
         if (Spark::Ui::SecondaryButton("Copy path"))
+        {
             ImGui::SetClipboardText(display.c_str());
+        }
     }
 } // namespace SparkEditor

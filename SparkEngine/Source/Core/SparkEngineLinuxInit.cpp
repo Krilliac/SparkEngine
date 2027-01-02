@@ -230,7 +230,16 @@ void TickFrame(float dt)
         {
             return;
         }
-        using namespace DirectX;
+        using DirectX::XMConvertToRadians;
+        using DirectX::XMLoadFloat3;
+        using DirectX::XMMATRIX;
+        using DirectX::XMMatrixLookAtLH;
+        using DirectX::XMMatrixPerspectiveFovLH;
+        using DirectX::XMMatrixRotationRollPitchYaw;
+        using DirectX::XMVECTOR;
+        using DirectX::XMVector3TransformNormal;
+        using DirectX::XMVectorAdd;
+        using DirectX::XMVectorSet;
         XMVECTOR eye = XMVectorSet(2.0f, 1.7f, -3.5f, 1.0f);
         XMVECTOR at = XMVectorSet(0.0f, 1.0f, 0.0f, 1.0f);
         XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);

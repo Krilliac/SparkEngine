@@ -59,7 +59,9 @@ namespace Terrafront
                 {
                     std::string value = args.front();
                     for (size_t i = 1; i < args.size(); ++i)
+                    {
                         value += " " + args[i];
+                    }
                     name = std::move(value);
                 }
                 return name;
@@ -75,7 +77,9 @@ namespace Terrafront
                 {
                     const auto value = Spark::StringUtils::ParseBool(args.front());
                     if (args.size() != 1 || !value)
+                    {
                         return "usage: tf_lan_advertise [on|off]";
+                    }
                     advertise = *value;
                 }
                 return advertise ? "on" : "off";
@@ -95,7 +99,9 @@ namespace Terrafront
                     const auto end = arg.data() + arg.size();
                     const auto [ptr, error] = std::from_chars(arg.data(), end, value);
                     if (args.size() != 1 || error != std::errc{} || ptr != end || value == 0)
+                    {
                         return "usage: tf_lan_port [1-65535]";
+                    }
                     port = value;
                 }
                 return std::to_string(port);
@@ -108,7 +114,9 @@ namespace Terrafront
     TFLanDiscovery::~TFLanDiscovery()
     {
         if (m_initialized)
+        {
             Shutdown();
+        }
     }
 
     bool TFLanDiscovery::Initialize(TFGameContext& ctx, TFEventBus& events)
@@ -153,9 +161,13 @@ namespace Terrafront
     void TFLanDiscovery::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
         for (const char* command : {"tf_server_name", "tf_lan_advertise", "tf_lan_port"})
+        {
             Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, command, this);
+        }
         StopBeacon();
         StopScanning();
         m_servers.clear();
@@ -172,7 +184,9 @@ namespace Terrafront
     void TFLanDiscovery::Update(float deltaTime)
     {
         if (!m_initialized)
+        {
             return;
+        }
 
         RefreshEndpointConfiguration();
         m_clock += static_cast<double>(deltaTime);
@@ -214,12 +228,18 @@ namespace Terrafront
         const bool want = hosting && m_allowAdvertisement && m_advertise && !m_beaconFailed;
 
         if (want && m_beaconSock == kInvalidSock)
+        {
             StartBeacon();
+        }
         else if (!want && m_beaconSock != kInvalidSock)
+        {
             StopBeacon();
+        }
 
         if (m_beaconSock == kInvalidSock)
+        {
             return;
+        }
 
         m_targetRefreshTimer += dt;
         if (m_targetRefreshTimer >= kTargetRefreshSec)
@@ -301,7 +321,9 @@ namespace Terrafront
     {
 #ifdef ENABLE_NETWORKING
         if (m_beaconSock == kInvalidSock)
+        {
             return;
+        }
         CloseSockHandle(ToSock(m_beaconSock));
         m_beaconSock = kInvalidSock;
         m_bcastTargets.clear();
@@ -314,7 +336,9 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         m_bcastTargets.clear();
         if (m_beaconSock == kInvalidSock)
+        {
             return;
+        }
         if (m_endpointPolicy.PeerScope() == Spark::Net::NetworkPeerScope::LoopbackOnly)
         {
             m_bcastTargets.push_back(htonl(m_endpointPolicy.BindAddress()));
@@ -344,7 +368,9 @@ namespace Terrafront
                                nextPolicy.Error() == m_endpointPolicy.Error() &&
                                nextAllowAdvertisement == m_allowAdvertisement;
         if (unchanged)
+        {
             return;
+        }
 
         StopBeacon();
         StopScanning();
@@ -379,12 +405,16 @@ namespace Terrafront
         {
             auto& nm = Spark::Net::NativeNetwork::GlobalManager();
             if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::None)
+            {
                 players = static_cast<uint32_t>(Spark::Net::NativeNetwork::InstanceGetClients(nm).size());
+            }
         }
 #endif
         // The listen host's local player rides the loopback router, not a socket.
         if (m_ctx && m_ctx->role == NetRole::ListenHost)
+        {
             ++players;
+        }
         out.playerCount = static_cast<uint8_t>(std::min<uint32_t>(players, 255u));
 
         // Public info ONLY beyond this point: display name + map name.
@@ -392,7 +422,9 @@ namespace Terrafront
 
         const char* map = "cindral_wastes";
         if (m_ctx && m_ctx->data && m_ctx->data->IsLoaded() && !m_ctx->data->GetContinent().name.empty())
+        {
             map = m_ctx->data->GetContinent().name.c_str();
+        }
         std::strncpy(out.mapName, map, sizeof(out.mapName) - 1);
     }
 
@@ -400,7 +432,9 @@ namespace Terrafront
     {
 #ifdef ENABLE_NETWORKING
         if (!m_allowAdvertisement || !m_endpointPolicy.IsValid() || m_beaconSock == kInvalidSock)
+        {
             return;
+        }
 
         TF_LanBeacon beacon{};
         FillBeacon(beacon);

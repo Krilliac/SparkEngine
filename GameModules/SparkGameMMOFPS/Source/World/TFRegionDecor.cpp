@@ -28,7 +28,9 @@ namespace Terrafront
     TFRegionDecor::~TFRegionDecor()
     {
         if (m_initialized)
+        {
             Shutdown();
+        }
         if (m_meshCache)
         {
             Spark::NativeGraphics::DestroyWorldMeshCache(m_meshCache);
@@ -47,7 +49,9 @@ namespace Terrafront
             {
                 auto* self = static_cast<TFRegionDecor*>(userData);
                 if (!self)
+                {
                     return "[TF] decor not ready";
+                }
                 char buf[448];
                 std::snprintf(buf, sizeof(buf),
                               "[TF] decor: layout=%d pieces=%zu visuals=%u colBodies=%u colSkipped=%u "
@@ -75,7 +79,9 @@ namespace Terrafront
             {
                 auto* self = static_cast<TFRegionDecor*>(userData);
                 if (!self)
+                {
                     return "[TF] decor not ready";
+                }
                 if (!args.empty() && (args[0] == "off" || args[0] == "0"))
                 {
                     self->DissolveInstanceGroups();
@@ -102,21 +108,33 @@ namespace Terrafront
     void TFRegionDecor::Update()
     {
         if (!m_initialized || !m_ctx)
+        {
             return;
+        }
         if (!m_layoutDone && !TryComputeLayout())
+        {
             return; // prerequisites not live yet — poll again next frame
+        }
         if (!m_collisionDone)
+        {
             RegisterCollision();
+        }
         if (!m_visualsDone && m_ctx->HasLocalPlayer())
+        {
             SpawnVisuals();
+        }
         if (m_visualsDone && !m_cull.empty())
+        {
             UpdateCulling(); // W10 distance-culling lane: ~4 Hz visibility pass
+        }
     }
 
     void TFRegionDecor::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
 
         if (m_debugCmd)
         {
@@ -135,7 +153,9 @@ namespace Terrafront
             for (const uint32_t ent : m_entities)
             {
                 if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, ent))
+                {
                     Spark::NativeDiagnostics::WorldDestroyEntity(*world, ent);
+                }
             }
         }
         m_entities.clear();
@@ -168,7 +188,9 @@ namespace Terrafront
         if (col)
         {
             for (const auto& body : m_colBodies)
+            {
                 col->RemoveBody(body);
+            }
         }
         m_colBodies.clear();
 

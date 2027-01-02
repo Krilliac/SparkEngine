@@ -271,11 +271,15 @@ namespace SparkEditor
     bool InspectorPanel::HasComponent(ComponentType type) const
     {
         if (!m_scene || m_inspectedObjectID == INVALID_OBJECT_ID)
+        {
             return false;
+        }
 
         SceneObject* obj = m_scene->FindObject(m_inspectedObjectID);
         if (!obj)
+        {
             return false;
+        }
 
         return Spark::ContainerUtils::Contains(obj->componentTypes, type);
     }
@@ -283,11 +287,15 @@ namespace SparkEditor
     void InspectorPanel::AddComponent(ComponentType type)
     {
         if (!m_scene || m_inspectedObjectID == INVALID_OBJECT_ID)
+        {
             return;
+        }
 
         SceneObject* obj = m_scene->FindObject(m_inspectedObjectID);
         if (!obj)
+        {
             return;
+        }
 
         // Check if already has this component
         if (HasComponent(type))
@@ -554,10 +562,14 @@ namespace SparkEditor
     void InspectorPanel::RemoveComponent(ComponentType type)
     {
         if (!m_scene || m_inspectedObjectID == INVALID_OBJECT_ID)
+        {
             return;
+        }
 
         if (!HasComponent(type))
+        {
             return;
+        }
 
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Removing component type %d from object ID=%llu",
                        static_cast<int>(type), (unsigned long long)m_inspectedObjectID);
@@ -612,11 +624,15 @@ namespace SparkEditor
     Component* InspectorPanel::FindComponent(SceneFile* scene, ObjectID objectID, ComponentType type)
     {
         if (!scene)
+        {
             return nullptr;
+        }
         for (auto& c : scene->components)
         {
             if (c.objectID == objectID && c.type == type)
+            {
                 return &c;
+            }
         }
         return nullptr;
     }
@@ -670,13 +686,17 @@ namespace SparkEditor
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->name = newName;
+                            }
                         },
                         [capturedScene, capturedID, oldName]()
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->name = oldName;
+                            }
                         },
                         "Rename '" + oldName + "' to '" + newName + "'"));
 
@@ -704,13 +724,17 @@ namespace SparkEditor
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->active = active;
+                            }
                         },
                         [capturedScene, capturedID, oldActive]()
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->active = oldActive;
+                            }
                         },
                         active ? "Activate Object" : "Deactivate Object"));
                 }
@@ -727,13 +751,17 @@ namespace SparkEditor
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->staticObject = isStatic;
+                            }
                         },
                         [capturedScene, capturedID, oldStatic]()
                         {
                             SceneObject* o = capturedScene->FindObject(capturedID);
                             if (o)
+                            {
                                 o->staticObject = oldStatic;
+                            }
                         },
                         isStatic ? "Set Static" : "Set Dynamic"));
                 }
@@ -779,13 +807,17 @@ namespace SparkEditor
                             {
                                 SceneObject* o = capturedScene->FindObject(capturedID);
                                 if (o)
+                                {
                                     o->tag = newTag;
+                                }
                             },
                             [capturedScene, capturedID, oldTag]()
                             {
                                 SceneObject* o = capturedScene->FindObject(capturedID);
                                 if (o)
+                                {
                                     o->tag = oldTag;
+                                }
                             },
                             "Change Tag to " + newTag));
                     }
@@ -814,13 +846,17 @@ namespace SparkEditor
                             {
                                 SceneObject* o = capturedScene->FindObject(capturedID);
                                 if (o)
+                                {
                                     o->layer = newLayer;
+                                }
                             },
                             [capturedScene, capturedID, oldLayer]()
                             {
                                 SceneObject* o = capturedScene->FindObject(capturedID);
                                 if (o)
+                                {
                                     o->layer = oldLayer;
+                                }
                             },
                             "Change Layer"));
                     }
@@ -840,101 +876,187 @@ namespace SparkEditor
         RenderTransformComponent();
 
         if (HasComponent(ComponentType::MESH_RENDERER))
+        {
             RenderMeshRendererComponent();
+        }
         if (HasComponent(ComponentType::LIGHT))
+        {
             RenderLightComponent();
+        }
         if (HasComponent(ComponentType::CAMERA))
+        {
             RenderCameraComponent();
+        }
         if (HasComponent(ComponentType::RIGID_BODY))
+        {
             RenderRigidBodyComponent();
+        }
         if (HasComponent(ComponentType::COLLIDER))
+        {
             RenderColliderComponent();
+        }
         if (HasComponent(ComponentType::AUDIO_SOURCE))
+        {
             RenderAudioSourceComponent();
+        }
         if (HasComponent(ComponentType::TERRAIN))
+        {
             RenderTerrainComponent();
+        }
 
         // 2D / Sprite components
         if (HasComponent(ComponentType::SPRITE_RENDERER))
+        {
             RenderSpriteRendererComponent();
+        }
         if (HasComponent(ComponentType::SPRITE_ANIMATOR))
+        {
             RenderSpriteAnimatorComponent();
+        }
         if (HasComponent(ComponentType::CAMERA_2D))
+        {
             RenderCamera2DComponent();
+        }
         if (HasComponent(ComponentType::TILEMAP))
+        {
             RenderTilemapComponent();
+        }
         if (HasComponent(ComponentType::NINE_SLICE))
+        {
             RenderNineSliceComponent();
+        }
         if (HasComponent(ComponentType::PARALLAX_BG))
+        {
             RenderParallaxBGComponent();
+        }
         if (HasComponent(ComponentType::PIXEL_PERFECT))
+        {
             RenderPixelPerfectComponent();
+        }
         if (HasComponent(ComponentType::RIGID_BODY_2D))
+        {
             RenderRigidBody2DComponent();
+        }
         if (HasComponent(ComponentType::COLLIDER_2D))
+        {
             RenderCollider2DComponent();
+        }
 
         // Animation & Effects
         if (HasComponent(ComponentType::PARTICLE_SYSTEM))
+        {
             RenderParticleEmitterComponent();
+        }
         if (HasComponent(ComponentType::ANIMATION))
+        {
             RenderAnimationControllerComponent();
+        }
         if (HasComponent(ComponentType::SCRIPT))
+        {
             RenderScriptComponent();
+        }
 
         // Gameplay components
         if (HasComponent(ComponentType::HEALTH))
+        {
             RenderHealthComponent();
+        }
         if (HasComponent(ComponentType::AI_AGENT))
+        {
             RenderAIAgentComponent();
+        }
         if (HasComponent(ComponentType::SPLINE))
+        {
             RenderSplineComponent();
+        }
         if (HasComponent(ComponentType::SPLINE_FOLLOWER))
+        {
             RenderSplineFollowerComponent();
+        }
         if (HasComponent(ComponentType::DECAL))
+        {
             RenderDecalComponent();
+        }
         if (HasComponent(ComponentType::PROJECTILE))
+        {
             RenderProjectileComponent();
+        }
         if (HasComponent(ComponentType::INTERACTION))
+        {
             RenderInteractionComponent();
+        }
         if (HasComponent(ComponentType::WEATHER))
+        {
             RenderWeatherComponent();
+        }
         if (HasComponent(ComponentType::NETWORK_IDENTITY))
+        {
             RenderNetworkIdentityComponent();
+        }
 
         // Volumes & Probes (reflection-driven)
         if (HasComponent(ComponentType::TRIGGER_VOLUME))
+        {
             RenderTriggerVolumeComponent();
+        }
         if (HasComponent(ComponentType::POST_PROCESS_VOLUME))
+        {
             RenderPostProcessVolumeComponent();
+        }
         if (HasComponent(ComponentType::REFLECTION_PROBE))
+        {
             RenderReflectionProbeComponent();
+        }
         if (HasComponent(ComponentType::LIGHT_PROBE))
+        {
             RenderLightProbeComponent();
+        }
         if (HasComponent(ComponentType::NAV_OBSTACLE))
+        {
             RenderNavObstacleComponent();
+        }
         if (HasComponent(ComponentType::WATER_PLANE))
+        {
             RenderWaterPlaneComponent();
+        }
         if (HasComponent(ComponentType::FOG_VOLUME))
+        {
             RenderFogVolumeComponent();
+        }
         if (HasComponent(ComponentType::LOD_GROUP))
+        {
             RenderLODGroupComponent();
+        }
         if (HasComponent(ComponentType::SPAWN_POINT))
+        {
             RenderSpawnPointComponent();
+        }
         if (HasComponent(ComponentType::AUDIO_REVERB_ZONE))
+        {
             RenderAudioReverbZoneComponent();
+        }
 
         // Placement (reflection-driven)
         if (HasComponent(ComponentType::WIND_ZONE))
+        {
             RenderWindZoneComponent();
+        }
         if (HasComponent(ComponentType::BILLBOARD))
+        {
             RenderBillboardComponent();
+        }
         if (HasComponent(ComponentType::AUDIO_LISTENER))
+        {
             RenderAudioListenerComponent();
+        }
         if (HasComponent(ComponentType::CHARACTER_CONTROLLER))
+        {
             RenderCharacterControllerComponent();
+        }
         if (HasComponent(ComponentType::SKYBOX))
+        {
             RenderSkyboxComponent();
+        }
     }
 
     void InspectorPanel::RenderAddComponentMenu()
@@ -1354,32 +1476,58 @@ namespace SparkEditor
         const char* ComponentIconForType(std::string_view type)
         {
             if (type.find("Name") != std::string_view::npos)
+            {
                 return ICON_FA_BOOKMARK;
+            }
             if (type == "Transform")
+            {
                 return ICON_FA_ARROWS_ALT;
+            }
             if (type.find("Mesh") != std::string_view::npos)
+            {
                 return ICON_FA_CUBE;
+            }
             if (type.find("Sprite") != std::string_view::npos)
+            {
                 return ICON_FA_IMAGE;
+            }
             if (type.find("Camera") != std::string_view::npos)
+            {
                 return ICON_FA_CAMERA;
+            }
             if (type.find("Light") != std::string_view::npos)
+            {
                 return ICON_FA_SUN;
+            }
             if (type.find("Audio") != std::string_view::npos)
+            {
                 return ICON_FA_VOLUME_UP;
+            }
             if (type.find("Rigid") != std::string_view::npos || type.find("Collider") != std::string_view::npos ||
                 type.find("Physics") != std::string_view::npos)
+            {
                 return ICON_FA_ATOM;
+            }
             if (type.find("Spawn") != std::string_view::npos)
+            {
                 return ICON_FA_FLAG;
+            }
             if (type.find("AI") != std::string_view::npos || type.find("Nav") != std::string_view::npos)
+            {
                 return ICON_FA_BRAIN;
+            }
             if (type.find("Script") != std::string_view::npos)
+            {
                 return ICON_FA_CODE;
+            }
             if (type.find("Health") != std::string_view::npos)
+            {
                 return ICON_FA_HEART;
+            }
             if (type.find("Network") != std::string_view::npos)
+            {
                 return ICON_FA_NETWORK_WIRED;
+            }
             return ICON_FA_PUZZLE_PIECE;
         }
     } // namespace
@@ -1426,7 +1574,9 @@ namespace SparkEditor
         // A gesture still open on a previously inspected entity (selection
         // just moved) is recorded before this entity's fields can change.
         if (m_pendingWorldEdit.HasPending() && m_pendingWorldEdit.PendingEntity() != entity)
+        {
             SettlePendingWorldEdit();
+        }
         m_worldRenderedEntity = entity;
 
         auto& factory = Spark::ComponentFactory::Get();
@@ -1674,7 +1824,9 @@ namespace SparkEditor
                         FlushPendingWorldEdit();
                         const std::string before = m_editorUI ? m_editorUI->CaptureDocumentSnapshot() : std::string{};
                         if (factory.AddComponent(type, world, rawEntity) && m_editorUI)
+                        {
                             m_editorUI->RecordAppliedDocumentMutation(before, "Add " + type);
+                        }
                         m_showWorldAddComponentMenu = false;
                         ImGui::CloseCurrentPopup();
                     }

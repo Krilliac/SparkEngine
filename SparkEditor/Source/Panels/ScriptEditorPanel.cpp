@@ -31,7 +31,9 @@ namespace SparkEditor
     void ScriptEditorPanel::Render()
     {
         if (!IsVisible())
+        {
             return;
+        }
 
         if (BeginPanel())
         {
@@ -98,7 +100,9 @@ namespace SparkEditor
 
                 bool selected = (m_selectedModule == i);
                 if (ImGui::Selectable(mod.name, selected, ImGuiSelectableFlags_SpanAllColumns))
+                {
                     m_selectedModule = i;
+                }
 
                 ImGui::TableNextColumn();
                 Spark::Ui::MonoText("%s", mod.filePath);
@@ -125,7 +129,9 @@ namespace SparkEditor
             m_reloadStatus.clear();
         }
         if (session.empty() || Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(session))
+        {
             return;
+        }
         std::error_code ec;
         if (m_trustSession)
         {
@@ -171,17 +177,23 @@ namespace SparkEditor
         const auto status = session / "Reload.status";
         if (!m_hotReloadEnabled || !fs::is_regular_file(status, ec) || fs::file_size(status, ec) > 4096 ||
             Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(status))
+        {
             return;
+        }
         std::ifstream stream(status, std::ios::binary);
         int watched, reloaded, errors;
         if (!(stream >> watched >> reloaded >> errors) || stream.get() != '\n')
+        {
             return;
+        }
         std::string message;
         std::getline(stream, message, '\0');
         if (reloaded != m_recompileCount || errors != m_errorCount)
         {
             if (m_compileLog.size() >= 100)
+            {
                 m_compileLog.erase(m_compileLog.begin());
+            }
             m_compileLog.push_back(message);
         }
         m_watchedFiles = watched;
@@ -205,26 +217,36 @@ namespace SparkEditor
                 m_scriptStatus = "Waiting for the running game.";
             }
             else
+            {
                 m_scriptStatus = "Cannot enable scripts. Check the project folder.";
+            }
         }
         if (!m_scriptStatus.empty())
+        {
             ImGui::TextWrapped("%s", m_scriptStatus.c_str());
+        }
         ImGui::Checkbox("Enable Hot Reload", &m_hotReloadEnabled);
         ImGui::Separator();
         ImGui::TextWrapped("Trusted sessions pick up newly attached scripts from Assets/Scripts. "
                            "Enable Hot Reload to recompile them when you save a watched file.");
         if (m_session.empty())
+        {
             Spark::Ui::SecondaryText("Press F5 to start a project session.");
+        }
         else if (m_controlPublished)
         {
             if (!m_watchedFiles && m_reloadStatus.empty())
+            {
                 ImGui::TextWrapped("No file-backed modules loaded. Add a Script component to a scene object.");
+            }
             Spark::Ui::KeyValue("Watched files", "%d", m_watchedFiles);
             Spark::Ui::KeyValue("Successful reloads", "%d", m_recompileCount);
             Spark::Ui::KeyValue("Errors", "%d", m_errorCount);
         }
         if (!m_reloadStatus.empty())
+        {
             ImGui::TextWrapped("%s", m_reloadStatus.c_str());
+        }
     }
 
     void ScriptEditorPanel::RenderHookListeners()
@@ -261,7 +283,9 @@ namespace SparkEditor
     void ScriptEditorPanel::RenderScriptConsole()
     {
         if (ImGui::Button(ICON_FA_TRASH " Clear"))
+        {
             m_compileLog.clear();
+        }
 
         ImGui::Separator();
 
@@ -274,7 +298,9 @@ namespace SparkEditor
             }
         }
         if (!m_compileLog.empty())
+        {
             ImGui::SetScrollHereY(1.0f);
+        }
         ImGui::EndChild();
     }
 

@@ -16,6 +16,8 @@ namespace Spark::Physics
 
     namespace
     {
+        constexpr float ShearRestRatio = 1.414f;
+
         // Pure validation on caller-owned values, with no allocation or shared state.
         bool IsFiniteClothVector(const DirectX::XMFLOAT3& value) noexcept
         {
@@ -62,7 +64,7 @@ namespace Spark::Physics
         const bool hasShear = desc.width > 1 && desc.height > 1;
         if (particleMass <= 0.0f || 1.0 / particleMass > maxFloat || std::abs(endX) > maxFloat ||
             std::abs(endZ) > maxFloat || (hasBends && static_cast<double>(desc.spacing) * 2.0 > maxFloat) ||
-            (hasShear && static_cast<double>(desc.spacing) * 1.414f > maxFloat))
+            (hasShear && static_cast<double>(desc.spacing) * ShearRestRatio > maxFloat))
         {
             return 0;
         }
@@ -127,7 +129,7 @@ namespace Spark::Physics
                     ClothConstraint c;
                     c.particleA = idx;
                     c.particleB = idx + static_cast<uint32_t>(desc.width) + 1;
-                    c.restLength = desc.spacing * 1.414f;
+                    c.restLength = desc.spacing * ShearRestRatio;
                     c.stiffness = desc.stiffness * 0.8f;
                     cloth.constraints.push_back(c);
                 }

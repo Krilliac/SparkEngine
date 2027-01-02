@@ -25,7 +25,7 @@ namespace Spark::Graphics
 
     bool DDGIProbeSystem::Initialize(const DDGISettings& settings)
     {
-        constexpr uint32_t maxProbes = (128u * 1024u * 1024u) / sizeof(DDGIProbe);
+        constexpr uint32_t maxProbes = (128ULL * 1024u * 1024u) / sizeof(DDGIProbe);
         const auto axisValid = [](uint32_t count, float origin, float spacing)
         {
             if (!count || !(spacing > 0.0f) || !std::isfinite(origin) || !std::isfinite(spacing))

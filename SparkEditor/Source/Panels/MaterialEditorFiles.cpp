@@ -163,12 +163,16 @@ namespace SparkEditor
         auto* current = GetSelectedMaterial();
         if (!current || current->isBuiltIn || current->pendingFirstSave || current->filePath.empty() ||
             current->projectAssetsRoot != m_textureRoot)
+        {
             return false;
+        }
         const auto path = Spark::FileUtils::PathFromUtf8(current->filePath);
         std::error_code error;
         const auto stamp = std::filesystem::last_write_time(path, error);
         if (!error && stamp == current->diskStamp)
+        {
             return false;
+        }
         if (current->isModified)
         {
             m_materialError = "File changed outside Spark. Duplicate your edits before reopening the file.";

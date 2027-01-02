@@ -290,14 +290,18 @@ namespace Spark
     {
         const auto* material = m_engine.GetOrLoadBasicMaterial(jsonPath, projectRootUtf8);
         if (!material)
+        {
             return {};
+        }
         return {material->srv.Get(), material->normalSrv.Get(), material->roughnessSrv.Get(), material->tiling, true};
     }
     bool NativeGraphics::DrawMeshInstanced(::Mesh& mesh, const XMFLOAT4X4* instanceWorlds, uint32_t instanceCount,
                                            uint32_t indexStart, uint32_t indexCount) const
     {
         if (!instanceWorlds || instanceCount == 0)
+        {
             return false;
+        }
         return m_engine.DrawMeshInstanced(mesh, instanceWorlds, instanceCount, indexStart, indexCount);
     }
     void NativeGraphics::SetEnvironmentLighting(const XMFLOAT3& lightDir, const XMFLOAT3& lightColor,
@@ -337,7 +341,9 @@ namespace Spark
                                                                  std::string_view projectRootUtf8) const
     {
         if (!cache)
+        {
             return {};
+        }
         const auto stats = Spark::RenderWorldBasic(world, m_engine, cache->cache, view, proj, projectRootUtf8);
         return {stats.candidates, stats.visible, stats.drawn, stats.rejected};
     }
@@ -410,7 +416,9 @@ namespace Spark
         if (!HasJoltBackend() || !IsFiniteVector(origin) || !IsFiniteVector(direction) || !std::isfinite(maxDistance) ||
             maxDistance <= 0.0f || layerMask == 0 ||
             (direction.x == 0.0f && direction.y == 0.0f && direction.z == 0.0f))
+        {
             return {};
+        }
         const auto hit = m_physics.RaycastFiltered(origin, direction, maxDistance, layerMask, ignoreBody);
         return {hit.hasHit, hit.point, hit.normal, hit.distance, hit.body, hit.entityId};
     }
@@ -420,7 +428,9 @@ namespace Spark
     {
         if (!HasJoltBackend() || !std::isfinite(radius) || radius <= 0.0f || !std::isfinite(height) || height < 0.0f ||
             !IsFiniteVector(from) || !IsFiniteVector(to) || layerMask == 0)
+        {
             return {};
+        }
         const auto hit = m_physics.CapsuleCastFiltered(radius, height, from, to, layerMask, ignoreBody);
         return {hit.hasHit, hit.point, hit.normal, hit.distance, hit.body, hit.entityId};
     }
@@ -430,7 +440,9 @@ namespace Spark
     {
         results.clear();
         if (!HasJoltBackend() || !IsFiniteVector(center) || !std::isfinite(radius) || radius <= 0.0f || layerMask == 0)
+        {
             return false;
+        }
         return m_physics.SphereOverlapFiltered(center, radius, layerMask, results, ignoreBody);
     }
 
@@ -445,7 +457,9 @@ namespace Spark
             !IsFiniteVector(rotationRadians) || !IsValidBox(fullDimensions) || !IsValidSurface(friction, restitution) ||
             !std::isfinite(linearDamping) || linearDamping < 0.0f || linearDamping > 1.0f ||
             !std::isfinite(angularDamping) || angularDamping < 0.0f || angularDamping > 1.0f)
+        {
             return nullptr;
+        }
         PhysicsBodyDesc desc;
         desc.name = name;
         desc.entityId = entityId;
@@ -477,7 +491,9 @@ namespace Spark
     {
         if (!HasJoltBackend() || !IsFiniteVector(position) || !IsFiniteVector(rotationRadians) ||
             !IsValidBox(fullDimensions) || !IsValidSurface(friction, restitution))
+        {
             return nullptr;
+        }
         PhysicsBodyDesc desc;
         desc.name = name;
         desc.entityId = entityId;
@@ -508,16 +524,22 @@ namespace Spark
     {
         if (!HasJoltBackend() || !vertices || vertexCount < 3 || !indices || indexCount < 3 || indexCount % 3 != 0 ||
             !IsValidSurface(friction, restitution))
+        {
             return nullptr;
+        }
         for (std::size_t i = 0; i < vertexCount; ++i)
         {
             if (!IsFiniteVector(vertices[i]))
+            {
                 return nullptr;
+            }
         }
         for (std::size_t i = 0; i < indexCount; ++i)
         {
             if (indices[i] >= vertexCount)
+            {
                 return nullptr;
+            }
         }
         PhysicsBodyDesc desc;
         desc.name = name;
@@ -559,7 +581,9 @@ namespace Spark
     void NativePhysics::ApplyTorque(::PhysicsBody& body, const XMFLOAT3& torque)
     {
         if (IsFiniteVector(torque))
+        {
             body.ApplyTorque(torque);
+        }
     }
 
     // Creation runs on the borrowed physics world's game thread and copies input arrays into engine-owned
@@ -747,7 +771,9 @@ namespace Spark
         }
 
         if (!callback && !bindings.contains(physics))
+        {
             return;
+        }
         auto& stack = bindings[physics];
         std::erase_if(stack, [userData](const Binding& entry) { return entry.owner == userData; });
         if (!callback)
@@ -769,7 +795,9 @@ namespace Spark
                     std::lock_guard snapshotLock(mutex);
                     const auto it = bindings.find(physics);
                     if (it == bindings.end() || it->second.empty())
+                    {
                         return;
+                    }
                     current = it->second.back();
                 }
                 current.callback(first, second, entered, current.owner);
@@ -795,39 +823,53 @@ namespace Spark
     void NativePhysics::SetPosition(::PhysicsBody& body, const XMFLOAT3& position)
     {
         if (IsFiniteVector(position))
+        {
             body.SetPosition(position);
+        }
     }
     void NativePhysics::SetRotation(::PhysicsBody& body, const XMFLOAT3& rotationRadians)
     {
         if (IsFiniteVector(rotationRadians))
+        {
             body.SetRotation(rotationRadians);
+        }
     }
     void NativePhysics::SetLinearVelocity(::PhysicsBody& body, const XMFLOAT3& velocity)
     {
         if (IsFiniteVector(velocity))
+        {
             body.SetLinearVelocity(velocity);
+        }
     }
     void NativePhysics::SetAngularVelocity(::PhysicsBody& body, const XMFLOAT3& angularVelocity)
     {
         if (IsFiniteVector(angularVelocity))
+        {
             body.SetAngularVelocity(angularVelocity);
+        }
     }
     void NativePhysics::ApplyImpulse(::PhysicsBody& body, const XMFLOAT3& impulse)
     {
         if (IsFiniteVector(impulse))
+        {
             body.ApplyImpulse(impulse);
+        }
     }
     void NativePhysics::ApplyForce(::PhysicsBody& body, const XMFLOAT3& force)
     {
         if (IsFiniteVector(force))
+        {
             body.ApplyForce(force);
+        }
     }
     void NativePhysics::SetVehicleInput(::VehiclePhysics& vehicle, float throttle, float brake, float steerRadians,
                                         float handBrake)
     {
         if (!std::isfinite(throttle) || !std::isfinite(brake) || !std::isfinite(steerRadians) ||
             !std::isfinite(handBrake))
+        {
             return;
+        }
         vehicle.SetInput(throttle, brake, steerRadians, handBrake);
     }
     float NativePhysics::GetVehicleEngineRPM(const ::VehiclePhysics& vehicle)

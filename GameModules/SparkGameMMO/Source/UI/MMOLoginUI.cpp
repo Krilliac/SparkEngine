@@ -24,7 +24,13 @@ namespace MMO
 #ifdef SPARK_HAS_IMGUI
     namespace
     {
-        using namespace Spark::Ui::Sdk;
+        using Spark::Ui::Sdk::Color;
+        using Spark::Ui::Sdk::kFallbackError;
+        using Spark::Ui::Sdk::kFallbackSuccess;
+        using Spark::Ui::Sdk::kFallbackTextOnAccent;
+        using Spark::Ui::Sdk::kFallbackWarning;
+        using Spark::Ui::Sdk::Runtime;
+        using Spark::Ui::Sdk::UiRole;
 
         float LoginPx(float logical)
         {
